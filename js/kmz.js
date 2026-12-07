@@ -429,8 +429,10 @@ ${poiPlacemarks.join('\n')}
 </kml>`;
 
     zip.file('doc.kml', kml);
-    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    const uint8 = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    const blob = new Blob([uint8], { type: 'application/vnd.google-earth.kmz' });
     const slug = route.name
+      .replace(/\.(kmz|kml|zip)$/i, '')
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')

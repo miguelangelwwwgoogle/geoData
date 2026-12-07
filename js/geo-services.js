@@ -592,10 +592,20 @@ out geom 25;`;
 
   const STREET_NAME_RE = /^(calle|c\/|avenida|avda\.?|av\.|carretera|ctra\.?|camino de |glorieta|rotonda|travesía|callejón|pasaje|ronda de |paseo marítimo de )\b/i;
   const MUNICIPALITY_EXTRACT_RE = /\b(es un municipio|municipio español|ciudad y municipio|ciudad española|localidad española|provincia de |comarca de |entidad local autónoma|pedanía|is a municipality|municipality in|city and municipality|town in the province)\b/i;
+  const WINERY_RE = /\b(bodega|bodegas|winery|enoteca|vinícola)\b/i;
+
+  const SIGHT_GROUP_META = {
+    especial: { label: 'Punto singular / Cat. especial', icon: '⭐', color: '#b45309' },
+    monumentos: { label: 'Monumento / Ruina', icon: '🏛', color: '#7c3aed' },
+    museos: { label: 'Museo / Visitable', icon: '🏺', color: '#0e7490' },
+    mirador: { label: 'Mirador / Vistas', icon: '🔭', color: '#c85a32' },
+    naturaleza: { label: 'Naturaleza / Parque', icon: '🌿', color: '#1b5e4b' }
+  };
 
   function isInvalidSightNameOrExtract(name, extract = '') {
     const n = String(name || '').trim();
     if (!n || n.length < 3) return true;
+    if (WINERY_RE.test(n)) return true;
     if (/^(provincia de |andalucía|españa|cádiz|san fernando(\s*\(cádiz\))?|sanlúcar de barrameda|jerez de la frontera|el puerto de santa maría|chipiona|rota|trebujena|puerto real|chiclana)$/i.test(n)) {
       return true;
     }
@@ -613,44 +623,93 @@ out geom 25;`;
     const a = (tags.amenity || '').toLowerCase();
     const b = (tags.building || '').toLowerCase();
     const m = (tags.man_made || '').toLowerCase();
-    const c = (tags.craft || tags.industrial || '').toLowerCase();
     const pl = (tags.place || '').toLowerCase();
+    const hasHeritage = Boolean(tags.heritage || tags['heritage:operator'] || tags['ref:bic']);
 
-    if (t === 'viewpoint' || n === 'peak' || n === 'cliff' || m === 'lighthouse') {
+    // 1. Puntos singulares / Categoría especial (BIC, Patrimonio, Castillos, Palacios, Catedrales, Faros, Yacimientos)
+    if (
+      hasHeritage ||
+      /^(castle|palace|archaeological_site|fort)$/.test(h) ||
+      /^(castle|palace|cathedral)$/.test(b) ||
+      m === 'lighthouse'
+    ) {
+      const subLabel =
+        h === 'castle' || b === 'castle'
+          ? 'Castillo / Fortaleza (Singular)'
+          : h === 'palace' || b === 'palace'
+            ? 'Palacio histórico (Singular)'
+            : h === 'archaeological_site'
+              ? 'Yacimiento arqueológico (Singular)'
+              : m === 'lighthouse'
+                ? 'Faro singular'
+                : b === 'cathedral'
+                  ? 'Catedral / Basílica (Singular)'
+                  : 'Patrimonio / Punto singular';
+      return { category: 'historia', subType: subLabel, group: 'especial', score: 38 };
+    }
+
+    // 2. Museos y atracciones culturales visitables (separado de monumentos)
+    if (
+      t === 'museum' ||
+      t === 'gallery' ||
+      t === 'attraction' ||
+      t === 'artwork' ||
+      t === 'information' ||
+      a === 'theatre' ||
+      a === 'arts_centre' ||
+      a === 'marketplace'
+    ) {
+      const lbl =
+        t === 'museum'
+          ? 'Museo visitable'
+          : t === 'gallery'
+            ? 'Galería / Sala de exposiciones'
+            : t === 'information'
+              ? 'Centro de visitantes'
+              : a === 'theatre' || a === 'arts_centre'
+                ? 'Teatro / Centro cultural'
+                : a === 'marketplace'
+                  ? 'Mercado tradicional visitable'
+                  : t === 'artwork'
+                    ? 'Obra / Escultura cultural'
+                    : 'Atracción cultural visitable';
+      return { category: 'historia', subType: lbl, group: 'museos', score: t === 'museum' ? 34 : 28 };
+    }
+
+    // 3. Miradores y vistas
+    if (t === 'viewpoint' || n === 'peak' || n === 'cliff') {
       return {
         category: 'mirador',
-        subType: m === 'lighthouse' ? 'Faro / Mirador' : t === 'viewpoint' ? 'Mirador' : 'Alto / Vistas',
+        subType: t === 'viewpoint' ? 'Mirador panorámico' : 'Alto / Vistas',
         group: 'mirador',
-        score: 28
+        score: 30
       };
     }
+
+    // 4. Monumentos, ruinas e iglesias
     if (h) {
       const subMap = {
-        castle: 'Castillo / Fortaleza',
         ruins: 'Ruinas históricas',
-        archaeological_site: 'Yacimiento arqueológico',
         monument: 'Monumento',
         memorial: 'Memorial histórico',
-        palace: 'Palacio',
         manor: 'Casa señorial',
-        fort: 'Fuerte / Baluarte',
         city_gate: 'Puerta histórica',
         tower: 'Torre histórica',
         wayside_cross: 'Cruz histórica',
         building: 'Edificio histórico'
       };
-      return { category: 'historia', subType: subMap[h] || 'Patrimonio histórico', group: 'historia', score: 32 };
+      return { category: 'historia', subType: subMap[h] || 'Monumento histórico', group: 'monumentos', score: 31 };
     }
-    if (t === 'museum') {
-      return { category: 'historia', subType: 'Museo', group: 'historia', score: 30 };
+    if (a === 'place_of_worship' || /^(church|monastery|chapel|ruins)$/.test(b)) {
+      const label = b === 'monastery' ? 'Convento / Monasterio' : b === 'ruins' ? 'Ruinas' : 'Iglesia / Templo';
+      return { category: 'historia', subType: label, group: 'monumentos', score: 27 };
     }
-    if (a === 'place_of_worship' || /^(church|cathedral|monastery|chapel|castle|palace|ruins)$/.test(b)) {
-      const label = b === 'palace' ? 'Palacio' : b === 'castle' ? 'Castillo' : b === 'monastery' ? 'Convento / Monasterio' : 'Iglesia / Templo';
-      return { category: 'historia', subType: label, group: 'historia', score: 26 };
+    if (m === 'tower' || m === 'windmill' || a === 'fountain' || pl === 'square') {
+      const lbl = pl === 'square' ? 'Plaza histórica' : a === 'fountain' ? 'Fuente monumental' : m === 'tower' ? 'Torre' : 'Molino histórico';
+      return { category: 'historia', subType: lbl, group: 'monumentos', score: 25 };
     }
-    if (c === 'winery' || t === 'winery') {
-      return { category: 'gastronomia', subType: 'Bodega histórica', group: 'cultura', score: 28 };
-    }
+
+    // 5. Naturaleza y parques
     if (n === 'beach') {
       return { category: 'playa', subType: 'Playa / Costa', group: 'naturaleza', score: 24 };
     }
@@ -658,44 +717,42 @@ out geom 25;`;
       return { category: 'aves', subType: 'Espacio natural / Aves', group: 'naturaleza', score: 28 };
     }
     if (l === 'garden' || l === 'park' || n === 'spring' || n === 'cave_entrance') {
-      return { category: 'naturaleza', subType: l === 'garden' ? 'Jardín' : l === 'park' ? 'Parque' : 'Naturaleza', group: 'naturaleza', score: 23 };
+      return { category: 'naturaleza', subType: l === 'garden' ? 'Jardín' : l === 'park' ? 'Parque' : 'Naturaleza', group: 'naturaleza', score: 24 };
     }
-    if (pl === 'square') {
-      return { category: 'historia', subType: 'Plaza histórica', group: 'cultura', score: 24 };
-    }
-    if (m === 'tower' || m === 'windmill') {
-      return { category: 'mirador', subType: m === 'tower' ? 'Torre' : 'Molino', group: 'historia', score: 25 };
-    }
-    if (t === 'attraction' || t === 'artwork' || t === 'gallery' || t === 'information' || a === 'theatre' || a === 'fountain' || a === 'marketplace') {
-      const lbl = a === 'marketplace' ? 'Mercado tradicional' : a === 'fountain' ? 'Fuente histórica' : t === 'information' ? 'Centro de visitantes' : t === 'artwork' ? 'Escultura / Arte' : 'Punto de interés';
-      return { category: 'historia', subType: lbl, group: 'cultura', score: 25 };
-    }
-    return { category: 'naturaleza', subType: 'Punto de interés', group: 'cultura', score: 18 };
+    return { category: 'historia', subType: 'Punto de interés', group: 'monumentos', score: 18 };
   }
 
   function classifyWikipediaTitle(title, extract = '') {
     const txt = `${title} ${extract}`.toLowerCase();
-    if (/mirador|faro|cerro|pico|acantilado|vista/.test(txt)) {
-      return { category: 'mirador', subType: 'Mirador / Hito', group: 'mirador' };
+    // Puntos singulares / categoría especial
+    if (/bien de interés cultural|patrimonio de la humanidad|castillo|alcázar|palacio|catedral|basílica|yacimiento|covacha|lonja|faro|santuario|corrales de pesca|fortaleza/.test(txt)) {
+      return { category: 'historia', subType: 'Punto singular / Cat. especial', group: 'especial' };
     }
-    if (/playa|caleta|bahía|costa|desembocadura|corral/.test(txt)) {
+    // Museos y atracciones culturales visitables
+    if (/museo|centro de visitantes|centro de interpretación|auditorio|teatro|galería|mercado de abastos|exposición|casa de la cultura|jardín botánico/.test(txt)) {
+      return { category: 'historia', subType: 'Museo / Atracción visitable', group: 'museos' };
+    }
+    // Miradores y vistas
+    if (/mirador|cerro|pico|acantilado|balcón panorámico|vista panorámica/.test(txt)) {
+      return { category: 'mirador', subType: 'Mirador / Vistas', group: 'mirador' };
+    }
+    // Naturaleza y parques
+    if (/playa|caleta|bahía|costa|desembocadura/.test(txt)) {
       return { category: 'playa', subType: 'Playa / Costa', group: 'naturaleza' };
     }
     if (/laguna|marisma|pinar|parque|doñana|reserva|salina|jardín|bosque/.test(txt)) {
-      return { category: 'naturaleza', subType: 'Espacio natural', group: 'naturaleza' };
+      return { category: 'naturaleza', subType: 'Espacio natural / Parque', group: 'naturaleza' };
     }
-    if (/bodega|manzanilla|vino|mercado|teatro|plaza/.test(txt)) {
-      return { category: 'gastronomia', subType: 'Cultura / Bodega / Plaza', group: 'cultura' };
+    // Monumentos, ruinas e iglesias
+    if (/iglesia|convento|ruina|romano|muralla|torre|monumento|puerta|ermita|capilla|plaza|fuente|casa señorial|hospital/.test(txt)) {
+      return { category: 'historia', subType: 'Monumento / Patrimonio', group: 'monumentos' };
     }
-    if (/castillo|palacio|iglesia|convento|basílica|ruina|yacimiento|romano|santuario|muralla|torre|monumento|museo|puerta|ermita|capilla|auditorio/.test(txt)) {
-      return { category: 'historia', subType: 'Patrimonio / Monumento', group: 'historia' };
-    }
-    return { category: 'historia', subType: 'Lugar de interés (Wikipedia)', group: 'cultura' };
+    return { category: 'historia', subType: 'Atracción cultural (Wikipedia)', group: 'museos' };
   }
 
   async function fetchWikipediaGeosearch(lat, lon, radiusKm, lang = 'es') {
     const radiusM = Math.min(10000, Math.max(400, Math.round(radiusKm * 1000)));
-    const geoUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&gsradius=${radiusM}&gslimit=40&format=json&origin=*`;
+    const geoUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&gsradius=${radiusM}&gslimit=50&format=json&origin=*`;
     try {
       const res = await fetchWithTimeout(geoUrl, {}, 9000);
       if (!res.ok) return [];
@@ -703,14 +760,14 @@ out geom 25;`;
       const hits = (data.query && data.query.geosearch) || [];
       if (hits.length === 0) return [];
 
-      const ids = hits.slice(0, 35).map((h) => h.pageid).join('|');
+      const ids = hits.slice(0, 50).map((h) => h.pageid).join('|');
       const detUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|info&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=540&inprop=url&pageids=${ids}&format=json&origin=*`;
       const detRes = await fetchWithTimeout(detUrl, {}, 9000);
       const detJson = detRes.ok ? await detRes.json() : {};
       const pages = (detJson.query && detJson.query.pages) || {};
 
       return hits
-        .slice(0, 35)
+        .slice(0, 50)
         .map((h) => {
           const p = pages[String(h.pageid)] || {};
           const extract = (p.extract || '').trim();
@@ -737,7 +794,7 @@ out geom 25;`;
             address: null,
             extraComments: [],
             source: `Wikipedia ${lang.toUpperCase()}`,
-            score: ((p.thumbnail && p.thumbnail.source) ? 22 : 0) + (extract ? 12 : 0) + (lang === 'es' ? 20 : 14)
+            score: ((p.thumbnail && p.thumbnail.source) ? 22 : 0) + (extract ? 12 : 0) + (cls.group === 'especial' ? 12 : 0) + (lang === 'es' ? 20 : 14)
           };
         })
         .filter(Boolean);
@@ -748,7 +805,7 @@ out geom 25;`;
 
   /**
    * Query Wikidata SPARQL around (lat, lon) for Spanish heritage monuments (BIC),
-   * historic buildings, archaeological sites, churches, palaces, parks & viewpoints
+   * museums, historic buildings, archaeological sites, churches, palaces, parks & viewpoints
    * with official Wikimedia Commons images (P18).
    */
   async function fetchWikidataNearby(lat, lon, radiusKm) {
@@ -776,7 +833,7 @@ SELECT DISTINCT ?item ?itemLabel ?itemDescription ?coord ?image ?article WHERE {
   }
   SERVICE wikibase:label { bd:serviceParam wikibase:language "es,en" . }
 }
-LIMIT 45`;
+LIMIT 80`;
 
     try {
       const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`;
@@ -828,7 +885,7 @@ LIMIT 45`;
           address: null,
           extraComments: [],
           source: 'Wikidata',
-          score: (photo ? 22 : 0) + (desc ? 10 : 0) + (row.article ? 10 : 0) + 18
+          score: (photo ? 22 : 0) + (desc ? 10 : 0) + (row.article ? 10 : 0) + (cls.group === 'especial' ? 10 : 0) + 18
         });
       }
       return out;
@@ -843,7 +900,7 @@ LIMIT 45`;
    */
   async function fetchCommonsNearbyPhotos(lat, lon, radiusKm) {
     const radiusM = Math.min(10000, Math.max(400, Math.round(radiusKm * 1000)));
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&ggsradius=${radiusM}&ggslimit=40&ggsnamespace=6&prop=coordinates|imageinfo&iiprop=url&iiurlwidth=500&format=json&origin=*`;
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&ggsradius=${radiusM}&ggslimit=50&ggsnamespace=6&prop=coordinates|imageinfo&iiprop=url&iiurlwidth=500&format=json&origin=*`;
     try {
       const res = await fetchWithTimeout(url, {}, 9000);
       if (!res.ok) return [];
@@ -892,11 +949,12 @@ LIMIT 45`;
               'historical_landmark',
               'monument',
               'museum',
+              'art_gallery',
               'tourist_attraction',
               'cultural_landmark',
+              'performing_arts_theater',
               'church',
-              'park',
-              'winery'
+              'park'
             ],
             maxResultCount: 20,
             languageCode: 'es',
@@ -917,6 +975,7 @@ LIMIT 45`;
         const name = pl.displayName && pl.displayName.text;
         const loc = pl.location;
         if (!name || !loc) continue;
+        if (isInvalidSightNameOrExtract(name)) continue;
         const distKm = global.GPXEngine.haversineMeters(lat, lon, loc.latitude, loc.longitude) / 1000;
         if (distKm > radiusKm + 0.15) continue;
 
@@ -928,13 +987,23 @@ LIMIT 45`;
         const openingHours = Array.isArray(hoursArr) && hoursArr.length ? hoursArr.slice(0, 3).join(' | ') : null;
         const summary = (pl.editorialSummary && pl.editorialSummary.text) || '';
         const ratingLine = pl.rating ? `⭐ ${pl.rating}/5 (${pl.userRatingCount || 0} reseñas en Google Maps)` : '';
-        const reviews = (pl.reviews || []).slice(0, 2).map((rv) => ({
+        const reviews = (pl.reviews || []).slice(0, 3).map((rv) => ({
           author: (rv.authorAttribution && rv.authorAttribution.displayName) || 'Reseña Google Maps',
           date: rv.relativePublishTimeDescription || 'Google Maps',
           text: (rv.text && rv.text.text ? rv.text.text.slice(0, 220) : '') || ''
         })).filter((rv) => rv.text);
 
-        const cls = classifyWikipediaTitle(name, `${pl.primaryType || ''} ${summary}`);
+        const pType = (pl.primaryType || '').toLowerCase();
+        let cls;
+        if (pType === 'cultural_landmark' || (pl.rating >= 4.5 && (pl.userRatingCount || 0) >= 120)) {
+          cls = { category: 'historia', subType: 'Punto singular (Google Maps)', group: 'especial' };
+        } else if (pType === 'museum' || pType === 'art_gallery' || pType === 'tourist_attraction' || pType === 'performing_arts_theater') {
+          cls = { category: 'historia', subType: pType === 'museum' ? 'Museo visitable' : 'Atracción visitable', group: 'museos' };
+        } else if (pType === 'park' || pType === 'national_park') {
+          cls = { category: 'naturaleza', subType: 'Parque / Naturaleza', group: 'naturaleza' };
+        } else {
+          cls = classifyWikipediaTitle(name, `${pType} ${summary}`);
+        }
         out.push({
           name,
           lat: Number(loc.latitude.toFixed(6)),
@@ -984,7 +1053,7 @@ LIMIT 45`;
 
     if (titles.length === 0) return;
     try {
-      const batch = titles.slice(0, 25).join('|');
+      const batch = titles.slice(0, 35).join('|');
       const url = `https://es.wikipedia.org/w/api.php?action=query&prop=coordinates|extracts|pageimages|info&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=540&inprop=url&redirects=1&titles=${encodeURIComponent(batch)}&format=json&origin=*`;
       const res = await fetchWithTimeout(url, {}, 9000);
       if (!res.ok) return;
@@ -1036,22 +1105,28 @@ LIMIT 45`;
     const out = [];
     for (const r of lib) {
       for (const poi of r.pois || []) {
+        if (isInvalidSightNameOrExtract(poi.name)) continue;
         const distKm = global.GPXEngine.haversineMeters(lat, lon, poi.lat, poi.lon) / 1000;
         if (distKm > radiusKm) continue;
-        const group =
-          poi.category === 'mirador'
-            ? 'mirador'
-            : poi.category === 'naturaleza' || poi.category === 'aves' || poi.category === 'playa'
-              ? 'naturaleza'
-              : poi.category === 'gastronomia'
-                ? 'cultura'
-                : 'historia';
+        const txt = `${poi.name} ${poi.description || ''}`.toLowerCase();
+        let group = 'monumentos';
+        if (poi.category === 'mirador') {
+          group = 'mirador';
+        } else if (poi.category === 'naturaleza' || poi.category === 'aves' || poi.category === 'playa') {
+          group = 'naturaleza';
+        } else if (/museo|centro de visitantes|fábrica de hielo|interpretación/.test(txt)) {
+          group = 'museos';
+        } else if (/castillo|palacio|santuario|corrales|faro|cabildo|bajo de guía|covacha/.test(txt)) {
+          group = 'especial';
+        } else if (poi.category === 'gastronomia') {
+          continue; // exclude pure gastronomy/wineries
+        }
         out.push({
           name: poi.name,
           lat: poi.lat,
           lon: poi.lon,
           category: poi.category || 'historia',
-          subType: 'Destacado local',
+          subType: group === 'especial' ? 'Destacado singular local' : 'Destacado local',
           group,
           description: poi.description || '',
           photo: poi.photo || null,
@@ -1064,7 +1139,7 @@ LIMIT 45`;
           address: null,
           extraComments: poi.comments || [],
           source: 'Biblioteca Sanlúcar',
-          score: 30
+          score: group === 'especial' ? 34 : 29
         });
       }
     }
@@ -1075,47 +1150,52 @@ LIMIT 45`;
     lat,
     lon,
     radiusKm = 2.5,
-    groups = ['historia', 'mirador', 'naturaleza', 'cultura'],
-    maxResults = 20,
+    groups = ['especial', 'monumentos', 'museos', 'mirador', 'naturaleza'],
+    maxResults = 150,
     googleApiKey = '',
     onStatus = null
   }) {
     const safeRadiusKm = Math.min(12, Math.max(0.3, Number(radiusKm) || 2.5));
     const bb = bboxFromRadius(lat, lon, safeRadiusKm);
     const bboxStr = `${bb.south.toFixed(5)},${bb.west.toFixed(5)},${bb.north.toFixed(5)},${bb.east.toFixed(5)}`;
-    const groupSet = new Set(groups && groups.length ? groups : ['historia', 'mirador', 'naturaleza', 'cultura']);
+    const defaultGroups = ['especial', 'monumentos', 'museos', 'mirador', 'naturaleza'];
+    const groupSet = new Set(groups && groups.length ? groups : defaultGroups);
 
-    // Greatly expanded Overpass query excluding streets (!"highway") & admin boundaries
+    // Granular Overpass query excluding streets (!"highway"), admin boundaries & wineries
     const qlParts = [];
-    if (groupSet.has('historia')) {
+    if (groupSet.has('especial')) {
+      qlParts.push(`nwr["heritage"]["name"][!"highway"][!"boundary"](${bboxStr});`);
+      qlParts.push(`nwr["historic"~"^(castle|palace|archaeological_site|fort)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["building"~"^(castle|palace|cathedral)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["man_made"="lighthouse"]["name"](${bboxStr});`);
+    }
+    if (groupSet.has('monumentos')) {
       qlParts.push(`nwr["historic"]["name"][!"highway"][!"boundary"](${bboxStr});`);
-      qlParts.push(`nwr["tourism"="museum"]["name"](${bboxStr});`);
       qlParts.push(`nwr["amenity"="place_of_worship"]["name"](${bboxStr});`);
-      qlParts.push(`nwr["building"~"^(castle|palace|cathedral|monastery|chapel|ruins)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["building"~"^(church|monastery|chapel|ruins)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["man_made"~"^(tower|windmill)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["place"="square"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["amenity"="fountain"]["name"](${bboxStr});`);
+    }
+    if (groupSet.has('museos')) {
+      qlParts.push(`nwr["tourism"~"^(museum|gallery|attraction|artwork)$"]["name"][!"highway"](${bboxStr});`);
+      qlParts.push(`nwr["tourism"="information"]["information"~"^(office|visitor_centre)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["amenity"~"^(theatre|arts_centre|marketplace)$"]["name"](${bboxStr});`);
     }
     if (groupSet.has('mirador')) {
       qlParts.push(`nwr["tourism"="viewpoint"]["name"](${bboxStr});`);
-      qlParts.push(`nwr["man_made"~"^(lighthouse|tower|windmill)$"]["name"](${bboxStr});`);
       qlParts.push(`nwr["natural"~"^(peak|cliff)$"]["name"](${bboxStr});`);
     }
     if (groupSet.has('naturaleza')) {
       qlParts.push(`nwr["leisure"~"^(nature_reserve|garden|park|bird_hide)$"]["name"](${bboxStr});`);
       qlParts.push(`nwr["natural"~"^(spring|wetland|beach|cave_entrance)$"]["name"](${bboxStr});`);
     }
-    if (groupSet.has('cultura')) {
-      qlParts.push(`nwr["tourism"~"^(attraction|artwork|gallery|winery)$"]["name"][!"highway"](${bboxStr});`);
-      qlParts.push(`nwr["tourism"="information"]["information"~"^(office|visitor_centre)$"]["name"](${bboxStr});`);
-      qlParts.push(`nwr["craft"="winery"]["name"](${bboxStr});`);
-      qlParts.push(`nwr["industrial"="winery"]["name"](${bboxStr});`);
-      qlParts.push(`nwr["place"="square"]["name"](${bboxStr});`);
-      qlParts.push(`nwr["amenity"~"^(theatre|fountain|marketplace)$"]["name"](${bboxStr});`);
-    }
 
-    const ql = `[out:json][timeout:22][maxsize:16777216];
+    const ql = `[out:json][timeout:25][maxsize:16777216];
 (
   ${qlParts.join('\n  ')}
 );
-out center 140;`;
+out center 250;`;
 
     if (onStatus) {
       onStatus(`Buscando en OpenStreetMap, Wikipedia, Wikidata, Commons${googleApiKey ? ' y Google Maps' : ''}...`);
@@ -1136,8 +1216,9 @@ out center 140;`;
     const osmPois = [];
     for (const el of overpassRes.elements || []) {
       const tags = el.tags || {};
-      // Strictly exclude roads, streets, and administrative boundaries
+      // Strictly exclude roads, streets, administrative boundaries, and wineries
       if (tags.highway || tags.boundary || tags.admin_level) continue;
+      if (tags.craft === 'winery' || tags.industrial === 'winery' || tags.tourism === 'winery') continue;
       if (/^(road|street|district|quarter|city)$/.test(tags.historic || '')) continue;
       if (/^(city|town|village|hamlet|suburb|neighbourhood|municipality)$/.test(tags.place || '')) continue;
 
@@ -1540,6 +1621,7 @@ out center 140;`;
   }
 
   global.GeoServices = {
+    SIGHT_GROUP_META,
     searchPlace,
     buildGoogleMapsSearchUrl,
     minDistanceToRouteKm,

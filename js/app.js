@@ -88,6 +88,8 @@
   let poiLayerGroup = null;
   let liveLayerGroup = null;
   let overlayLayerGroup = null; // ref point, radius circle, A/B markers, batch photo pins
+  let tourCandidateLayerGroup = null; // interactive sightseeing candidate pins before creating route
+  let tourCandidateMarkers = [];
   let hoverMarker = null;
   let userGpsMarker = null;
   let recordingPolyline = null;
@@ -217,6 +219,7 @@
     poiLayerGroup = L.layerGroup().addTo(map);
     liveLayerGroup = L.layerGroup().addTo(map);
     overlayLayerGroup = L.layerGroup().addTo(map);
+    tourCandidateLayerGroup = L.layerGroup().addTo(map);
 
     map.on('click', (e) => {
       const mode = state.mapPickMode;
@@ -888,24 +891,174 @@
 
   function getTourSelectedGroups() {
     const groups = [];
-    if ($('chkTourHistoria').checked) groups.push('historia');
-    if ($('chkTourMirador').checked) groups.push('mirador');
-    if ($('chkTourNaturaleza').checked) groups.push('naturaleza');
-    if ($('chkTourCultura').checked) groups.push('cultura');
-    return groups.length ? groups : ['historia', 'mirador', 'naturaleza', 'cultura'];
+    if ($('chkTourEspecial') && $('chkTourEspecial').checked) groups.push('especial');
+    if ($('chkTourMonumentos') && $('chkTourMonumentos').checked) groups.push('monumentos');
+    if ($('chkTourMuseos') && $('chkTourMuseos').checked) groups.push('museos');
+    if ($('chkTourMirador') && $('chkTourMirador').checked) groups.push('mirador');
+    if ($('chkTourNaturaleza') && $('chkTourNaturaleza').checked) groups.push('naturaleza');
+    return groups.length ? groups : ['especial', 'monumentos', 'museos', 'mirador', 'naturaleza'];
   }
+
+  function getSightGroupMeta(group) {
+    const mapMeta = (window.GeoServices && window.GeoServices.SIGHT_GROUP_META) || {};
+    return mapMeta[group] || { label: 'Punto de interés', icon: '📍', color: '#1b5e4b' };
+  }
+
+  function buildTourCandidateIcon(c) {
+    const meta = getSightGroupMeta(c.group);
+    const cls = c.selected ? 'tour-cand-pin is-selected' : 'tour-cand-pin is-unselected';
+    const bg = c.selected ? meta.color : '#f1f5f9';
+    return L.divIcon({
+      className: '',
+      html: `<div class="${cls}" style="background:${bg}">${meta.icon}</div>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 15],
+      popupAnchor: [0, -16]
+    });
+  }
+
+  function buildTourCandidatePopupHtml(c, idx) {
+    const meta = getSightGroupMeta(c.group);
+    const practical = [];
+    if (c.openingHours) practical.push(`🕒 ${escapeHtml(c.openingHours)}`);
+    if (c.fee) practical.push(`🎟 ${escapeHtml(c.fee)}`);
+    if (c.wheelchair) practical.push(`♿ ${escapeHtml(c.wheelchair)}`);
+    if (c.address) practical.push(`📍 ${escapeHtml(c.address)}`);
+
+    const links = [];
+    if (c.website) links.push(`<a href="${escapeAttr(c.website)}" target="_blank" rel="noopener">Web ↗</a>`);
+    if (c.wikiUrl) links.push(`<a href="${escapeAttr(c.wikiUrl)}" target="_blank" rel="noopener">Ficha / Wiki ↗</a>`);
+
+    const comments = Array.isArray(c.extraComments) ? c.extraComments.filter((cm) => cm && cm.text) : [];
+    const commentsHtml = comments.length
+      ? `<div class="popup-comments-box">
+          <div style="font-weight:700;margin-bottom:3px;color:var(--ink-primary)">💬 Comentarios (${comments.length}):</div>
+          ${comments
+            .map(
+              (cm) => `<div style="margin-bottom:4px"><strong>${escapeHtml(cm.author || c.source || 'Nota')}</strong>${cm.date ? ` (${escapeHtml(cm.date)})` : ''}: ${escapeHtml(cm.text)}</div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+    const btnClass = c.selected ? 'btn btn-secondary btn-sm btn-block' : 'btn btn-primary btn-sm btn-block';
+    const btnText = c.selected ? '✓ Seleccionado en la ruta (Quitar)' : '➕ Seleccionar para la ruta';
+
+    return `
+      <div class="popup-card">
+        <div class="popup-cat" style="color:${meta.color}">${meta.icon} ${escapeHtml(meta.label)}</div>
+        ${c.photo ? `<img class="popup-photo-img" src="${escapeAttr(c.photo)}" alt="${escapeAttr(c.name)}" />` : ''}
+        <div class="popup-title">${escapeHtml(c.name)}</div>
+        <div class="popup-meta mono" style="margin-bottom:4px">
+          ${escapeHtml(c.subType || '')} · a ${c.distFromStartKm} km · ${escapeHtml(c.source || 'OSM')}
+        </div>
+        <div class="popup-desc">${escapeHtml(c.description || 'Sin descripción adicional.')}</div>
+        ${practical.length ? `<div class="popup-meta" style="color:var(--ink-primary)">${practical.join(' · ')}</div>` : ''}
+        ${links.length ? `<div class="popup-meta">${links.join(' · ')}</div>` : ''}
+        ${commentsHtml}
+        <button type="button" class="${btnClass}" onclick="window.__toggleTourCandidate(${idx})">
+          ${btnText}
+        </button>
+      </div>
+    `;
+  }
+
+  function renderTourCandidateMarkers(fitBounds = false) {
+    if (!tourCandidateLayerGroup) return;
+    tourCandidateLayerGroup.clearLayers();
+    tourCandidateMarkers = [];
+
+    const cands = state.tourCandidates || [];
+    if (cands.length === 0) return;
+
+    const boundsPts = [];
+    const startPt = getEffectiveTourStart();
+    if (startPt && Number.isFinite(startPt.lat) && Number.isFinite(startPt.lon)) {
+      boundsPts.push([startPt.lat, startPt.lon]);
+    }
+
+    cands.forEach((c, idx) => {
+      if (!Number.isFinite(c.lat) || !Number.isFinite(c.lon)) return;
+      boundsPts.push([c.lat, c.lon]);
+      const marker = L.marker([c.lat, c.lon], {
+        icon: buildTourCandidateIcon(c),
+        zIndexOffset: c.selected ? 780 : 730
+      })
+        .bindTooltip(`${c.selected ? '✓ ' : ''}${c.name}`, { direction: 'top' })
+        .bindPopup(buildTourCandidatePopupHtml(c, idx), { maxWidth: 290 })
+        .addTo(tourCandidateLayerGroup);
+      tourCandidateMarkers[idx] = marker;
+    });
+
+    if (fitBounds && boundsPts.length >= 2) {
+      map.fitBounds(L.latLngBounds(boundsPts), { padding: [36, 36], maxZoom: 16 });
+    }
+  }
+
+  function updateTourSummaryAndButtons() {
+    const cands = state.tourCandidates || [];
+    const selected = cands.filter((c) => c.selected);
+    const startPt = getEffectiveTourStart();
+    const circular = $('chkTourCircular').checked;
+    const { estimatedDirectKm } = window.GeoServices.optimizeWaypointOrder(startPt, selected, circular);
+
+    const summaryEl = $('tourSummaryHeader');
+    if (summaryEl) {
+      summaryEl.textContent = `✓ ${cands.length} lugares encontrados en el mapa · ${selected.length} marcados (~${estimatedDirectKm} km en línea recta optimizada):`;
+    }
+    const confirmBtn = $('btnTourConfirmBuild');
+    if (confirmBtn) {
+      confirmBtn.textContent = `🚶 Generar ruta peatonal corta con estos ${selected.length} puntos`;
+    }
+  }
+
+  function toggleTourCandidate(idx, explicitChecked = null) {
+    const c = state.tourCandidates[idx];
+    if (!c) return;
+    c.selected = explicitChecked !== null ? Boolean(explicitChecked) : !c.selected;
+
+    // Update sidebar checkbox & card style IN PLACE (preserves exact scroll position!)
+    const chk = document.querySelector(`input[data-tour-cand="${idx}"]`);
+    if (chk) {
+      chk.checked = c.selected;
+      const card = chk.closest('.tour-cand-card');
+      if (card) card.classList.toggle('is-selected', c.selected);
+    }
+
+    // Update map marker icon, tooltip, zIndex & open popup IN PLACE
+    const marker = tourCandidateMarkers[idx];
+    if (marker) {
+      marker.setIcon(buildTourCandidateIcon(c));
+      marker.setZIndexOffset(c.selected ? 780 : 730);
+      marker.setTooltipContent(`${c.selected ? '✓ ' : ''}${c.name}`);
+      marker.setPopupContent(buildTourCandidatePopupHtml(c, idx));
+    }
+
+    updateTourSummaryAndButtons();
+  }
+
+  function focusTourCandidateOnMap(idx) {
+    const c = state.tourCandidates[idx];
+    const marker = tourCandidateMarkers[idx];
+    if (!c || !marker) return;
+    map.flyTo([c.lat, c.lon], Math.max(map.getZoom(), 16), { duration: 0.45 });
+    marker.openPopup();
+    if (window.innerWidth <= 920) closeMobileSidebar();
+  }
+
+  window.__toggleTourCandidate = (idx) => toggleTourCandidate(idx);
 
   async function handleTourDiscover() {
     const startPt = getEffectiveTourStart();
     const radiusKm = Number($('tourRadiusRange').value) || 2.5;
-    const maxStops = Math.min(12, Math.max(2, Number($('tourMaxStops').value) || 7));
+    const maxStops = Math.min(25, Math.max(2, Number($('tourMaxStops').value) || 8));
     const groups = getTourSelectedGroups();
     const box = $('tourResultsBox');
 
     const setStatus = (msg) => {
       box.innerHTML = `<div style="font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> ${escapeHtml(msg)}</div>`;
     };
-    setStatus(`Buscando monumentos, ruinas y vistas en ${radiusKm} km...`);
+    setStatus(`Buscando puntos de interés en ${radiusKm} km...`);
 
     try {
       const apiKeyInput = $('tourGoogleApiKey');
@@ -915,20 +1068,22 @@
         lon: startPt.lon,
         radiusKm,
         groups,
-        maxResults: Math.max(maxStops + 10, 22),
+        maxResults: 150,
         googleApiKey,
         onStatus: setStatus
       });
 
       if (found.length === 0) {
         state.tourCandidates = [];
-        box.innerHTML = `<div class="status-banner status-warn" style="margin-top:0">No se encontraron puntos catalogados en ${radiusKm} km. Prueba ampliar el radio o elegir una zona más céntrica.</div>`;
+        renderTourCandidateMarkers(false);
+        box.innerHTML = `<div class="status-banner status-warn" style="margin-top:0">No se encontraron puntos catalogados en ${radiusKm} km. Prueba ampliar el radio o activar más categorías.</div>`;
         return [];
       }
 
-      // Auto-select top maxStops candidates
+      // Auto-select top maxStops candidates by default (e.g. first 8)
       state.tourCandidates = found.map((p, idx) => ({ ...p, selected: idx < maxStops }));
       renderTourCandidates();
+      renderTourCandidateMarkers(true);
       return state.tourCandidates;
     } catch (err) {
       box.innerHTML = `<div class="status-banner status-err" style="margin-top:0">Error buscando puntos: ${escapeHtml(err.message)}</div>`;
@@ -944,6 +1099,9 @@
       return;
     }
 
+    const prevList = $('tourCandidatesList');
+    const savedScrollTop = prevList ? prevList.scrollTop : 0;
+
     const selectedCount = cands.filter((c) => c.selected).length;
     const startPt = getEffectiveTourStart();
     const circular = $('chkTourCircular').checked;
@@ -954,20 +1112,25 @@
     );
 
     box.innerHTML = `
-      <div style="font-size:11.5px;font-weight:700;color:var(--accent-pine);margin-bottom:6px">
-        ✓ ${cands.length} lugares encontrados · ${selectedCount} marcados (~${estimatedDirectKm} km en línea recta optimizada):
+      <div id="tourSummaryHeader" style="font-size:11.5px;font-weight:700;color:var(--accent-pine);margin-bottom:6px">
+        ✓ ${cands.length} lugares encontrados en el mapa · ${selectedCount} marcados (~${estimatedDirectKm} km en línea recta optimizada):
       </div>
-      <div style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px">
+      <div id="tourCandidatesList" style="max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px">
         ${cands
-          .map(
-            (c, i) => `
-          <label class="public-route-card" style="margin-top:0;display:flex;gap:8px;align-items:flex-start;cursor:pointer">
-            <input type="checkbox" data-tour-cand="${i}" ${c.selected ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent-pine)" />
-            ${c.photo ? `<img src="${escapeAttr(c.photo)}" alt="" style="width:48px;height:40px;object-fit:cover;border-radius:4px;flex-shrink:0" />` : ''}
+          .map((c, i) => {
+            const meta = getSightGroupMeta(c.group);
+            const cmtCount = Array.isArray(c.extraComments) ? c.extraComments.filter((cm) => cm && cm.text).length : 0;
+            return `
+          <div class="public-route-card tour-cand-card ${c.selected ? 'is-selected' : ''}" style="margin-top:0;display:flex;gap:8px;align-items:flex-start">
+            <input type="checkbox" data-tour-cand="${i}" ${c.selected ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent-pine);cursor:pointer" />
+            ${c.photo ? `<img src="${escapeAttr(c.photo)}" alt="" style="width:46px;height:38px;object-fit:cover;border-radius:4px;flex-shrink:0;cursor:pointer" data-tour-fly="${i}" />` : ''}
             <div style="min-width:0;flex:1">
-              <div class="public-route-title" style="font-size:12px">${escapeHtml(c.name)}</div>
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:4px">
+                <div class="public-route-title" style="font-size:12px;cursor:pointer" data-tour-fly="${i}">${escapeHtml(c.name)}</div>
+                <button type="button" class="btn btn-ghost btn-sm" data-tour-fly="${i}" title="Ver en el mapa y comentarios" style="padding:1px 5px;font-size:11px;flex-shrink:0">📍</button>
+              </div>
               <div class="public-route-meta mono" style="margin:2px 0">
-                ${escapeHtml(c.subType)} · a ${c.distFromStartKm} km${c.openingHours ? ` · 🕒 ${escapeHtml(c.openingHours)}` : ''}
+                <span style="color:${meta.color};font-weight:700">${meta.icon} ${escapeHtml(meta.label)}</span> · a ${c.distFromStartKm} km${c.openingHours ? ` · 🕒 ${escapeHtml(c.openingHours)}` : ''}${cmtCount ? ` · 💬 ${cmtCount}` : ''}
               </div>
               <div style="font-size:10.5px;color:var(--accent-pine);font-weight:600;margin-bottom:2px">
                 Fuente: ${escapeHtml(c.source || 'OpenStreetMap')}
@@ -976,8 +1139,8 @@
                 ${escapeHtml((c.description || '').slice(0, 110))}${(c.description || '').length > 110 ? '…' : ''}
               </div>
             </div>
-          </label>`
-          )
+          </div>`;
+          })
           .join('')}
       </div>
       <button type="button" class="btn btn-primary btn-sm btn-block" id="btnTourConfirmBuild" style="margin-top:8px">
@@ -985,10 +1148,18 @@
       </button>
     `;
 
+    const newList = $('tourCandidatesList');
+    if (newList && savedScrollTop > 0) newList.scrollTop = savedScrollTop;
+
     box.querySelectorAll('input[data-tour-cand]').forEach((chk) => {
       chk.addEventListener('change', () => {
-        state.tourCandidates[Number(chk.dataset.tourCand)].selected = chk.checked;
-        renderTourCandidates();
+        toggleTourCandidate(Number(chk.dataset.tourCand), chk.checked);
+      });
+    });
+
+    box.querySelectorAll('[data-tour-fly]').forEach((el) => {
+      el.addEventListener('click', () => {
+        focusTourCandidateOnMap(Number(el.dataset.tourFly));
       });
     });
 
@@ -1021,6 +1192,12 @@
       });
       state.userRoutes.unshift(newRoute);
       savePersistedState();
+
+      // Clear candidate markers so ONLY POIs belonging to the created route remain on the map
+      state.tourCandidates = [];
+      renderTourCandidateMarkers(false);
+      map.closePopup();
+
       const s = window.GPXEngine.analyzeTrack(newRoute.track, 'senderismo').stats;
       box.innerHTML = `
         <div class="status-banner status-ok" style="margin-top:0">
@@ -2450,6 +2627,16 @@
     });
     $('tourRadiusRange').addEventListener('input', (e) => {
       $('tourRadiusVal').textContent = `${e.target.value} km`;
+    });
+    $('tourMaxStops').addEventListener('change', (e) => {
+      if (state.tourCandidates.length === 0) return;
+      const n = Math.min(25, Math.max(2, Number(e.target.value) || 8));
+      state.tourCandidates.forEach((_, idx) => {
+        toggleTourCandidate(idx, idx < n);
+      });
+    });
+    $('chkTourCircular').addEventListener('change', () => {
+      if (state.tourCandidates.length > 0) updateTourSummaryAndButtons();
     });
     const gKeyInput = $('tourGoogleApiKey');
     if (gKeyInput) {

@@ -1819,3 +1819,48 @@ a:hover {
 @keyframes spinAnim {
   to { transform: rotate(360deg); }
 }
+
+/* Interactive Sightseeing Candidate Pins & List Cards */
+.tour-cand-pin {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.34);
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.tour-cand-pin.is-selected {
+  color: #ffffff;
+  transform: scale(1.08);
+}
+
+.tour-cand-pin.is-unselected {
+  background: #f1f5f9 !important;
+  color: #475569;
+  border-color: #64748b;
+  opacity: 0.78;
+  transform: scale(0.92);
+}
+
+.tour-cand-card.is-selected {
+  border-color: var(--accent-pine);
+  background: var(--accent-pine-soft);
+}
+
+.popup-comments-box {
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  max-height: 110px;
+  overflow-y: auto;
+  font-size: 11px;
+  line-height: 1.35;
+}
+

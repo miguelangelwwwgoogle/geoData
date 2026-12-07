@@ -214,7 +214,7 @@
               </button>
               <div class="accordion-body">
                 <p style="font-size:11.5px;color:var(--ink-secondary);margin-bottom:8px;line-height:1.4">
-                  Combina <strong>OpenStreetMap, Wikipedia, Wikidata, Wikimedia Commons</strong> y la biblioteca local (+ Google Maps opcional) para localizar monumentos, bodegas, iglesias, ruinas, miradores y parques, creando la ruta peatonal en el <strong>orden más corto</strong>.
+                  Combina <strong>OpenStreetMap, Wikipedia, Wikidata, Wikimedia Commons</strong> y la biblioteca local (+ Google Maps opcional) para mostrar todos los puntos cercanos en el mapa y trazar la ruta peatonal en el <strong>orden más corto</strong>.
                 </p>
 
                 <div class="form-row" style="margin-bottom:6px">
@@ -231,15 +231,23 @@
                     <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="10" step="0.5" value="2.5" />
                   </div>
                   <div class="form-group">
-                    <label class="form-label" for="tourMaxStops">Máx. paradas</label>
-                    <input class="input mono" id="tourMaxStops" type="number" min="2" max="15" value="8" />
+                    <label class="form-label" for="tourMaxStops">Paradas por defecto</label>
+                    <input class="input mono" id="tourMaxStops" type="number" min="2" max="25" value="8" />
                   </div>
                 </div>
 
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin-bottom:6px">
+                  <label class="check-row" style="margin:2px 0;font-size:11.5px;grid-column:1 / -1">
+                    <input type="checkbox" id="chkTourEspecial" checked />
+                    <span>⭐ Puntos singulares / Cat. especial</span>
+                  </label>
                   <label class="check-row" style="margin:2px 0;font-size:11.5px">
-                    <input type="checkbox" id="chkTourHistoria" checked />
+                    <input type="checkbox" id="chkTourMonumentos" checked />
                     <span>🏛 Monumentos / Ruinas</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                    <input type="checkbox" id="chkTourMuseos" checked />
+                    <span>🏺 Museos / Visitables</span>
                   </label>
                   <label class="check-row" style="margin:2px 0;font-size:11.5px">
                     <input type="checkbox" id="chkTourMirador" checked />
@@ -248,10 +256,6 @@
                   <label class="check-row" style="margin:2px 0;font-size:11.5px">
                     <input type="checkbox" id="chkTourNaturaleza" checked />
                     <span>🌿 Naturaleza / Parques</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
-                    <input type="checkbox" id="chkTourCultura" checked />
-                    <span>⭐ Cultura / Bodegas</span>
                   </label>
                 </div>
 
