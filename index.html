@@ -258,8 +258,9 @@
                   </select>
                 </div>
                 <div class="form-group">
-                  <label class="form-label" for="geotagOffsetMin">Desfase reloj (min)</label>
-                  <input class="input mono" id="geotagOffsetMin" type="number" value="0" step="1" />
+                  <label class="form-label" for="geotagOffsetMin">Desfase cámara ↔ móvil (min, +/-)</label>
+                  <input class="input mono" id="geotagOffsetMin" type="number" value="0" placeholder="0" step="1" title="Minutos de diferencia positivos o negativos entre el reloj de la cámara y el teléfono" />
+                  <span style="font-size:10.5px;color:var(--ink-muted)">0 por defecto · usa + o − min si difieren las horas</span>
                 </div>
               </div>
 
@@ -313,9 +314,13 @@
               </p>
 
               <div class="form-row">
-                <button class="btn btn-primary btn-sm" id="btnStartRealFollow">📡 GPS Real</button>
+                <button class="btn btn-primary btn-sm" id="btnStartRealFollow">📡 Seguir con GPS</button>
                 <button class="btn btn-ochre btn-sm" id="btnStartSimFollow">▶ Simular recorrido</button>
               </div>
+              <label class="check-row" style="margin-top:8px">
+                <input type="checkbox" id="chkFollowAudioAlert" checked />
+                <span>🔔 Avisar con sonido/vibración si te alejas &gt; 50 m</span>
+              </label>
 
               <div id="followActiveBox" style="display:none;margin-top:10px">
                 <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700">
@@ -386,7 +391,7 @@
               <div id="recActiveBox" style="display:none">
                 <div class="status-banner status-err" style="margin-top:0;margin-bottom:8px">
                   <span class="rec-dot"></span>
-                  <span>Grabando recorrido · <span class="mono" id="recPtsCount">0 puntos GPS</span></span>
+                  <span>Grabando · <span class="mono" id="recPtsCount">0 pts</span> · <span class="mono" id="recPoisCount">0 POIs</span></span>
                 </div>
 
                 <div class="live-grid">
@@ -408,6 +413,9 @@
                   </div>
                 </div>
 
+                <button class="btn btn-ochre btn-sm btn-block" id="btnRecAddPoi" type="button" style="margin-bottom:6px">
+                  📍 + Añadir punto a esta grabación
+                </button>
                 <div class="form-row">
                   <button class="btn btn-secondary btn-sm" id="btnRecPause">⏸ Pausar</button>
                   <button class="btn btn-primary btn-sm" id="btnRecStopSave">■ Terminar y guardar</button>
@@ -501,6 +509,9 @@
               <span class="hud-lbl">Altitud</span>
               <span class="hud-val mono" id="hudEle">0 m</span>
             </div>
+            <div class="badge badge-hard mono" id="hudOffTrackBadge" style="display:none;font-size:11px;padding:4px 8px">
+              ⚠ FUERA DE RUTA
+            </div>
           </div>
 
           <!-- Floating Map Layer Switcher -->
@@ -548,6 +559,14 @@
         <button class="btn btn-ghost btn-sm" id="btnClosePoiModal">✕</button>
       </div>
       <form id="poiForm">
+        <div id="poiTargetBox" class="status-banner status-err" style="display:none;margin-top:0;margin-bottom:10px;flex-direction:column;align-items:flex-start;gap:4px">
+          <span>🔴 <strong>Grabación GPS activa:</strong> este punto se asociará a la ruta que estás creando.</span>
+          <label class="check-row" style="margin:2px 0 0;color:var(--ink-primary);font-weight:500">
+            <input type="checkbox" id="chkPoiAlsoActiveRoute" />
+            <span id="lblPoiAlsoActiveRoute">Añadir también a la ruta activa / seguida</span>
+          </label>
+        </div>
+
         <div class="form-group">
           <label class="form-label" for="poiPhotoInput">📷 Foto del punto (extrae automáticamente todos los metadatos EXIF y GPS)</label>
           <input class="input" id="poiPhotoInput" type="file" accept="image/*" />

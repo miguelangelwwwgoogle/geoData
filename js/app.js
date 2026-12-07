@@ -56,7 +56,8 @@
       simIndex: 0,
       simSpeed: 5,
       simPaused: false,
-      progress: null
+      progress: null,
+      lastOffTrackAlertAt: 0
     },
 
     // GPS Recording Mode
@@ -69,7 +70,8 @@
       demoTimerId: null,
       startTime: null,
       elapsedMs: 0,
-      points: []
+      points: [],
+      pois: []
     }
   };
 
@@ -84,6 +86,7 @@
   let hoverMarker = null;
   let userGpsMarker = null;
   let recordingPolyline = null;
+  let recordingPoiMarkers = [];
   let chart = null;
 
   const $ = (id) => document.getElementById(id);
@@ -428,6 +431,7 @@
       const cmtCount = poi.comments ? poi.comments.length : 0;
       const exifBrief = poi.exif ? window.PhotoExifEngine.formatExifLine(poi.exif) : '';
 
+      const canDelete = isPoiDeletable(route, poi);
       const popupHtml = `
         <div class="popup-card">
           <div class="popup-cat">${cat.icon} ${escapeHtml(cat.label)}</div>
@@ -438,7 +442,8 @@
           <div class="popup-meta mono">Km ${nearPt.distKm.toFixed(1)} · Alt ${Math.round(nearPt.ele)} m · ${cmtCount} coment.</div>
           <div style="display:flex;gap:5px">
             <button class="btn btn-primary btn-sm" style="flex:1" onclick="window.__openPoiComment('${escapeAttr(poi.id)}')">Comentar</button>
-            <button class="btn btn-secondary btn-sm" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')">📷</button>
+            <button class="btn btn-secondary btn-sm" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')" title="Añadir/cambiar foto">📷</button>
+            ${canDelete ? `<button class="btn btn-danger btn-sm" onclick="window.__deletePoi('${escapeAttr(poi.id)}')" title="Eliminar punto">🗑</button>` : ''}
           </div>
         </div>
       `;
@@ -877,7 +882,10 @@
           <article class="route-card ${active}" data-route-id="${escapeAttr(r.id)}">
             <div class="route-card-top">
               <h3 class="route-card-title">${escapeHtml(r.name)}</h3>
-              <span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Mi ruta' : escapeHtml(r.difficulty)}</span>
+              <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+                <span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Mi ruta' : escapeHtml(r.difficulty)}</span>
+                ${r.isUserRoute ? `<button type="button" class="btn btn-ghost btn-sm" data-del-route="${escapeAttr(r.id)}" title="Eliminar ruta propia" style="padding:2px 5px;color:var(--accent-danger)">🗑</button>` : ''}
+              </div>
             </div>
             <div class="route-card-zone">
               <span>${actIcon}</span>
@@ -907,12 +915,78 @@
       })
       .join('');
 
+    container.querySelectorAll('button[data-del-route]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        deleteUserRoute(btn.dataset.delRoute);
+      });
+    });
+
     container.querySelectorAll('.route-card').forEach((card) => {
       card.addEventListener('click', () => {
         selectRoute(card.dataset.routeId, true);
         if (window.innerWidth <= 920) closeMobileSidebar();
       });
     });
+  }
+
+  function deleteUserRoute(routeId) {
+    const route = state.userRoutes.find((r) => r.id === routeId);
+    if (!route) return;
+    if (!confirm(`¿Eliminar la ruta "${route.name}" de tu biblioteca local?`)) return;
+
+    // Clean up associated POI photos & comments
+    const allPois = [...(route.pois || []), ...(state.userPoisByRoute[routeId] || [])];
+    allPois.forEach((p) => {
+      delete state.userPoiPhotos[p.id];
+      delete state.userPoiComments[p.id];
+    });
+    state.userRoutes = state.userRoutes.filter((r) => r.id !== routeId);
+    delete state.userPoisByRoute[routeId];
+    delete state.userCommentsByRoute[routeId];
+    savePersistedState();
+    toast(`Ruta «${route.name}» eliminada.`);
+
+    if (state.activeRouteId === routeId) {
+      const next = state.userRoutes[0] || window.SanlucarLibrary.ROUTES[0];
+      selectRoute(next.id, true);
+    } else {
+      renderRoutesList();
+    }
+  }
+
+  function isPoiDeletable(route, poi) {
+    if (!route || !poi) return false;
+    if (poi.isUserPoi || route.isUserRoute) return true;
+    return (state.userPoisByRoute[route.id] || []).some((p) => p.id === poi.id);
+  }
+
+  function deletePoi(poiId) {
+    const route = getActiveRoute();
+    if (!route) return;
+    const poi = route.pois.find((p) => p.id === poiId);
+    if (!poi || !isPoiDeletable(route, poi)) return;
+    if (!confirm(`¿Eliminar el punto "${poi.name}"?`)) return;
+
+    if (state.userPoisByRoute[route.id]) {
+      state.userPoisByRoute[route.id] = state.userPoisByRoute[route.id].filter((p) => p.id !== poiId);
+    }
+    const rawUserRoute = state.userRoutes.find((r) => r.id === route.id);
+    if (rawUserRoute && Array.isArray(rawUserRoute.pois)) {
+      rawUserRoute.pois = rawUserRoute.pois.filter((p) => p.id !== poiId);
+    }
+    delete state.userPoiPhotos[poiId];
+    delete state.userPoiComments[poiId];
+    savePersistedState();
+    map.closePopup();
+    toast(`Punto «${poi.name}» eliminado.`);
+
+    const updated = getActiveRoute();
+    renderRoutesList();
+    renderRouteDetail(updated);
+    renderRouteOnMap(updated, false);
+    chart.setData(updated.analyzed, updated.pois, state.follow.progress ? state.follow.progress.index : null);
+    updateSharePreview(updated);
   }
 
   /* ========================================================================
@@ -1010,6 +1084,7 @@
                     <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiComment('${escapeAttr(poi.id)}')">+ Comentar</button>
                     <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')">📷 ${poi.photo ? 'Cambiar foto' : 'Añadir foto'}</button>
                     ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiLightbox('${escapeAttr(poi.id)}')">ℹ Ver EXIF</button>` : ''}
+                    ${isPoiDeletable(route, poi) ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.__deletePoi('${escapeAttr(poi.id)}')">🗑 Eliminar</button>` : ''}
                   </div>
                 </div>
               </div>`;
@@ -1052,7 +1127,7 @@
         <p class="detail-desc">${escapeHtml(route.description)}</p>
         ${route.tips ? `<div class="tip-box"><strong>💡 Consejo local:</strong> ${escapeHtml(route.tips)}</div>` : ''}
         <div class="detail-actions">
-          <button class="btn btn-ochre btn-sm" id="btnDetailFollow">▶ Seguir ruta</button>
+          <button class="btn btn-ochre btn-sm" id="btnDetailFollow">📡 Seguir ruta (GPS)</button>
           <button class="btn btn-primary btn-sm" id="btnDetailKmz">⬇ Exportar KMZ</button>
         </div>
         <div class="detail-actions" style="margin-top:6px">
@@ -1061,7 +1136,7 @@
         </div>
         ${
           route.isUserRoute
-            ? `<button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">Eliminar esta ruta local</button>`
+            ? `<button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">🗑 Eliminar esta ruta propia</button>`
             : ''
         }
       </div>
@@ -1108,7 +1183,7 @@
 
     $('btnDetailFollow').addEventListener('click', () => {
       switchTab('follow');
-      startSimulatedFollow();
+      startRealGpsFollow();
     });
     $('btnDetailKmz').addEventListener('click', () => downloadRouteKMZ(route));
     $('btnDetailDownloadGpx').addEventListener('click', () => downloadRouteGPX(route));
@@ -1116,15 +1191,7 @@
 
     const delBtn = $('btnDeleteUserRoute');
     if (delBtn) {
-      delBtn.addEventListener('click', () => {
-        if (!confirm(`¿Eliminar la ruta "${route.name}" de tu biblioteca local?`)) return;
-        state.userRoutes = state.userRoutes.filter((r) => r.id !== route.id);
-        delete state.userPoisByRoute[route.id];
-        delete state.userCommentsByRoute[route.id];
-        savePersistedState();
-        toast('Ruta eliminada.');
-        selectRoute(window.SanlucarLibrary.ROUTES[0].id, true);
-      });
+      delBtn.addEventListener('click', () => deleteUserRoute(route.id));
     }
 
     $('btnAddPoi').addEventListener('click', () => {
@@ -1202,6 +1269,27 @@
     $('poiPhotoInput').value = '';
     $('poiPhotoPreviewBox').style.display = 'none';
     $('btnUsePhotoGps').style.display = 'none';
+
+    // If a GPS route recording is active, associate POI to the recording by default
+    const targetBox = $('poiTargetBox');
+    const alsoChk = $('chkPoiAlsoActiveRoute');
+    const alsoLbl = $('lblPoiAlsoActiveRoute');
+    const activeRoute = getActiveRoute();
+    if (state.record.active) {
+      targetBox.style.display = 'flex';
+      alsoChk.checked = false;
+      if (activeRoute) {
+        alsoChk.parentElement.style.display = 'flex';
+        const verb = state.follow.active ? 'ruta seguida' : 'ruta activa';
+        alsoLbl.textContent = `Añadir también a la ${verb} («${activeRoute.name}»)`;
+      } else {
+        alsoChk.parentElement.style.display = 'none';
+      }
+    } else {
+      targetBox.style.display = 'none';
+      alsoChk.checked = false;
+    }
+
     $('poiModal').classList.add('open');
   }
 
@@ -1242,6 +1330,7 @@
 
   window.__openPoiComment = openPoiCommentModal;
   window.__openPoiAttachPhoto = openPoiAttachPhotoModal;
+  window.__deletePoi = deletePoi;
   window.__openPoiLightbox = (poiId) => {
     const route = getActiveRoute();
     const poi = route && route.pois.find((p) => p.id === poiId);
@@ -1567,15 +1656,55 @@
     applyFollowPosition(pt.lat, pt.lon, pt.speedKmh / 3.6);
   }
 
+  function triggerOffTrackAlert(meters) {
+    const audioEnabled = $('chkFollowAudioAlert') ? $('chkFollowAudioAlert').checked : true;
+    const now = Date.now();
+    if (now - state.follow.lastOffTrackAlertAt < 15000) return;
+    state.follow.lastOffTrackAlertAt = now;
+
+    toast(`⚠ Aviso: estás a ${meters} m fuera de la ruta.`);
+    if (!audioEnabled) return;
+
+    try {
+      if (navigator.vibrate) navigator.vibrate([220, 100, 220]);
+    } catch (_) {}
+
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      [0, 0.22].forEach((offset) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime + offset);
+        gain.gain.setValueAtTime(0.14, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.16);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + 0.17);
+      });
+      setTimeout(() => ctx.close().catch(() => {}), 600);
+    } catch (_) {}
+  }
+
   function applyFollowPosition(lat, lon, speedMs) {
     const route = getActiveRoute();
     if (!route) return;
     const progress = window.GPXEngine.computeFollowProgress(route.analyzed, route.pois, lat, lon);
     if (!progress) return;
+    progress.isOffTrack = progress.offTrackMeters > 50;
     progress.liveSpeedKmh = Number.isFinite(speedMs) && speedMs > 0
       ? Number((speedMs * 3.6).toFixed(1))
       : progress.point.speedKmh;
     state.follow.progress = progress;
+
+    if (progress.isOffTrack) {
+      triggerOffTrackAlert(progress.offTrackMeters);
+    } else {
+      state.follow.lastOffTrackAlertAt = 0;
+    }
 
     if (!userGpsMarker) {
       const icon = L.divIcon({ className: '', html: '<div class="gps-user-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
@@ -1598,7 +1727,8 @@
     state.follow.active = false;
     state.follow.mode = null;
     state.follow.progress = null;
-    if (userGpsMarker) {
+    state.follow.lastOffTrackAlertAt = 0;
+    if (userGpsMarker && !state.record.active) {
       liveLayerGroup.removeLayer(userGpsMarker);
       userGpsMarker = null;
     }
@@ -1620,6 +1750,7 @@
     $('btnSimToggle').textContent = f.simPaused ? '▶ Reanudar' : '⏸ Pausar';
 
     const hud = $('mapHud');
+    const offBadge = $('hudOffTrackBadge');
     if (f.active && p) {
       hud.classList.add('visible');
       $('hudDistRem').textContent = `${p.remainingKm.toFixed(2)} km`;
@@ -1645,15 +1776,40 @@
       }
       const offEl = $('flOffTrack');
       offEl.style.display = p.isOffTrack ? 'flex' : 'none';
-      if (p.isOffTrack) offEl.textContent = `⚠ Te has alejado ${p.offTrackMeters} m del trazado.`;
-    } else if (!state.record.active) {
-      hud.classList.remove('visible');
+      if (p.isOffTrack) offEl.textContent = `⚠ Te has alejado ${p.offTrackMeters} m del trazado de la ruta.`;
+
+      if (offBadge) {
+        offBadge.style.display = p.isOffTrack ? 'inline-flex' : 'none';
+        if (p.isOffTrack) offBadge.textContent = `⚠ FUERA DE RUTA (${p.offTrackMeters} m)`;
+      }
+    } else {
+      if (offBadge) offBadge.style.display = 'none';
+      if (!state.record.active) hud.classList.remove('visible');
     }
   }
 
-  /* GPS Recorder */
+  /* GPS Recorder (can run independently or simultaneously while following a route) */
+  function clearRecordingPoiMarkers() {
+    recordingPoiMarkers.forEach((m) => liveLayerGroup.removeLayer(m));
+    recordingPoiMarkers = [];
+  }
+
+  function addRecordingPoiMarker(poi) {
+    const cats = window.SanlucarLibrary.POI_CATEGORIES;
+    const cat = cats[poi.category] || cats.naturaleza;
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="poi-marker-pin" style="background:#c0262d"><span>${poi.photo ? '📷' : cat.icon}</span></div>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 30]
+    });
+    const m = L.marker([poi.lat, poi.lon], { icon, zIndexOffset: 860 })
+      .bindTooltip(`🔴 POI grabación: ${poi.name}`, { direction: 'top' })
+      .addTo(liveLayerGroup);
+    recordingPoiMarkers.push(m);
+  }
+
   function startRecording(isDemo = false) {
-    if (state.follow.active) stopFollow();
     if (!isDemo && !navigator.geolocation) return toast('Sin GPS disponible. Prueba «Simular grabación».');
 
     state.record.active = true;
@@ -1662,6 +1818,8 @@
     state.record.startTime = Date.now();
     state.record.elapsedMs = 0;
     state.record.points = [];
+    state.record.pois = [];
+    clearRecordingPoiMarkers();
 
     if (recordingPolyline) liveLayerGroup.removeLayer(recordingPolyline);
     recordingPolyline = L.polyline([], { color: '#c0262d', weight: 5, opacity: 0.95 }).addTo(liveLayerGroup);
@@ -1698,7 +1856,7 @@
         (err) => toast('Error GPS al grabar: ' + err.message),
         { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
       );
-      toast('Grabación GPS real en marcha.');
+      toast('Grabación GPS real en marcha. Los puntos nuevos se asociarán a esta ruta.');
     }
     updateRecordUI();
   }
@@ -1715,9 +1873,9 @@
     } else {
       userGpsMarker.setLatLng([lat, lon]);
     }
-    if (pts.length >= 2) {
+    if (pts.length >= 2 && !state.follow.active) {
       const analyzed = window.GPXEngine.analyzeTrack(pts, 'senderismo');
-      chart.setData(analyzed, [], null);
+      chart.setData(analyzed, state.record.pois, null);
       renderTelemetryBar({ analyzed }, null);
     }
     updateRecordUI();
@@ -1730,14 +1888,17 @@
     if (state.record.demoTimerId) clearInterval(state.record.demoTimerId);
 
     const recordedPts = [...state.record.points];
+    const recordedPois = [...state.record.pois];
     state.record.active = false;
     state.record.paused = false;
     state.record.watchId = null;
     state.record.timerId = null;
     state.record.demoTimerId = null;
+    state.record.pois = [];
 
     if (recordingPolyline) { liveLayerGroup.removeLayer(recordingPolyline); recordingPolyline = null; }
-    if (userGpsMarker) { liveLayerGroup.removeLayer(userGpsMarker); userGpsMarker = null; }
+    clearRecordingPoiMarkers();
+    if (userGpsMarker && !state.follow.active) { liveLayerGroup.removeLayer(userGpsMarker); userGpsMarker = null; }
     updateRecordUI();
 
     if (recordedPts.length < 2) {
@@ -1768,12 +1929,12 @@
       tips: 'Puedes añadir fotos con EXIF, exportar a GPX/KMZ o compartir enlace.',
       isUserRoute: true,
       track: recordedPts,
-      pois: [],
+      pois: recordedPois,
       comments: []
     };
     state.userRoutes.unshift(newRoute);
     savePersistedState();
-    toast('¡Recorrido guardado!');
+    toast(`¡Recorrido guardado${recordedPois.length ? ` con ${recordedPois.length} punto(s)` : ''}!`);
     selectRoute(newRoute.id, true);
     switchTab('detail');
   }
@@ -1794,13 +1955,16 @@
     $('recDist').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
     $('recSpeed').textContent = `${lastPt ? lastPt.speedKmh.toFixed(1) : '0.0'} km/h`;
     $('recAscent').textContent = `+${analyzed.stats.ascentM} m`;
-    $('recPtsCount').textContent = `${r.points.length} puntos GPS`;
+    $('recPtsCount').textContent = `${r.points.length} pts`;
+    $('recPoisCount').textContent = `${r.pois.length} POIs`;
 
-    $('mapHud').classList.add('visible');
-    $('hudDistRem').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
-    $('hudAscRem').textContent = `+${analyzed.stats.ascentM} m`;
-    $('hudSpeed').textContent = `${lastPt ? lastPt.speedKmh.toFixed(1) : '0.0'} km/h`;
-    $('hudEle').textContent = `${lastPt ? Math.round(lastPt.ele) : 0} m`;
+    if (!state.follow.active) {
+      $('mapHud').classList.add('visible');
+      $('hudDistRem').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
+      $('hudAscRem').textContent = `+${analyzed.stats.ascentM} m`;
+      $('hudSpeed').textContent = `${lastPt ? lastPt.speedKmh.toFixed(1) : '0.0'} km/h`;
+      $('hudEle').textContent = `${lastPt ? Math.round(lastPt.ele) : 0} m`;
+    }
   }
 
   /* ========================================================================
@@ -2132,7 +2296,6 @@
     $('poiForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const route = getActiveRoute();
-      if (!route) return;
       const lat = parseFloat($('poiLatInput').value);
       const lon = parseFloat($('poiLonInput').value);
       const name = $('poiNameInput').value.trim();
@@ -2141,8 +2304,7 @@
       const author = $('poiAuthorInput').value.trim() || 'Visitante local';
       if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
 
-      if (!state.userPoisByRoute[route.id]) state.userPoisByRoute[route.id] = [];
-      state.userPoisByRoute[route.id].push({
+      const basePoi = {
         id: 'u-poi-' + Date.now().toString(36),
         name,
         category,
@@ -2154,16 +2316,45 @@
         exif: state.pendingPoiPhoto ? state.pendingPoiPhoto.exif : null,
         isUserPoi: true,
         comments: []
-      });
-      savePersistedState();
+      };
+
+      const isRecording = state.record.active;
+      const alsoActiveRoute = isRecording ? $('chkPoiAlsoActiveRoute').checked : true;
+
+      if (isRecording) {
+        state.record.pois.push({ ...basePoi });
+        addRecordingPoiMarker(basePoi);
+        updateRecordUI();
+      }
+
+      if (alsoActiveRoute && route) {
+        if (!state.userPoisByRoute[route.id]) state.userPoisByRoute[route.id] = [];
+        state.userPoisByRoute[route.id].push({
+          ...basePoi,
+          id: isRecording ? basePoi.id + '-r' : basePoi.id
+        });
+        savePersistedState();
+      }
+
       closePoiModal();
-      toast(`Punto «${name}» guardado en el mapa.`);
-      const updated = getActiveRoute();
-      renderRoutesList();
-      renderRouteDetail(updated);
-      renderRouteOnMap(updated, false);
-      chart.setData(updated.analyzed, updated.pois, state.follow.progress ? state.follow.progress.index : null);
-      updateSharePreview(updated);
+      if (isRecording && alsoActiveRoute && route) {
+        toast(`Punto «${name}» guardado en la grabación GPS y en «${route.name}».`);
+      } else if (isRecording) {
+        toast(`Punto «${name}» asociado a la grabación GPS actual.`);
+      } else {
+        toast(`Punto «${name}» guardado en el mapa.`);
+      }
+
+      if (route) {
+        const updated = getActiveRoute();
+        renderRoutesList();
+        renderRouteDetail(updated);
+        renderRouteOnMap(updated, false);
+        if (!isRecording || state.follow.active) {
+          chart.setData(updated.analyzed, updated.pois, state.follow.progress ? state.follow.progress.index : null);
+        }
+        updateSharePreview(updated);
+      }
     });
 
     // Attach Photo to Existing POI Modal
@@ -2230,6 +2421,9 @@
     pbDrop.addEventListener('dragleave', () => pbDrop.classList.remove('dragover'));
     pbDrop.addEventListener('drop', (e) => { e.preventDefault(); pbDrop.classList.remove('dragover'); handlePhotoBatchFiles(e.dataTransfer.files); });
     $('geotagModeSelect').addEventListener('change', recalcPhotoBatchGeotags);
+    $('geotagOffsetMin').addEventListener('input', recalcPhotoBatchGeotags);
+    $('geotagOffsetMin').addEventListener('change', recalcPhotoBatchGeotags);
+    $('geotagStartTime').addEventListener('change', recalcPhotoBatchGeotags);
     $('btnRecalcGeotags').addEventListener('click', recalcPhotoBatchGeotags);
     $('btnClearPhotoBatch').addEventListener('click', () => {
       state.photoBatch = [];
@@ -2263,6 +2457,16 @@
     });
     $('btnStartRealRec').addEventListener('click', () => startRecording(false));
     $('btnStartDemoRec').addEventListener('click', () => startRecording(true));
+    $('btnRecAddPoi').addEventListener('click', () => {
+      const pts = state.record.points;
+      if (pts.length > 0) {
+        const last = pts[pts.length - 1];
+        openPoiModal(last.lat, last.lon);
+      } else {
+        setMapPickMode('poi');
+        if (window.innerWidth <= 920) closeMobileSidebar();
+      }
+    });
     $('btnRecPause').addEventListener('click', () => {
       if (!state.record.active) return;
       state.record.paused = !state.record.paused;

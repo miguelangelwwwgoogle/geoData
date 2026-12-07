@@ -296,16 +296,19 @@
       }
     }
 
-    // Fallback: use earliest photo time as start
-    const validTimes = sorted
-      .map((it) => (it.exif.dateIso ? new Date(it.exif.dateIso).getTime() + offsetMs : null))
+    // Fallback: use earliest raw photo time as route start so +/- timeOffsetMin visibly shifts photos
+    const rawTimes = sorted
+      .map((it) => (it.exif.dateIso ? new Date(it.exif.dateIso).getTime() : null))
       .filter((t) => t !== null);
 
-    if (routeStartMs === null && validTimes.length > 0) {
-      routeStartMs = Math.min(...validTimes);
-      const maxT = Math.max(...validTimes);
+    if (routeStartMs === null && rawTimes.length > 0) {
+      routeStartMs = Math.min(...rawTimes);
+      const maxT = Math.max(...rawTimes);
       routeEndMs = maxT > routeStartMs + 60000 ? maxT : routeStartMs + durationMs;
     }
+
+    const offsetMin = Number(options.timeOffsetMin) || 0;
+    const offsetTag = offsetMin !== 0 ? ` (${offsetMin > 0 ? '+' : ''}${offsetMin} min)` : '';
 
     const n = sorted.length;
     return sorted.map((item, idx) => {
@@ -330,11 +333,11 @@
               }
             }
           }
-          matchMethod = 'Hora EXIF ↔ GPX real';
+          matchMethod = `Hora EXIF${offsetTag} ↔ GPX real`;
         } else {
           const frac = Math.max(0, Math.min(1, (photoMs - routeStartMs) / (routeEndMs - routeStartMs)));
           targetKm = frac * totalKm;
-          matchMethod = 'Hora EXIF ↔ duración ruta';
+          matchMethod = `Hora EXIF${offsetTag} ↔ duración ruta`;
         }
       } else {
         // Spread evenly from 5% to 95% along the track
