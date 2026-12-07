@@ -263,48 +263,118 @@
     return flat;
   }
 
-  async function queryOverpass(ql) {
-    const endpoints = [
-      'https://overpass-api.de/api/interpreter',
-      'https://overpass.kumi.systems/api/interpreter'
-    ];
-    let lastErr = null;
-    for (const url of endpoints) {
-      try {
-        const res = await fetchWithTimeout(
-          url,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-            body: 'data=' + encodeURIComponent(ql)
-          },
-          18000
-        );
-        if (res.ok) return await res.json();
-        lastErr = new Error('HTTP ' + res.status);
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-    throw lastErr || new Error('No se pudo contactar con Overpass API.');
+  const overpassCache = new Map();
+  const OVERPASS_CACHE_TTL_MS = 180000;
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async function searchPublicRoutes({ lat, lon, radiusKm = 10, minDistKm = 0, maxDistKm = 100, activity = 'all' }) {
-    const radiusM = Math.min(35000, Math.max(500, Math.round(radiusKm * 1000)));
+  function bboxFromRadius(lat, lon, radiusKm) {
+    const dLat = radiusKm / 111.32;
+    const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+    const dLon = radiusKm / (111.32 * cosLat);
+    return {
+      south: Math.max(-85, lat - dLat),
+      west: Math.max(-180, lon - dLon),
+      north: Math.min(85, lat + dLat),
+      east: Math.min(180, lon + dLon)
+    };
+  }
+
+  async function queryOverpass(ql, onStatus = null) {
+    const cached = overpassCache.get(ql);
+    if (cached && Date.now() - cached.at < OVERPASS_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
+    const endpoints = [
+      { name: 'Overpass DE', url: 'https://overpass-api.de/api/interpreter' },
+      { name: 'Private.coffee', url: 'https://overpass.private.coffee/api/interpreter' },
+      { name: 'VK Maps OSM', url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter' }
+    ];
+
+    let lastReason = 'servidores ocupados';
+    const maxRounds = 2;
+
+    for (let round = 0; round < maxRounds; round++) {
+      if (round > 0) {
+        if (onStatus) onStatus('Servidores ocupados, reintentando consulta...');
+        await sleep(1600);
+      }
+
+      for (let i = 0; i < endpoints.length; i++) {
+        const ep = endpoints[i];
+        if (onStatus) {
+          onStatus(`Consultando ${ep.name} (${i + 1}/${endpoints.length}${round > 0 ? ', reintento' : ''})...`);
+        }
+        try {
+          const res = await fetchWithTimeout(
+            ep.url,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                Accept: 'application/json'
+              },
+              body: 'data=' + encodeURIComponent(ql)
+            },
+            22000
+          );
+
+          const text = await res.text();
+          const trimmed = text.trim();
+
+          if (!res.ok) {
+            lastReason = `${ep.name} HTTP ${res.status}`;
+            continue;
+          }
+
+          // Overpass sometimes returns XML/HTML error pages even with HTTP 200
+          if (!trimmed.startsWith('{')) {
+            const remarkMatch = trimmed.match(/<p[^>]*>([^<]+)<\/p>/i) || trimmed.match(/remark[^>]*>([^<]+)</i);
+            lastReason = remarkMatch ? `${ep.name}: ${remarkMatch[1].trim()}` : `${ep.name} devolvió XML/HTML temporal`;
+            continue;
+          }
+
+          const data = JSON.parse(trimmed);
+          // If Overpass returned a timeout remark with zero elements, try next mirror
+          if (data.remark && (!data.elements || data.elements.length === 0)) {
+            lastReason = `${ep.name}: ${data.remark}`;
+            continue;
+          }
+
+          overpassCache.set(ql, { at: Date.now(), data });
+          return data;
+        } catch (err) {
+          lastReason = err && err.name === 'AbortError' ? `${ep.name}: tiempo agotado` : `${ep.name}: ${err.message}`;
+        }
+      }
+    }
+
+    throw new Error(`Servidores Overpass ocupados (${lastReason}).`);
+  }
+
+  async function searchPublicRoutes({ lat, lon, radiusKm = 10, minDistKm = 0, maxDistKm = 100, activity = 'all', onStatus = null }) {
+    const safeRadiusKm = Math.min(35, Math.max(0.5, Number(radiusKm) || 10));
+    const bb = bboxFromRadius(lat, lon, safeRadiusKm);
+    const bboxStr = `${bb.south.toFixed(5)},${bb.west.toFixed(5)},${bb.north.toFixed(5)},${bb.east.toFixed(5)}`;
+
     const routeFilter =
       activity === 'bici'
-        ? '"route"~"bicycle|mtb"'
+        ? '"route"~"^(bicycle|mtb)$"'
         : activity === 'senderismo'
-          ? '"route"~"hiking|foot|walking"'
-          : '"route"~"hiking|foot|walking|bicycle|mtb"';
+          ? '"route"~"^(hiking|foot|walking)$"'
+          : '"route"~"^(hiking|foot|walking|bicycle|mtb)$"';
 
-    const ql = `[out:json][timeout:16];
+    // BBox query is 10x-50x faster on Overpass than around: on relations
+    const ql = `[out:json][timeout:20][maxsize:16777216];
 (
-  relation["type"="route"][${routeFilter}](around:${radiusM},${lat.toFixed(5)},${lon.toFixed(5)});
+  relation["type"="route"][${routeFilter}](${bboxStr});
 );
 out geom 25;`;
 
-    const data = await queryOverpass(ql);
+    const data = await queryOverpass(ql, onStatus);
     const items = [];
 
     for (const el of data.elements || []) {
@@ -320,6 +390,8 @@ out geom 25;`;
       if (distKm < minDistKm || distKm > maxDistKm) continue;
 
       const proxKm = minDistanceToRouteKm({ track }, lat, lon);
+      if (proxKm > safeRadiusKm + 0.5) continue;
+
       const name = tags.name || tags.ref || `Ruta OSM #${el.id}`;
 
       items.push({
@@ -339,7 +411,7 @@ out geom 25;`;
     return items.sort((a, b) => a.proximityKm - b.proximityKm);
   }
 
-  async function searchPublicRoutesBetween(ptA, ptB) {
+  async function searchPublicRoutesBetween(ptA, ptB, onStatus = null) {
     const midLat = (ptA.lat + ptB.lat) / 2;
     const midLon = (ptA.lon + ptB.lon) / 2;
     const spanKm = global.GPXEngine.haversineMeters(ptA.lat, ptA.lon, ptB.lat, ptB.lon) / 1000;
@@ -351,7 +423,8 @@ out geom 25;`;
       radiusKm,
       minDistKm: 0.3,
       maxDistKm: 250,
-      activity: 'all'
+      activity: 'all',
+      onStatus
     });
 
     const tol = Math.max(1.5, spanKm * 0.35);

@@ -607,7 +607,10 @@
     const activity = $('publicActSelect').value;
 
     const box = $('publicRoutesBox');
-    box.innerHTML = `<div style="font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> Consultando bibliotecas públicas (OpenStreetMap / Waymarked Trails) en radio ${radiusKm} km...</div>`;
+    const setPubStatus = (msg) => {
+      box.innerHTML = `<div style="font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> ${escapeHtml(msg)}</div>`;
+    };
+    setPubStatus(`Consultando bibliotecas públicas en radio ${radiusKm} km...`);
 
     const extLinks = window.GeoServices.getExternalLibraryLinks(center.lat, center.lon, center.name);
     const linksHtml = `
@@ -622,7 +625,8 @@
         radiusKm,
         minDistKm,
         maxDistKm,
-        activity
+        activity,
+        onStatus: setPubStatus
       });
       state.publicResults = items;
 
@@ -659,10 +663,13 @@
       });
     } catch (err) {
       box.innerHTML = `
-        <div class="status-banner status-err" style="margin-top:0">
-          No se pudo consultar Overpass API (${escapeHtml(err.message)}). Puedes explorar directamente:
+        <div class="status-banner status-err" style="margin-top:0;flex-direction:column;align-items:flex-start;gap:6px">
+          <span>${escapeHtml(err.message)}</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnRetryPublicSearch">🔄 Reintentar consulta</button>
         </div>
         ${linksHtml}`;
+      const retryBtn = $('btnRetryPublicSearch');
+      if (retryBtn) retryBtn.addEventListener('click', handleSearchPublicRoutes);
     }
   }
 
@@ -761,13 +768,23 @@
     });
 
     // Search public OSM routes connecting A & B
+    const midLat = (state.pointA.lat + state.pointB.lat) / 2;
+    const midLon = (state.pointA.lon + state.pointB.lon) / 2;
+    const wikilocUrl = `https://es.wikiloc.com/rutas?q=${encodeURIComponent(state.pointA.name + ' ' + state.pointB.name)}`;
+    const gmapsFootUrl = `https://www.google.com/maps/dir/?api=1&origin=${state.pointA.lat},${state.pointA.lon}&destination=${state.pointB.lat},${state.pointB.lon}&travelmode=walking`;
+    const abExtLinksHtml = `
+      <div class="ext-links-row">
+        <a class="ext-link-pill" href="${wikilocUrl}" target="_blank" rel="noopener">Buscar en Wikiloc ↗</a>
+        <a class="ext-link-pill" href="${gmapsFootUrl}" target="_blank" rel="noopener">Google Maps a pie ↗</a>
+        <a class="ext-link-pill" href="https://hiking.waymarkedtrails.org/#?map=13.0/${midLat.toFixed(4)}/${midLon.toFixed(4)}" target="_blank" rel="noopener">Waymarked Trails ↗</a>
+      </div>`;
+
     try {
-      const webMatches = await window.GeoServices.searchPublicRoutesBetween(state.pointA, state.pointB);
+      const webMatches = await window.GeoServices.searchPublicRoutesBetween(state.pointA, state.pointB, (msg) => {
+        const wb = $('abWebSection');
+        if (wb) wb.innerHTML = `<span class="spinner-inline"></span> ${escapeHtml(msg)}`;
+      });
       const webBox = $('abWebSection');
-      const midLat = (state.pointA.lat + state.pointB.lat) / 2;
-      const midLon = (state.pointA.lon + state.pointB.lon) / 2;
-      const wikilocUrl = `https://es.wikiloc.com/rutas?q=${encodeURIComponent(state.pointA.name + ' ' + state.pointB.name)}`;
-      const gmapsFootUrl = `https://www.google.com/maps/dir/?api=1&origin=${state.pointA.lat},${state.pointA.lon}&destination=${state.pointB.lat},${state.pointB.lon}&travelmode=walking`;
 
       let wHtml = '';
       if (webMatches.length > 0) {
@@ -790,20 +807,23 @@
         wHtml += `<div style="font-size:11.5px;color:var(--ink-muted)">No hay rutas señalizadas OSM uniendo A y B. Pulsa <strong>🚶 Peatonal OSM</strong> para trazarla por caminos existentes.</div>`;
       }
 
-      wHtml += `
-        <div class="ext-links-row">
-          <a class="ext-link-pill" href="${wikilocUrl}" target="_blank" rel="noopener">Buscar en Wikiloc ↗</a>
-          <a class="ext-link-pill" href="${gmapsFootUrl}" target="_blank" rel="noopener">Google Maps a pie ↗</a>
-          <a class="ext-link-pill" href="https://hiking.waymarkedtrails.org/#?map=13.0/${midLat.toFixed(4)}/${midLon.toFixed(4)}" target="_blank" rel="noopener">Waymarked Trails ↗</a>
-        </div>`;
-
+      wHtml += abExtLinksHtml;
       webBox.innerHTML = wHtml;
       webBox.querySelectorAll('button[data-load-ab-pub]').forEach((btn) => {
         btn.addEventListener('click', () => loadPublicRouteIntoLibrary(webMatches[Number(btn.dataset.loadAbPub)], btn));
       });
     } catch (err) {
       const webBox = $('abWebSection');
-      if (webBox) webBox.innerHTML = `<span style="color:var(--accent-danger)">Error consultando web: ${escapeHtml(err.message)}</span>`;
+      if (webBox) {
+        webBox.innerHTML = `
+          <div class="status-banner status-err" style="margin-top:0;flex-direction:column;align-items:flex-start;gap:6px">
+            <span>${escapeHtml(err.message)}</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnRetryAbWeb">🔄 Reintentar búsqueda web</button>
+          </div>
+          ${abExtLinksHtml}`;
+        const rBtn = $('btnRetryAbWeb');
+        if (rBtn) rBtn.addEventListener('click', handleFindRoutesBetweenAB);
+      }
     }
   }
 
