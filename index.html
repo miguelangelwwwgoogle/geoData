@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>geoData — Rutas GPS, GPX/KMZ, Fotos EXIF, Bibliotecas Públicas y Enrutador Peatonal</title>
+  <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
+
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+
+  <!-- App Styles -->
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <button class="btn btn-secondary btn-icon mobile-menu-btn" id="btnMobileMenu" aria-label="Abrir menú" title="Menú de rutas y herramientas">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">geoData · Sanlúcar &amp; Doñana GPS</h1>
+          <span class="brand-sub">GPX / KMZ · Fotos EXIF · Buscador Público · Enrutador OSM</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-secondary btn-sm hide-mobile" id="btnTopImport">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          GPX / KMZ
+        </button>
+        <button class="btn btn-secondary btn-sm hide-mobile" id="btnTopPhotos">
+          📷 Fotos EXIF
+        </button>
+        <button class="btn btn-ochre btn-sm" id="btnTopRecord">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>
+          GPS / Grabar
+        </button>
+        <button class="btn btn-primary btn-sm" id="btnTopShare">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span class="hide-mobile">Compartir</span>
+        </button>
+        <button class="btn btn-ghost btn-icon" id="btnThemeToggle" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema claro u oscuro">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Left Sidebar -->
+      <aside class="sidebar" id="sidebar" aria-label="Panel de rutas y herramientas geoData">
+        <nav class="sidebar-tabs" role="tablist">
+          <button class="tab-btn active" data-tab="library" role="tab" aria-selected="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            Biblioteca
+          </button>
+          <button class="tab-btn" data-tab="detail" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            Puntos
+          </button>
+          <button class="tab-btn" data-tab="photos" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.2"/><path d="M8 5l1.5-2h5L16 5"/></svg>
+            Fotos
+          </button>
+          <button class="tab-btn" data-tab="follow" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            GPS
+          </button>
+          <button class="tab-btn" data-tab="share" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            GPX/KMZ
+          </button>
+        </nav>
+
+        <div class="sidebar-body">
+          <!-- ============================================================
+               TAB 1: Biblioteca + Buscador de Lugares + Cercanía + A→B
+               ============================================================ -->
+          <section class="tab-panel active" id="panel-library">
+            <!-- Map Place Search (e.g. "restaurante el bigote, Sanlúcar") -->
+            <div class="accordion-card open" id="accPlaceSearch">
+              <button class="accordion-head" type="button" data-acc="accPlaceSearch">
+                <span>🔍 Buscar lugar en el mapa (Google Maps / OSM)</span>
+                <span>▾</span>
+              </button>
+              <div class="accordion-body">
+                <form id="placeSearchForm" class="search-row" style="margin-bottom:6px">
+                  <input class="input" id="placeSearchInput" type="search" placeholder='Ej. "Restaurante El Bigote, Sanlúcar" o enlace Maps' aria-label="Buscar lugar en el mapa" />
+                  <button class="btn btn-primary btn-sm" type="submit" id="btnPlaceSearch">Ir</button>
+                </form>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <a class="ext-link-pill" id="btnOpenGoogleMapsTerm" href="https://www.google.com/maps/search/?api=1&query=Sanl%C3%BAcar+de+Barrameda" target="_blank" rel="noopener">
+                    🗺 Abrir término en Google Maps ↗
+                  </a>
+                </div>
+                <div class="place-results" id="placeSearchResults"></div>
+              </div>
+            </div>
+
+            <!-- Proximity & Public Route Libraries Filter -->
+            <div class="accordion-card" id="accProximity">
+              <button class="accordion-head" type="button" data-acc="accProximity">
+                <span>📡 Rutas cercanas a un punto y bibliotecas públicas</span>
+                <span>▾</span>
+              </button>
+              <div class="accordion-body">
+                <div class="form-row" style="margin-bottom:8px">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnPickRefPoint">📍 Elegir en mapa</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnRefFromGps">🛰 Usar mi GPS</button>
+                </div>
+                <div id="refPointStatus" class="status-banner status-ok" style="display:none;margin-top:0;margin-bottom:8px;justify-content:space-between">
+                  <span id="refPointLabel" class="mono" style="font-size:11px"></span>
+                  <button class="btn btn-ghost btn-sm" type="button" id="btnClearRefPoint" style="padding:2px 5px">✕</button>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="proxRadiusRange">
+                    Radio desde el punto: <strong class="mono" id="proxRadiusVal">10 km</strong>
+                  </label>
+                  <input class="range-slider" id="proxRadiusRange" type="range" min="1" max="40" step="1" value="10" />
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label class="form-label" for="distMinInput">Dist. ruta mín (km)</label>
+                    <input class="input mono" id="distMinInput" type="number" min="0" max="200" step="1" value="0" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="distMaxInput">Dist. ruta máx (km)</label>
+                    <input class="input mono" id="distMaxInput" type="number" min="1" max="300" step="1" value="50" />
+                  </div>
+                </div>
+
+                <div class="form-row" style="margin-top:2px">
+                  <select class="select" id="publicActSelect">
+                    <option value="all">Todas (pie y bici)</option>
+                    <option value="senderismo">Solo Senderismo</option>
+                    <option value="bici">Solo Bici / MTB</option>
+                  </select>
+                  <button class="btn btn-primary btn-sm" type="button" id="btnSearchPublicRoutes">
+                    🌐 Buscar públicas
+                  </button>
+                </div>
+
+                <div id="publicRoutesBox" style="margin-top:8px"></div>
+              </div>
+            </div>
+
+            <!-- Two-Point A -> B Route Finder & OSM Pedestrian Builder -->
+            <div class="accordion-card" id="accTwoPoints">
+              <button class="accordion-head" type="button" data-acc="accTwoPoints">
+                <span>🔀 Ruta entre dos puntos (A → B) y caminos OSM</span>
+                <span>▾</span>
+              </button>
+              <div class="accordion-body">
+                <div class="ab-point-box">
+                  <div class="ab-point-head">
+                    <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700">
+                      <span class="ab-badge a">A</span> Origen
+                    </span>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointA" style="padding:3px 7px;font-size:11px">📍 Mapa</button>
+                  </div>
+                  <div class="search-row" style="margin-bottom:0">
+                    <input class="input" id="inputPointA" type="text" placeholder="Ej. Bajo de Guía, Sanlúcar" />
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnGeoA">Buscar</button>
+                  </div>
+                  <div id="labelPointA" class="mono" style="font-size:10.5px;color:var(--ink-muted);margin-top:4px">Sin origen seleccionado</div>
+                </div>
+
+                <div class="ab-point-box">
+                  <div class="ab-point-head">
+                    <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700">
+                      <span class="ab-badge b">B</span> Destino
+                    </span>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointB" style="padding:3px 7px;font-size:11px">📍 Mapa</button>
+                  </div>
+                  <div class="search-row" style="margin-bottom:0">
+                    <input class="input" id="inputPointB" type="text" placeholder="Ej. Laguna de Tarelo, Sanlúcar" />
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnGeoB">Buscar</button>
+                  </div>
+                  <div id="labelPointB" class="mono" style="font-size:10.5px;color:var(--ink-muted);margin-top:4px">Sin destino seleccionado</div>
+                </div>
+
+                <div class="form-row" style="margin-bottom:6px">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnFindBetweenLocalWeb">🔎 Local + Web</button>
+                  <button class="btn btn-primary btn-sm" type="button" id="btnBuildFootRoute">🚶 Peatonal OSM</button>
+                </div>
+                <button class="btn btn-ochre btn-sm btn-block" type="button" id="btnBuildBikeRoute">
+                  🚴 Crear ruta ciclista por caminos OSM
+                </button>
+
+                <div id="abResultsBox" style="margin-top:8px"></div>
+              </div>
+            </div>
+
+            <!-- Local Library Filter & List -->
+            <div class="search-row">
+              <input class="input" id="routeSearch" type="search" placeholder="Filtrar biblioteca local (Algaida, Tarelo, Salinas...)" aria-label="Filtrar rutas locales" />
+            </div>
+
+            <div class="filter-chips" role="group" aria-label="Filtrar por zona">
+              <button class="chip active" data-zone="Todas">Todas</button>
+              <button class="chip" data-zone="La Algaida">La Algaida</button>
+              <button class="chip" data-zone="Marismas y Salinas">Marismas</button>
+              <button class="chip" data-zone="Costa y Río">Costa y Río</button>
+              <button class="chip" data-zone="Vía Verde y Viñedos">Vía Verde / Viñedos</button>
+              <button class="chip" data-zone="Mis Rutas">Mis Rutas</button>
+            </div>
+
+            <div class="routes-list" id="routesList"></div>
+          </section>
+
+          <!-- ============================================================
+               TAB 2: Detalle, POIs con Fotos/EXIF y Comentarios
+               ============================================================ -->
+          <section class="tab-panel" id="panel-detail">
+            <div id="detailContent"></div>
+          </section>
+
+          <!-- ============================================================
+               TAB 3: Nueva Pestaña — Lote de Fotos: GeoTag EXIF + Auto-Notas
+               ============================================================ -->
+          <section class="tab-panel" id="panel-photos">
+            <div class="panel-card">
+              <div class="panel-card-title">
+                <span>📷 Geoetiquetar fotos según la ruta activa</span>
+              </div>
+              <p class="panel-card-desc">
+                Ruta activa: <strong id="geotagRouteName">—</strong>. Sube un conjunto de fotos para asignarles latitud, longitud y altitud desde el trazado actual, descargar los JPEG con metadatos GPS EXIF escritos y crear automáticamente puntos y comentarios con foto en la ruta.
+              </p>
+
+              <div class="dropzone" id="photoBatchDropzone" role="button" tabindex="0">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent-pine)" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M8 5l1.5-2h5L16 5"/></svg>
+                <div class="dropzone-title">Arrastra aquí varias fotos (.JPG / .PNG / .WebP)</div>
+                <div class="dropzone-sub">Extraemos fecha EXIF, cámara, focal, ISO y calculamos su posición GPS en la ruta</div>
+                <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="geotagModeSelect">Método de ubicación</label>
+                  <select class="select" id="geotagModeSelect">
+                    <option value="time">Por hora EXIF ↔ ruta</option>
+                    <option value="spread">Repartir a lo largo de la ruta</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="geotagOffsetMin">Desfase reloj (min)</label>
+                  <input class="input mono" id="geotagOffsetMin" type="number" value="0" step="1" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="geotagStartTime">Hora inicio estimada de la ruta (opcional si no hay timestamps GPX)</label>
+                <input class="input mono" id="geotagStartTime" type="datetime-local" />
+              </div>
+
+              <div class="form-row">
+                <button class="btn btn-secondary btn-sm" type="button" id="btnRecalcGeotags">🔄 Recalcular GPS</button>
+                <button class="btn btn-ghost btn-sm" type="button" id="btnClearPhotoBatch">Limpiar lote</button>
+              </div>
+            </div>
+
+            <div id="photoBatchActionsCard" class="panel-card" style="display:none">
+              <div class="panel-card-title">
+                <span>⚡ Acciones sobre el lote (<span id="photoBatchCount">0</span> fotos)</span>
+              </div>
+              <label class="check-row">
+                <input type="checkbox" id="chkAutoCreatePois" checked />
+                <span>Crear puntos de interés (POIs) en el mapa con foto y EXIF</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="chkAutoCreateComments" checked />
+                <span>Crear comentarios automáticos con miniatura en la ruta</span>
+              </label>
+              <div class="form-group" style="margin-top:6px">
+                <label class="form-label" for="geotagAuthorInput">Autor para los puntos/comentarios</label>
+                <input class="input" id="geotagAuthorInput" type="text" placeholder="Ej. Miguel Ángel" maxlength="40" />
+              </div>
+              <div class="form-row">
+                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute">✨ Añadir a la ruta</button>
+                <button class="btn btn-ochre btn-sm" type="button" id="btnDownloadGeotaggedZip">⬇ ZIP con GPS EXIF</button>
+              </div>
+            </div>
+
+            <div class="geotag-list" id="geotagList"></div>
+          </section>
+
+          <!-- ============================================================
+               TAB 4: Seguir Ruta & Grabar GPS (idéntico a GPSapp)
+               ============================================================ -->
+          <section class="tab-panel" id="panel-follow">
+            <div class="panel-card">
+              <div class="panel-card-title">
+                <span>🧭 Seguir ruta y alturas restantes</span>
+                <button class="btn btn-danger btn-sm" id="btnStopFollow" style="display:none">Detener</button>
+              </div>
+              <p class="panel-card-desc">
+                Ruta activa: <strong id="followRouteName">—</strong>. Activa tu GPS o usa el simulador para ver por dónde vas, las subidas que quedan y el próximo punto de interés.
+              </p>
+
+              <div class="form-row">
+                <button class="btn btn-primary btn-sm" id="btnStartRealFollow">📡 GPS Real</button>
+                <button class="btn btn-ochre btn-sm" id="btnStartSimFollow">▶ Simular recorrido</button>
+              </div>
+
+              <div id="followActiveBox" style="display:none;margin-top:10px">
+                <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700">
+                  <span>Progreso del recorrido</span>
+                  <span class="mono" id="flProgressText">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" id="flProgressFill" style="width:0%"></div>
+                </div>
+
+                <div class="live-grid">
+                  <div class="live-box">
+                    <div class="live-box-lbl">Recorrido</div>
+                    <div class="live-box-val mono" id="flCompleted">0.00 km</div>
+                  </div>
+                  <div class="live-box highlight">
+                    <div class="live-box-lbl">Distancia queda</div>
+                    <div class="live-box-val mono" id="flRemaining">0.00 km</div>
+                  </div>
+                  <div class="live-box highlight">
+                    <div class="live-box-lbl">Subida que queda</div>
+                    <div class="live-box-val mono" id="flRemAscent">+0 m</div>
+                  </div>
+                  <div class="live-box">
+                    <div class="live-box-lbl">Bajada que queda</div>
+                    <div class="live-box-val mono" id="flRemDescent">-0 m</div>
+                  </div>
+                  <div class="live-box good">
+                    <div class="live-box-lbl">Altitud actual</div>
+                    <div class="live-box-val mono" id="flCurrentEle">0 m</div>
+                  </div>
+                  <div class="live-box">
+                    <div class="live-box-lbl">Cota máx. delante</div>
+                    <div class="live-box-val mono" id="flRemMaxEle">0 m</div>
+                  </div>
+                </div>
+
+                <div class="status-banner status-ok" id="flNextPoi">Calculando próximo punto...</div>
+                <div class="status-banner status-err" id="flOffTrack" style="display:none"></div>
+
+                <div class="sim-controls" id="simControlsBox" style="display:none">
+                  <div class="sim-row">
+                    <button class="btn btn-secondary btn-sm" id="btnSimToggle">⏸ Pausar</button>
+                    <select class="select" id="simSpeedSelect" style="width:auto;padding:4px 8px;font-size:12px">
+                      <option value="2">Vel. 2x</option>
+                      <option value="5" selected>Vel. 5x</option>
+                      <option value="12">Vel. 12x</option>
+                      <option value="25">Vel. 25x</option>
+                    </select>
+                    <span style="font-size:11px;color:var(--ink-muted)">Deslizador:</span>
+                  </div>
+                  <input class="range-slider" id="simSlider" type="range" min="0" max="100" value="0" aria-label="Posición simulada en la ruta" />
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-card-title"><span>🔴 Grabar nuevo recorrido GPS</span></div>
+              <p class="panel-card-desc">
+                Graba tu propia ruta en tiempo real con gráficas de velocidad y altitud, guárdala en tu biblioteca local, expórtala en GPX/KMZ o compártela con un enlace.
+              </p>
+
+              <div id="recIdleControls" class="form-row">
+                <button class="btn btn-danger btn-sm" id="btnStartRealRec">● Grabar con GPS</button>
+                <button class="btn btn-secondary btn-sm" id="btnStartDemoRec">🧪 Simular grabación</button>
+              </div>
+
+              <div id="recActiveBox" style="display:none">
+                <div class="status-banner status-err" style="margin-top:0;margin-bottom:8px">
+                  <span class="rec-dot"></span>
+                  <span>Grabando recorrido · <span class="mono" id="recPtsCount">0 puntos GPS</span></span>
+                </div>
+
+                <div class="live-grid">
+                  <div class="live-box">
+                    <div class="live-box-lbl">Tiempo</div>
+                    <div class="live-box-val mono" id="recTime">00:00:00</div>
+                  </div>
+                  <div class="live-box good">
+                    <div class="live-box-lbl">Distancia</div>
+                    <div class="live-box-val mono" id="recDist">0.00 km</div>
+                  </div>
+                  <div class="live-box">
+                    <div class="live-box-lbl">Velocidad</div>
+                    <div class="live-box-val mono" id="recSpeed">0.0 km/h</div>
+                  </div>
+                  <div class="live-box">
+                    <div class="live-box-lbl">Desnivel +</div>
+                    <div class="live-box-val mono" id="recAscent">+0 m</div>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <button class="btn btn-secondary btn-sm" id="btnRecPause">⏸ Pausar</button>
+                  <button class="btn btn-primary btn-sm" id="btnRecStopSave">■ Terminar y guardar</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               TAB 5: Importar/Exportar GPX + KMZ + Enlace + JSON Backup
+               ============================================================ -->
+          <section class="tab-panel" id="panel-share">
+            <div class="panel-card">
+              <div class="panel-card-title">📂 Importar ruta GPX, KMZ o KML</div>
+              <p class="panel-card-desc">
+                Soporta <code>.gpx</code>, <code>.kmz</code> (incluyendo fotos embebidas) y <code>.kml</code> de Wikiloc, Google Earth, Strava, Garmin o Komoot.
+              </p>
+              <div class="dropzone" id="gpxDropzone" role="button" tabindex="0">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent-pine)" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <div class="dropzone-title">Arrastra tu archivo .GPX, .KMZ o .KML</div>
+                <div class="dropzone-sub">o pulsa para elegirlo desde tu móvil u ordenador</div>
+                <input type="file" id="gpxFileInput" accept=".gpx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-card-title">📦 Exportar ruta activa a KMZ o GPX</div>
+              <p class="panel-card-desc">
+                El formato <strong>.KMZ</strong> empaqueta el trazado y todos los puntos de interés para abrirlos directamente en Google Earth, Organic Maps o OsmAnd.
+              </p>
+              <label class="check-row">
+                <input type="checkbox" id="chkKmzPhotos" checked />
+                <span>Incluir miniaturas con fotos de los puntos y comentarios</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="chkKmzComments" checked />
+                <span>Incluir comentarios de la ruta, puntos y metadatos EXIF</span>
+              </label>
+              <div class="form-row" style="margin-top:8px">
+                <button class="btn btn-primary btn-sm" id="btnExportCurrentKmz">⬇ Descargar .KMZ</button>
+                <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx">⬇ Descargar .GPX</button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-card-title">🔗 Compartir por enlace (GitHub Pages)</div>
+              <p class="panel-card-desc">
+                Codifica la ruta activa, puntos y comentarios en una URL que funciona sin servidor sobre GitHub Pages.
+              </p>
+              <div class="share-link-box">
+                <input class="input mono" id="shareUrlInput" type="text" readonly aria-label="Enlace compartible de la ruta" />
+                <button class="btn btn-primary btn-sm" id="btnCopyShareUrl">Copiar</button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-card-title">💾 Copia de seguridad y grupos locales (JSON)</div>
+              <p class="panel-card-desc">
+                Guarda o importa todas tus rutas locales, puntos con fotos/EXIF y comentarios en un único archivo JSON.
+              </p>
+              <div class="form-row">
+                <button class="btn btn-secondary btn-sm" id="btnExportJson">⬇ Exportar JSON</button>
+                <button class="btn btn-secondary btn-sm" id="btnImportJson">⬆ Importar JSON</button>
+              </div>
+              <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Right Stage: Interactive Map + Bottom Telemetry Charts -->
+      <section class="stage" aria-label="Mapa y gráficas de telemetría">
+        <div class="map-wrap">
+          <div id="map"></div>
+
+          <!-- Floating Live HUD -->
+          <div class="map-hud" id="mapHud">
+            <div class="hud-metric">
+              <span class="hud-lbl">Restante / Dist</span>
+              <span class="hud-val mono" id="hudDistRem">0.0 km</span>
+            </div>
+            <div class="hud-metric">
+              <span class="hud-lbl">Subida queda</span>
+              <span class="hud-val accent mono" id="hudAscRem">+0 m</span>
+            </div>
+            <div class="hud-metric">
+              <span class="hud-lbl">Velocidad</span>
+              <span class="hud-val mono" id="hudSpeed">0.0 km/h</span>
+            </div>
+            <div class="hud-metric">
+              <span class="hud-lbl">Altitud</span>
+              <span class="hud-val mono" id="hudEle">0 m</span>
+            </div>
+          </div>
+
+          <!-- Floating Map Layer Switcher -->
+          <div class="map-floating-top">
+            <div class="layer-switcher" role="group" aria-label="Tipo de mapa">
+              <button class="layer-btn active" data-layer="osm">Mapa</button>
+              <button class="layer-btn" data-layer="topo">Topo</button>
+              <button class="layer-btn" data-layer="sat">Satélite</button>
+            </div>
+          </div>
+
+          <!-- Floating Banner when picking a point on the map (POI, Ref, A or B) -->
+          <div class="map-pick-banner" id="mapPickBanner">
+            <span id="mapPickBannerText">📍 Toca cualquier punto del mapa</span>
+            <button class="btn btn-primary btn-sm" id="btnUseGpsForPoi">Usar mi GPS</button>
+            <button class="btn btn-secondary btn-sm" id="btnCancelPickPoi">Cancelar</button>
+          </div>
+        </div>
+
+        <!-- Bottom Collapsible Telemetry & Charts Drawer -->
+        <section class="telemetry-drawer" id="telemetryDrawer" aria-label="Gráficas de altitud y velocidad">
+          <div class="telemetry-bar">
+            <div class="telemetry-kpis" id="telemetryKpis"></div>
+            <div class="chart-mode-tabs">
+              <button class="chart-tab active" data-chart="both">Altura + Vel.</button>
+              <button class="chart-tab" data-chart="elevation">Altitud / Pend.</button>
+              <button class="chart-tab" data-chart="speed">Velocidad</button>
+              <button class="btn btn-ghost btn-sm" id="btnToggleTelemetry">▼ Ocultar</button>
+            </div>
+          </div>
+          <div class="telemetry-canvas-wrap">
+            <canvas id="telemetryChart"></canvas>
+            <div class="chart-tooltip" id="chartTooltip"></div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Nuevo Punto de Interés (con Foto + extracción completa EXIF) -->
+  <div class="modal-backdrop" id="poiModal" role="dialog" aria-modal="true" aria-labelledby="poiModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="poiModalTitle">📍 Nuevo Punto de Interés</h3>
+        <button class="btn btn-ghost btn-sm" id="btnClosePoiModal">✕</button>
+      </div>
+      <form id="poiForm">
+        <div class="form-group">
+          <label class="form-label" for="poiPhotoInput">📷 Foto del punto (extrae automáticamente todos los metadatos EXIF y GPS)</label>
+          <input class="input" id="poiPhotoInput" type="file" accept="image/*" />
+          <div id="poiPhotoPreviewBox" style="display:none;margin-top:8px">
+            <img id="poiPhotoPreviewImg" class="poi-photo-img" style="border-radius:6px;max-height:140px" alt="Vista previa" />
+            <div id="poiPhotoExifSummary" class="exif-details-box"></div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnUsePhotoGps" style="display:none;margin-top:6px">
+              🛰 Usar coordenadas GPS de esta foto
+            </button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="poiLatInput">Latitud</label>
+            <input class="input mono" id="poiLatInput" type="text" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="poiLonInput">Longitud</label>
+            <input class="input mono" id="poiLonInput" type="text" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="poiNameInput">Nombre del punto</label>
+          <input class="input" id="poiNameInput" type="text" placeholder="Ej. Observatorio de Espátulas / Casa Bigote" required maxlength="80" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="poiCatInput">Categoría</label>
+            <select class="select" id="poiCatInput">
+              <option value="aves">🦩 Observatorio / Aves</option>
+              <option value="mirador">🔭 Mirador / Paisaje</option>
+              <option value="naturaleza">🌲 Naturaleza / Pinar</option>
+              <option value="historia">🏰 Historia / Patrimonio</option>
+              <option value="playa">🌊 Playa / Costa</option>
+              <option value="gastronomia">🍷 Gastronomía / Bodega</option>
+              <option value="fuente">💧 Acceso / Agua / Parking</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="poiAuthorInput">Tu nombre</label>
+            <input class="input" id="poiAuthorInput" type="text" placeholder="Ej. Luis M." maxlength="40" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="poiDescInput">Descripción y qué ver aquí</label>
+          <textarea class="textarea" id="poiDescInput" placeholder="Describe qué hace especial a este lugar, mejor hora o consejo..." required maxlength="400"></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Guardar punto en la ruta</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Comentar un Punto de Interés -->
+  <div class="modal-backdrop" id="poiCommentModal" role="dialog" aria-modal="true" aria-labelledby="poiCmtModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="poiCmtModalTitle">Comentar punto</h3>
+        <button class="btn btn-ghost btn-sm" id="btnClosePoiCmtModal">✕</button>
+      </div>
+      <form id="poiCommentForm">
+        <input type="hidden" id="poiCmtTargetId" />
+        <div class="form-group">
+          <label class="form-label" for="poiCmtAuthor">Tu nombre</label>
+          <input class="input" id="poiCmtAuthor" type="text" placeholder="Ej. Patricia R." required maxlength="40" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="poiCmtText">Comentario sobre este punto</label>
+          <textarea class="textarea" id="poiCmtText" placeholder="Ej. Hoy había más de 30 flamencos muy cerca del mirador..." required maxlength="350"></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Publicar comentario</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Adjuntar / Actualizar Foto a un POI existente -->
+  <div class="modal-backdrop" id="poiAttachPhotoModal" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="poiAttachModalTitle">📷 Añadir foto y metadatos EXIF</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseAttachModal">✕</button>
+      </div>
+      <form id="poiAttachPhotoForm">
+        <input type="hidden" id="attachPoiTargetId" />
+        <div class="form-group">
+          <label class="form-label" for="attachPhotoInput">Selecciona una foto</label>
+          <input class="input" id="attachPhotoInput" type="file" accept="image/*" required />
+        </div>
+        <div id="attachPreviewBox" style="display:none;margin-bottom:10px">
+          <img id="attachPreviewImg" class="poi-photo-img" style="border-radius:6px;max-height:170px" alt="Vista previa" />
+          <div id="attachExifSummary" class="exif-details-box"></div>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Guardar foto y metadatos en el punto</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Lightbox Foto + Tabla Completa de Metadatos EXIF -->
+  <div class="modal-backdrop" id="lightboxModal" role="dialog" aria-modal="true">
+    <div class="modal lightbox-modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="lightboxTitle">Foto y metadatos EXIF</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseLightbox">✕</button>
+      </div>
+      <img id="lightboxImg" class="lightbox-img" alt="Foto ampliada" />
+      <div id="lightboxExifBody" class="exif-details-box" style="max-height:200px"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <!-- Libraries & Scripts (100% static CDN, zero backend) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/piexifjs@1.0.6/piexif.min.js"></script>
+
+  <script src="js/gpx.js"></script>
+  <script src="js/routes-sanlucar.js"></script>
+  <script src="js/photo-exif.js"></script>
+  <script src="js/kmz.js"></script>
+  <script src="js/geo-services.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

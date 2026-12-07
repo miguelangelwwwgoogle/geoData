@@ -1,0 +1,672 @@
+/* ==========================================================================
+   GPX Parser, Generator, GPS Telemetry Math & Compact URL Sharing Engine
+   Works 100% client-side on GitHub Pages (zero backend required)
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const EARTH_RADIUS_M = 6371000;
+
+  function toRad(deg) {
+    return (deg * Math.PI) / 180;
+  }
+
+  /** Haversine distance between two WGS84 points in meters */
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  /**
+   * Enrich raw track points [{lat, lon, ele, time?, speed?}] into complete
+   * telemetry series with cumulative distance, smoothed elevation, grade %,
+   * speed km/h, and route-wide KPIs.
+   */
+  function analyzeTrack(rawPoints, activity = 'senderismo') {
+    if (!rawPoints || rawPoints.length === 0) {
+      return {
+        points: [],
+        stats: {
+          distanceKm: 0,
+          ascentM: 0,
+          descentM: 0,
+          minEle: 0,
+          maxEle: 0,
+          avgSpeedKmh: 0,
+          maxSpeedKmh: 0,
+          durationMin: 0,
+          hasTimestamps: false
+        }
+      };
+    }
+
+    const baseSpeed = activity === 'bici' ? 16.5 : 4.6;
+    const n = rawPoints.length;
+
+    // 1. Copy & normalize points
+    const pts = rawPoints.map((p, idx) => ({
+      idx,
+      lat: Number(p.lat),
+      lon: Number(p.lon),
+      ele: Number.isFinite(Number(p.ele)) ? Number(p.ele) : 0,
+      time: p.time ? new Date(p.time).getTime() : null,
+      rawSpeed: Number.isFinite(Number(p.speed)) ? Number(p.speed) : null,
+      distKm: 0,
+      grade: 0,
+      speedKmh: 0,
+      remAscentM: 0,
+      remDescentM: 0
+    }));
+
+    // 2. Smooth elevation gently (3-point weighted moving average) for grade/gain accuracy
+    const smoothEle = pts.map((p, i) => {
+      if (i === 0 || i === n - 1) return p.ele;
+      return (pts[i - 1].ele + 2 * p.ele + pts[i + 1].ele) / 4;
+    });
+
+    let totalDistM = 0;
+    let ascentM = 0;
+    let descentM = 0;
+    let refEle = smoothEle[0];
+    let minEle = pts[0].ele;
+    let maxEle = pts[0].ele;
+    let hasTimestamps = true;
+
+    for (let i = 0; i < n; i++) {
+      if (!pts[i].time || Number.isNaN(pts[i].time)) hasTimestamps = false;
+      if (pts[i].ele < minEle) minEle = pts[i].ele;
+      if (pts[i].ele > maxEle) maxEle = pts[i].ele;
+
+      if (i > 0) {
+        const segM = haversineMeters(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+        totalDistM += segM;
+        pts[i].distKm = totalDistM / 1000;
+
+        const dEle = smoothEle[i] - smoothEle[i - 1];
+        const grade = segM > 4 ? Math.max(-25, Math.min(25, (dEle / segM) * 100)) : 0;
+        pts[i].grade = grade;
+
+        // Elevation gain/loss with 1.2m deadband hysteresis
+        const diffFromRef = smoothEle[i] - refEle;
+        if (diffFromRef >= 1.2) {
+          ascentM += diffFromRef;
+          refEle = smoothEle[i];
+        } else if (diffFromRef <= -1.2) {
+          descentM += Math.abs(diffFromRef);
+          refEle = smoothEle[i];
+        }
+      }
+    }
+
+    // 3. Compute speed per point (use explicit speed, timestamps, or Tobler/cycling slope estimate)
+    for (let i = 0; i < n; i++) {
+      if (pts[i].rawSpeed !== null && pts[i].rawSpeed > 0) {
+        pts[i].speedKmh = pts[i].rawSpeed;
+      } else if (hasTimestamps && i > 0) {
+        const dtSec = (pts[i].time - pts[i - 1].time) / 1000;
+        const segM = (pts[i].distKm - pts[i - 1].distKm) * 1000;
+        if (dtSec > 0.5 && segM > 0) {
+          const kmh = (segM / dtSec) * 3.6;
+          pts[i].speedKmh = Math.min(activity === 'bici' ? 58 : 22, Math.max(0.8, kmh));
+        } else {
+          pts[i].speedKmh = pts[i - 1].speedKmh || baseSpeed;
+        }
+      } else {
+        // Realistic slope-adjusted speed model
+        const g = pts[i].grade / 100;
+        const slopeFactor = activity === 'bici'
+          ? Math.max(0.45, Math.min(1.45, 1 - g * 4.5))
+          : Math.max(0.55, Math.min(1.22, Math.exp(-3.0 * Math.abs(g + 0.03))));
+        const subtleVar = 1 + 0.06 * Math.sin(i * 0.45);
+        pts[i].speedKmh = Math.max(2.0, baseSpeed * slopeFactor * subtleVar);
+      }
+    }
+    if (n > 1 && pts[0].speedKmh === 0) pts[0].speedKmh = pts[1].speedKmh;
+
+    // Gentle speed smoothing
+    const smoothSpeed = pts.map((p, i) => {
+      if (i === 0 || i === n - 1) return p.speedKmh;
+      return (pts[i - 1].speedKmh + 2 * p.speedKmh + pts[i + 1].speedKmh) / 4;
+    });
+
+    let sumSpeed = 0;
+    let maxSpeed = 0;
+    for (let i = 0; i < n; i++) {
+      pts[i].speedKmh = Number(smoothSpeed[i].toFixed(1));
+      sumSpeed += pts[i].speedKmh;
+      if (pts[i].speedKmh > maxSpeed) maxSpeed = pts[i].speedKmh;
+    }
+
+    // 4. Precompute remaining ascent/descent from each index to end ("alturas que quedan")
+    let remUp = 0;
+    let remDown = 0;
+    let tailRef = smoothEle[n - 1];
+    pts[n - 1].remAscentM = 0;
+    pts[n - 1].remDescentM = 0;
+    for (let i = n - 2; i >= 0; i--) {
+      const diff = tailRef - smoothEle[i]; // positive means going up toward end
+      if (diff >= 1.2) {
+        remUp += diff;
+        tailRef = smoothEle[i];
+      } else if (diff <= -1.2) {
+        remDown += Math.abs(diff);
+        tailRef = smoothEle[i];
+      }
+      pts[i].remAscentM = Math.round(remUp);
+      pts[i].remDescentM = Math.round(remDown);
+    }
+
+    const distanceKm = totalDistM / 1000;
+    let avgSpeedKmh = sumSpeed / n;
+    let durationMin = avgSpeedKmh > 0 ? (distanceKm / avgSpeedKmh) * 60 : 0;
+
+    if (hasTimestamps && n > 1 && pts[n - 1].time > pts[0].time) {
+      durationMin = (pts[n - 1].time - pts[0].time) / 60000;
+      if (durationMin > 0) {
+        avgSpeedKmh = distanceKm / (durationMin / 60);
+      }
+    }
+
+    return {
+      points: pts,
+      stats: {
+        distanceKm: Number(distanceKm.toFixed(2)),
+        ascentM: Math.round(ascentM),
+        descentM: Math.round(descentM),
+        minEle: Math.round(minEle),
+        maxEle: Math.round(maxEle),
+        avgSpeedKmh: Number(avgSpeedKmh.toFixed(1)),
+        maxSpeedKmh: Number(maxSpeed.toFixed(1)),
+        durationMin: Math.round(durationMin),
+        hasTimestamps
+      }
+    };
+  }
+
+  /**
+   * Project any GPS coordinate (lat, lon) onto the nearest point on a track
+   * and calculate remaining distance, remaining elevation gain/loss, and next POI.
+   */
+  function computeFollowProgress(analyzed, pois, lat, lon) {
+    const pts = analyzed.points;
+    if (!pts || pts.length === 0) return null;
+
+    let bestIdx = 0;
+    let minDistM = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const d = haversineMeters(lat, lon, pts[i].lat, pts[i].lon);
+      if (d < minDistM) {
+        minDistM = d;
+        bestIdx = i;
+      }
+    }
+
+    const currentPt = pts[bestIdx];
+    const totalKm = analyzed.stats.distanceKm || 0.01;
+    const completedKm = currentPt.distKm;
+    const remainingKm = Math.max(0, totalKm - completedKm);
+    const progressPct = Math.min(100, Math.max(0, (completedKm / totalKm) * 100));
+
+    // Highest elevation still remaining ahead
+    let remMaxEle = currentPt.ele;
+    for (let i = bestIdx; i < pts.length; i++) {
+      if (pts[i].ele > remMaxEle) remMaxEle = pts[i].ele;
+    }
+
+    // Find next POI ahead along track
+    let nextPoi = null;
+    if (pois && pois.length > 0) {
+      let bestPoiDelta = Infinity;
+      for (const poi of pois) {
+        const poiIdx = findNearestTrackIndex(pts, poi.lat, poi.lon);
+        const poiKm = pts[poiIdx].distKm;
+        const deltaKm = poiKm - completedKm;
+        if (deltaKm >= -0.05 && deltaKm < bestPoiDelta) {
+          bestPoiDelta = deltaKm;
+          nextPoi = {
+            poi,
+            distanceKm: Math.max(0, deltaKm),
+            trackDistKm: poiKm
+          };
+        }
+      }
+    }
+
+    return {
+      index: bestIdx,
+      point: currentPt,
+      offTrackMeters: Math.round(minDistM),
+      isOffTrack: minDistM > 65,
+      completedKm: Number(completedKm.toFixed(2)),
+      remainingKm: Number(remainingKm.toFixed(2)),
+      progressPct: Math.round(progressPct),
+      currentEle: Math.round(currentPt.ele),
+      remainingAscentM: currentPt.remAscentM,
+      remainingDescentM: currentPt.remDescentM,
+      remainingMaxEle: Math.round(remMaxEle),
+      nextPoi
+    };
+  }
+
+  function findNearestTrackIndex(pts, lat, lon) {
+    if (!pts || pts.length === 0) return 0;
+    let best = 0;
+    let minD = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const d = haversineMeters(lat, lon, pts[i].lat, pts[i].lon);
+      if (d < minD) {
+        minD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Parse standard GPX 1.0 / 1.1 XML string into our route object format.
+   */
+  function parseGPX(xmlText, fallbackName = 'Ruta GPX Importada') {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xmlText, 'application/xml');
+    const parseErr = doc.querySelector('parsererror');
+    if (parseErr) {
+      throw new Error('El archivo GPX no contiene XML válido.');
+    }
+
+    const nameEl =
+      doc.querySelector('trk > name') ||
+      doc.querySelector('rte > name') ||
+      doc.querySelector('metadata > name');
+    const descEl =
+      doc.querySelector('trk > desc') ||
+      doc.querySelector('metadata > desc');
+
+    const name = (nameEl && nameEl.textContent.trim()) || fallbackName.replace(/\.gpx$/i, '');
+    const description =
+      (descEl && descEl.textContent.trim()) ||
+      'Ruta importada desde archivo GPX local. Puedes seguirla con GPS, analizar su perfil y añadir puntos de interés o comentarios.';
+
+    // Collect track points or route points
+    let rawEls = Array.from(doc.querySelectorAll('trkpt'));
+    if (rawEls.length === 0) {
+      rawEls = Array.from(doc.querySelectorAll('rtept'));
+    }
+    if (rawEls.length < 2) {
+      throw new Error('El archivo GPX no contiene suficientes puntos de trazado (<trkpt> o <rtept>).');
+    }
+
+    // Downsample very dense GPX tracks (> 1500 pts) gently to keep rendering super crisp
+    const step = rawEls.length > 1500 ? Math.ceil(rawEls.length / 1200) : 1;
+    const track = [];
+    for (let i = 0; i < rawEls.length; i += step) {
+      const el = rawEls[i];
+      const lat = parseFloat(el.getAttribute('lat'));
+      const lon = parseFloat(el.getAttribute('lon'));
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const eleNode = el.querySelector('ele');
+      const timeNode = el.querySelector('time');
+      track.push({
+        lat,
+        lon,
+        ele: eleNode ? parseFloat(eleNode.textContent) || 0 : 0,
+        time: timeNode ? timeNode.textContent.trim() : null
+      });
+    }
+    // Always include final point
+    const lastEl = rawEls[rawEls.length - 1];
+    const lastLat = parseFloat(lastEl.getAttribute('lat'));
+    const lastLon = parseFloat(lastEl.getAttribute('lon'));
+    if (
+      track.length > 0 &&
+      (track[track.length - 1].lat !== lastLat || track[track.length - 1].lon !== lastLon)
+    ) {
+      const eleNode = lastEl.querySelector('ele');
+      const timeNode = lastEl.querySelector('time');
+      track.push({
+        lat: lastLat,
+        lon: lastLon,
+        ele: eleNode ? parseFloat(eleNode.textContent) || 0 : 0,
+        time: timeNode ? timeNode.textContent.trim() : null
+      });
+    }
+
+    // Extract waypoints (<wpt>) as POIs
+    const pois = Array.from(doc.querySelectorAll('wpt')).map((wpt, idx) => {
+      const lat = parseFloat(wpt.getAttribute('lat'));
+      const lon = parseFloat(wpt.getAttribute('lon'));
+      const wName = wpt.querySelector('name')?.textContent.trim() || `Punto ${idx + 1}`;
+      const wDesc = wpt.querySelector('desc')?.textContent.trim() || wpt.querySelector('cmt')?.textContent.trim() || 'Waypoint importado del GPX.';
+      const wType = (wpt.querySelector('type')?.textContent.trim() || '').toLowerCase();
+      return {
+        id: 'wpt-' + Date.now() + '-' + idx,
+        name: wName,
+        category: inferPoiCategory(wType + ' ' + wName),
+        lat,
+        lon,
+        description: wDesc,
+        author: 'Importado GPX',
+        comments: []
+      };
+    }).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+
+    const analyzed = analyzeTrack(track, 'senderismo');
+    const activity = analyzed.stats.avgSpeedKmh > 10.5 ? 'bici' : 'senderismo';
+    const difficulty =
+      analyzed.stats.distanceKm > 18 || analyzed.stats.ascentM > 350
+        ? 'Alta'
+        : analyzed.stats.distanceKm > 10 || analyzed.stats.ascentM > 140
+          ? 'Media'
+          : 'Baja';
+
+    return {
+      id: 'gpx-' + Date.now().toString(36),
+      name,
+      zone: 'Mis Rutas',
+      activity,
+      difficulty,
+      circular: haversineMeters(track[0].lat, track[0].lon, track[track.length - 1].lat, track[track.length - 1].lon) < 350,
+      source: 'Archivo GPX local',
+      description,
+      tips: 'Revisa el perfil de elevación y la distancia restante en la pestaña Seguir / Grabar.',
+      isUserRoute: true,
+      track,
+      pois,
+      comments: []
+    };
+  }
+
+  function inferPoiCategory(text) {
+    const t = text.toLowerCase();
+    if (/ave|flamenco|observ|laguna|pájaro|bird/.test(t)) return 'aves';
+    if (/mirador|vista|faro|duna|panor/.test(t)) return 'mirador';
+    if (/castillo|palacio|iglesia|historia|santuario|pozo|romano/.test(t)) return 'historia';
+    if (/playa|mar|río|costa|corral/.test(t)) return 'playa';
+    if (/bar|bodega|venta|gastro|restaurante|tapa/.test(t)) return 'gastronomia';
+    if (/fuente|agua|parking|aparcamiento/.test(t)) return 'fuente';
+    return 'naturaleza';
+  }
+
+  function escapeXml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  /**
+   * Generate standard GPX 1.1 XML string from a route (track + POIs).
+   */
+  function generateGPX(route) {
+    const now = new Date().toISOString();
+    const analyzed = analyzeTrack(route.track, route.activity);
+    let syntheticTime = Date.now() - (analyzed.stats.durationMin || 60) * 60000;
+
+    const wpts = (route.pois || [])
+      .map((poi) => {
+        return `  <wpt lat="${poi.lat.toFixed(6)}" lon="${poi.lon.toFixed(6)}">
+    <name>${escapeXml(poi.name)}</name>
+    <desc>${escapeXml(poi.description)}</desc>
+    <type>${escapeXml(poi.category || 'naturaleza')}</type>
+  </wpt>`;
+      })
+      .join('\n');
+
+    const trkpts = analyzed.points
+      .map((pt, i) => {
+        let iso;
+        if (pt.time) {
+          iso = new Date(pt.time).toISOString();
+        } else {
+          if (i > 0) {
+            const dKm = pt.distKm - analyzed.points[i - 1].distKm;
+            const speed = Math.max(2, pt.speedKmh || 5);
+            syntheticTime += Math.round((dKm / speed) * 3600000);
+          }
+          iso = new Date(syntheticTime).toISOString();
+        }
+        return `      <trkpt lat="${pt.lat.toFixed(6)}" lon="${pt.lon.toFixed(6)}"><ele>${pt.ele.toFixed(1)}</ele><time>${iso}</time></trkpt>`;
+      })
+      .join('\n');
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Sanlucar &amp; Donana GPS (GitHub Pages)" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>${escapeXml(route.name)}</name>
+    <desc>${escapeXml(route.description)}</desc>
+    <time>${now}</time>
+  </metadata>
+${wpts}
+  <trk>
+    <name>${escapeXml(route.name)}</name>
+    <type>${escapeXml(route.activity || 'senderismo')}</type>
+    <trkseg>
+${trkpts}
+    </trkseg>
+  </trk>
+</gpx>
+`;
+  }
+
+  /* ========================================================================
+     Compact Shareable Link Encoding for GitHub Pages (#route=... or #id=...)
+     ======================================================================== */
+
+  function uint8ToBase64Url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToUint8(str) {
+    let b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function compressString(str) {
+    const raw = new TextEncoder().encode(str);
+    if (typeof CompressionStream !== 'undefined') {
+      try {
+        const cs = new CompressionStream('deflate-raw');
+        const writer = cs.writable.getWriter();
+        writer.write(raw);
+        writer.close();
+        const compressed = await new Response(cs.readable).arrayBuffer();
+        return 'z.' + uint8ToBase64Url(new Uint8Array(compressed));
+      } catch (_) {
+        // Fallback below
+      }
+    }
+    return 'p.' + uint8ToBase64Url(raw);
+  }
+
+  async function decompressString(token) {
+    const mode = token.slice(0, 2);
+    const payload = token.slice(2);
+    const bytes = base64UrlToUint8(payload);
+    if (mode === 'z.' && typeof DecompressionStream !== 'undefined') {
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const raw = await new Response(ds.readable).arrayBuffer();
+      return new TextDecoder().decode(raw);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  /**
+   * Build a compact shareable URL for the current route (including user POIs & comments).
+   * Built-in routes share just their ID + user additions; custom/recorded routes encode
+   * delta-compressed coordinates so links stay compact and reliable on GitHub Pages.
+   */
+  async function buildShareUrl(route, isBuiltIn, extraPois = [], extraComments = []) {
+    const baseUrl = window.location.href.split('#')[0];
+
+    if (isBuiltIn) {
+      const hasExtras = extraPois.length > 0 || extraComments.length > 0;
+      if (!hasExtras) {
+        return `${baseUrl}#id=${encodeURIComponent(route.id)}`;
+      }
+      const extraPayload = {
+        p: extraPois.map((p) => [p.name, p.category, Number(p.lat.toFixed(5)), Number(p.lon.toFixed(5)), p.description, p.author || 'Visitante']),
+        c: extraComments.map((c) => [c.author, c.tag || '', c.text, c.date || ''])
+      };
+      const encoded = await compressString(JSON.stringify(extraPayload));
+      return `${baseUrl}#id=${encodeURIComponent(route.id)}&extra=${encoded}`;
+    }
+
+    // Simplify track to <= 160 points for compact shareable URL
+    const pts = route.track || [];
+    const step = pts.length > 160 ? Math.ceil(pts.length / 160) : 1;
+    const sampled = [];
+    for (let i = 0; i < pts.length; i += step) sampled.push(pts[i]);
+    if (pts.length > 1 && sampled[sampled.length - 1] !== pts[pts.length - 1]) {
+      sampled.push(pts[pts.length - 1]);
+    }
+
+    // Delta-encode [lat*1e5, lon*1e5, ele*10]
+    const deltas = [];
+    let pLat = 0, pLon = 0, pEle = 0;
+    for (const pt of sampled) {
+      const la = Math.round(pt.lat * 1e5);
+      const lo = Math.round(pt.lon * 1e5);
+      const el = Math.round((pt.ele || 0) * 10);
+      deltas.push(la - pLat, lo - pLon, el - pEle);
+      pLat = la; pLon = lo; pEle = el;
+    }
+
+    const compact = {
+      n: route.name,
+      a: route.activity || 'senderismo',
+      d: route.description || '',
+      t: deltas,
+      p: (route.pois || []).map((p) => [p.name, p.category, Number(p.lat.toFixed(5)), Number(p.lon.toFixed(5)), p.description, p.author || '']),
+      c: (route.comments || []).map((c) => [c.author, c.tag || '', c.text, c.date || ''])
+    };
+
+    const token = await compressString(JSON.stringify(compact));
+    return `${baseUrl}#route=${token}`;
+  }
+
+  /**
+   * Parse URL hash if present: returns { type: 'id', id, extras } or { type: 'route', route } or null.
+   */
+  async function parseShareHash(hashString) {
+    if (!hashString || hashString.length < 3) return null;
+    const clean = hashString.replace(/^#/, '');
+    const params = new URLSearchParams(clean);
+
+    if (params.has('id')) {
+      const id = params.get('id');
+      let extras = null;
+      if (params.has('extra')) {
+        try {
+          const json = await decompressString(params.get('extra'));
+          const parsed = JSON.parse(json);
+          extras = {
+            pois: (parsed.p || []).map((arr, i) => ({
+              id: 'sh-poi-' + Date.now() + '-' + i,
+              name: arr[0],
+              category: arr[1] || 'naturaleza',
+              lat: arr[2],
+              lon: arr[3],
+              description: arr[4] || '',
+              author: arr[5] || 'Compartido',
+              isUserPoi: true,
+              comments: []
+            })),
+            comments: (parsed.c || []).map((arr, i) => ({
+              id: 'sh-cmt-' + Date.now() + '-' + i,
+              author: arr[0] || 'Viajero',
+              tag: arr[1] || 'Compartido',
+              text: arr[2] || '',
+              date: arr[3] || new Date().toLocaleDateString('es-ES'),
+              isUserComment: true
+            }))
+          };
+        } catch (err) {
+          console.warn('No se pudieron leer extras del enlace:', err);
+        }
+      }
+      return { type: 'id', id, extras };
+    }
+
+    if (params.has('route')) {
+      try {
+        const json = await decompressString(params.get('route'));
+        const compact = JSON.parse(json);
+        const deltas = compact.t || [];
+        const track = [];
+        let la = 0, lo = 0, el = 0;
+        for (let i = 0; i + 2 < deltas.length; i += 3) {
+          la += deltas[i];
+          lo += deltas[i + 1];
+          el += deltas[i + 2];
+          track.push({ lat: la / 1e5, lon: lo / 1e5, ele: el / 10 });
+        }
+        const route = {
+          id: 'shared-' + Date.now().toString(36),
+          name: compact.n || 'Ruta compartida',
+          zone: 'Mis Rutas',
+          activity: compact.a || 'senderismo',
+          difficulty: 'Media',
+          circular: false,
+          source: 'Compartida por enlace',
+          description: compact.d || 'Recorrido GPS abierto desde un enlace compartido.',
+          tips: 'Puedes guardarla en tu biblioteca local o descargar su archivo GPX.',
+          isUserRoute: true,
+          isShared: true,
+          track,
+          pois: (compact.p || []).map((arr, i) => ({
+            id: 'sh-p-' + i,
+            name: arr[0],
+            category: arr[1] || 'naturaleza',
+            lat: arr[2],
+            lon: arr[3],
+            description: arr[4] || '',
+            author: arr[5] || 'Compartido',
+            comments: []
+          })),
+          comments: (compact.c || []).map((arr, i) => ({
+            id: 'sh-c-' + i,
+            author: arr[0] || 'Viajero',
+            tag: arr[1] || 'Recorrido',
+            text: arr[2] || '',
+            date: arr[3] || new Date().toLocaleDateString('es-ES')
+          }))
+        };
+        return { type: 'route', route };
+      } catch (err) {
+        console.error('Error al decodificar ruta compartida:', err);
+        return null;
+      }
+    }
+
+    return null;
+  }
+
+  global.GPXEngine = {
+    haversineMeters,
+    analyzeTrack,
+    computeFollowProgress,
+    findNearestTrackIndex,
+    parseGPX,
+    generateGPX,
+    buildShareUrl,
+    parseShareHash
+  };
+})(window);
