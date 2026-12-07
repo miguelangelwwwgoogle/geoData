@@ -298,6 +298,7 @@
             <div class="filter-chips" id="categoryChipsBar" role="group" aria-label="Filtrar por categoría"></div>
 
             <div id="proxAssignBar" style="display:none;margin-bottom:8px"></div>
+            <div id="mapSelectionBar" style="display:none;margin-bottom:8px"></div>
 
             <div class="routes-list" id="routesList"></div>
           </section>
@@ -596,14 +597,20 @@
             </div>
           </div>
 
-          <!-- Floating Map Layer Switcher -->
+          <!-- Floating Map Layer Switcher & Clear Button -->
           <div class="map-floating-top">
             <div class="layer-switcher" role="group" aria-label="Tipo de mapa">
               <button class="layer-btn active" data-layer="osm">Mapa</button>
               <button class="layer-btn" data-layer="topo">Topo</button>
               <button class="layer-btn" data-layer="sat">Satélite</button>
             </div>
+            <button type="button" class="map-clear-btn" id="btnFloatingClearMap" title="Quitar todas las rutas visibles y la ruta activa" style="display:none">
+              🧹 Limpiar mapa
+            </button>
           </div>
+
+          <!-- Floating On-Map Route Info Box (shown when clicking a non-active visual route) -->
+          <div class="map-route-info-card" id="mapRouteInfoCard" style="display:none" role="region" aria-label="Información de la ruta pulsada"></div>
 
           <!-- Floating Banner when picking a point on the map (POI, Ref, A or B) -->
           <div class="map-pick-banner" id="mapPickBanner">

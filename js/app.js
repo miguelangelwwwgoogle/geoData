@@ -155,13 +155,33 @@
       elapsedMs: 0,
       points: [],
       pois: []
-    }
+    },
+
+    // Multi-route map exploration (visual-only thin colored tracks alongside bold red active route)
+    selectedMapRouteIds: new Set(),
+    routeColorMap: new Map()
   };
+
+  const MULTI_ROUTE_COLORS = [
+    '#2563eb', // Azul
+    '#059669', // Esmeralda
+    '#7c3aed', // Violeta
+    '#d97706', // Ámbar
+    '#0891b2', // Cian
+    '#db2777', // Magenta
+    '#4f46e5', // Índigo
+    '#65a30d', // Lima
+    '#0d9488', // Turquesa
+    '#ea580c', // Naranja
+    '#0284c7', // Celeste
+    '#9333ea'  // Púrpura
+  ];
 
   // Map & Chart references
   let map = null;
   let tileLayers = {};
   let activeTileKey = 'osm';
+  let multiRouteLayerGroup = null; // non-active routes shown for visual exploration (underneath active)
   let routeLayerGroup = null;
   let poiLayerGroup = null;
   let liveLayerGroup = null;
@@ -351,6 +371,7 @@
 
     tileLayers.osm.addTo(map);
 
+    multiRouteLayerGroup = L.layerGroup().addTo(map);
     routeLayerGroup = L.layerGroup().addTo(map);
     poiLayerGroup = L.layerGroup().addTo(map);
     liveLayerGroup = L.layerGroup().addTo(map);
@@ -359,7 +380,10 @@
 
     map.on('click', (e) => {
       const mode = state.mapPickMode;
-      if (!mode) return;
+      if (!mode) {
+        hideMapRouteInfoCard();
+        return;
+      }
       const lat = e.latlng.lat;
       const lon = e.latlng.lng;
       setMapPickMode(null);
@@ -496,8 +520,296 @@
   }
 
   /* ========================================================================
-     Rendering Active Route on Map + Telemetry Charts
+     Multi-Route Visual Exploration, Bold Red Active Route & Clear All
      ======================================================================== */
+
+  function getMultiRouteColor(routeId) {
+    if (state.routeColorMap.has(routeId)) return state.routeColorMap.get(routeId);
+    const used = new Set();
+    for (const rid of state.selectedMapRouteIds) {
+      if (state.routeColorMap.has(rid)) used.add(state.routeColorMap.get(rid));
+    }
+    const nextColor =
+      MULTI_ROUTE_COLORS.find((c) => !used.has(c)) ||
+      MULTI_ROUTE_COLORS[state.routeColorMap.size % MULTI_ROUTE_COLORS.length];
+    state.routeColorMap.set(routeId, nextColor);
+    return nextColor;
+  }
+
+  function hideMapRouteInfoCard() {
+    const card = $('mapRouteInfoCard');
+    if (card) {
+      card.style.display = 'none';
+      card.innerHTML = '';
+    }
+  }
+
+  function showMapRouteInfoCard(route, color) {
+    const card = $('mapRouteInfoCard');
+    if (!card || !route) return;
+    const s = route.analyzed.stats;
+    const cats = getCategoriesForRoute(route);
+    const actIcon = route.activity === 'bici' ? '🚴 Bicicleta' : '🥾 Senderismo';
+    const typeLbl = route.circular ? 'Circular' : 'Lineal';
+
+    card.innerHTML = `
+      <div class="map-route-info-stripe" style="background:${color}"></div>
+      <div class="map-route-info-body">
+        <div class="map-route-info-head">
+          <div>
+            <div style="font-size:10.5px;font-weight:700;color:${color};text-transform:uppercase;margin-bottom:2px">
+              👁 Ruta en visualización · ${escapeHtml(route.zone)}
+            </div>
+            <div class="map-route-info-title">${escapeHtml(route.name)}</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseMapRouteInfo" style="padding:2px 6px" title="Cerrar cuadro">✕</button>
+        </div>
+        <div style="font-size:11px;color:var(--ink-muted);margin-bottom:4px">
+          ${actIcon} · Dificultad ${escapeHtml(route.difficulty)} · ${typeLbl} · 📍 ${route.pois.length} puntos
+        </div>
+        <div class="map-route-info-grid">
+          <div class="map-route-info-stat">
+            <div class="map-route-info-stat-lbl">Longitud</div>
+            <div class="map-route-info-stat-val mono">${s.distanceKm.toFixed(2)} km</div>
+          </div>
+          <div class="map-route-info-stat">
+            <div class="map-route-info-stat-lbl">Desnivel (+ / -)</div>
+            <div class="map-route-info-stat-val mono">+${s.ascentM} / -${s.descentM} m</div>
+          </div>
+          <div class="map-route-info-stat">
+            <div class="map-route-info-stat-lbl">Cota mín – máx</div>
+            <div class="map-route-info-stat-val mono">${s.minEle} – ${s.maxEle} m</div>
+          </div>
+          <div class="map-route-info-stat">
+            <div class="map-route-info-stat-lbl">Vel. estimada</div>
+            <div class="map-route-info-stat-val mono">${s.avgSpeedKmh} km/h</div>
+          </div>
+        </div>
+        ${
+          cats.length
+            ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${cats
+                .slice(0, 4)
+                .map(
+                  (c) =>
+                    `<span style="font-size:10px;padding:1px 6px;border-radius:99px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);color:var(--ink-secondary)">${escapeHtml(c.name)}</span>`
+                )
+                .join('')}</div>`
+            : ''
+        }
+        <p style="font-size:11.5px;color:var(--ink-secondary);line-height:1.38;margin-bottom:8px">
+          ${escapeHtml((route.description || '').slice(0, 170))}${(route.description || '').length > 170 ? '…' : ''}
+        </p>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn btn-danger btn-sm" id="btnMapInfoActivate" style="flex:1;background:#dc2626">
+            ★ Activar esta ruta
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoHide">
+            ✕ Ocultar
+          </button>
+        </div>
+      </div>
+    `;
+    card.style.display = 'block';
+
+    $('btnCloseMapRouteInfo').addEventListener('click', hideMapRouteInfoCard);
+    $('btnMapInfoActivate').addEventListener('click', () => {
+      hideMapRouteInfoCard();
+      selectRoute(route.id, true);
+    });
+    $('btnMapInfoHide').addEventListener('click', () => {
+      hideMapRouteInfoCard();
+      toggleMapRouteVisibility(route.id, false);
+    });
+  }
+
+  function renderMultiRoutesOnMap() {
+    if (!multiRouteLayerGroup) return;
+    multiRouteLayerGroup.clearLayers();
+
+    for (const rid of state.selectedMapRouteIds) {
+      // Active route is rendered bold red with POIs in routeLayerGroup
+      if (rid === state.activeRouteId) continue;
+      const route = getRouteById(rid);
+      if (!route || !route.analyzed || route.analyzed.points.length < 2) continue;
+
+      const color = getMultiRouteColor(rid);
+      const latlngs = route.analyzed.points.map((p) => [p.lat, p.lon]);
+      const s = route.analyzed.stats;
+
+      // Subtle light halo so thin colored track stays crisp on satellite/topo
+      L.polyline(latlngs, {
+        color: '#ffffff',
+        weight: 5,
+        opacity: 0.52,
+        interactive: false,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(multiRouteLayerGroup);
+
+      // Thin colored visual-only track (NO POI markers)
+      const visLine = L.polyline(latlngs, {
+        color,
+        weight: 3.2,
+        opacity: 0.88,
+        interactive: false,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(multiRouteLayerGroup);
+
+      // Wide transparent hit-target so clicking thin tracks on map is effortless
+      const hitLine = L.polyline(latlngs, {
+        color,
+        weight: 16,
+        opacity: 0.001,
+        interactive: true
+      })
+        .bindTooltip(`${route.name} · ${s.distanceKm.toFixed(1)} km · +${s.ascentM} m`, { sticky: true })
+        .addTo(multiRouteLayerGroup);
+
+      hitLine.on('mouseover', () => {
+        visLine.setStyle({ weight: 5, opacity: 1 });
+      });
+      hitLine.on('mouseout', () => {
+        visLine.setStyle({ weight: 3.2, opacity: 0.88 });
+      });
+      hitLine.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        showMapRouteInfoCard(route, color);
+      });
+    }
+  }
+
+  function fitAllVisibleRoutesOnMap() {
+    const allCoords = [];
+    const active = getActiveRoute();
+    if (active && active.analyzed && active.analyzed.points.length >= 2) {
+      active.analyzed.points.forEach((p) => allCoords.push([p.lat, p.lon]));
+    }
+    for (const rid of state.selectedMapRouteIds) {
+      if (rid === state.activeRouteId) continue;
+      const r = getRouteById(rid);
+      if (r && r.analyzed && r.analyzed.points.length >= 2) {
+        r.analyzed.points.forEach((p) => allCoords.push([p.lat, p.lon]));
+      }
+    }
+    if (allCoords.length >= 2) {
+      map.fitBounds(L.latLngBounds(allCoords), { padding: [36, 36], maxZoom: 15 });
+    }
+  }
+
+  function updateMapSelectionBar() {
+    const bar = $('mapSelectionBar');
+    const floatClear = $('btnFloatingClearMap');
+    const hasActive = Boolean(state.activeRouteId && getActiveRoute());
+    const extraVisibleCount = Array.from(state.selectedMapRouteIds).filter(
+      (id) => id !== state.activeRouteId && Boolean(getRouteById(id))
+    ).length;
+
+    const anyShown = hasActive || extraVisibleCount > 0;
+    if (floatClear) {
+      floatClear.style.display = anyShown ? 'inline-flex' : 'none';
+    }
+    if (!bar) return;
+
+    if (!anyShown) {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      return;
+    }
+
+    const parts = [];
+    if (hasActive) parts.push('🔴 1 activa');
+    if (extraVisibleCount > 0) parts.push(`👁 ${extraVisibleCount} en mapa`);
+
+    bar.style.display = 'block';
+    bar.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:var(--radius-sm);background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+        <span class="mono" style="font-size:11px;font-weight:700;color:var(--ink-primary)">${parts.join(' · ')}</span>
+        <div style="display:flex;gap:4px">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnFitAllVisibleRoutes" style="padding:3px 7px;font-size:11px" title="Encuadrar todas las rutas visibles en el mapa">🔍 Encuadrar</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnClearAllSelections" style="padding:3px 7px;font-size:11px;color:#dc2626;font-weight:700" title="Quitar todas las selecciones y la ruta activa">🧹 Limpiar</button>
+        </div>
+      </div>`;
+
+    const fitBtn = $('btnFitAllVisibleRoutes');
+    if (fitBtn) fitBtn.addEventListener('click', fitAllVisibleRoutesOnMap);
+    const clearBtn = $('btnClearAllSelections');
+    if (clearBtn) clearBtn.addEventListener('click', clearAllRoutesSelection);
+  }
+
+  function toggleMapRouteVisibility(routeId, explicitChecked = null) {
+    const isNowSelected =
+      explicitChecked !== null ? Boolean(explicitChecked) : !state.selectedMapRouteIds.has(routeId);
+
+    if (isNowSelected) {
+      state.selectedMapRouteIds.add(routeId);
+      getMultiRouteColor(routeId);
+    } else {
+      state.selectedMapRouteIds.delete(routeId);
+      if (state.activeRouteId === routeId) {
+        // Unchecking the active route's eye keeps active or clears? User explicitly wants separate visual checkboxes;
+        // if they uncheck it while it's active, keep active untouched unless they hit Limpiar, OR if they uncheck a visual-only route remove it.
+      }
+    }
+
+    // Update card visual state IN PLACE (zero scroll jump!)
+    const card = document.querySelector(`.route-card[data-route-id="${CSS.escape(routeId)}"]`);
+    if (card) {
+      const chk = card.querySelector('input[data-map-vis]');
+      if (chk) chk.checked = isNowSelected;
+      const dot = card.querySelector('.route-color-dot');
+      if (isNowSelected) {
+        const col = routeId === state.activeRouteId ? '#dc2626' : getMultiRouteColor(routeId);
+        card.classList.add('is-multi-visible');
+        card.style.setProperty('--route-multi-color', col);
+        if (dot) {
+          dot.style.background = col;
+          dot.style.display = 'inline-block';
+        }
+      } else {
+        card.classList.remove('is-multi-visible');
+        card.style.removeProperty('--route-multi-color');
+        if (dot && routeId !== state.activeRouteId) {
+          dot.style.display = 'none';
+        }
+      }
+    }
+
+    renderMultiRoutesOnMap();
+    updateMapSelectionBar();
+
+    // If newly checked route is outside current map view, fit all visible routes so user sees it right away
+    if (isNowSelected && routeId !== state.activeRouteId) {
+      const route = getRouteById(routeId);
+      if (route && route.analyzed && route.analyzed.points.length >= 2) {
+        const rBounds = L.latLngBounds(route.analyzed.points.map((p) => [p.lat, p.lon]));
+        if (!map.getBounds().intersects(rBounds)) {
+          fitAllVisibleRoutesOnMap();
+        }
+      }
+    }
+  }
+
+  function clearAllRoutesSelection() {
+    if (state.follow.active) stopFollow();
+    state.selectedMapRouteIds.clear();
+    state.activeRouteId = null;
+    hideMapRouteInfoCard();
+    if (multiRouteLayerGroup) multiRouteLayerGroup.clearLayers();
+    if (routeLayerGroup) routeLayerGroup.clearLayers();
+    if (poiLayerGroup) poiLayerGroup.clearLayers();
+    if (map) map.closePopup();
+
+    renderRoutesList();
+    renderRouteDetail(null);
+    renderTelemetryBar(null, null);
+    if (chart) chart.setData(null, [], null);
+    renderFollowPanel(null);
+    renderPhotoBatchPanel(null);
+    if ($('shareUrlInput')) $('shareUrlInput').value = '';
+    updateMapSelectionBar();
+    toast('Selecciones limpiadas: mapa sin ruta activa.');
+  }
 
   function selectRoute(routeId, fitBounds = true) {
     if (state.follow.active) stopFollow();
@@ -505,15 +817,18 @@
     const route = getActiveRoute();
     if (!route) return;
 
+    hideMapRouteInfoCard();
     renderCategoryChips();
     renderRoutesList();
     renderRouteDetail(route);
+    renderMultiRoutesOnMap();
     renderRouteOnMap(route, fitBounds);
     renderTelemetryBar(route, null);
     chart.setData(route.analyzed, route.pois, null);
     renderFollowPanel(route);
     renderPhotoBatchPanel(route);
     updateSharePreview(route);
+    updateMapSelectionBar();
   }
 
   function renderRouteOnMap(route, fitBounds = true) {
@@ -524,10 +839,11 @@
     const pts = route.analyzed.points;
     const latlngs = pts.map((p) => [p.lat, p.lon]);
 
+    // Bold white halo + vibrant red foreground so the active route stands out unmistakably
     L.polyline(latlngs, {
       color: '#ffffff',
-      weight: 7,
-      opacity: 0.78,
+      weight: 9,
+      opacity: 0.9,
       lineCap: 'round',
       lineJoin: 'round'
     }).addTo(routeLayerGroup);
@@ -541,28 +857,28 @@
         L.polyline(doneCoords, { color: '#64748b', weight: 4.5, opacity: 0.85, dashArray: '6, 6' }).addTo(routeLayerGroup);
       }
       if (remCoords.length > 1) {
-        L.polyline(remCoords, { color: '#c85a32', weight: 5, opacity: 0.96 }).addTo(routeLayerGroup);
+        L.polyline(remCoords, { color: '#dc2626', weight: 5.5, opacity: 0.98 }).addTo(routeLayerGroup);
       }
     } else {
-      L.polyline(latlngs, { color: '#1b5e4b', weight: 4.5, opacity: 0.94 }).addTo(routeLayerGroup);
+      L.polyline(latlngs, { color: '#dc2626', weight: 5.5, opacity: 0.98 }).addTo(routeLayerGroup);
     }
 
     const startIcon = L.divIcon({
       className: '',
-      html: '<div class="endpoint-badge" style="background:#1b5e4b">S</div>',
+      html: '<div class="endpoint-badge" style="background:#dc2626">S</div>',
       iconSize: [24, 24],
       iconAnchor: [12, 12]
     });
-    L.marker(latlngs[0], { icon: startIcon }).bindTooltip('Salida: ' + route.name, { direction: 'top' }).addTo(routeLayerGroup);
+    L.marker(latlngs[0], { icon: startIcon, zIndexOffset: 650 }).bindTooltip('Salida (Activa): ' + route.name, { direction: 'top' }).addTo(routeLayerGroup);
 
     if (!route.circular) {
       const endIcon = L.divIcon({
         className: '',
-        html: '<div class="endpoint-badge" style="background:#c85a32">M</div>',
+        html: '<div class="endpoint-badge" style="background:#991b1b">M</div>',
         iconSize: [24, 24],
         iconAnchor: [12, 12]
       });
-      L.marker(latlngs[latlngs.length - 1], { icon: endIcon }).bindTooltip('Meta: ' + route.name, { direction: 'top' }).addTo(routeLayerGroup);
+      L.marker(latlngs[latlngs.length - 1], { icon: endIcon, zIndexOffset: 650 }).bindTooltip('Meta (Activa): ' + route.name, { direction: 'top' }).addTo(routeLayerGroup);
     }
 
     // POI Markers (with embedded Photo + EXIF summary in Popup!)
@@ -1646,10 +1962,15 @@
 
     state.userRoutes = state.userRoutes.filter((r) => !idSet.has(r.id));
     state.deletedRouteIds = Array.from(delBuiltInSet);
+    for (const rid of idSet) {
+      state.selectedMapRouteIds.delete(rid);
+    }
     state.categories.forEach((c) => {
       c.routeIds = (c.routeIds || []).filter((id) => !idSet.has(id));
       c.excludedRouteIds = (c.excludedRouteIds || []).filter((id) => !idSet.has(id));
     });
+    renderMultiRoutesOnMap();
+    updateMapSelectionBar();
   }
 
   function executeDeleteCategory(mode) {
@@ -1897,7 +2218,10 @@
     container.innerHTML = filtered
       .map(({ route: r, proxKm }) => {
         const s = r.analyzed.stats;
-        const active = r.id === state.activeRouteId ? 'active' : '';
+        const isActive = r.id === state.activeRouteId;
+        const isMultiVis = state.selectedMapRouteIds.has(r.id);
+        const multiCol = isActive ? '#dc2626' : isMultiVis ? getMultiRouteColor(r.id) : '';
+        const cardStyle = !isActive && isMultiVis ? `style="--route-multi-color:${multiCol}"` : '';
         const diffCls = r.difficulty === 'Alta' ? 'badge-hard' : r.difficulty === 'Media' ? 'badge-mod' : 'badge-easy';
         const actIcon = r.activity === 'bici' ? '🚴 Bici' : '🥾 Senderismo';
         const photoCount = r.pois.filter((p) => p.photo).length;
@@ -1912,11 +2236,17 @@
               .join('')}${routeCats.length > 4 ? `<span style="font-size:10px;color:var(--ink-muted)">+${routeCats.length - 4}</span>` : ''}</div>`
           : '';
         return `
-          <article class="route-card ${active}" data-route-id="${escapeAttr(r.id)}">
+          <article class="route-card ${isActive ? 'active' : ''} ${isMultiVis ? 'is-multi-visible' : ''}" ${cardStyle} data-route-id="${escapeAttr(r.id)}">
             <div class="route-card-top">
-              <h3 class="route-card-title">${escapeHtml(r.name)}</h3>
+              <div style="display:flex;align-items:flex-start;gap:4px;min-width:0;flex:1">
+                <label class="route-vis-wrap" data-vis-wrap="1" title="Marcar para visualizar en el mapa (sin cambiar la ruta activa)">
+                  <input type="checkbox" data-map-vis="${escapeAttr(r.id)}" ${isMultiVis ? 'checked' : ''} />
+                  <span class="route-color-dot" style="background:${multiCol || '#2563eb'};display:${isActive || isMultiVis ? 'inline-block' : 'none'}"></span>
+                </label>
+                <h3 class="route-card-title">${escapeHtml(r.name)}</h3>
+              </div>
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-                <span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Mi ruta' : escapeHtml(r.difficulty)}</span>
+                ${isActive ? '<span class="badge badge-active-red">★ Activa</span>' : `<span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Mi ruta' : escapeHtml(r.difficulty)}</span>`}
                 <button type="button" class="btn btn-ghost btn-sm" data-cat-route-card="${escapeAttr(r.id)}" title="Asignar categorías" style="padding:2px 4px;font-size:11px">🏷</button>
                 ${r.isUserRoute ? `<button type="button" class="btn btn-ghost btn-sm" data-del-route="${escapeAttr(r.id)}" title="Eliminar ruta propia" style="padding:2px 5px;color:var(--accent-danger)">🗑</button>` : ''}
               </div>
@@ -1949,6 +2279,17 @@
           </article>`;
       })
       .join('');
+
+    container.querySelectorAll('label[data-vis-wrap]').forEach((lbl) => {
+      lbl.addEventListener('click', (ev) => ev.stopPropagation());
+    });
+
+    container.querySelectorAll('input[data-map-vis]').forEach((chk) => {
+      chk.addEventListener('change', (ev) => {
+        ev.stopPropagation();
+        toggleMapRouteVisibility(chk.dataset.mapVis, chk.checked);
+      });
+    });
 
     container.querySelectorAll('button[data-cat-route-card]').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
@@ -3462,8 +3803,9 @@
     $('btnCloseAssignCatModal').addEventListener('click', () => $('assignCategoryModal').classList.remove('open'));
     $('btnConfirmAssignCat').addEventListener('click', confirmAssignCategoryModal);
 
-    // Map layers & Telemetry drawer
+    // Map layers, Floating Clear & Telemetry drawer
     document.querySelectorAll('.layer-btn').forEach((btn) => btn.addEventListener('click', () => switchMapLayer(btn.dataset.layer)));
+    $('btnFloatingClearMap').addEventListener('click', clearAllRoutesSelection);
     document.querySelectorAll('.chart-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.chartMode = btn.dataset.chart;
