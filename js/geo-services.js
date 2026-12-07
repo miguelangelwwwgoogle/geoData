@@ -590,15 +590,39 @@ out geom 25;`;
       .trim();
   }
 
+  const STREET_NAME_RE = /^(calle|c\/|avenida|avda\.?|av\.|carretera|ctra\.?|camino de |glorieta|rotonda|travesía|callejón|pasaje|ronda de |paseo marítimo de )\b/i;
+  const MUNICIPALITY_EXTRACT_RE = /\b(es un municipio|municipio español|ciudad y municipio|ciudad española|localidad española|provincia de |comarca de |entidad local autónoma|pedanía|is a municipality|municipality in|city and municipality|town in the province)\b/i;
+
+  function isInvalidSightNameOrExtract(name, extract = '') {
+    const n = String(name || '').trim();
+    if (!n || n.length < 3) return true;
+    if (/^(provincia de |andalucía|españa|cádiz|san fernando(\s*\(cádiz\))?|sanlúcar de barrameda|jerez de la frontera|el puerto de santa maría|chipiona|rota|trebujena|puerto real|chiclana)$/i.test(n)) {
+      return true;
+    }
+    if (extract && MUNICIPALITY_EXTRACT_RE.test(extract.slice(0, 220))) {
+      return true;
+    }
+    return false;
+  }
+
   function classifyOsmPoi(tags) {
     const h = (tags.historic || '').toLowerCase();
     const t = (tags.tourism || '').toLowerCase();
     const n = (tags.natural || '').toLowerCase();
     const l = (tags.leisure || '').toLowerCase();
     const a = (tags.amenity || '').toLowerCase();
+    const b = (tags.building || '').toLowerCase();
+    const m = (tags.man_made || '').toLowerCase();
+    const c = (tags.craft || tags.industrial || '').toLowerCase();
+    const pl = (tags.place || '').toLowerCase();
 
-    if (t === 'viewpoint' || n === 'peak' || n === 'cliff') {
-      return { category: 'mirador', subType: t === 'viewpoint' ? 'Mirador' : 'Alto / Vistas', group: 'mirador', score: 26 };
+    if (t === 'viewpoint' || n === 'peak' || n === 'cliff' || m === 'lighthouse') {
+      return {
+        category: 'mirador',
+        subType: m === 'lighthouse' ? 'Faro / Mirador' : t === 'viewpoint' ? 'Mirador' : 'Alto / Vistas',
+        group: 'mirador',
+        score: 28
+      };
     }
     if (h) {
       const subMap = {
@@ -611,27 +635,40 @@ out geom 25;`;
         manor: 'Casa señorial',
         fort: 'Fuerte / Baluarte',
         city_gate: 'Puerta histórica',
-        tower: 'Torre histórica'
+        tower: 'Torre histórica',
+        wayside_cross: 'Cruz histórica',
+        building: 'Edificio histórico'
       };
-      return { category: 'historia', subType: subMap[h] || 'Patrimonio histórico', group: 'historia', score: 30 };
+      return { category: 'historia', subType: subMap[h] || 'Patrimonio histórico', group: 'historia', score: 32 };
     }
     if (t === 'museum') {
-      return { category: 'historia', subType: 'Museo', group: 'historia', score: 28 };
+      return { category: 'historia', subType: 'Museo', group: 'historia', score: 30 };
     }
-    if (a === 'place_of_worship') {
-      return { category: 'historia', subType: 'Iglesia / Templo', group: 'historia', score: 22 };
+    if (a === 'place_of_worship' || /^(church|cathedral|monastery|chapel|castle|palace|ruins)$/.test(b)) {
+      const label = b === 'palace' ? 'Palacio' : b === 'castle' ? 'Castillo' : b === 'monastery' ? 'Convento / Monasterio' : 'Iglesia / Templo';
+      return { category: 'historia', subType: label, group: 'historia', score: 26 };
+    }
+    if (c === 'winery' || t === 'winery') {
+      return { category: 'gastronomia', subType: 'Bodega histórica', group: 'cultura', score: 28 };
     }
     if (n === 'beach') {
-      return { category: 'playa', subType: 'Playa / Costa', group: 'naturaleza', score: 22 };
+      return { category: 'playa', subType: 'Playa / Costa', group: 'naturaleza', score: 24 };
     }
-    if (l === 'nature_reserve' || n === 'wetland' || tags.leisure === 'bird_hide') {
-      return { category: 'aves', subType: 'Espacio natural / Fauna', group: 'naturaleza', score: 27 };
+    if (l === 'nature_reserve' || n === 'wetland' || l === 'bird_hide') {
+      return { category: 'aves', subType: 'Espacio natural / Aves', group: 'naturaleza', score: 28 };
     }
     if (l === 'garden' || l === 'park' || n === 'spring' || n === 'cave_entrance') {
-      return { category: 'naturaleza', subType: l === 'garden' ? 'Jardín histórico' : 'Naturaleza', group: 'naturaleza', score: 22 };
+      return { category: 'naturaleza', subType: l === 'garden' ? 'Jardín' : l === 'park' ? 'Parque' : 'Naturaleza', group: 'naturaleza', score: 23 };
     }
-    if (t === 'attraction' || t === 'artwork' || t === 'gallery' || a === 'theatre' || a === 'fountain') {
-      return { category: 'historia', subType: t === 'artwork' ? 'Arte / Escultura' : 'Punto de interés', group: 'cultura', score: 24 };
+    if (pl === 'square') {
+      return { category: 'historia', subType: 'Plaza histórica', group: 'cultura', score: 24 };
+    }
+    if (m === 'tower' || m === 'windmill') {
+      return { category: 'mirador', subType: m === 'tower' ? 'Torre' : 'Molino', group: 'historia', score: 25 };
+    }
+    if (t === 'attraction' || t === 'artwork' || t === 'gallery' || t === 'information' || a === 'theatre' || a === 'fountain' || a === 'marketplace') {
+      const lbl = a === 'marketplace' ? 'Mercado tradicional' : a === 'fountain' ? 'Fuente histórica' : t === 'information' ? 'Centro de visitantes' : t === 'artwork' ? 'Escultura / Arte' : 'Punto de interés';
+      return { category: 'historia', subType: lbl, group: 'cultura', score: 25 };
     }
     return { category: 'naturaleza', subType: 'Punto de interés', group: 'cultura', score: 18 };
   }
@@ -641,21 +678,24 @@ out geom 25;`;
     if (/mirador|faro|cerro|pico|acantilado|vista/.test(txt)) {
       return { category: 'mirador', subType: 'Mirador / Hito', group: 'mirador' };
     }
-    if (/playa|caleta|bahía|costa|desembocadura/.test(txt)) {
+    if (/playa|caleta|bahía|costa|desembocadura|corral/.test(txt)) {
       return { category: 'playa', subType: 'Playa / Costa', group: 'naturaleza' };
     }
-    if (/laguna|marisma|pinar|parque natural|doñana|reserva|salina|jardín|bosque/.test(txt)) {
+    if (/laguna|marisma|pinar|parque|doñana|reserva|salina|jardín|bosque/.test(txt)) {
       return { category: 'naturaleza', subType: 'Espacio natural', group: 'naturaleza' };
     }
-    if (/castillo|palacio|iglesia|convento|basílica|ruina|yacimiento|romano|santuario|muralla|torre|monumento|museo|plaza|puerta|bodega/.test(txt)) {
+    if (/bodega|manzanilla|vino|mercado|teatro|plaza/.test(txt)) {
+      return { category: 'gastronomia', subType: 'Cultura / Bodega / Plaza', group: 'cultura' };
+    }
+    if (/castillo|palacio|iglesia|convento|basílica|ruina|yacimiento|romano|santuario|muralla|torre|monumento|museo|puerta|ermita|capilla|auditorio/.test(txt)) {
       return { category: 'historia', subType: 'Patrimonio / Monumento', group: 'historia' };
     }
     return { category: 'historia', subType: 'Lugar de interés (Wikipedia)', group: 'cultura' };
   }
 
-  async function fetchWikipediaGeosearch(lat, lon, radiusKm) {
+  async function fetchWikipediaGeosearch(lat, lon, radiusKm, lang = 'es') {
     const radiusM = Math.min(10000, Math.max(400, Math.round(radiusKm * 1000)));
-    const geoUrl = `https://es.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&gsradius=${radiusM}&gslimit=25&format=json&origin=*`;
+    const geoUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&gsradius=${radiusM}&gslimit=40&format=json&origin=*`;
     try {
       const res = await fetchWithTimeout(geoUrl, {}, 9000);
       if (!res.ok) return [];
@@ -663,46 +703,270 @@ out geom 25;`;
       const hits = (data.query && data.query.geosearch) || [];
       if (hits.length === 0) return [];
 
-      const ids = hits.map((h) => h.pageid).join('|');
-      const detUrl = `https://es.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|info&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=540&inprop=url&pageids=${ids}&format=json&origin=*`;
+      const ids = hits.slice(0, 35).map((h) => h.pageid).join('|');
+      const detUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|info&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=540&inprop=url&pageids=${ids}&format=json&origin=*`;
       const detRes = await fetchWithTimeout(detUrl, {}, 9000);
       const detJson = detRes.ok ? await detRes.json() : {};
       const pages = (detJson.query && detJson.query.pages) || {};
 
       return hits
+        .slice(0, 35)
         .map((h) => {
           const p = pages[String(h.pageid)] || {};
           const extract = (p.extract || '').trim();
+          if (isInvalidSightNameOrExtract(h.title, extract)) return null;
+          const distM = global.GPXEngine.haversineMeters(lat, lon, h.lat, h.lon);
+          if (distM > radiusM + 120) return null;
+
           const cls = classifyWikipediaTitle(h.title, extract);
           return {
             name: h.title,
-            lat: h.lat,
-            lon: h.lon,
+            lat: Number(h.lat.toFixed(6)),
+            lon: Number(h.lon.toFixed(6)),
             category: cls.category,
             subType: cls.subType,
             group: cls.group,
-            description: extract || `Punto de interés documentado en Wikipedia cerca del inicio.`,
+            description: extract || `Punto de interés documentado en Wikipedia.`,
             photo: (p.thumbnail && p.thumbnail.source) || null,
-            wikiUrl: p.fullurl || `https://es.wikipedia.org/?curid=${h.pageid}`,
+            wikiUrl: p.fullurl || `https://${lang}.wikipedia.org/?curid=${h.pageid}`,
             openingHours: null,
             fee: null,
             wheelchair: null,
             website: null,
             phone: null,
             address: null,
-            source: 'Wikipedia',
-            score: ((p.thumbnail && p.thumbnail.source) ? 20 : 0) + (extract ? 12 : 0) + 18
+            extraComments: [],
+            source: `Wikipedia ${lang.toUpperCase()}`,
+            score: ((p.thumbnail && p.thumbnail.source) ? 22 : 0) + (extract ? 12 : 0) + (lang === 'es' ? 20 : 14)
           };
         })
-        // Skip generic municipality article if it's the whole city itself and we have better spots
-        .filter((item) => !/^(provincia de |andalucía|españa|cádiz)$/i.test(item.name));
+        .filter(Boolean);
     } catch (_) {
       return [];
     }
   }
 
+  /**
+   * Query Wikidata SPARQL around (lat, lon) for Spanish heritage monuments (BIC),
+   * historic buildings, archaeological sites, churches, palaces, parks & viewpoints
+   * with official Wikimedia Commons images (P18).
+   */
+  async function fetchWikidataNearby(lat, lon, radiusKm) {
+    const rad = Math.min(10, Math.max(0.5, Number(radiusKm) || 2.5)).toFixed(2);
+    const sparql = `
+SELECT DISTINCT ?item ?itemLabel ?itemDescription ?coord ?image ?article WHERE {
+  SERVICE wikibase:around {
+    ?item wdt:P625 ?coord .
+    bd:serviceParam wikibase:center "Point(${lon.toFixed(5)} ${lat.toFixed(5)})"^^geo:wktLiteral .
+    bd:serviceParam wikibase:radius "${rad}" .
+  }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q2074737 . }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q515 . }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q15284 . }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q3957 . }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q532 . }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q486972 . }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q79007 . }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q34442 . }
+  FILTER NOT EXISTS { ?item wdt:P31 wd:Q5 . }
+  OPTIONAL { ?item wdt:P18 ?image . }
+  OPTIONAL {
+    ?article schema:about ?item ;
+             schema:isPartOf <https://es.wikipedia.org/> .
+  }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "es,en" . }
+}
+LIMIT 45`;
+
+    try {
+      const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`;
+      const res = await fetchWithTimeout(url, { headers: { Accept: 'application/sparql-results+json' } }, 11000);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const rows = (data.results && data.results.bindings) || [];
+      const out = [];
+
+      for (const row of rows) {
+        const name = row.itemLabel && row.itemLabel.value;
+        if (!name || /^Q\d+$/.test(name)) continue;
+        const desc = (row.itemDescription && row.itemDescription.value) || '';
+        if (isInvalidSightNameOrExtract(name, desc)) continue;
+        if (STREET_NAME_RE.test(name)) continue;
+
+        const coordStr = row.coord && row.coord.value;
+        const m = coordStr && coordStr.match(/Point\((-?\d+\.?\d*)\s+(-?\d+\.?\d*)\)/i);
+        if (!m) continue;
+        const pLon = parseFloat(m[1]);
+        const pLat = parseFloat(m[2]);
+        if (!Number.isFinite(pLat) || !Number.isFinite(pLon)) continue;
+
+        const distKm = global.GPXEngine.haversineMeters(lat, lon, pLat, pLon) / 1000;
+        if (distKm > Number(rad) + 0.15) continue;
+
+        let photo = null;
+        if (row.image && row.image.value) {
+          const fname = decodeURIComponent(row.image.value.split('/').pop());
+          photo = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(fname)}?width=540`;
+        }
+
+        const cls = classifyWikipediaTitle(name, desc);
+        out.push({
+          name,
+          lat: Number(pLat.toFixed(6)),
+          lon: Number(pLon.toFixed(6)),
+          category: cls.category,
+          subType: cls.subType,
+          group: cls.group,
+          description: desc ? desc.charAt(0).toUpperCase() + desc.slice(1) + '.' : 'Elemento catalogado en Wikidata (Patrimonio / Cultura).',
+          photo,
+          wikiUrl: (row.article && row.article.value) || null,
+          openingHours: null,
+          fee: null,
+          wheelchair: null,
+          website: null,
+          phone: null,
+          address: null,
+          extraComments: [],
+          source: 'Wikidata',
+          score: (photo ? 22 : 0) + (desc ? 10 : 0) + (row.article ? 10 : 0) + 18
+        });
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /**
+   * Fetch geolocated Wikimedia Commons photos around (lat, lon) to enrich
+   * nearby POIs that don't yet have a photo.
+   */
+  async function fetchCommonsNearbyPhotos(lat, lon, radiusKm) {
+    const radiusM = Math.min(10000, Math.max(400, Math.round(radiusKm * 1000)));
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&ggsradius=${radiusM}&ggslimit=40&ggsnamespace=6&prop=coordinates|imageinfo&iiprop=url&iiurlwidth=500&format=json&origin=*`;
+    try {
+      const res = await fetchWithTimeout(url, {}, 9000);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const pages = (data.query && data.query.pages) || {};
+      const photos = [];
+      for (const p of Object.values(pages)) {
+        const coord = p.coordinates && p.coordinates[0];
+        const info = p.imageinfo && p.imageinfo[0];
+        if (!coord || !info) continue;
+        const imgUrl = info.thumburl || info.url;
+        if (!imgUrl || /\.(svg|pdf|ogg|webm|tif)$/i.test(imgUrl)) continue;
+        photos.push({
+          title: String(p.title || '').replace(/^File:/i, ''),
+          lat: coord.lat,
+          lon: coord.lon,
+          url: imgUrl
+        });
+      }
+      return photos;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /**
+   * Optional Google Maps Places API (New) — Nearby Search.
+   * Only runs if the user saved their own Google Maps API Key locally in the browser.
+   */
+  async function fetchGooglePlacesNearby(lat, lon, radiusKm, apiKey) {
+    const key = String(apiKey || '').trim();
+    if (!key) return [];
+    const radiusM = Math.min(50000, Math.max(300, Math.round(radiusKm * 1000)));
+    try {
+      const res = await fetchWithTimeout(
+        'https://places.googleapis.com/v1/places:searchNearby',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': key,
+            'X-Goog-FieldMask': 'places.displayName,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.regularOpeningHours,places.editorialSummary,places.reviews,places.photos,places.websiteUri,places.googleMapsUri,places.primaryType'
+          },
+          body: JSON.stringify({
+            includedTypes: [
+              'historical_landmark',
+              'monument',
+              'museum',
+              'tourist_attraction',
+              'cultural_landmark',
+              'church',
+              'park',
+              'winery'
+            ],
+            maxResultCount: 20,
+            languageCode: 'es',
+            locationRestriction: {
+              circle: {
+                center: { latitude: lat, longitude: lon },
+                radius: radiusM
+              }
+            }
+          })
+        },
+        11000
+      );
+      if (!res.ok) return [];
+      const data = await res.json();
+      const out = [];
+      for (const pl of data.places || []) {
+        const name = pl.displayName && pl.displayName.text;
+        const loc = pl.location;
+        if (!name || !loc) continue;
+        const distKm = global.GPXEngine.haversineMeters(lat, lon, loc.latitude, loc.longitude) / 1000;
+        if (distKm > radiusKm + 0.15) continue;
+
+        let photo = null;
+        if (pl.photos && pl.photos[0] && pl.photos[0].name) {
+          photo = `https://places.googleapis.com/v1/${pl.photos[0].name}/media?maxWidthPx=540&key=${encodeURIComponent(key)}`;
+        }
+        const hoursArr = pl.regularOpeningHours && pl.regularOpeningHours.weekdayDescriptions;
+        const openingHours = Array.isArray(hoursArr) && hoursArr.length ? hoursArr.slice(0, 3).join(' | ') : null;
+        const summary = (pl.editorialSummary && pl.editorialSummary.text) || '';
+        const ratingLine = pl.rating ? `⭐ ${pl.rating}/5 (${pl.userRatingCount || 0} reseñas en Google Maps)` : '';
+        const reviews = (pl.reviews || []).slice(0, 2).map((rv) => ({
+          author: (rv.authorAttribution && rv.authorAttribution.displayName) || 'Reseña Google Maps',
+          date: rv.relativePublishTimeDescription || 'Google Maps',
+          text: (rv.text && rv.text.text ? rv.text.text.slice(0, 220) : '') || ''
+        })).filter((rv) => rv.text);
+
+        const cls = classifyWikipediaTitle(name, `${pl.primaryType || ''} ${summary}`);
+        out.push({
+          name,
+          lat: Number(loc.latitude.toFixed(6)),
+          lon: Number(loc.longitude.toFixed(6)),
+          category: cls.category,
+          subType: cls.subType,
+          group: cls.group,
+          description: [summary, ratingLine].filter(Boolean).join(' · ') || 'Lugar destacado en Google Maps.',
+          photo,
+          openingHours,
+          fee: null,
+          wheelchair: null,
+          website: pl.websiteUri || pl.googleMapsUri || null,
+          wikiUrl: pl.googleMapsUri || null,
+          phone: null,
+          address: pl.formattedAddress || null,
+          extraComments: reviews,
+          source: 'Google Maps',
+          score: 36 + (photo ? 18 : 0) + (openingHours ? 10 : 0) + (pl.rating ? Math.round(pl.rating * 3) : 0)
+        });
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /**
+   * Enrich OSM POIs that carry wikipedia="es:..." with STRICT coordinate check
+   * (rejects distant city articles like "San Fernando (Cádiz)" on "Calle San Fernando"!).
+   */
   async function enrichOsmPoisWithWikipedia(osmPois) {
-    // Batch-fetch Wikipedia thumbnails & extracts for OSM POIs that carry a wikipedia="es:..." tag
     const titles = [];
     const titleToPois = new Map();
     for (const p of osmPois) {
@@ -710,6 +974,7 @@ out geom 25;`;
       const m = String(p._wikiTag).match(/^es:(.+)$/i);
       if (!m) continue;
       const title = m[1].trim();
+      if (isInvalidSightNameOrExtract(title)) continue;
       if (!titleToPois.has(title)) {
         titleToPois.set(title, []);
         titles.push(title);
@@ -720,26 +985,41 @@ out geom 25;`;
     if (titles.length === 0) return;
     try {
       const batch = titles.slice(0, 25).join('|');
-      const url = `https://es.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|info&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=540&inprop=url&redirects=1&titles=${encodeURIComponent(batch)}&format=json&origin=*`;
+      const url = `https://es.wikipedia.org/w/api.php?action=query&prop=coordinates|extracts|pageimages|info&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=540&inprop=url&redirects=1&titles=${encodeURIComponent(batch)}&format=json&origin=*`;
       const res = await fetchWithTimeout(url, {}, 9000);
       if (!res.ok) return;
       const json = await res.json();
       const pages = (json.query && json.query.pages) || {};
+      const redirectMap = new Map();
+      for (const rd of (json.query && json.query.redirects) || []) {
+        redirectMap.set(String(rd.from || '').toLowerCase(), String(rd.to || '').toLowerCase());
+      }
       const byTitle = new Map();
       for (const page of Object.values(pages)) {
         if (page.missing !== undefined) continue;
         byTitle.set(String(page.title || '').toLowerCase(), page);
       }
       for (const [title, list] of titleToPois.entries()) {
-        const page = byTitle.get(title.toLowerCase());
+        const key = title.toLowerCase();
+        const resolvedKey = redirectMap.get(key) || key;
+        const page = byTitle.get(resolvedKey);
         if (!page) continue;
+        const extract = (page.extract || '').trim();
+        if (isInvalidSightNameOrExtract(page.title, extract)) continue;
+        const wCoord = page.coordinates && page.coordinates[0];
+
         for (const p of list) {
+          // CRITICAL: reject Wikipedia article if its real coordinates are > 1.5 km away from this POI!
+          if (wCoord && Number.isFinite(wCoord.lat) && Number.isFinite(wCoord.lon)) {
+            const distM = global.GPXEngine.haversineMeters(p.lat, p.lon, wCoord.lat, wCoord.lon);
+            if (distM > 1500) continue;
+          }
           if (!p.photo && page.thumbnail && page.thumbnail.source) {
             p.photo = page.thumbnail.source;
             p.score += 18;
           }
-          if (page.extract && (!p.description || p.description.length < 40)) {
-            p.description = page.extract.trim();
+          if (extract && (!p.description || p.description.length < 40)) {
+            p.description = extract;
             p.score += 8;
           }
           if (!p.wikiUrl && page.fullurl) p.wikiUrl = page.fullurl;
@@ -750,12 +1030,54 @@ out geom 25;`;
     }
   }
 
+  function collectLocalLibraryNearbyPois(lat, lon, radiusKm) {
+    const lib = global.SanlucarLibrary && global.SanlucarLibrary.ROUTES;
+    if (!Array.isArray(lib)) return [];
+    const out = [];
+    for (const r of lib) {
+      for (const poi of r.pois || []) {
+        const distKm = global.GPXEngine.haversineMeters(lat, lon, poi.lat, poi.lon) / 1000;
+        if (distKm > radiusKm) continue;
+        const group =
+          poi.category === 'mirador'
+            ? 'mirador'
+            : poi.category === 'naturaleza' || poi.category === 'aves' || poi.category === 'playa'
+              ? 'naturaleza'
+              : poi.category === 'gastronomia'
+                ? 'cultura'
+                : 'historia';
+        out.push({
+          name: poi.name,
+          lat: poi.lat,
+          lon: poi.lon,
+          category: poi.category || 'historia',
+          subType: 'Destacado local',
+          group,
+          description: poi.description || '',
+          photo: poi.photo || null,
+          openingHours: poi.openingHours || null,
+          fee: null,
+          wheelchair: null,
+          website: null,
+          wikiUrl: null,
+          phone: null,
+          address: null,
+          extraComments: poi.comments || [],
+          source: 'Biblioteca Sanlúcar',
+          score: 30
+        });
+      }
+    }
+    return out;
+  }
+
   async function discoverNearbySightseeingPois({
     lat,
     lon,
     radiusKm = 2.5,
     groups = ['historia', 'mirador', 'naturaleza', 'cultura'],
-    maxResults = 16,
+    maxResults = 20,
+    googleApiKey = '',
     onStatus = null
   }) {
     const safeRadiusKm = Math.min(12, Math.max(0.3, Number(radiusKm) || 2.5));
@@ -763,50 +1085,75 @@ out geom 25;`;
     const bboxStr = `${bb.south.toFixed(5)},${bb.west.toFixed(5)},${bb.north.toFixed(5)},${bb.east.toFixed(5)}`;
     const groupSet = new Set(groups && groups.length ? groups : ['historia', 'mirador', 'naturaleza', 'cultura']);
 
+    // Greatly expanded Overpass query excluding streets (!"highway") & admin boundaries
     const qlParts = [];
     if (groupSet.has('historia')) {
-      qlParts.push(`nwr["historic"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["historic"]["name"][!"highway"][!"boundary"](${bboxStr});`);
       qlParts.push(`nwr["tourism"="museum"]["name"](${bboxStr});`);
-      qlParts.push(`nwr["amenity"="place_of_worship"]["heritage"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["amenity"="place_of_worship"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["building"~"^(castle|palace|cathedral|monastery|chapel|ruins)$"]["name"](${bboxStr});`);
     }
     if (groupSet.has('mirador')) {
       qlParts.push(`nwr["tourism"="viewpoint"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["man_made"~"^(lighthouse|tower|windmill)$"]["name"](${bboxStr});`);
       qlParts.push(`nwr["natural"~"^(peak|cliff)$"]["name"](${bboxStr});`);
     }
     if (groupSet.has('naturaleza')) {
-      qlParts.push(`nwr["leisure"~"^(nature_reserve|garden|bird_hide)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["leisure"~"^(nature_reserve|garden|park|bird_hide)$"]["name"](${bboxStr});`);
       qlParts.push(`nwr["natural"~"^(spring|wetland|beach|cave_entrance)$"]["name"](${bboxStr});`);
     }
     if (groupSet.has('cultura')) {
-      qlParts.push(`nwr["tourism"~"^(attraction|artwork|gallery)$"]["name"](${bboxStr});`);
-      qlParts.push(`nwr["amenity"~"^(theatre|fountain)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["tourism"~"^(attraction|artwork|gallery|winery)$"]["name"][!"highway"](${bboxStr});`);
+      qlParts.push(`nwr["tourism"="information"]["information"~"^(office|visitor_centre)$"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["craft"="winery"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["industrial"="winery"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["place"="square"]["name"](${bboxStr});`);
+      qlParts.push(`nwr["amenity"~"^(theatre|fountain|marketplace)$"]["name"](${bboxStr});`);
     }
 
-    const ql = `[out:json][timeout:20][maxsize:12582912];
+    const ql = `[out:json][timeout:22][maxsize:16777216];
 (
   ${qlParts.join('\n  ')}
 );
-out center 90;`;
+out center 140;`;
 
-    if (onStatus) onStatus('Buscando monumentos, ruinas, miradores y espacios naturales...');
+    if (onStatus) {
+      onStatus(`Buscando en OpenStreetMap, Wikipedia, Wikidata, Commons${googleApiKey ? ' y Google Maps' : ''}...`);
+    }
 
-    // Query Overpass + Wikipedia Geosearch in parallel for rich results + real photos
-    const [overpassRes, wikiPois] = await Promise.all([
+    // Run ALL sources in parallel!
+    const [overpassRes, wikiEsPois, wikiEnPois, wikidataPois, commonsPhotos, googlePois] = await Promise.all([
       queryOverpass(ql, onStatus).catch(() => ({ elements: [] })),
-      fetchWikipediaGeosearch(lat, lon, safeRadiusKm)
+      fetchWikipediaGeosearch(lat, lon, safeRadiusKm, 'es'),
+      fetchWikipediaGeosearch(lat, lon, safeRadiusKm, 'en'),
+      fetchWikidataNearby(lat, lon, safeRadiusKm),
+      fetchCommonsNearbyPhotos(lat, lon, safeRadiusKm),
+      fetchGooglePlacesNearby(lat, lon, safeRadiusKm, googleApiKey)
     ]);
+
+    const localPois = collectLocalLibraryNearbyPois(lat, lon, safeRadiusKm);
 
     const osmPois = [];
     for (const el of overpassRes.elements || []) {
       const tags = el.tags || {};
+      // Strictly exclude roads, streets, and administrative boundaries
+      if (tags.highway || tags.boundary || tags.admin_level) continue;
+      if (/^(road|street|district|quarter|city)$/.test(tags.historic || '')) continue;
+      if (/^(city|town|village|hamlet|suburb|neighbourhood|municipality)$/.test(tags.place || '')) continue;
+
       const name = (tags['name:es'] || tags.name || '').trim();
-      if (!name) continue;
+      if (isInvalidSightNameOrExtract(name)) continue;
+      const isSpecificLandmark = /^(monument|palace|castle|ruins|archaeological_site|fort|tower|city_gate)$/.test(tags.historic || '')
+        || tags.tourism === 'museum'
+        || tags.amenity === 'place_of_worship';
+      if (STREET_NAME_RE.test(name) && !isSpecificLandmark) continue;
+
       const pLat = el.lat !== undefined ? el.lat : (el.center && el.center.lat);
       const pLon = el.lon !== undefined ? el.lon : (el.center && el.center.lon);
       if (!Number.isFinite(pLat) || !Number.isFinite(pLon)) continue;
 
       const distKm = global.GPXEngine.haversineMeters(lat, lon, pLat, pLon) / 1000;
-      if (distKm > safeRadiusKm + 0.15) continue;
+      if (distKm > safeRadiusKm + 0.1) continue;
 
       const cls = classifyOsmPoi(tags);
       if (!groupSet.has(cls.group)) continue;
@@ -821,7 +1168,7 @@ out center 90;`;
       let score = cls.score;
       if (openingHours) score += 10;
       if (directImage) score += 15;
-      if (tags.wikipedia) score += 14;
+      if (tags.wikipedia) score += 12;
       if (tags.heritage) score += 10;
       if (desc) score += 8;
 
@@ -841,62 +1188,118 @@ out center 90;`;
         phone: tags.phone || tags['contact:phone'] || null,
         address,
         wikiUrl: null,
+        extraComments: [],
         _wikiTag: tags.wikipedia || null,
         source: 'OpenStreetMap',
         score
       });
     }
 
-    if (onStatus) onStatus('Enriqueciendo con fotos y resúmenes de Wikipedia...');
+    if (onStatus) onStatus('Cruzando fotos, horarios y filtrando duplicados...');
     await enrichOsmPoisWithWikipedia(osmPois);
 
-    // Merge OSM + Wikipedia POIs (deduplicate spots within 85m or same normalized name)
-    const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
-    const merged = [...osmPois];
+    // Merge all sources cleanly with strict radius & smart landmark deduplication
+    const norm = (s) =>
+      String(s || '')
+        .replace(/\([^)]*\)/g, ' ')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
 
-    for (const wp of wikiPois) {
-      if (!groupSet.has(wp.group)) continue;
-      const distKm = global.GPXEngine.haversineMeters(lat, lon, wp.lat, wp.lon) / 1000;
-      if (distKm > safeRadiusKm + 0.15) continue;
+    const STOP_WORDS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'en', 'y', 'a', 'sanlucar', 'barrameda', 'cadiz']);
+    const tokens = (s) => norm(s).split(' ').filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
 
-      const wpKey = norm(wp.name);
-      const match = merged.find((m) => {
-        const d = global.GPXEngine.haversineMeters(m.lat, m.lon, wp.lat, wp.lon);
-        const mKey = norm(m.name);
-        return d < 85 || (d < 250 && (mKey.includes(wpKey) || wpKey.includes(mKey)));
-      });
+    const namesLookSame = (nameA, nameB) => {
+      const a = norm(nameA).replace(/\s+/g, '');
+      const b = norm(nameB).replace(/\s+/g, '');
+      if (!a || !b) return false;
+      if (a === b) return true;
+      if (a.length >= 7 && b.length >= 7 && (a.includes(b) || b.includes(a))) return true;
+      const tA = tokens(nameA);
+      const tB = new Set(tokens(nameB));
+      if (tA.length === 0 || tB.size === 0) return false;
+      const shared = tA.filter((w) => tB.has(w));
+      return shared.length >= 2 && shared.length / Math.min(tA.length, tB.size) >= 0.6;
+    };
 
-      if (match) {
-        if (!match.photo && wp.photo) { match.photo = wp.photo; match.score += 18; }
-        if (wp.description && wp.description.length > match.description.length) match.description = wp.description;
-        if (!match.wikiUrl && wp.wikiUrl) match.wikiUrl = wp.wikiUrl;
-        match.source = 'OSM + Wikipedia';
-      } else {
-        merged.push(wp);
+    const isSameLandmark = (a, b) => {
+      const d = global.GPXEngine.haversineMeters(a.lat, a.lon, b.lat, b.lon);
+      if (d < 18) return true;
+      if (d < 280 && namesLookSame(a.name, b.name)) return true;
+      return false;
+    };
+
+    const merged = [];
+    const addOrMergeList = (list) => {
+      for (const item of list) {
+        if (!groupSet.has(item.group)) continue;
+        const distKm = global.GPXEngine.haversineMeters(lat, lon, item.lat, item.lon) / 1000;
+        if (distKm > safeRadiusKm + 0.1) continue;
+
+        const match = merged.find((m) => isSameLandmark(m, item));
+        if (match) {
+          if (!match.photo && item.photo) { match.photo = item.photo; match.score += 18; }
+          if (!match.openingHours && item.openingHours) { match.openingHours = item.openingHours; match.score += 10; }
+          if (item.description && item.description.length > (match.description || '').length) match.description = item.description;
+          if (!match.wikiUrl && item.wikiUrl) match.wikiUrl = item.wikiUrl;
+          if (!match.website && item.website) match.website = item.website;
+          if (!match.address && item.address) match.address = item.address;
+          if (item.extraComments && item.extraComments.length) {
+            match.extraComments = [...(match.extraComments || []), ...item.extraComments];
+          }
+          if (item.source && !match.source.includes(item.source)) {
+            match.source = `${match.source} + ${item.source}`;
+          }
+        } else {
+          merged.push(item);
+        }
+      }
+    };
+
+    addOrMergeList(googlePois);
+    addOrMergeList(osmPois);
+    addOrMergeList(wikiEsPois);
+    addOrMergeList(wikidataPois);
+    addOrMergeList(localPois);
+    addOrMergeList(wikiEnPois);
+
+    // Enrich POIs still missing a photo using nearby geolocated Wikimedia Commons photos (< 85 m)
+    if (commonsPhotos.length > 0) {
+      for (const poi of merged) {
+        if (poi.photo) continue;
+        let bestPhoto = null;
+        let bestDist = 85;
+        for (const cp of commonsPhotos) {
+          const d = global.GPXEngine.haversineMeters(poi.lat, poi.lon, cp.lat, cp.lon);
+          if (d < bestDist) {
+            bestDist = d;
+            bestPhoto = cp.url;
+          }
+        }
+        if (bestPhoto) {
+          poi.photo = bestPhoto;
+          poi.score += 12;
+        }
       }
     }
 
-    // Deduplicate remaining OSM near-duplicates (e.g. node + way for same plaza/castle)
+    // Final sort & strict radius enforcement
     const unique = [];
     for (const item of merged.sort((a, b) => b.score - a.score)) {
-      const iKey = norm(item.name);
-      const dup = unique.find((u) => {
-        const d = global.GPXEngine.haversineMeters(u.lat, u.lon, item.lat, item.lon);
-        return d < 55 || (norm(u.name) === iKey && d < 300);
+      const distKm = global.GPXEngine.haversineMeters(lat, lon, item.lat, item.lon) / 1000;
+      if (distKm > safeRadiusKm + 0.1) continue;
+      delete item._wikiTag;
+      unique.push({
+        ...item,
+        id: 'tour-cand-' + Date.now().toString(36) + '-' + unique.length,
+        distFromStartKm: Number(distKm.toFixed(2))
       });
-      if (!dup) {
-        const distFromStartKm = Number((global.GPXEngine.haversineMeters(lat, lon, item.lat, item.lon) / 1000).toFixed(2));
-        delete item._wikiTag;
-        unique.push({
-          ...item,
-          id: 'tour-cand-' + Date.now().toString(36) + '-' + unique.length,
-          distFromStartKm
-        });
-      }
     }
 
-    // Rank by rich metadata + proximity bonus
-    unique.sort((a, b) => (b.score - b.distFromStartKm * 4) - (a.score - a.distFromStartKm * 4));
+    unique.sort((a, b) => (b.score - b.distFromStartKm * 3.5) - (a.score - a.distFromStartKm * 3.5));
     return unique.slice(0, maxResults);
   }
 
@@ -1064,7 +1467,7 @@ out center 90;`;
         const initComments = [];
         if (details.length > 0) {
           initComments.push({
-            author: 'Info práctica (OSM)',
+            author: p.source ? `Info práctica (${p.source})` : 'Info práctica',
             date: today,
             text: details.join(' · ')
           });
@@ -1073,8 +1476,19 @@ out center 90;`;
           initComments.push({
             author: p.source || 'Guía',
             date: today,
-            text: [p.website ? `Web: ${p.website}` : '', p.wikiUrl ? `Wikipedia: ${p.wikiUrl}` : ''].filter(Boolean).join(' · ')
+            text: [p.website ? `Web: ${p.website}` : '', p.wikiUrl ? `Ficha: ${p.wikiUrl}` : ''].filter(Boolean).join(' · ')
           });
+        }
+        if (Array.isArray(p.extraComments) && p.extraComments.length > 0) {
+          for (const ec of p.extraComments) {
+            if (ec && ec.text) {
+              initComments.push({
+                author: ec.author || p.source || 'Comunidad',
+                date: ec.date || today,
+                text: ec.text
+              });
+            }
+          }
         }
 
         return {

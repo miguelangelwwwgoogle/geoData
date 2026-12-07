@@ -47,6 +47,7 @@
     // Smart Sightseeing Tour (nearby POIs + TSP 2-Opt)
     tourStart: null,          // { lat, lon, name }
     tourCandidates: [],       // [{ ...poi, selected: true }]
+    googleApiKey: '',         // Optional user-supplied Google Maps Places API (New) key
 
     // Batch Photo Geotagger
     photoBatch: [],           // [{ id, exif, thumbDataUrl, jpegDataUrl, assignedLat, assignedLon, assignedEle, assignedDistKm, matchMethod }]
@@ -109,6 +110,7 @@
       if (parsed.userCommentsByRoute) state.userCommentsByRoute = parsed.userCommentsByRoute;
       if (parsed.userPoiComments) state.userPoiComments = parsed.userPoiComments;
       if (parsed.userPoiPhotos) state.userPoiPhotos = parsed.userPoiPhotos;
+      if (typeof parsed.googleApiKey === 'string') state.googleApiKey = parsed.googleApiKey;
       if (parsed.theme === 'dark') {
         document.documentElement.setAttribute('data-theme', 'dark');
       }
@@ -125,6 +127,7 @@
         userCommentsByRoute: state.userCommentsByRoute,
         userPoiComments: state.userPoiComments,
         userPoiPhotos: state.userPoiPhotos,
+        googleApiKey: state.googleApiKey || '',
         theme: document.documentElement.getAttribute('data-theme') || 'light'
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -905,12 +908,15 @@
     setStatus(`Buscando monumentos, ruinas y vistas en ${radiusKm} km...`);
 
     try {
+      const apiKeyInput = $('tourGoogleApiKey');
+      const googleApiKey = apiKeyInput ? apiKeyInput.value.trim() : state.googleApiKey;
       const found = await window.GeoServices.discoverNearbySightseeingPois({
         lat: startPt.lat,
         lon: startPt.lon,
         radiusKm,
         groups,
-        maxResults: Math.max(maxStops + 5, 14),
+        maxResults: Math.max(maxStops + 10, 22),
+        googleApiKey,
         onStatus: setStatus
       });
 
@@ -951,7 +957,7 @@
       <div style="font-size:11.5px;font-weight:700;color:var(--accent-pine);margin-bottom:6px">
         ✓ ${cands.length} lugares encontrados · ${selectedCount} marcados (~${estimatedDirectKm} km en línea recta optimizada):
       </div>
-      <div style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px">
+      <div style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px">
         ${cands
           .map(
             (c, i) => `
@@ -962,6 +968,9 @@
               <div class="public-route-title" style="font-size:12px">${escapeHtml(c.name)}</div>
               <div class="public-route-meta mono" style="margin:2px 0">
                 ${escapeHtml(c.subType)} · a ${c.distFromStartKm} km${c.openingHours ? ` · 🕒 ${escapeHtml(c.openingHours)}` : ''}
+              </div>
+              <div style="font-size:10.5px;color:var(--accent-pine);font-weight:600;margin-bottom:2px">
+                Fuente: ${escapeHtml(c.source || 'OpenStreetMap')}
               </div>
               <div style="font-size:11px;color:var(--ink-secondary);line-height:1.35">
                 ${escapeHtml((c.description || '').slice(0, 110))}${(c.description || '').length > 110 ? '…' : ''}
@@ -2442,6 +2451,15 @@
     $('tourRadiusRange').addEventListener('input', (e) => {
       $('tourRadiusVal').textContent = `${e.target.value} km`;
     });
+    const gKeyInput = $('tourGoogleApiKey');
+    if (gKeyInput) {
+      gKeyInput.value = state.googleApiKey || '';
+      gKeyInput.addEventListener('change', (e) => {
+        state.googleApiKey = e.target.value.trim();
+        savePersistedState();
+        toast(state.googleApiKey ? 'Clave de Google Maps guardada localmente en este navegador.' : 'Clave de Google Maps eliminada.');
+      });
+    }
     $('btnTourDiscover').addEventListener('click', handleTourDiscover);
     $('btnTourBuildShort').addEventListener('click', () => handleTourBuildShort(state.tourCandidates.length > 0));
 

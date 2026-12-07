@@ -214,7 +214,7 @@
               </button>
               <div class="accordion-body">
                 <p style="font-size:11.5px;color:var(--ink-secondary);margin-bottom:8px;line-height:1.4">
-                  Busca monumentos, ruinas históricas, miradores y espacios naturales cerca de tu punto de partida y crea una ruta peatonal en el <strong>orden más corto</strong> con fotos, horarios y notas.
+                  Combina <strong>OpenStreetMap, Wikipedia, Wikidata, Wikimedia Commons</strong> y la biblioteca local (+ Google Maps opcional) para localizar monumentos, bodegas, iglesias, ruinas, miradores y parques, creando la ruta peatonal en el <strong>orden más corto</strong>.
                 </p>
 
                 <div class="form-row" style="margin-bottom:6px">
@@ -232,7 +232,7 @@
                   </div>
                   <div class="form-group">
                     <label class="form-label" for="tourMaxStops">Máx. paradas</label>
-                    <input class="input mono" id="tourMaxStops" type="number" min="2" max="12" value="7" />
+                    <input class="input mono" id="tourMaxStops" type="number" min="2" max="15" value="8" />
                   </div>
                 </div>
 
@@ -251,7 +251,7 @@
                   </label>
                   <label class="check-row" style="margin:2px 0;font-size:11.5px">
                     <input type="checkbox" id="chkTourCultura" checked />
-                    <span>⭐ Cultura / Arte</span>
+                    <span>⭐ Cultura / Bodegas</span>
                   </label>
                 </div>
 
@@ -259,6 +259,14 @@
                   <input type="checkbox" id="chkTourCircular" checked />
                   <span>🔁 Circuito circular (volver al punto de salida)</span>
                 </label>
+
+                <details style="margin:0 0 8px;font-size:11.5px;color:var(--ink-secondary);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 8px">
+                  <summary style="cursor:pointer;font-weight:600;color:var(--ink-primary)">🗺 Añadir fuente Google Maps Places (opcional)</summary>
+                  <p style="margin:6px 0;line-height:1.35">
+                    Sin clave ya consulta gratis 5 fuentes abiertas. Si tienes una <strong>Google Maps Places API (New) Key</strong>, pégala aquí para sumar fotos, horarios y reseñas de Google Maps (se guarda solo en tu navegador):
+                  </p>
+                  <input class="input mono" id="tourGoogleApiKey" type="password" autocomplete="off" placeholder="AIza... (opcional)" style="font-size:11.5px" />
+                </details>
 
                 <div class="form-row">
                   <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover">🔍 Buscar puntos</button>
