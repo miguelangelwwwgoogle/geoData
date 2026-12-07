@@ -237,25 +237,25 @@
                 </div>
 
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin-bottom:6px">
-                  <label class="check-row" style="margin:2px 0;font-size:11.5px;grid-column:1 / -1">
+                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
                     <input type="checkbox" id="chkTourEspecial" checked />
-                    <span>⭐ Puntos singulares / Cat. especial</span>
+                    <span>⭐ Singular</span>
                   </label>
                   <label class="check-row" style="margin:2px 0;font-size:11.5px">
                     <input type="checkbox" id="chkTourMonumentos" checked />
-                    <span>🏛 Monumentos / Ruinas</span>
+                    <span>🏛 Histórico</span>
                   </label>
                   <label class="check-row" style="margin:2px 0;font-size:11.5px">
                     <input type="checkbox" id="chkTourMuseos" checked />
-                    <span>🏺 Museos / Visitables</span>
+                    <span>🏺 Museos</span>
                   </label>
                   <label class="check-row" style="margin:2px 0;font-size:11.5px">
                     <input type="checkbox" id="chkTourMirador" checked />
-                    <span>🔭 Miradores / Vistas</span>
+                    <span>🔭 Miradores</span>
                   </label>
                   <label class="check-row" style="margin:2px 0;font-size:11.5px">
                     <input type="checkbox" id="chkTourNaturaleza" checked />
-                    <span>🌿 Naturaleza / Parques</span>
+                    <span>🌿 Naturaleza</span>
                   </label>
                 </div>
 
@@ -281,19 +281,23 @@
               </div>
             </div>
 
-            <!-- Local Library Filter & List -->
+            <!-- Local Library Filter & Dynamic Multi-Category System (Cádiz ~120 rutas) -->
             <div class="search-row">
-              <input class="input" id="routeSearch" type="search" placeholder="Filtrar biblioteca local (Algaida, Tarelo, Salinas...)" aria-label="Filtrar rutas locales" />
+              <input class="input" id="routeSearch" type="search" placeholder="Filtrar rutas de Cádiz (Grazalema, Bolonia, Algaida, Vía Verde...)" aria-label="Filtrar rutas locales" />
             </div>
 
-            <div class="filter-chips" role="group" aria-label="Filtrar por zona">
-              <button class="chip active" data-zone="Todas">Todas</button>
-              <button class="chip" data-zone="La Algaida">La Algaida</button>
-              <button class="chip" data-zone="Marismas y Salinas">Marismas</button>
-              <button class="chip" data-zone="Costa y Río">Costa y Río</button>
-              <button class="chip" data-zone="Vía Verde y Viñedos">Vía Verde / Viñedos</button>
-              <button class="chip" data-zone="Mis Rutas">Mis Rutas</button>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+              <span style="font-size:11px;font-weight:700;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.03em">Categorías (multietiqueta)</span>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnNewCategory" style="padding:3px 8px;font-size:11px">+ Categoría</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" title="Editar categoría seleccionada">✎</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" title="Eliminar categoría seleccionada">🗑</button>
+              </div>
             </div>
+
+            <div class="filter-chips" id="categoryChipsBar" role="group" aria-label="Filtrar por categoría"></div>
+
+            <div id="proxAssignBar" style="display:none;margin-bottom:8px"></div>
 
             <div class="routes-list" id="routesList"></div>
           </section>
@@ -394,7 +398,7 @@
               </div>
               <label class="check-row" style="margin-top:8px">
                 <input type="checkbox" id="chkFollowAudioAlert" checked />
-                <span>🔔 Avisar con sonido/vibración si te alejas &gt; 50 m</span>
+                <span>🔔 Avisos sonoros: punto cercano (&lt; 30 m) y desvío (&gt; 50 m)</span>
               </label>
 
               <div id="followActiveBox" style="display:none;margin-top:10px">
@@ -555,6 +559,9 @@
                 <button class="btn btn-secondary btn-sm" id="btnExportJson">⬇ Exportar JSON</button>
                 <button class="btn btn-secondary btn-sm" id="btnImportJson">⬆ Importar JSON</button>
               </div>
+              <button class="btn btn-ghost btn-sm btn-block" id="btnRestoreOriginRoutes" type="button" style="margin-top:6px">
+                ↺ Restaurar rutas de origen y categorías iniciales de Cádiz
+              </button>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
             </div>
           </section>
@@ -751,6 +758,113 @@
     </div>
   </div>
 
+  <!-- Modal: Crear / Editar Categoría de Rutas (Palabras clave + Filtros lógicos + Selección) -->
+  <div class="modal-backdrop" id="categoryModal" role="dialog" aria-modal="true" aria-labelledby="catModalTitle">
+    <div class="modal" style="max-width:500px">
+      <div class="modal-head">
+        <h3 class="modal-title" id="catModalTitle">🏷 Nueva categoría</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseCatModal" type="button">✕</button>
+      </div>
+      <form id="categoryForm">
+        <input type="hidden" id="catEditId" />
+        <div class="form-group">
+          <label class="form-label" for="catNameInput">Nombre de la categoría</label>
+          <input class="input" id="catNameInput" type="text" placeholder="Ej. Playas salvajes, Rutas cortas Grazalema..." required maxlength="50" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="catKeywordsInput">Palabras clave automáticas (separadas por comas, opcional)</label>
+          <input class="input" id="catKeywordsInput" type="text" placeholder="Ej. bolonia, tarifa, acantilado, faro" />
+          <div id="catKeywordPreview" style="font-size:11px;color:var(--accent-pine);margin-top:3px"></div>
+        </div>
+
+        <div style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:10px">
+          <div style="font-size:11.5px;font-weight:700;margin-bottom:6px;color:var(--ink-primary)">🔍 Filtrar rutas para asignar a esta categoría</div>
+          <div class="form-row" style="margin-bottom:6px">
+            <div class="form-group" style="margin-bottom:0">
+              <label class="form-label" for="catFilterText">Palabra clave</label>
+              <input class="input" id="catFilterText" type="search" placeholder="Nombre, zona, POI..." style="font-size:12px" />
+            </div>
+            <div class="form-group" style="margin-bottom:0">
+              <label class="form-label" for="catFilterMaxDistRef">Dist. desde punto (km)</label>
+              <input class="input mono" id="catFilterMaxDistRef" type="number" min="0" max="200" step="1" placeholder="Sin límite" style="font-size:12px" />
+            </div>
+          </div>
+          <div class="form-row" style="margin-bottom:6px">
+            <div class="form-group" style="margin-bottom:0">
+              <label class="form-label" for="catFilterActivity">Actividad</label>
+              <select class="select" id="catFilterActivity" style="font-size:12px">
+                <option value="">Todas</option>
+                <option value="senderismo">🥾 Senderismo</option>
+                <option value="bici">🚴 Bicicleta</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0">
+              <label class="form-label" for="catFilterDifficulty">Dificultad</label>
+              <select class="select" id="catFilterDifficulty" style="font-size:12px">
+                <option value="">Todas</option>
+                <option value="Baja">Baja</option>
+                <option value="Media">Media</option>
+                <option value="Alta">Alta</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0">
+              <label class="form-label" for="catFilterMaxLen">Long. máx (km)</label>
+              <input class="input mono" id="catFilterMaxLen" type="number" min="1" max="150" placeholder="Ej. 12" style="font-size:12px" />
+            </div>
+          </div>
+          <div id="catRefHint" style="font-size:10.5px;color:var(--ink-muted);margin-bottom:6px"></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCatSelectFiltered" style="font-size:11px;padding:3px 8px">✓ Marcar filtradas</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCatClearManual" style="font-size:11px;padding:3px 8px">Quitar selección</button>
+            <span id="catTotalSelectedInfo" class="mono" style="font-size:11px;color:var(--accent-pine);margin-left:auto;align-self:center"></span>
+          </div>
+          <div id="catRoutesChecklist" style="max-height:185px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding-right:2px"></div>
+        </div>
+
+        <button class="btn btn-primary btn-block" type="submit">Guardar categoría</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Eliminar Categoría (con opción de eliminar o conservar las rutas contenidas) -->
+  <div class="modal-backdrop" id="deleteCategoryModal" role="dialog" aria-modal="true" aria-labelledby="delCatModalTitle">
+    <div class="modal" style="max-width:440px">
+      <div class="modal-head">
+        <h3 class="modal-title" id="delCatModalTitle">🗑 Eliminar categoría</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseDelCatModal" type="button">✕</button>
+      </div>
+      <div id="delCatModalBody" style="font-size:12.5px;color:var(--ink-secondary);line-height:1.45;margin-bottom:12px"></div>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        <button type="button" class="btn btn-secondary btn-sm btn-block" id="btnDelCatKeepRoutes">
+          Solo eliminar la categoría (conservar todas las rutas)
+        </button>
+        <button type="button" class="btn btn-ochre btn-sm btn-block" id="btnDelCatExclusiveRoutes">
+          Eliminar categoría y borrar solo rutas exclusivas (las compartidas siguen en sus otras categorías)
+        </button>
+        <button type="button" class="btn btn-danger btn-sm btn-block" id="btnDelCatAllRoutes">
+          Eliminar categoría y borrar TODAS las rutas contenidas (origen y propias)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Asignar Rutas (de búsqueda por punto, públicas o detalle) a Categorías o Nueva Categoría -->
+  <div class="modal-backdrop" id="assignCategoryModal" role="dialog" aria-modal="true" aria-labelledby="assignCatModalTitle">
+    <div class="modal" style="max-width:430px">
+      <div class="modal-head">
+        <h3 class="modal-title" id="assignCatModalTitle">🏷 Asignar rutas a categorías</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseAssignCatModal" type="button">✕</button>
+      </div>
+      <div id="assignCatSubtitle" style="font-size:12px;color:var(--ink-secondary);margin-bottom:10px"></div>
+      <div id="assignCatChecklist" style="max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;margin-bottom:10px"></div>
+      <div class="form-group">
+        <label class="form-label" for="assignNewCatName">O crear nueva categoría con estas rutas (opcional)</label>
+        <input class="input" id="assignNewCatName" type="text" placeholder="Ej. Escapada fin de semana Grazalema" maxlength="50" />
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btnConfirmAssignCat">Aplicar categorías</button>
+    </div>
+  </div>
+
   <!-- Toast Notifications -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
@@ -762,6 +876,7 @@
 
   <script src="js/gpx.js"></script>
   <script src="js/routes-sanlucar.js"></script>
+  <script src="js/routes-cadiz.js"></script>
   <script src="js/photo-exif.js"></script>
   <script src="js/kmz.js"></script>
   <script src="js/geo-services.js"></script>

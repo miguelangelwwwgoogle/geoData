@@ -595,11 +595,11 @@ out geom 25;`;
   const WINERY_RE = /\b(bodega|bodegas|winery|enoteca|vinícola)\b/i;
 
   const SIGHT_GROUP_META = {
-    especial: { label: 'Punto singular / Cat. especial', icon: '⭐', color: '#b45309' },
-    monumentos: { label: 'Monumento / Ruina', icon: '🏛', color: '#7c3aed' },
-    museos: { label: 'Museo / Visitable', icon: '🏺', color: '#0e7490' },
-    mirador: { label: 'Mirador / Vistas', icon: '🔭', color: '#c85a32' },
-    naturaleza: { label: 'Naturaleza / Parque', icon: '🌿', color: '#1b5e4b' }
+    especial: { label: 'Singular', icon: '⭐', color: '#b45309' },
+    monumentos: { label: 'Histórico', icon: '🏛', color: '#7c3aed' },
+    museos: { label: 'Museos', icon: '🏺', color: '#0e7490' },
+    mirador: { label: 'Miradores', icon: '🔭', color: '#c85a32' },
+    naturaleza: { label: 'Naturaleza', icon: '🌿', color: '#1b5e4b' }
   };
 
   function isInvalidSightNameOrExtract(name, extract = '') {
