@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Ayuda · geoData GPS</title>
-  <meta name="description" content="Guía móvil visual de geoData con 9 pantallas claras y ejemplos prácticos de uso en Sanlúcar y Cádiz." />
+  <title>Ayuda y Ejemplos · geoData GPS</title>
+  <meta name="description" content="Guía móvil paso a paso de geoData con teoría clara, ejemplos reales y gráficos de mapa tras cada explicación." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -14,9 +14,9 @@
       --bg-card: #ffffff;
       --bg-soft: #f6f4ee;
       --ink: #18221f;
-      --ink-2: #465651;
-      --ink-muted: #687772;
-      --border: #ddd6c8;
+      --ink-2: #43534e;
+      --ink-muted: #667570;
+      --border: #dcd5c7;
       --pine: #1b5e4b;
       --pine-soft: #e5f3ee;
       --red: #dc2626;
@@ -24,7 +24,9 @@
       --ochre: #c85a32;
       --ochre-soft: #fcece5;
       --blue: #2563eb;
+      --blue-soft: #e0ecff;
       --purple: #7c3aed;
+      --purple-soft: #ede9fe;
       --amber: #b45309;
       --teal: #0e7490;
       --radius: 14px;
@@ -43,7 +45,9 @@
       --pine-soft: rgba(52, 160, 128, 0.18);
       --red-soft: rgba(220, 38, 38, 0.22);
       --ochre-soft: rgba(200, 90, 50, 0.2);
-      --shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+      --blue-soft: rgba(37, 99, 235, 0.22);
+      --purple-soft: rgba(124, 58, 237, 0.22);
+      --shadow: 0 4px 18px rgba(0, 0, 0, 0.42);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -57,7 +61,7 @@
     }
     .mono { font-family: 'JetBrains Mono', monospace; }
 
-    /* Compact Sticky Mobile Topbar */
+    /* Sticky Topbar */
     .topbar {
       position: sticky;
       top: 0;
@@ -70,106 +74,49 @@
       justify-content: space-between;
       gap: 8px;
     }
-    .topbar-left {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      min-width: 0;
-    }
+    .topbar-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
     .logo-dot {
-      width: 32px;
-      height: 32px;
-      border-radius: 9px;
-      background: var(--pine);
-      color: #fff;
-      font-weight: 800;
-      font-size: 16px;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
+      width: 32px; height: 32px; border-radius: 9px;
+      background: var(--pine); color: #fff;
+      font-weight: 800; font-size: 16px;
+      display: grid; place-items: center; flex-shrink: 0;
     }
-    .topbar-title {
-      font-size: 15px;
-      font-weight: 800;
-      line-height: 1.15;
-    }
-    .topbar-sub {
-      font-size: 11.5px;
-      color: var(--ink-muted);
-    }
-    .topbar-actions {
-      display: flex;
-      gap: 6px;
-      flex-shrink: 0;
-    }
+    .topbar-title { font-size: 15px; font-weight: 800; line-height: 1.15; }
+    .topbar-sub { font-size: 11.5px; color: var(--ink-muted); }
+    .topbar-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
     .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      padding: 8px 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-soft);
-      color: var(--ink);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      text-decoration: none;
-      cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 8px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--bg-soft); color: var(--ink);
+      font-family: inherit; font-size: 13px; font-weight: 700;
+      text-decoration: none; cursor: pointer;
     }
-    .btn-primary {
-      background: var(--pine);
-      border-color: var(--pine);
-      color: #fff;
-    }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-primary { background: var(--pine); border-color: var(--pine); color: #fff; }
+    .btn-red { background: var(--red); border-color: var(--red); color: #fff; }
     .btn:disabled { opacity: 0.4; pointer-events: none; }
 
-    /* Horizontal Touch-Friendly Pill Strip */
+    /* Horizontal Touch Pills */
     .nav-strip {
-      position: sticky;
-      top: 53px;
-      z-index: 50;
-      background: var(--bg-page);
-      border-bottom: 1px solid var(--border);
-      padding: 8px 12px;
-      display: flex;
-      gap: 7px;
-      overflow-x: auto;
-      scrollbar-width: none;
-      -webkit-overflow-scrolling: touch;
+      position: sticky; top: 53px; z-index: 50;
+      background: var(--bg-page); border-bottom: 1px solid var(--border);
+      padding: 8px 12px; display: flex; gap: 7px;
+      overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
     }
     .nav-strip::-webkit-scrollbar { display: none; }
     .pill {
-      flex-shrink: 0;
-      border: 1px solid var(--border);
-      background: var(--bg-card);
-      color: var(--ink-2);
-      border-radius: 999px;
-      padding: 7px 12px;
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
+      flex-shrink: 0; border: 1px solid var(--border); background: var(--bg-card);
+      color: var(--ink-2); border-radius: 999px; padding: 7px 12px;
+      font-family: inherit; font-size: 13px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
     }
-    .pill.active {
-      background: var(--pine);
-      border-color: var(--pine);
-      color: #fff;
-    }
+    .pill.key-pill { border-color: rgba(200, 90, 50, 0.55); }
+    .pill.active { background: var(--pine); border-color: var(--pine); color: #fff; }
 
-    /* Main Content Container (Mobile-First, Centered on Desktop) */
-    .wrap {
-      max-width: 680px;
-      margin: 0 auto;
-      padding: 14px 12px 92px;
-    }
-
-    .screen {
-      display: none;
-      animation: fadeUp 170ms ease;
-    }
+    /* Main Container */
+    .wrap { max-width: 680px; margin: 0 auto; padding: 14px 12px 96px; }
+    .screen { display: none; animation: fadeUp 170ms ease; }
     .screen.active { display: block; }
     @keyframes fadeUp {
       from { opacity: 0; transform: translateY(6px); }
@@ -177,299 +124,219 @@
     }
 
     .kicker {
-      display: inline-block;
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--pine);
-      background: var(--pine-soft);
-      padding: 4px 10px;
-      border-radius: 999px;
-      margin-bottom: 8px;
+      display: inline-block; font-size: 12px; font-weight: 800;
+      color: var(--pine); background: var(--pine-soft);
+      padding: 4px 10px; border-radius: 999px; margin-bottom: 8px;
     }
-    h2 {
-      font-size: 20px;
-      font-weight: 800;
-      line-height: 1.25;
-      margin-bottom: 8px;
-    }
-    .lead {
-      font-size: 14.5px;
-      color: var(--ink-2);
-      margin-bottom: 14px;
-    }
+    .kicker.hot { color: var(--ochre); background: var(--ochre-soft); }
+    h2 { font-size: 20px; font-weight: 800; line-height: 1.25; margin-bottom: 8px; }
+    .lead { font-size: 14.5px; color: var(--ink-2); margin-bottom: 14px; }
 
-    /* Real-Text Mobile Phone Preview Card (Always 100% readable!) */
-    .preview-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow);
-      overflow: hidden;
-      margin-bottom: 14px;
-    }
-    .preview-head {
-      background: var(--bg-soft);
-      border-bottom: 1px solid var(--border);
-      padding: 8px 12px;
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--ink-muted);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .preview-body {
-      padding: 12px;
-    }
-
-    /* Mini Map Canvas (Simple clear lines + real readable HTML badges over it!) */
-    .mini-map {
-      position: relative;
-      height: 165px;
-      border-radius: 10px;
-      background: linear-gradient(155deg, #d7e8d4 0%, #e5eed9 55%, #cce2eb 100%);
-      border: 1px solid var(--border);
-      overflow: hidden;
-      margin-bottom: 10px;
-    }
-    [data-theme="dark"] .mini-map {
-      background: linear-gradient(155deg, #1d3228 0%, #22352c 55%, #19313d 100%);
-    }
-    .mini-map svg {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-    }
-    .map-chip {
-      position: absolute;
-      background: var(--bg-card);
-      color: var(--ink);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 4px 8px;
-      font-size: 12px;
-      font-weight: 700;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
-    }
-    .pin {
-      position: absolute;
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      color: #fff;
-      font-size: 13px;
-      font-weight: 800;
-      display: grid;
-      place-items: center;
-      border: 2px solid #fff;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-      transform: translate(-50%, -50%);
-    }
-
-    /* Realistic Mini UI Components inside Previews */
-    .ui-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 9px 10px;
-      border-radius: 10px;
-      background: var(--bg-soft);
-      border: 1px solid var(--border);
-      margin-bottom: 8px;
-      font-size: 13.5px;
-    }
-    .ui-row:last-child { margin-bottom: 0; }
-    .ui-row.active-red {
-      border-color: var(--red);
-      border-left: 4px solid var(--red);
-      background: var(--red-soft);
-    }
-    .ui-row.pine {
-      border-color: var(--pine);
-      background: var(--pine-soft);
-    }
-    .ui-row.ochre {
-      border-color: var(--ochre);
-      background: var(--ochre-soft);
-    }
-    .tag {
-      display: inline-block;
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 700;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      color: var(--ink-2);
-    }
-    .tag-red { background: var(--red); color: #fff; border-color: var(--red); }
-    .tag-pine { background: var(--pine); color: #fff; border-color: var(--pine); }
-
-    .stat-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin: 8px 0;
-    }
-    .stat-cell {
-      background: var(--bg-soft);
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 8px 10px;
-    }
-    .stat-lbl {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      color: var(--ink-muted);
-    }
-    .stat-val {
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--ink);
-    }
-
-    .tags-wrap {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin: 8px 0;
-    }
-
-    /* Steps & Examples Cards */
-    .section-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px;
-      margin-bottom: 12px;
+    /* Cards */
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
       box-shadow: var(--shadow);
     }
-    .section-card h3 {
-      font-size: 15px;
-      font-weight: 800;
-      margin-bottom: 10px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .steps {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .steps li {
-      display: flex;
-      gap: 10px;
-      align-items: flex-start;
-      font-size: 14px;
-      color: var(--ink-2);
-    }
-    .step-n {
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: var(--pine);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 800;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-      margin-top: 1px;
+    .card h3 {
+      font-size: 15px; font-weight: 800; margin-bottom: 10px;
+      display: flex; align-items: center; gap: 6px;
     }
 
+    /* Theory Callout */
+    .theory-card {
+      background: var(--blue-soft);
+      border: 1px solid rgba(37, 99, 235, 0.35);
+      border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
+    }
+    .theory-card h3 { font-size: 15px; font-weight: 800; color: var(--blue); margin-bottom: 8px; }
+    .theory-card p, .theory-card li { font-size: 14px; color: var(--ink); }
+    .theory-card ul { margin: 6px 0 0 18px; display: flex; flex-direction: column; gap: 6px; }
+
+    /* Example Callout */
     .example-card {
       background: var(--ochre-soft);
       border: 1px solid rgba(200, 90, 50, 0.4);
-      border-radius: var(--radius);
-      padding: 14px;
-      margin-bottom: 12px;
+      border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
     }
-    .example-card h3 {
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--ochre);
-      margin-bottom: 8px;
-    }
-    .example-card ul {
-      margin-left: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      font-size: 14px;
-      color: var(--ink);
+    .example-card h3 { font-size: 15px; font-weight: 800; color: var(--ochre); margin-bottom: 8px; }
+    .example-card p { font-size: 14px; margin-bottom: 6px; }
+    .example-card ul { margin-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+
+    /* Steps */
+    .steps { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+    .steps li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--ink-2); }
+    .step-n {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: var(--pine); color: #fff; font-size: 12px; font-weight: 800;
+      display: grid; place-items: center; flex-shrink: 0; margin-top: 1px;
     }
 
+    /* Map Graphic Screen (Placed AFTER Explanation + Example!) */
+    .map-result-card {
+      background: var(--bg-card); border: 2px solid var(--pine);
+      border-radius: var(--radius); overflow: hidden; margin-bottom: 14px;
+      box-shadow: var(--shadow);
+    }
+    .map-result-head {
+      background: var(--pine-soft); border-bottom: 1px solid var(--border);
+      padding: 9px 12px; font-size: 12.5px; font-weight: 800; color: var(--pine);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .map-result-body { padding: 12px; }
+
+    .map-canvas {
+      position: relative;
+      height: 210px;
+      border-radius: 11px;
+      background:
+        radial-gradient(circle at 20% 25%, rgba(255,255,255,0.45) 0 40%, transparent 60%),
+        linear-gradient(160deg, #cfe5cd 0%, #e4edd6 52%, #b9dce8 100%);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    [data-theme="dark"] .map-canvas {
+      background:
+        radial-gradient(circle at 20% 25%, rgba(255,255,255,0.06) 0 40%, transparent 60%),
+        linear-gradient(160deg, #1b3127 0%, #23372d 52%, #173444 100%);
+    }
+    /* Subtle map grid lines */
+    .map-canvas::before {
+      content: '';
+      position: absolute; inset: 0; pointer-events: none;
+      background-image:
+        linear-gradient(rgba(0,0,0,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,0,0,0.04) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+    .map-canvas svg {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+    }
+    .map-label {
+      position: absolute;
+      background: var(--bg-card); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 4px 8px; font-size: 12px; font-weight: 700;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+      line-height: 1.25;
+      max-width: 72%;
+    }
+    .map-pin {
+      position: absolute; width: 30px; height: 30px; border-radius: 50%;
+      color: #fff; font-size: 13px; font-weight: 800;
+      display: grid; place-items: center;
+      border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.32);
+      transform: translate(-50%, -50%);
+    }
+    .map-caption {
+      font-size: 13px; color: var(--ink-2);
+      background: var(--bg-soft); border: 1px solid var(--border);
+      border-radius: 9px; padding: 9px 10px;
+    }
+
+    /* Mini UI Rows & Pills */
+    .ui-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 10px; border-radius: 10px;
+      background: var(--bg-soft); border: 1px solid var(--border);
+      margin-bottom: 8px; font-size: 13.5px;
+    }
+    .ui-row:last-child { margin-bottom: 0; }
+    .ui-row.active-red {
+      border-color: var(--red); border-left: 4px solid var(--red);
+      background: var(--red-soft);
+    }
+    .ui-row.pine { border-color: var(--pine); background: var(--pine-soft); }
+
+    .tags-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+    .tag {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 9px; border-radius: 999px;
+      font-size: 12px; font-weight: 700;
+      background: var(--bg-card); border: 1px solid var(--border); color: var(--ink-2);
+    }
+    .tag-red { background: var(--red); color: #fff; border-color: var(--red); }
+    .tag-pine { background: var(--pine); color: #fff; border-color: var(--pine); }
+    .tag-blue { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .tag-purple { background: var(--purple); color: #fff; border-color: var(--purple); }
+
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+    .stat-cell {
+      background: var(--bg-soft); border: 1px solid var(--border);
+      border-radius: 9px; padding: 8px 10px;
+    }
+    .stat-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--ink-muted); }
+    .stat-val { font-size: 15px; font-weight: 800; color: var(--ink); }
+
+    /* Interactive Demo Buttons inside Help */
+    .demo-controls {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
+    }
+    .demo-btn {
+      padding: 7px 10px; border-radius: 9px; border: 1.5px solid var(--border);
+      background: var(--bg-soft); color: var(--ink);
+      font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .demo-btn.selected { border-color: var(--pine); background: var(--pine-soft); color: var(--pine); }
+    .demo-btn.is-red { border-color: var(--red); background: var(--red); color: #fff; }
+
     .tip-card {
-      background: var(--pine-soft);
-      border: 1px solid rgba(27, 94, 75, 0.35);
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 13.5px;
-      color: var(--ink);
+      background: var(--pine-soft); border: 1px solid rgba(27, 94, 75, 0.35);
+      border-radius: 12px; padding: 12px 14px; font-size: 13.5px; color: var(--ink);
+      margin-bottom: 12px;
     }
     .tip-card strong { color: var(--pine); }
 
-    /* Fixed Bottom Thumb-Friendly Pager */
+    /* Venn / Multi-membership Visual */
+    .venn-box {
+      display: flex; flex-direction: column; gap: 8px; margin: 8px 0;
+    }
+    .venn-route {
+      padding: 10px 12px; border-radius: 10px;
+      background: var(--bg-soft); border: 1px solid var(--border);
+    }
+    .venn-route strong { display: block; font-size: 14px; margin-bottom: 5px; }
+
+    /* Fixed Bottom Bar */
     .bottom-bar {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      z-index: 60;
-      background: var(--bg-card);
-      border-top: 1px solid var(--border);
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+      background: var(--bg-card); border-top: 1px solid var(--border);
       padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      box-shadow: 0 -4px 16px rgba(0,0,0,0.08);
     }
-    .pager-count {
-      font-size: 13px;
-      font-weight: 800;
-      color: var(--ink-muted);
-    }
-    .swipe-hint {
-      text-align: center;
-      font-size: 12px;
-      color: var(--ink-muted);
-      margin-top: 10px;
-    }
+    .pager-count { font-size: 13px; font-weight: 800; color: var(--ink-muted); }
+    .swipe-hint { text-align: center; font-size: 12px; color: var(--ink-muted); margin-top: 6px; }
   </style>
 </head>
 <body>
-  <!-- Sticky Topbar -->
   <header class="topbar">
     <div class="topbar-left">
       <div class="logo-dot">?</div>
       <div>
         <div class="topbar-title">Ayuda · geoData</div>
-        <div class="topbar-sub">Guía visual móvil (9 pantallas)</div>
+        <div class="topbar-sub">Ejemplos + mapas interactivos (11 pantallas)</div>
       </div>
     </div>
     <div class="topbar-actions">
-      <button type="button" class="btn" id="btnTheme" aria-label="Cambiar tema">🌓</button>
-      <a class="btn btn-primary" href="index.html">← App</a>
+      <button type="button" class="btn btn-sm" id="btnTheme" aria-label="Cambiar tema">🌓</button>
+      <a class="btn btn-sm btn-primary" href="index.html">← App</a>
     </div>
   </header>
 
-  <!-- Scrollable Touch Pills -->
   <nav class="nav-strip" id="navStrip" aria-label="Pantallas de ayuda">
     <button type="button" class="pill active" data-screen="0">1. Inicio</button>
-    <button type="button" class="pill" data-screen="1">2. Vista múltiple</button>
-    <button type="button" class="pill" data-screen="2">3. Categorías</button>
-    <button type="button" class="pill" data-screen="3">4. Buscar lugar</button>
-    <button type="button" class="pill" data-screen="4">5. Ruta A → B</button>
-    <button type="button" class="pill" data-screen="5">6. Monumentos</button>
-    <button type="button" class="pill" data-screen="6">7. POIs y EXIF</button>
-    <button type="button" class="pill" data-screen="7">8. GeoTag fotos</button>
-    <button type="button" class="pill" data-screen="8">9. GPS y KMZ</button>
+    <button type="button" class="pill key-pill" data-screen="1">2. ★ Ver varias rutas</button>
+    <button type="button" class="pill key-pill" data-screen="2">3. ★ Teoría categorías</button>
+    <button type="button" class="pill key-pill" data-screen="3">4. ★ Crear/Borrar cat.</button>
+    <button type="button" class="pill" data-screen="4">5. Buscar lugar</button>
+    <button type="button" class="pill" data-screen="5">6. Ruta A → B</button>
+    <button type="button" class="pill" data-screen="6">7. Monumentos</button>
+    <button type="button" class="pill" data-screen="7">8. POIs y EXIF</button>
+    <button type="button" class="pill" data-screen="8">9. GeoTag fotos</button>
+    <button type="button" class="pill" data-screen="9">10. GPS y sonido</button>
+    <button type="button" class="pill" data-screen="10">11. Grabar y KMZ</button>
   </nav>
 
   <main class="wrap" id="swipeStage">
@@ -477,482 +344,611 @@
          PANTALLA 1: Inicio rápido
          ================================================================ -->
     <section class="screen active" data-panel="0">
-      <span class="kicker">Pantalla 1 de 9 · Inicio rápido</span>
-      <h2>🏠 Mapa multicapa, menú móvil y gráficas</h2>
+      <span class="kicker">Pantalla 1 de 11 · Primeros pasos</span>
+      <h2>🏠 Inicio rápido, menú móvil y mapa sincronizado</h2>
       <p class="lead">
-        Todo funciona directamente en tu móvil o PC sobre GitHub Pages sin cuentas ni servidores. Pulsa <strong>☰</strong> arriba a la izquierda en la app para abrir o cerrar el menú de rutas.
+        <strong>geoData</strong> incluye <strong>119 rutas reales de toda la provincia de Cádiz</strong> y funciona 100% en tu móvil sin cuentas ni servidores. En el teléfono, toca <strong>☰</strong> arriba a la izquierda para abrir o cerrar el menú.
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>Vista en móvil · 5 pestañas principales</span><span class="mono">geoData</span></div>
-        <div class="preview-body">
-          <div class="tags-wrap">
-            <span class="tag tag-pine">📚 Biblioteca</span>
-            <span class="tag">📍 Puntos</span>
-            <span class="tag">📷 Fotos</span>
-            <span class="tag">🧭 GPS</span>
-            <span class="tag">📦 GPX/KMZ</span>
-          </div>
-          <div class="mini-map">
-            <svg viewBox="0 0 320 165" preserveAspectRatio="none">
-              <path d="M 30 130 C 90 50, 200 45, 285 110" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
-              <path d="M 30 130 C 90 50, 200 45, 285 110" fill="none" stroke="#dc2626" stroke-width="5" stroke-linecap="round"/>
-            </svg>
-            <div class="pin" style="left:12%;top:78%;background:#dc2626">S</div>
-            <div class="pin" style="left:52%;top:42%;background:#0e7490">🦩</div>
-            <div class="pin" style="left:88%;top:66%;background:#991b1b">M</div>
-            <div class="map-chip" style="top:8px;right:8px">Mapa · Topo · Satélite</div>
-          </div>
-          <div class="ui-row pine">
-            <span>📈 Gráfica inferior sincronizada</span>
-            <span class="mono" style="font-weight:700">6.2 km · +48 m</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-card">
-        <h3>⚙ Qué hace cada pestaña</h3>
+      <div class="card">
+        <h3>⚙ Las 5 pestañas del menú lateral</h3>
         <ul class="steps">
-          <li><span class="step-n">1</span><span><strong>Biblioteca:</strong> 119 rutas de Cádiz, categorías, buscador por lugar, A→B y paseo cultural.</span></li>
-          <li><span class="step-n">2</span><span><strong>Puntos:</strong> detalle de la ruta activa, POIs con fotos EXIF y comentarios.</span></li>
-          <li><span class="step-n">3</span><span><strong>Fotos:</strong> geoetiquetador masivo (GeoTag EXIF) para lotes de fotos.</span></li>
-          <li><span class="step-n">4</span><span><strong>GPS:</strong> navegar viendo las alturas que quedan y grabar rutas propias.</span></li>
-          <li><span class="step-n">5</span><span><strong>GPX/KMZ:</strong> importar/exportar KMZ con miniaturas, GPX, enlace y JSON.</span></li>
+          <li><span class="step-n">1</span><span><strong>Biblioteca:</strong> ver varias rutas a la vez, categorías multietiqueta, buscar lugares, A→B y paseo por monumentos.</span></li>
+          <li><span class="step-n">2</span><span><strong>Puntos:</strong> detalle de la ruta activa, lista de POIs con fotos EXIF y comentarios.</span></li>
+          <li><span class="step-n">3</span><span><strong>Fotos:</strong> geoetiquetar lotes de fotos de cámara según la ruta activa.</span></li>
+          <li><span class="step-n">4</span><span><strong>GPS:</strong> seguir una ruta en vivo (con avisos sonoros) y grabar recorridos propios.</span></li>
+          <li><span class="step-n">5</span><span><strong>GPX/KMZ:</strong> cargar/descargar <code>.kmz</code> con fotos, <code>.gpx</code>, enlaces y copias JSON.</span></li>
         </ul>
       </div>
 
       <div class="example-card">
-        <h3>💡 Ejemplo práctico</h3>
+        <h3>💡 Ejemplo: Inspeccionar una cuesta antes de salir</h3>
         <ul>
-          <li>Toca <strong>Satélite</strong> arriba a la derecha del mapa para ver pinares y senderos reales.</li>
-          <li>Desliza el dedo por la <strong>gráfica de altitud</strong> abajo: un punto azul te señala en el mapa dónde está cada cuesta.</li>
+          <li>Cambia el mapa arriba a la derecha de <strong>Mapa</strong> a <strong>Topo</strong> o <strong>Satélite</strong>.</li>
+          <li>Desliza el dedo por la <strong>gráfica de altura</strong> abajo: verás dónde cae cada tramo y cada mirador sobre el terreno.</li>
         </ul>
+      </div>
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Así se ve en el mapa con este ejemplo</span><span class="mono">Satélite / Topo</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <path d="M 32 162 C 100 68, 215 62, 305 135" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+              <path d="M 32 162 C 100 68, 215 62, 305 135" fill="none" stroke="#dc2626" stroke-width="5.5" stroke-linecap="round"/>
+            </svg>
+            <div class="map-pin" style="left:11%;top:77%;background:#dc2626">S</div>
+            <div class="map-pin" style="left:49%;top:39%;background:#0e7490">●</div>
+            <div class="map-pin" style="left:89%;top:64%;background:#991b1b">M</div>
+            <div class="map-label" style="top:8px;right:8px">Mapa · Topo · <strong>Satélite</strong></div>
+            <div class="map-label" style="bottom:10px;left:10px;border-color:#0e7490;color:#0e7490">📍 Punto azul = dedo sobre la gráfica (Km 3.2 · 115 m)</div>
+          </div>
+          <div class="map-caption">
+            Al mover el dedo sobre el perfil inferior, el punto azul recorre la línea roja en el mapa en tiempo real.
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ================================================================
-         PANTALLA 2: 119 rutas y vista múltiple
+         PANTALLA 2: ★ CLAVE — Ver varias rutas a la vez, seleccionar y cambiar
          ================================================================ -->
     <section class="screen" data-panel="1">
-      <span class="kicker">Pantalla 2 de 9 · Vista múltiple</span>
-      <h2>🗺 119 rutas de Cádiz, colores distintos y botón «Limpiar»</h2>
+      <span class="kicker hot">Pantalla 2 de 11 · ★ Guía clave</span>
+      <h2>🗺 Ver varias rutas a la vez, cambiar de activa y «Limpiar»</h2>
       <p class="lead">
-        Marca varias rutas a la vez para compararlas sobre el mapa en trazos finos multicolor mientras la ruta <strong>activa</strong> destaca siempre en <strong>rojo grueso</strong> con sus puntos.
+        Esta es una de las funciones más potentes para explorar zonas: puedes pintar <strong>varias rutas juntas</strong> para compararlas sin mezclar sus puntos ni perder tu ruta principal.
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>Activa (rojo) vs. Exploración (fino)</span><span class="tag tag-red">🧹 Limpiar</span></div>
-        <div class="preview-body">
-          <div class="mini-map">
-            <svg viewBox="0 0 320 165" preserveAspectRatio="none">
-              <path d="M 20 55 Q 130 15, 290 48" fill="none" stroke="#2563eb" stroke-width="3.2"/>
-              <path d="M 35 145 Q 170 110, 295 140" fill="none" stroke="#7c3aed" stroke-width="3.2"/>
-              <path d="M 45 105 C 120 65, 200 75, 275 102" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
-              <path d="M 45 105 C 120 65, 200 75, 275 102" fill="none" stroke="#dc2626" stroke-width="5.5" stroke-linecap="round"/>
-            </svg>
-            <div class="map-chip" style="top:8px;left:8px;color:#2563eb">━ Pinsapar (azul)</div>
-            <div class="map-chip" style="top:8px;right:8px;color:#dc2626">🧹 Limpiar</div>
-            <div class="pin" style="left:50%;top:50%;background:#dc2626">★</div>
-          </div>
-
-          <div class="ui-row active-red">
-            <span><strong>☑</strong> 🔴 <strong>Río Majaceite</strong></span>
-            <span class="tag tag-red">★ Activa</span>
-          </div>
-          <div class="ui-row" style="border-left:4px solid #2563eb">
-            <span><strong>☑</strong> 🔵 El Pinsapar <span class="mono" style="font-size:12px">(sin POIs)</span></span>
-            <span class="mono" style="font-size:12px">10.4 km</span>
-          </div>
-
-          <div style="margin-top:10px;padding:10px;border-radius:10px;border:2px solid #2563eb;background:var(--bg-soft)">
-            <div style="font-size:11.5px;font-weight:800;color:#2563eb">CUADRO AL PULSAR LA LÍNEA AZUL EN EL MAPA</div>
-            <div style="font-weight:800;margin:2px 0 6px">Sendero de El Pinsapar</div>
-            <div class="stat-grid">
-              <div class="stat-cell"><div class="stat-lbl">Longitud</div><div class="stat-val mono">10.42 km</div></div>
-              <div class="stat-cell"><div class="stat-lbl">Desnivel</div><div class="stat-val mono">+390 / -745 m</div></div>
-            </div>
-            <div style="display:flex;gap:6px;margin-top:6px">
-              <span class="tag tag-red" style="flex:1;text-align:center;padding:6px">★ Activar ruta</span>
-              <span class="tag" style="padding:6px 12px">✕ Ocultar</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-card">
-        <h3>📋 Cómo usarlo en móvil</h3>
-        <ul class="steps">
-          <li><span class="step-n">1</span><span>Marca la <strong>casilla izquierda</strong> de varias tarjetas en la lista para pintarlas a la vez en el mapa (sin cambiar la activa).</span></li>
-          <li><span class="step-n">2</span><span>Cierra el menú y <strong>toca cualquier trazo fino</strong> en el mapa: verás su cuadro con longitud, desnivel y cotas sin salir del mapa.</span></li>
-          <li><span class="step-n">3</span><span>Si te convence, pulsa <strong>★ Activar ruta</strong> para resaltarla en rojo con sus POIs.</span></li>
-          <li><span class="step-n">4</span><span>Pulsa <strong>🧹 Limpiar</strong> (en la barra o flotante en el mapa) para quitar todas las selecciones y dejar el mapa vacío.</span></li>
+      <div class="theory-card">
+        <h3>📘 Teoría rápida: Activa vs. En visualización</h3>
+        <ul>
+          <li><strong>🔴 Ruta Activa (1 sola):</strong> se dibuja en <strong>rojo grueso</strong> encima de todo, muestra sus <strong>POIs</strong>, su <strong>gráfica de altitud</strong> y es la que navegas o exportas. En la lista lleva la etiqueta <strong>★ Activa</strong>.</li>
+          <li><strong>🔵🟣🟢 Rutas en visualización (las que quieras):</strong> se marcan con la <strong>casilla izquierda</strong> de cada tarjeta. Se pintan en <strong>trazo fino de distintos colores</strong> y <strong>NO muestran sus POIs</strong> para no saturar el mapa.</li>
+          <li><strong>🧹 Botón Limpiar:</strong> quita TODAS las casillas marcadas y deja el mapa sin ruta activa (en limpio para empezar otra zona).</li>
         </ul>
       </div>
 
       <div class="example-card">
-        <h3>💡 Ejemplo: Comparar rutas en Grazalema</h3>
+        <h3>💡 Ejemplo paso a paso en Sierra de Grazalema</h3>
         <ul>
-          <li>Elige la categoría <strong>Sierra de Grazalema</strong> y marca las casillas de <em>Majaceite</em>, <em>Pinsapar</em> y <em>Garganta Verde</em>.</li>
-          <li>Pulsa <strong>🔍 Encuadrar</strong> para ver dónde cae cada una y toca cada línea para comparar desniveles al vuelo.</li>
+          <li>Tienes <strong>Río Majaceite</strong> como ruta activa (aparece en <strong>rojo grueso</strong> con sus molinos).</li>
+          <li>En la lista, marcas la casilla izquierda de <strong>El Pinsapar</strong> (trazo fino <strong>azul</strong>) y de <strong>Garganta Verde</strong> (trazo fino <strong>violeta</strong>).</li>
+          <li>Cierras el menú y <strong>tocas la línea azul en el mapa</strong>: aparece un cuadro flotante con sus 10,4 km y +390 m sin salir del mapa.</li>
+          <li>Pulsas <strong>★ Activar esta ruta</strong> en ese cuadro → <em>El Pinsapar</em> pasa a ser la ruta <strong>roja activa</strong> y <em>Majaceite</em> queda libre o en exploración.</li>
         </ul>
+      </div>
+
+      <!-- INTERACTIVE LIVE MAP DEMO right inside Help! -->
+      <div class="map-result-card">
+        <div class="map-result-head"><span>👆 Pruébalo aquí: mapa interactivo de ejemplo</span><span class="mono" id="demo2Status">1 activa · 2 vistas</span></div>
+        <div class="map-result-body">
+          <div class="demo-controls">
+            <button type="button" class="demo-btn" id="demo2TapBlue">👆 Tocar línea azul (Pinsapar)</button>
+            <button type="button" class="demo-btn" id="demo2TapPurple">👆 Tocar violeta (Garganta)</button>
+            <button type="button" class="demo-btn" id="demo2Clear" style="color:var(--red);border-color:var(--red)">🧹 Limpiar</button>
+          </div>
+
+          <div class="map-canvas" id="demo2Map">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <path id="d2PathMaj" d="M 35 120 C 110 85, 200 95, 290 120" fill="none" stroke="#dc2626" stroke-width="5.5" stroke-linecap="round"/>
+              <path id="d2PathPin" d="M 28 52 Q 150 18, 305 56" fill="none" stroke="#2563eb" stroke-width="3.2" stroke-linecap="round"/>
+              <path id="d2PathGar" d="M 55 178 Q 175 142, 300 175" fill="none" stroke="#7c3aed" stroke-width="3.2" stroke-linecap="round"/>
+            </svg>
+            <div class="map-pin" id="d2Poi" style="left:50%;top:49%;background:#dc2626">★</div>
+            <div class="map-label" id="d2LblActive" style="top:8px;left:8px;border-color:#dc2626;color:#dc2626">🔴 Activa: Río Majaceite (con POIs)</div>
+            <div class="map-label" style="bottom:8px;right:8px;font-size:11px">Toca los botones de arriba ↑</div>
+          </div>
+
+          <div id="demo2InfoCard" style="display:none;padding:10px;border-radius:10px;border:2px solid #2563eb;background:var(--bg-soft);margin-bottom:8px">
+            <div id="demo2CardHead" style="font-size:12px;font-weight:800;color:#2563eb">👁 RUTA EN VISUALIZACIÓN (sin POIs)</div>
+            <div id="demo2CardTitle" style="font-weight:800;font-size:15px;margin:2px 0 6px">Sendero de El Pinsapar</div>
+            <div class="stat-grid">
+              <div class="stat-cell"><div class="stat-lbl">Longitud</div><div class="stat-val mono" id="demo2CardDist">10.4 km</div></div>
+              <div class="stat-cell"><div class="stat-lbl">Desnivel</div><div class="stat-val mono" id="demo2CardAsc">+390 m</div></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-red" id="demo2MakeActive" style="width:100%">★ Activar esta ruta (pasa a rojo grueso)</button>
+          </div>
+
+          <div class="map-caption" id="demo2Caption">
+            Fíjate en la diferencia: solo la ruta <strong>roja activa</strong> muestra sus POIs; las demás (azul y violeta) son finas y limpias hasta que las tocas.
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ================================================================
-         PANTALLA 3: Categorías dinámicas
+         PANTALLA 3: ★ CLAVE — Teoría de Categorías Multietiqueta
          ================================================================ -->
     <section class="screen" data-panel="2">
-      <span class="kicker">Pantalla 3 de 9 · Multietiqueta</span>
-      <h2>🏷 Categorías por palabras clave, filtros y borrado</h2>
+      <span class="kicker hot">Pantalla 3 de 11 · ★ Guía clave</span>
+      <h2>🏷 Teoría de categorías multietiqueta (con ejemplos reales)</h2>
       <p class="lead">
-        Una ruta puede estar en <strong>varias categorías a la vez</strong>. Las creadas o importadas permanecen siempre en <strong>⭐ Mis Rutas</strong>.
+        En muchas apps una ruta solo puede estar en 1 carpeta. En <strong>geoData</strong> las categorías funcionan como <strong>etiquetas inteligentes</strong>: una misma ruta puede pertenecer a varias categorías a la vez sin duplicarse.
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>Barra de categorías + Borrado con opciones</span><span class="tag">+ Categoría</span></div>
-        <div class="preview-body">
-          <div class="tags-wrap">
-            <span class="tag tag-pine">Todas (119)</span>
-            <span class="tag">Sanlúcar y Doñana (16)</span>
-            <span class="tag">Grazalema (24)</span>
-            <span class="tag">Costa (55)</span>
-            <span class="tag">⭐ Mis Rutas</span>
-          </div>
-          <div class="ui-row pine">
-            <span><strong>🔑 Palabras clave:</strong> <span class="mono" style="font-size:12px">bolonia, faro, roche</span></span>
-          </div>
-          <div class="ui-row">
-            <span><strong>🔍 Filtros al crear:</strong> distancia a punto, actividad, dificultad, km máx.</span>
-          </div>
-          <div class="ui-row ochre">
-            <span><strong>🗑 Al eliminar categoría te pregunta:</strong><br/>1) Conservar rutas · 2) Borrar solo exclusivas · 3) Borrar todas</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-card">
-        <h3>🛠 Qué puedes hacer</h3>
-        <ul class="steps">
-          <li><span class="step-n">1</span><span>Pulsa <strong>+ Categoría</strong>: pon nombre, palabras clave opcionales o filtra rutas (por cercanía a un punto, bici/pie, dificultad o longitud) y pulsa <strong>✓ Marcar filtradas</strong>.</span></li>
-          <li><span class="step-n">2</span><span>Al tocar una categoría aparecen <strong>✎</strong> (editar) y <strong>🗑</strong> (eliminar).</span></li>
-          <li><span class="step-n">3</span><span>Si borras rutas de origen por error, puedes recuperarlas en <strong>GPX/KMZ → ↺ Restaurar rutas de origen de Cádiz</strong>.</span></li>
+      <div class="theory-card">
+        <h3>📘 Las 3 reglas que explican todo</h3>
+        <ul>
+          <li><strong>Regla 1 · Palabras clave automáticas:</strong> si una categoría tiene las palabras <code>playa, faro, acantilado</code>, toda ruta que mencione cualquiera de ellas (en su nombre, zona, descripción o puntos) entra sola en esa categoría.</li>
+          <li><strong>Regla 2 · Asignación manual:</strong> además, puedes añadir o quitar cualquier ruta a mano en una categoría con el botón <strong>🏷</strong>.</li>
+          <li><strong>Regla 3 · «⭐ Mis Rutas» es fija:</strong> nunca desaparece; ahí siempre encontrarás las rutas que tú grabes, importes o generes (además de en las categorías donde encajen).</li>
         </ul>
       </div>
 
       <div class="example-card">
-        <h3>💡 Ejemplo: «Bici fácil &lt; 25 km de Sanlúcar»</h3>
-        <ul>
-          <li>Fija Sanlúcar como punto de referencia y pulsa <strong>+ Categoría</strong>.</li>
-          <li>Filtra: <em>Dist. ≤ 25 km</em> + <em>Bicicleta</em> + <em>Dificultad Baja</em> → <strong>✓ Marcar filtradas</strong> → <strong>Guardar</strong>.</li>
-        </ul>
+        <h3>💡 Ejemplos reales de multipresencia en Cádiz</h3>
+        <div class="venn-box">
+          <div class="venn-route">
+            <strong>1. Acantilado de Barbate y Torre del Tajo</strong>
+            <div class="tags-wrap">
+              <span class="tag tag-blue">Costa y Acantilados</span>
+              <span class="tag tag-purple">Pueblos e Historia</span>
+            </div>
+            <span style="font-size:12.5px;color:var(--ink-2)">Aparece en ambas porque contiene <em>«acantilado / Barbate»</em> y <em>«Torre»</em>.</span>
+          </div>
+          <div class="venn-route">
+            <strong>2. Sendero del Río Majaceite (El Bosque – Benamahoma)</strong>
+            <div class="tags-wrap">
+              <span class="tag tag-pine">Sierra de Grazalema</span>
+              <span class="tag" style="border-color:var(--teal);color:var(--teal)">Ríos y Lagunas</span>
+            </div>
+            <span style="font-size:12.5px;color:var(--ink-2)">Aparece en ambas porque está en <em>Grazalema</em> y sigue un <em>río</em> con molinos.</span>
+          </div>
+          <div class="venn-route">
+            <strong>3. Vía Verde Entre Ríos (Rota – Chipiona)</strong>
+            <div class="tags-wrap">
+              <span class="tag tag-pine">Sanlúcar y Doñana</span>
+              <span class="tag tag-blue">Costa y Acantilados</span>
+              <span class="tag" style="border-color:var(--ochre);color:var(--ochre)">Vías Verdes y Bici</span>
+            </div>
+            <span style="font-size:12.5px;color:var(--ink-2)">¡Está en 3 categorías a la vez! La encuentres como la busques, siempre aparece.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Province Map by Category -->
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Mapa interactivo: toca una categoría de Cádiz</span><span class="mono" id="demo3Count">119 rutas</span></div>
+        <div class="map-result-body">
+          <div class="demo-controls">
+            <button type="button" class="demo-btn selected" data-d3="all">Todas (119)</button>
+            <button type="button" class="demo-btn" data-d3="sanlucar">Sanlúcar y Doñana (16)</button>
+            <button type="button" class="demo-btn" data-d3="grazalema">Grazalema (24)</button>
+            <button type="button" class="demo-btn" data-d3="costa">Costa (55)</button>
+          </div>
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <!-- Schematic Cádiz Province outline -->
+              <path d="M 65 45 L 155 30 L 285 52 L 270 115 L 220 185 L 155 170 L 95 125 L 55 85 Z" fill="#ffffff55" stroke="#1b5e4b" stroke-width="1.5" stroke-dasharray="4,3"/>
+            </svg>
+            <div class="map-pin" id="d3San" style="left:25%;top:32%;background:#1b5e4b;width:36px;height:36px">16</div>
+            <div class="map-pin" id="d3Gra" style="left:74%;top:34%;background:#7c3aed;width:36px;height:36px">24</div>
+            <div class="map-pin" id="d3Alc" style="left:65%;top:64%;background:#059669;width:36px;height:36px">27</div>
+            <div class="map-pin" id="d3Cos" style="left:45%;top:74%;background:#2563eb;width:36px;height:36px">55</div>
+            <div class="map-label" id="d3Label" style="bottom:8px;left:8px;right:8px;max-width:none;text-align:center">
+              Provincia de Cádiz completa: 8 categorías iniciales cubren las 119 rutas
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ================================================================
-         PANTALLA 4: Buscar lugares y rutas públicas
+         PANTALLA 4: ★ CLAVE — Crear, asignar y eliminar categorías
          ================================================================ -->
     <section class="screen" data-panel="3">
-      <span class="kicker">Pantalla 4 de 9 · Lugares y Web</span>
-      <h2>🔍 Buscar lugares, cercanía y rutas públicas</h2>
+      <span class="kicker hot">Pantalla 4 de 11 · ★ Guía clave</span>
+      <h2>🛠 Crear, asignar desde búsquedas y eliminar categorías</h2>
       <p class="lead">
-        Posiciona cualquier sitio en el mapa, filtra rutas dentro de un radio en km, busca senderos públicos en OpenStreetMap y guarda el resultado en una categoría.
+        Tres ejemplos concretos para dominar por completo la creación, asignación y borrado de categorías sin miedo a perder nada.
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>Búsqueda por término + Radio</span><span class="mono">Radio 10 km</span></div>
-        <div class="preview-body">
-          <div class="ui-row">
-            <span>🔎 <strong>Restaurante El Bigote, Sanlúcar</strong></span>
-            <span class="tag tag-pine">Ir · G↗</span>
+      <div class="example-card">
+        <h3>💡 Ejemplo A · Crear categoría con filtros lógicos</h3>
+        <p>Objetivo: crear <strong>«Bici fácil cerca de Sanlúcar»</strong>.</p>
+        <ul>
+          <li>Pulsa <strong>+ Categoría</strong> encima de los botones de categorías.</li>
+          <li>En <em>Filtrar rutas</em> pon: <strong>Dist. desde punto = 25 km</strong>, <strong>Actividad = Bicicleta</strong>, <strong>Dificultad = Baja</strong>.</li>
+          <li>Pulsa <strong>✓ Marcar filtradas</strong> y <strong>Guardar categoría</strong>.</li>
+        </ul>
+      </div>
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Mapa del Ejemplo A · Filtro 25 km desde Sanlúcar</span><span class="mono">Bici · Baja</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <circle cx="150" cy="105" r="78" fill="#1b5e4b1c" stroke="#1b5e4b" stroke-width="2" stroke-dasharray="5,4"/>
+              <path d="M 150 105 L 185 55" fill="none" stroke="#2563eb" stroke-width="3.5"/>
+              <path d="M 145 112 L 105 162" fill="none" stroke="#059669" stroke-width="3.5"/>
+              <path d="M 162 108 L 215 128" fill="none" stroke="#d97706" stroke-width="3.5"/>
+            </svg>
+            <div class="map-pin" style="left:44%;top:50%;background:#0e7490">◎</div>
+            <div class="map-label" style="top:8px;left:8px">🔵 Marismas Bonanza (bici)</div>
+            <div class="map-label" style="bottom:8px;left:8px">🟢 Vía Verde Entre Ríos (bici)</div>
+            <div class="map-label" style="top:8px;right:8px;color:#1b5e4b">Radio 25 km</div>
           </div>
-          <div class="ui-row pine">
-            <span><strong>9 rutas en 10 km</strong></span>
-            <span class="tag tag-pine">🏷 Asignar a categoría</span>
-          </div>
-          <div class="ui-row">
-            <span>🌐 <strong>Rutas públicas OSM</strong></span>
-            <span class="tag">🏷 Guardar todas...</span>
+          <div class="map-caption">
+            Solo las rutas ciclistas fáciles que tocan el círculo de 25 km quedan marcadas para tu nueva categoría.
           </div>
         </div>
       </div>
 
-      <div class="section-card">
-        <h3>📋 Paso a paso</h3>
+      <div class="card">
+        <h3>🏷 Ejemplo B · Asignar tras buscar rutas en un punto</h3>
         <ul class="steps">
-          <li><span class="step-n">1</span><span>Escribe un lugar (bar, playa, pueblo) en <strong>Buscar lugar en mapa</strong> y pulsa <strong>Ir</strong> (o <strong>G↗</strong> para abrir Google Maps).</span></li>
-          <li><span class="step-n">2</span><span>Ajusta el <strong>Radio (km)</strong> y la <strong>Distancia total</strong> en <em>Rutas cercanas y bibliotecas públicas</em>.</span></li>
-          <li><span class="step-n">3</span><span>Pulsa <strong>🏷 Asignar a categoría</strong> para meter esas rutas en categorías existentes o <strong>crear una categoría nueva</strong> con ellas.</span></li>
-          <li><span class="step-n">4</span><span>Pulsa <strong>🌐 Buscar públicas</strong> para descargar rutas de OpenStreetMap con altitudes reales y asignarles categoría.</span></li>
+          <li><span class="step-n">1</span><span>Busca <em>«Tarifa»</em> en el mapa y pon radio <strong>12 km</strong>: la lista muestra las rutas cercanas y arriba aparece la barra verde <strong>🏷 Asignar a categoría</strong>.</span></li>
+          <li><span class="step-n">2</span><span>Pulsa ese botón: puedes marcar varias categorías existentes o escribir <strong>«Puente en Tarifa»</strong> abajo para crear una nueva con todas esas rutas.</span></li>
+          <li><span class="step-n">3</span><span>Lo mismo funciona al pulsar <strong>🌐 Buscar públicas</strong> (botón <strong>🏷 Guardar todas en categoría...</strong>).</span></li>
         </ul>
       </div>
 
-      <div class="example-card">
-        <h3>💡 Ejemplo: Escapada a Tarifa</h3>
-        <ul>
-          <li>Busca <em>«Tarifa, Cádiz»</em> → ajusta el radio a <strong>12 km</strong>.</li>
-          <li>Pulsa <strong>🏷 Asignar a categoría</strong> y crea <em>«Puente en Tarifa»</em> con las rutas cercanas en un solo toque.</li>
-        </ul>
+      <div class="card">
+        <h3>🗑 Ejemplo C · Eliminar categoría sin perder rutas compartidas</h3>
+        <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:8px">
+          Al seleccionar una categoría y pulsar <strong>🗑</strong>, la app te dice cuántas rutas son exclusivas y cuántas comparten otras categorías, dándote 3 opciones:
+        </p>
+        <div class="ui-row"><span><strong>1. Solo eliminar la categoría:</strong> todas las rutas siguen intactas.</span></div>
+        <div class="ui-row" style="border-color:var(--ochre);background:var(--ochre-soft)"><span><strong>2. Borrar solo exclusivas:</strong> borra las que <em>solo</em> estaban aquí; las compartidas siguen en sus otras categorías.</span></div>
+        <div class="ui-row active-red"><span><strong>3. Borrar TODAS:</strong> borra todas las rutas contenidas (sean propias o de origen).</span></div>
+      </div>
+
+      <div class="tip-card">
+        <strong>Red de seguridad:</strong> Si alguna vez borras rutas de origen y quieres recuperarlas, entra en <strong>GPX/KMZ → ↺ Restaurar rutas de origen de Cádiz</strong> (tus rutas propias no se borran).
       </div>
     </section>
 
     <!-- ================================================================
-         PANTALLA 5: Planificador A -> B
+         PANTALLA 5: Buscar lugar, cercanía y rutas públicas
          ================================================================ -->
     <section class="screen" data-panel="4">
-      <span class="kicker">Pantalla 5 de 9 · Enrutador OSM</span>
-      <h2>🧭 Ruta entre dos puntos (A → B)</h2>
+      <span class="kicker">Pantalla 5 de 11 · Búsqueda geográfica</span>
+      <h2>🔍 Buscar lugar, radio de cercanía y bibliotecas públicas</h2>
       <p class="lead">
-        Busca si ya hay una ruta entre <strong>A</strong> y <strong>B</strong> en local/web o traza automáticamente una ruta <strong>peatonal o ciclista</strong> por caminos reales de OpenStreetMap.
+        Posiciona cualquier restaurante, hotel o playa en el mapa para descubrir qué rutas pasan cerca (tanto locales como en OpenStreetMap / Waymarked Trails).
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>Origen A → Destino B</span><span class="mono">OSM + DEM</span></div>
-        <div class="preview-body">
-          <div class="ui-row">
-            <span><strong style="color:#1b5e4b">🅰 Origen:</strong> Bajo de Guía, Sanlúcar</span>
-            <span class="tag">📍 Mapa</span>
-          </div>
-          <div class="ui-row">
-            <span><strong style="color:#c85a32">🅱 Destino:</strong> Faro de Chipiona</span>
-            <span class="tag">📍 Mapa</span>
-          </div>
-          <div class="tags-wrap">
-            <span class="tag">🔎 Buscar local/web</span>
-            <span class="tag tag-pine">🚶 Crear peatonal</span>
-            <span class="tag" style="background:var(--ochre);color:#fff;border-color:var(--ochre)">🚴 Crear ciclista</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-card">
-        <h3>📋 Cómo trazarla</h3>
+      <div class="card">
+        <h3>📋 Cómo buscar desde un lugar</h3>
         <ul class="steps">
-          <li><span class="step-n">1</span><span>Abre <strong>Ruta entre dos puntos (A → B)</strong> en Biblioteca.</span></li>
-          <li><span class="step-n">2</span><span>Fija <strong>A</strong> y <strong>B</strong> buscando por nombre o pulsando <strong>📍 Mapa</strong> para tocarlos con el dedo.</span></li>
-          <li><span class="step-n">3</span><span>Pulsa <strong>🚶 Crear peatonal</strong> o <strong>🚴 Crear ciclista</strong>: calcula el trazado por caminos reales, obtiene altitudes DEM y la guarda en <em>⭐ Mis Rutas</em>.</span></li>
+          <li><span class="step-n">1</span><span>Escribe el sitio en <strong>Buscar lugar en mapa</strong> y pulsa <strong>Ir</strong> (o <strong>G↗</strong> para verlo en Google Maps).</span></li>
+          <li><span class="step-n">2</span><span>Ajusta el <strong>Radio (km)</strong> y el rango de <strong>Longitud (km)</strong> en <em>Rutas cercanas y bibliotecas públicas</em>.</span></li>
+          <li><span class="step-n">3</span><span>Pulsa <strong>🌐 Buscar públicas</strong> para descargar senderos reales de OpenStreetMap con altitudes DEM.</span></li>
         </ul>
       </div>
 
       <div class="example-card">
-        <h3>💡 Ejemplo</h3>
+        <h3>💡 Ejemplo: «Restaurante El Bigote, Sanlúcar»</h3>
         <ul>
-          <li><strong>A:</strong> <em>El Bosque</em> → <strong>B:</strong> <em>Benamahoma</em> → pulsa <strong>🔎 Buscar local/web</strong> y te encontrará al instante el <em>Sendero del Río Majaceite</em>.</li>
+          <li>Escribes <strong>Restaurante El Bigote, Sanlúcar</strong> y pulsas <strong>Ir</strong>.</li>
+          <li>Se clava el punto de referencia en Bajo de Guía con un círculo de 10 km y las rutas cercanas se ordenan por distancia real al punto.</li>
         </ul>
+      </div>
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Así se ve en el mapa con este ejemplo</span><span class="mono">Radio 10 km</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <circle cx="170" cy="108" r="78" fill="#0e74901a" stroke="#0e7490" stroke-width="2" stroke-dasharray="6,4"/>
+              <path d="M 165 108 Q 130 140, 102 152" fill="none" stroke="#dc2626" stroke-width="4.5"/>
+              <path d="M 178 96 Q 210 62, 232 52" fill="none" stroke="#2563eb" stroke-width="3.2"/>
+            </svg>
+            <div class="map-pin" style="left:50%;top:51%;background:#0e7490">◎</div>
+            <div class="map-label" style="top:8px;left:8px">📍 Casa Bigote (Bajo de Guía)</div>
+            <div class="map-label" style="bottom:8px;right:8px;color:#0e7490">Círculo de 10 km · 9 rutas</div>
+          </div>
+          <div class="map-caption">
+            Al tocar el círculo azul ◎ en el mapa tienes un botón directo para abrir el sitio en Google Maps ↗.
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ================================================================
-         PANTALLA 6: Paseo cultural por monumentos
+         PANTALLA 6: Planificador A -> B
          ================================================================ -->
     <section class="screen" data-panel="5">
-      <span class="kicker">Pantalla 6 de 9 · Turismo optimizado</span>
-      <h2>🏛 Ruta peatonal corta por monumentos y vistas</h2>
+      <span class="kicker">Pantalla 6 de 11 · Enrutador OSM</span>
+      <h2>🧭 Ruta entre dos puntos (A → B)</h2>
       <p class="lead">
-        Encuentra puntos de interés cercanos en <strong>5 fuentes abiertas</strong> (OSM, Wikipedia, Wikidata, Commons y guía local) + <strong>Google Maps opcional</strong>, muéstralos en el mapa y crea el paseo en el <strong>orden más corto</strong> (algoritmo 2-Opt).
+        Dados dos puntos <strong>A</strong> y <strong>B</strong>, comprueba si existe una ruta ya grabada (local o en la web) o traza automáticamente una ruta <strong>peatonal o ciclista</strong> por caminos reales de OpenStreetMap.
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>5 categorías cortas + Pines interactivos</span><span class="mono">2-Opt</span></div>
-        <div class="preview-body">
-          <div class="tags-wrap">
-            <span class="tag" style="border-color:#b45309;color:#b45309">⭐ Singular</span>
-            <span class="tag" style="border-color:#7c3aed;color:#7c3aed">🏛 Histórico</span>
-            <span class="tag" style="border-color:#0e7490;color:#0e7490">🏺 Museos</span>
-            <span class="tag" style="border-color:#c85a32;color:#c85a32">🔭 Miradores</span>
-            <span class="tag" style="border-color:#1b5e4b;color:#1b5e4b">🌿 Naturaleza</span>
-          </div>
-          <div class="mini-map">
-            <svg viewBox="0 0 320 165" preserveAspectRatio="none">
-              <path d="M 55 125 L 115 55 L 210 45 L 255 110 L 145 135 Z" fill="none" stroke="#dc2626" stroke-width="3.5" stroke-dasharray="6,4"/>
-            </svg>
-            <div class="pin" style="left:17%;top:76%;background:#1b5e4b">0</div>
-            <div class="pin" style="left:36%;top:33%;background:#b45309">⭐</div>
-            <div class="pin" style="left:66%;top:27%;background:#7c3aed">🏛</div>
-            <div class="pin" style="left:80%;top:67%;background:#0e7490">🏺</div>
-            <div class="pin" style="left:45%;top:82%;background:#c85a32">🔭</div>
-            <div class="map-chip" style="bottom:8px;right:8px">Pulsa un pin → ver foto y elegir</div>
-          </div>
-          <div class="ui-row pine">
-            <span><strong>Castillo de Santiago</strong> · 🕒 10:00–14:00</span>
-            <span class="tag tag-pine">✓ Marcado</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-card">
+      <div class="card">
         <h3>📋 Paso a paso</h3>
         <ul class="steps">
-          <li><span class="step-n">1</span><span>Elige la salida con <strong>🛰 Mi GPS</strong> o <strong>📍 Elegir en mapa</strong>, el radio y las <strong>Paradas por defecto</strong> (ej. 8).</span></li>
-          <li><span class="step-n">2</span><span>Pulsa <strong>🔍 Buscar puntos</strong>: aparecerán todos en el mapa (los 8 mejores ya marcados en color vivo).</span></li>
-          <li><span class="step-n">3</span><span>Toca cualquier marcador en el mapa para leer su descripción, horario y comentarios, y añadirlo o quitarlo.</span></li>
-          <li><span class="step-n">4</span><span>Pulsa <strong>🚶 Generar ruta peatonal corta</strong>: se limpian los puntos no elegidos y queda tu ruta óptima lista con fotos y horarios.</span></li>
+          <li><span class="step-n">1</span><span>Abre <strong>Ruta entre dos puntos (A → B)</strong> en Biblioteca.</span></li>
+          <li><span class="step-n">2</span><span>Marca <strong>A</strong> y <strong>B</strong> buscando por nombre (🔍) o pulsando <strong>📍 Mapa</strong> para tocarlos en pantalla.</span></li>
+          <li><span class="step-n">3</span><span>Pulsa <strong>Buscar local/web</strong> o crea el trazado con <strong>🚶 Crear peatonal</strong> / <strong>🚴 Crear ciclista</strong> (con altitudes reales DEM).</span></li>
         </ul>
       </div>
 
       <div class="example-card">
-        <h3>💡 Ejemplo: Barrio Alto de Sanlúcar</h3>
+        <h3>💡 Ejemplo: Ir en bici de Bajo de Guía al Faro de Chipiona</h3>
         <ul>
-          <li>Salida en <em>Plaza del Cabildo</em>, radio <strong>2 km</strong>, circuito circular.</li>
-          <li>Genera en segundos el circuito más corto por <em>Castillo de Santiago</em>, <em>Palacio de Medina Sidonia</em>, <em>Iglesia de la O</em> y <em>Las Covachas</em>.</li>
+          <li>Fija <strong>A = Bajo de Guía</strong> y <strong>B = Faro de Chipiona</strong>.</li>
+          <li>Pulsa <strong>🚴 Crear ruta ciclista por caminos OSM</strong> → calcula el camino real, añade las cotas y la guarda en <em>⭐ Mis Rutas</em>.</li>
         </ul>
       </div>
-      <div class="tip-card">
-        <strong>Google Maps opcional:</strong> En el desplegable del panel puedes pegar tu propia API Key de Google Places (New); se guarda solo en tu móvil y suma reseñas y horarios de Google Maps.
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Así se ve en el mapa con este ejemplo</span><span class="mono">A → B · OSM</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <path d="M 275 58 C 220 72, 175 110, 125 132 T 58 158" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+              <path d="M 275 58 C 220 72, 175 110, 125 132 T 58 158" fill="none" stroke="#dc2626" stroke-width="5" stroke-linecap="round"/>
+            </svg>
+            <div class="map-pin" style="left:81%;top:28%;background:#1b5e4b">A</div>
+            <div class="map-pin" style="left:17%;top:75%;background:#c85a32">B</div>
+            <div class="map-label" style="top:8px;left:8px">🅰 Bajo de Guía → 🅱 Faro Chipiona</div>
+            <div class="map-label" style="bottom:8px;right:8px;color:#1b5e4b">🚴 11.2 km · caminos OSM</div>
+          </div>
+          <div class="map-caption">
+            El trazado sigue carriles bici, vías verdes y caminos existentes en OpenStreetMap, nunca líneas rectas imposibles.
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ================================================================
-         PANTALLA 7: POIs, Fotos y EXIF
+         PANTALLA 7: Paseo peatonal por monumentos y vistas
          ================================================================ -->
     <section class="screen" data-panel="6">
-      <span class="kicker">Pantalla 7 de 9 · Puntos y fotos</span>
-      <h2>📍 POIs con fotos, metadatos EXIF y comentarios</h2>
+      <span class="kicker">Pantalla 7 de 11 · Paseo cultural 2-Opt</span>
+      <h2>🏛 Ruta peatonal corta por monumentos, museos y miradores</h2>
       <p class="lead">
-        Añade puntos de interés en cualquier ruta (o mientras grabas con GPS), sube fotos leyendo todos sus datos EXIF y borra tus puntos cuando quieras.
+        Busca puntos interesantes alrededor de tu ubicación usando <strong>5 fuentes abiertas</strong> (OSM, Wikipedia, Wikidata, Commons y biblioteca local) + <strong>Google Maps opcional</strong>, y crea la ruta peatonal en el <strong>orden más corto</strong>.
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>Pestaña Puntos · Metadatos EXIF</span><span class="tag">+ Añadir punto</span></div>
-        <div class="preview-body">
-          <div class="ui-row">
-            <div>
-              <strong>🦩 Observatorio Laguna de Tarelo</strong>
-              <div class="mono" style="font-size:11.5px;color:var(--ink-muted)">Km 1.1 · Sony A6400 · f/5.6 · ISO 200</div>
-            </div>
-            <span class="tag">📷 EXIF</span>
-          </div>
-          <div class="ui-row pine">
-            <span>🛰 Si la foto trae GPS: botón <strong>«Usar GPS de la foto»</strong></span>
-          </div>
-          <div class="tags-wrap">
-            <span class="tag">+ Comentar</span>
-            <span class="tag">📷 Cambiar foto</span>
-            <span class="tag">ℹ Ver EXIF</span>
-            <span class="tag" style="color:var(--red);border-color:var(--red)">🗑 Eliminar</span>
-          </div>
+      <div class="card">
+        <h3>📋 Categorías cortas y selección en el mapa</h3>
+        <div class="tags-wrap">
+          <span class="tag" style="border-color:#b45309;color:#b45309">⭐ Singular</span>
+          <span class="tag" style="border-color:#7c3aed;color:#7c3aed">🏛 Histórico</span>
+          <span class="tag" style="border-color:#0e7490;color:#0e7490">🏺 Museos</span>
+          <span class="tag" style="border-color:#c85a32;color:#c85a32">🔭 Miradores</span>
+          <span class="tag" style="border-color:#1b5e4b;color:#1b5e4b">🌿 Naturaleza</span>
         </div>
-      </div>
-
-      <div class="section-card">
-        <h3>📋 Cómo añadir puntos con foto</h3>
-        <ul class="steps">
-          <li><span class="step-n">1</span><span>En <strong>Puntos</strong>, toca <strong>+ Añadir punto</strong> y marca la ubicación en el mapa o usa tu GPS.</span></li>
-          <li><span class="step-n">2</span><span>Adjunta una foto: se extraen cámara, fecha, parámetros y GPS. Pulsa <strong>🛰 Usar GPS de la foto</strong> para clavar su coordenada exacta.</span></li>
-          <li><span class="step-n">3</span><span>Toca cualquier foto para abrir el visor grande con la tabla completa de metadatos EXIF.</span></li>
+        <ul class="steps" style="margin-top:8px">
+          <li><span class="step-n">1</span><span>Fija la salida (<strong>🛰 Mi GPS</strong> o <strong>📍 Elegir en mapa</strong>), radio y <strong>Paradas por defecto</strong> (ej. 8).</span></li>
+          <li><span class="step-n">2</span><span>Pulsa <strong>🔍 Buscar puntos</strong>: aparecen todos sobre el mapa (los 8 mejores ya marcados en color vivo; el resto en gris).</span></li>
+          <li><span class="step-n">3</span><span>Toca cualquier marcador en el mapa para leer foto, horarios y comentarios y añadirlo o quitarlo.</span></li>
+          <li><span class="step-n">4</span><span>Pulsa <strong>🚶 Generar ruta peatonal corta</strong>: desaparecen los no elegidos y queda tu circuito óptimo numerado.</span></li>
         </ul>
       </div>
 
       <div class="example-card">
-        <h3>💡 Ejemplo en ruta</h3>
+        <h3>💡 Ejemplo: Barrio Alto de Sanlúcar (circuito circular)</h3>
         <ul>
-          <li>Mientras grabas un recorrido GPS, los puntos que añadas se asocian automáticamente a esa grabación (y puedes marcar la casilla para copiarlos también a la ruta que estás siguiendo).</li>
+          <li>Salida en <em>Plaza del Cabildo</em>, radio <strong>2 km</strong>, 6 paradas → ordena automáticamente Castillo de Santiago, Palacio de Medina Sidonia, Iglesia de la O, Las Covachas y Auditorio de la Merced para caminar lo mínimo.</li>
         </ul>
+      </div>
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Así se ve en el mapa (antes y después de crear ruta)</span><span class="mono">Orden 2-Opt</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <path d="M 65 155 L 122 68 L 210 52 L 265 112 L 190 164 Z" fill="none" stroke="#fff" stroke-width="7"/>
+              <path d="M 65 155 L 122 68 L 210 52 L 265 112 L 190 164 Z" fill="none" stroke="#dc2626" stroke-width="3.8"/>
+            </svg>
+            <div class="map-pin" style="left:19%;top:74%;background:#1b5e4b">0</div>
+            <div class="map-pin" style="left:36%;top:32%;background:#b45309">⭐</div>
+            <div class="map-pin" style="left:62%;top:25%;background:#7c3aed">🏛</div>
+            <div class="map-pin" style="left:78%;top:53%;background:#0e7490">🏺</div>
+            <div class="map-pin" style="left:56%;top:78%;background:#c85a32">🔭</div>
+            <div class="map-pin" style="left:88%;top:82%;background:#e2e8f0;color:#475569;border-color:#64748b;opacity:0.75">🏛</div>
+            <div class="map-label" style="top:8px;left:8px">⭐ Castillo · 🕒 10:00–14:00</div>
+            <div class="map-label" style="bottom:6px;left:8px;font-size:11px">Pines en color = elegidos · Gris = descartado</div>
+          </div>
+          <div class="map-caption">
+            Al pulsar <strong>Generar ruta</strong>, el pin gris desaparece y solo quedan en el mapa las paradas de tu paseo con sus fotos y horarios.
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ================================================================
-         PANTALLA 8: GeoTag masivo de fotos
+         PANTALLA 8: POIs, Fotos y Metadatos EXIF
          ================================================================ -->
     <section class="screen" data-panel="7">
-      <span class="kicker">Pantalla 8 de 9 · Lote de fotos</span>
-      <h2>📷 GeoTag masivo de fotos (con desfase horario)</h2>
+      <span class="kicker">Pantalla 8 de 11 · Puntos y cámara</span>
+      <h2>📍 Puntos de interés (POIs), fotos EXIF y comentarios</h2>
       <p class="lead">
-        ¿Usaste una cámara sin GPS? Sube todas las fotos de tu excursión en la pestaña <strong>Fotos</strong>: geoData les inyecta las coordenadas y altitud de la ruta activa y puede crear los POIs y comentarios automáticamente.
+        Añade puntos nuevos sobre cualquier ruta o grabación GPS, lee todos los metadatos EXIF de cada foto y borra tus puntos cuando quieras.
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>Pestaña Fotos · GeoTag EXIF</span><span class="mono">± min</span></div>
-        <div class="preview-body">
-          <div class="ui-row ochre">
-            <span><strong>🕒 Desfase cámara (min):</strong></span>
-            <span class="mono" style="font-weight:800;font-size:15px">+60 min</span>
-          </div>
-          <div class="ui-row">
-            <div>
-              <strong>#1 · DSC04218.JPG</strong>
-              <div class="mono" style="font-size:11.5px;color:var(--pine)">Km 3.45 · 36.7745, -5.3910 · 1185 m</div>
-            </div>
-            <span class="tag tag-pine">⬇ JPEG</span>
-          </div>
-          <div class="tags-wrap">
-            <span class="tag tag-pine">⬇ ZIP fotos con GPS EXIF</span>
-            <span class="tag">✓ Crear POIs y comentarios</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-card">
-        <h3>📋 Paso a paso</h3>
+      <div class="card">
+        <h3>📋 Cómo usarlo</h3>
         <ul class="steps">
-          <li><span class="step-n">1</span><span>Activa la ruta que realizaste y ve a la pestaña <strong>Fotos</strong>.</span></li>
-          <li><span class="step-n">2</span><span>Selecciona todas tus fotos. Si el reloj de la cámara iba adelantado o atrasado respecto al móvil, ajusta <strong>Desfase horario (min)</strong> (por defecto <code>0</code>).</span></li>
-          <li><span class="step-n">3</span><span>Si quieres, afina el kilómetro de cada foto con su deslizador viendo el pin en el mapa.</span></li>
-          <li><span class="step-n">4</span><span>Descarga el <strong>ZIP con GPS EXIF escrito</strong> y pulsa <strong>Crear POIs y comentarios en la ruta</strong>.</span></li>
+          <li><span class="step-n">1</span><span>En <strong>Puntos</strong>, pulsa <strong>+ Añadir punto</strong> y toca el mapa (o usa tu GPS actual).</span></li>
+          <li><span class="step-n">2</span><span>Sube una foto: se extraen cámara, fecha, apertura, ISO y GPS. Pulsa <strong>🛰 Usar GPS de la foto</strong> para colocar el punto donde se disparó.</span></li>
+          <li><span class="step-n">3</span><span>Toca cualquier foto para abrir el visor grande con la tabla completa EXIF.</span></li>
         </ul>
       </div>
 
       <div class="example-card">
-        <h3>💡 Ejemplo real</h3>
+        <h3>💡 Ejemplo: Foto con GPS en la Laguna de Tarelo</h3>
         <ul>
-          <li>Tu cámara réflex seguía en horario de invierno (-1 h). Pon <strong>+60</strong> en el desfase horario: todas las fotos saltan al instante a su sitio real en el sendero.</li>
+          <li>Subes una foto hecha con el móvil en la laguna y pulsas <strong>🛰 Usar GPS de la foto</strong>: el pin se mueve automáticamente al metro exacto de la fotografía.</li>
         </ul>
+      </div>
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Así se ve en el mapa el punto con foto EXIF</span><span class="mono">📷 EXIF + GPS</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <path d="M 30 165 Q 160 115, 310 72" fill="none" stroke="#dc2626" stroke-width="5"/>
+              <path d="M 110 155 L 165 110" fill="none" stroke="#0e7490" stroke-width="2.5" stroke-dasharray="4,3"/>
+            </svg>
+            <div class="map-pin" style="left:32%;top:74%;background:#94a3b8;opacity:0.75">📍</div>
+            <div class="map-pin" style="left:49%;top:52%;background:#b45309;width:34px;height:34px">📷</div>
+            <div class="map-label" style="top:8px;right:8px;border-color:#b45309">
+              📷 <strong>Laguna de Tarelo</strong><br/>
+              <span class="mono" style="font-size:10.5px">36.8472, -6.3181 · f/5.6 · ISO200</span>
+            </div>
+            <div class="map-label" style="bottom:8px;left:8px;font-size:11px;color:#0e7490">↗ Saltó al punto EXIF exacto de la foto</div>
+          </div>
+          <div class="map-caption">
+            Al tocar el icono 📷 sobre el mapa se abre la miniatura, comentarios y botones para comentar, cambiar foto o eliminar.
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ================================================================
-         PANTALLA 9: GPS, Avisos sonoros y KMZ/GPX
+         PANTALLA 9: GeoTag masivo de fotos
          ================================================================ -->
     <section class="screen" data-panel="8">
-      <span class="kicker">Pantalla 9 de 9 · Navegación y KMZ</span>
-      <h2>📡 Seguir ruta, sonido &lt; 30 m, grabar y exportar .KMZ</h2>
+      <span class="kicker">Pantalla 9 de 11 · Lotes sin GPS</span>
+      <h2>📷 GeoTag masivo de fotos (con desfase horario)</h2>
       <p class="lead">
-        Navega viendo las <strong>alturas que quedan</strong>, escucha avisos distintos al acercarte a un punto interesante o al desviarte, graba tus rutas y comparte en <strong>.KMZ</strong>, <strong>.GPX</strong> o enlace web.
+        Sube un lote de fotos hechas con cámara sin GPS en la pestaña <strong>Fotos</strong>: geoData les escribe latitud, longitud y altitud desde la ruta activa y crea POIs/comentarios automáticos.
       </p>
 
-      <div class="preview-card">
-        <div class="preview-head"><span>GPS en vivo + Exportación</span><span class="mono">.KMZ / .GPX</span></div>
-        <div class="preview-body">
-          <div class="stat-grid">
-            <div class="stat-cell"><div class="stat-lbl">Queda distancia</div><div class="stat-val mono">3.40 km</div></div>
-            <div class="stat-cell"><div class="stat-lbl">Queda subida</div><div class="stat-val mono" style="color:var(--ochre)">+142 m</div></div>
-          </div>
-          <div class="ui-row pine">
-            <span><strong>🔔 A menos de 30 m de un POI:</strong><br/>Acorde campana Do–Mi–Sol (solo la primera vez)</span>
-          </div>
-          <div class="ui-row active-red">
-            <span><strong>⚠ Desvío &gt; 50 m de la ruta:</strong><br/>Doble pitido agudo + aviso «FUERA DE RUTA»</span>
-          </div>
-          <div class="ui-row">
-            <span><strong>📦 Exportar .KMZ</strong> (miniaturas + comentarios, extensión exacta <code>.kmz</code>)</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-card">
-        <h3>📋 En ruta y exportación</h3>
+      <div class="card">
+        <h3>📋 Paso a paso</h3>
         <ul class="steps">
-          <li><span class="step-n">1</span><span>En <strong>GPS</strong>, pulsa <strong>📡 Seguir con GPS</strong> (solo simula si pulsas <em>▶ Simular recorrido</em>).</span></li>
-          <li><span class="step-n">2</span><span>Al acercarte a <strong>≤ 30 m</strong> de un punto sonará la campana ascendente para que no te lo pases; si te desvías <strong>&gt; 50 m</strong> te avisa con alerta roja.</span></li>
-          <li><span class="step-n">3</span><span>Pulsa <strong>● Grabar con GPS</strong> para registrar tu propia ruta con gráfica de altura y velocidad.</span></li>
-          <li><span class="step-n">4</span><span>En <strong>GPX/KMZ</strong> importa archivos <code>.gpx</code>, <code>.kmz</code> o <code>.kml</code>, descarga <strong>.KMZ</strong> con fotos, copia el <strong>enlace web</strong> o haz copia <strong>JSON</strong>.</span></li>
+          <li><span class="step-n">1</span><span>Activa la ruta que hiciste y abre <strong>Fotos</strong>.</span></li>
+          <li><span class="step-n">2</span><span>Sube todas las fotos. Si el reloj de tu cámara difería del móvil, ajusta <strong>Desfase horario (min)</strong> (<code>+60</code>, <code>-5</code>, por defecto <code>0</code>).</span></li>
+          <li><span class="step-n">3</span><span>Afina cada foto si quieres con su deslizador de Km, descarga el <strong>ZIP con GPS EXIF escrito</strong> y pulsa <strong>Crear POIs y comentarios</strong>.</span></li>
         </ul>
       </div>
 
       <div class="example-card">
-        <h3>💡 Pruébalo ahora mismo desde casa</h3>
+        <h3>💡 Ejemplo: 3 fotos de cámara réflex en El Pinsapar (+60 min)</h3>
         <ul>
-          <li>Activa <em>Pinar de la Algaida</em>, abre <strong>GPS</strong> y pulsa <strong>▶ Simular recorrido</strong>: al pasar junto a la <em>Laguna de Tarelo</em> oirás el sonido de proximidad de 30 m.</li>
+          <li>Pones <strong>+60</strong> en desfase horario porque la cámara tenía la hora de invierno.</li>
+          <li>Al instante ves los pines naranjas 📷 repartidos en sus kilómetros reales sobre el sendero.</li>
         </ul>
+      </div>
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Así se ven en el mapa tus fotos geolocalizadas</span><span class="mono">+60 min aplicado</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <path d="M 35 160 C 100 130, 170 70, 298 62" fill="none" stroke="#fff" stroke-width="8"/>
+              <path d="M 35 160 C 100 130, 170 70, 298 62" fill="none" stroke="#dc2626" stroke-width="4.5"/>
+            </svg>
+            <div class="map-pin" style="left:26%;top:66%;background:#b45309;border-radius:7px">📷</div>
+            <div class="map-pin" style="left:52%;top:43%;background:#b45309;border-radius:7px">📷</div>
+            <div class="map-pin" style="left:79%;top:31%;background:#b45309;border-radius:7px">📷</div>
+            <div class="map-label" style="bottom:8px;left:8px">📷 #1 Km 1.2 · #2 Km 3.4 · #3 Km 6.8</div>
+            <div class="map-label" style="top:8px;right:8px;color:#b45309">EXIF GPS listo</div>
+          </div>
+          <div class="map-caption">
+            Al mover el deslizador de una foto en la pestaña Fotos, su pin 📷 se desliza en vivo sobre el trazado rojo.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         PANTALLA 10: Navegación GPS y avisos sonoros
+         ================================================================ -->
+    <section class="screen" data-panel="9">
+      <span class="kicker">Pantalla 10 de 11 · En marcha</span>
+      <h2>📡 Seguir ruta GPS, alturas que quedan y avisos sonoros</h2>
+      <p class="lead">
+        Al pulsar <strong>📡 Seguir con GPS</strong> ves en vivo cuánto te queda de distancia y subida, escuchas una <strong>campana al acercarte a menos de 30 m de un punto</strong> y una alerta si te desvías más de 50 m.
+      </p>
+
+      <div class="card">
+        <h3>🔔 Dos sonidos distintos e inconfundibles</h3>
+        <div class="ui-row pine"><span><strong>🔔 Punto cercano (≤ 30 m):</strong> acorde campana ascendente <em>Do–Mi–Sol</em> (suena solo la primera vez que llegas a cada POI).</span></div>
+        <div class="ui-row active-red"><span><strong>⚠ Desvío (&gt; 50 m del track):</strong> doble pitido agudo + aviso rojo <strong>FUERA DE RUTA</strong>.</span></div>
+      </div>
+
+      <div class="example-card">
+        <h3>💡 Ejemplo: Seguir el Pinar de la Algaida (o simularlo en casa)</h3>
+        <ul>
+          <li>Activa <em>Pinar de la Algaida</em>, entra en <strong>GPS</strong> y pulsa <strong>📡 Seguir con GPS</strong> (o <strong>▶ Simular recorrido</strong> para probarlo sentado).</li>
+          <li>Lo ya recorrido se vuelve <strong>gris discontinuo</strong> y lo que queda sigue en <strong>rojo vivo</strong>; al entrar en el radio de 30 m de la <em>Laguna de Tarelo</em> suena la campana.</li>
+        </ul>
+      </div>
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Así se ve el mapa mientras navegas</span><span class="mono">Radio aviso 30 m</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <!-- Completed gray dashed -->
+              <path d="M 32 162 Q 95 125, 148 106" fill="none" stroke="#64748b" stroke-width="4.5" stroke-dasharray="6,5"/>
+              <!-- Remaining bold red -->
+              <path d="M 148 106 Q 225 78, 305 68" fill="none" stroke="#fff" stroke-width="8"/>
+              <path d="M 148 106 Q 225 78, 305 68" fill="none" stroke="#dc2626" stroke-width="5"/>
+              <!-- 30m proximity ring around POI -->
+              <circle cx="176" cy="96" r="34" fill="#1b5e4b25" stroke="#1b5e4b" stroke-width="2" stroke-dasharray="4,3"/>
+            </svg>
+            <div class="map-pin" style="left:44%;top:50%;background:#c85a32;width:22px;height:22px">●</div>
+            <div class="map-pin" style="left:52%;top:46%;background:#0e7490">🦩</div>
+            <div class="map-label" style="top:8px;left:8px;border-color:#1b5e4b;color:#1b5e4b">🔔 ¡Punto a 22 m! Laguna de Tarelo</div>
+            <div class="map-label" style="bottom:8px;right:8px">Queda: 3.4 km · +142 m</div>
+          </div>
+          <div class="map-caption">
+            Gris discontinuo = tramo recorrido · Punto naranja = tu posición GPS · Círculo verde = radio de aviso de 30 m.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         PANTALLA 11: Grabación GPS y Exportación KMZ/GPX
+         ================================================================ -->
+    <section class="screen" data-panel="10">
+      <span class="kicker">Pantalla 11 de 11 · Grabar y compartir</span>
+      <h2>🔴 Grabar recorrido GPS, exportar .KMZ y copia JSON</h2>
+      <p class="lead">
+        Graba tus propias excursiones con POIs asociados y comparte cualquier ruta en formato <strong>.KMZ</strong> (con miniaturas de fotos y comentarios), <strong>.GPX</strong> o enlace web directo.
+      </p>
+
+      <div class="card">
+        <h3>📋 Qué puedes hacer</h3>
+        <ul class="steps">
+          <li><span class="step-n">1</span><span>En <strong>GPS</strong>, pulsa <strong>● Grabar con GPS</strong>. Los puntos que añadas durante la grabación se guardan automáticamente dentro de tu nueva ruta.</span></li>
+          <li><span class="step-n">2</span><span>En <strong>GPX/KMZ</strong>, arrastra archivos <code>.gpx</code>, <code>.kmz</code> (incluyendo fotos embebidas) o <code>.kml</code> para cargarlos en <em>⭐ Mis Rutas</em>.</span></li>
+          <li><span class="step-n">3</span><span>Pulsa <strong>⬇ Descargar .KMZ</strong> (guarda con extensión exacta <code>.kmz</code> para Google Earth, Organic Maps u OsmAnd) o <strong>Copiar enlace</strong> para enviar por WhatsApp.</span></li>
+        </ul>
+      </div>
+
+      <div class="example-card">
+        <h3>💡 Ejemplo: Grabar un paseo y enviarlo a un amigo</h3>
+        <ul>
+          <li>Grabas tu paseo en <em>La Algaida</em>, añades 2 fotos con comentario y pulsas <strong>■ Terminar y guardar</strong>.</li>
+          <li>Vas a <strong>GPX/KMZ</strong> y descargas el <strong>.KMZ</strong> (con miniaturas y comentarios) o copias el enlace directo para que lo abra en su móvil.</li>
+        </ul>
+      </div>
+
+      <div class="map-result-card">
+        <div class="map-result-head"><span>🗺 Resultado: grabación en vivo + paquete .KMZ</span><span class="mono">ruta.kmz</span></div>
+        <div class="map-result-body">
+          <div class="map-canvas">
+            <svg viewBox="0 0 340 210" preserveAspectRatio="none">
+              <path d="M 42 150 C 95 142, 130 92, 195 96 S 265 65, 290 54" fill="none" stroke="#c0262d" stroke-width="5" stroke-linecap="round"/>
+            </svg>
+            <div class="map-pin" style="left:36%;top:54%;background:#c0262d">📷</div>
+            <div class="map-pin" style="left:66%;top:43%;background:#c0262d">📷</div>
+            <div class="map-label" style="top:8px;left:8px;border-color:#c0262d;color:#c0262d">● Grabando · 4.8 km · 2 POIs</div>
+            <div class="map-label" style="bottom:8px;right:8px;border-color:#1b5e4b;color:#1b5e4b">📦 Exportable a paseo.kmz + GPX</div>
+          </div>
+          <div class="map-caption">
+            Cada punto grabado en rojo queda empaquetado con su miniatura, metadatos EXIF y comentarios dentro del archivo <code>.kmz</code>.
+          </div>
+        </div>
       </div>
     </section>
 
     <div class="swipe-hint">👈 Desliza a izquierda o derecha para cambiar de pantalla 👉</div>
   </main>
 
-  <!-- Fixed Thumb-Friendly Bottom Bar -->
   <footer class="bottom-bar">
     <button type="button" class="btn" id="btnPrev">← Anterior</button>
-    <span class="pager-count mono" id="pagerCount">1 / 9</span>
+    <span class="pager-count mono" id="pagerCount">1 / 11</span>
     <button type="button" class="btn btn-primary" id="btnNext">Siguiente →</button>
   </footer>
 
@@ -964,7 +960,7 @@
       const pills = Array.from(document.querySelectorAll('.pill'));
       let current = 0;
 
-      // Sync theme with main app
+      // Sync dark/light theme with main app
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw && JSON.parse(raw).theme === 'dark') {
@@ -995,32 +991,144 @@
       document.getElementById('btnPrev').addEventListener('click', () => show(current - 1));
       document.getElementById('btnNext').addEventListener('click', () => show(current + 1));
 
-      // Keyboard arrows
       document.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowRight' && current < screens.length - 1) show(current + 1);
         if (e.key === 'ArrowLeft' && current > 0) show(current - 1);
       });
 
-      // Mobile touch swipe left/right
-      let touchStartX = 0;
-      let touchStartY = 0;
+      // Touch swipe navigation
+      let sx = 0, sy = 0;
       const stage = document.getElementById('swipeStage');
       stage.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 1) {
-          touchStartX = e.touches[0].clientX;
-          touchStartY = e.touches[0].clientY;
-        }
+        if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
       }, { passive: true });
       stage.addEventListener('touchend', (e) => {
-        if (!touchStartX) return;
-        const dx = e.changedTouches[0].clientX - touchStartX;
-        const dy = e.changedTouches[0].clientY - touchStartY;
-        touchStartX = 0;
+        if (!sx) return;
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = e.changedTouches[0].clientY - sy;
+        sx = 0;
         if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
           if (dx < 0 && current < screens.length - 1) show(current + 1);
           if (dx > 0 && current > 0) show(current - 1);
         }
       }, { passive: true });
+
+      /* --- Interactive Demo in Screen 2 (Multi-route + Change Active + Clear) --- */
+      const demo2Routes = {
+        maj: { name: 'Río Majaceite', dist: '5.4 km', asc: '+160 m', color: '#059669', pathId: 'd2PathMaj', poiPos: ['50%', '49%'] },
+        pin: { name: 'Sendero de El Pinsapar', dist: '10.4 km', asc: '+390 m', color: '#2563eb', pathId: 'd2PathPin', poiPos: ['46%', '18%'] },
+        gar: { name: 'Garganta Verde', dist: '5.2 km', asc: '+310 m', color: '#7c3aed', pathId: 'd2PathGar', poiPos: ['52%', '76%'] }
+      };
+      let d2Active = 'maj';
+      let d2Preview = null;
+      let d2Cleared = false;
+
+      function renderDemo2() {
+        const infoBox = document.getElementById('demo2InfoCard');
+        const poiEl = document.getElementById('d2Poi');
+        const lblEl = document.getElementById('d2LblActive');
+        const statusEl = document.getElementById('demo2Status');
+
+        Object.entries(demo2Routes).forEach(([k, r]) => {
+          const p = document.getElementById(r.pathId);
+          if (!p) return;
+          if (d2Cleared) {
+            p.setAttribute('opacity', '0');
+          } else if (k === d2Active) {
+            p.setAttribute('opacity', '1');
+            p.setAttribute('stroke', '#dc2626');
+            p.setAttribute('stroke-width', '5.5');
+          } else {
+            p.setAttribute('opacity', '0.9');
+            p.setAttribute('stroke', r.color);
+            p.setAttribute('stroke-width', '3.2');
+          }
+        });
+
+        if (d2Cleared) {
+          poiEl.style.display = 'none';
+          lblEl.textContent = 'Mapa limpio (0 rutas seleccionadas)';
+          lblEl.style.color = 'var(--ink-muted)';
+          lblEl.style.borderColor = 'var(--border)';
+          statusEl.textContent = '0 rutas';
+          infoBox.style.display = 'none';
+          document.getElementById('demo2Caption').textContent = 'Has pulsado «Limpiar»: ya no hay ruta activa ni trazos en visualización. Pulsa cualquier botón de arriba para volver a probar.';
+          return;
+        }
+
+        const act = demo2Routes[d2Active];
+        poiEl.style.display = 'grid';
+        poiEl.style.left = act.poiPos[0];
+        poiEl.style.top = act.poiPos[1];
+        lblEl.textContent = `🔴 Activa: ${act.name} (con POIs)`;
+        lblEl.style.color = '#dc2626';
+        lblEl.style.borderColor = '#dc2626';
+        statusEl.textContent = '1 activa · 2 vistas';
+
+        if (d2Preview && d2Preview !== d2Active) {
+          const pr = demo2Routes[d2Preview];
+          infoBox.style.display = 'block';
+          infoBox.style.borderColor = pr.color;
+          document.getElementById('demo2CardHead').style.color = pr.color;
+          document.getElementById('demo2CardTitle').textContent = pr.name;
+          document.getElementById('demo2CardDist').textContent = pr.dist;
+          document.getElementById('demo2CardAsc').textContent = pr.asc;
+          document.getElementById('demo2Caption').textContent = `Has tocado «${pr.name}» en el mapa: ves sus datos sin salir del mapa. Pulsa «★ Activar esta ruta» para convertirla en la ruta roja activa.`;
+        } else {
+          infoBox.style.display = 'none';
+          document.getElementById('demo2Caption').textContent = `«${act.name}» es ahora la ruta activa (rojo grueso + POIs). Las otras 2 siguen visibles en trazo fino multicolor.`;
+        }
+      }
+
+      document.getElementById('demo2TapBlue').addEventListener('click', () => {
+        d2Cleared = false;
+        d2Preview = d2Active === 'pin' ? 'maj' : 'pin';
+        renderDemo2();
+      });
+      document.getElementById('demo2TapPurple').addEventListener('click', () => {
+        d2Cleared = false;
+        d2Preview = d2Active === 'gar' ? 'maj' : 'gar';
+        renderDemo2();
+      });
+      document.getElementById('demo2MakeActive').addEventListener('click', () => {
+        if (d2Preview) {
+          d2Active = d2Preview;
+          d2Preview = null;
+          renderDemo2();
+        }
+      });
+      document.getElementById('demo2Clear').addEventListener('click', () => {
+        d2Cleared = true;
+        d2Preview = null;
+        renderDemo2();
+      });
+
+      /* --- Interactive Demo in Screen 3 (Cádiz Categories Map) --- */
+      const d3Btns = Array.from(document.querySelectorAll('[data-d3]'));
+      d3Btns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          d3Btns.forEach((b) => b.classList.toggle('selected', b === btn));
+          const mode = btn.dataset.d3;
+          const pins = {
+            san: document.getElementById('d3San'),
+            gra: document.getElementById('d3Gra'),
+            alc: document.getElementById('d3Alc'),
+            cos: document.getElementById('d3Cos')
+          };
+          const cfg = {
+            all: { show: ['san', 'gra', 'alc', 'cos'], count: '119 rutas', text: 'Provincia completa: 8 categorías iniciales cubren las 119 rutas' },
+            sanlucar: { show: ['san'], count: '16 rutas', text: 'Sanlúcar y Doñana: Algaida, Marismas, Chipiona, Rota y Trebujena' },
+            grazalema: { show: ['gra'], count: '24 rutas', text: 'Sierra de Grazalema: Pinsapar, Majaceite, Torreón, Garganta Verde...' },
+            costa: { show: ['san', 'cos'], count: '55 rutas', text: 'Costa y Acantilados: comparte rutas con Sanlúcar, Bahía, La Breña y Tarifa' }
+          }[mode];
+          Object.entries(pins).forEach(([k, el]) => {
+            el.style.opacity = cfg.show.includes(k) ? '1' : '0.18';
+            el.style.transform = cfg.show.includes(k) ? 'translate(-50%,-50%) scale(1.1)' : 'translate(-50%,-50%) scale(0.85)';
+          });
+          document.getElementById('demo3Count').textContent = cfg.count;
+          document.getElementById('d3Label').textContent = cfg.text;
+        });
+      });
 
       const m = window.location.hash.match(/pantalla-(\d+)/i);
       show(m ? Number(m[1]) - 1 : 0);
