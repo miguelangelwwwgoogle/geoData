@@ -316,14 +316,42 @@
       let poiHtml = `<div style="font-family:sans-serif;max-width:360px;">`;
       poiHtml += `<div style="color:#1b5e4b;font-weight:bold;font-size:12px;">${escapeHtml(cat.label)} · Km ${nearPt.distKm.toFixed(1)} · ${Math.round(ele)} m</div>`;
 
-      // Embed thumbnail photo inside KMZ archive
-      if (includePhotos && poi.photo && poi.photo.startsWith('data:image/')) {
-        const imgFile = `images/poi_${i + 1}.jpg`;
-        zip.file(imgFile, global.PhotoExifEngine.dataUrlToUint8Array(poi.photo));
-        poiHtml += `<p style="margin:6px 0;"><img src="${imgFile}" style="max-width:340px;height:auto;border-radius:6px;"/></p>`;
+      // Embed thumbnail photo inside KMZ archive (supports local dataURL and remote Wikipedia/OSM URLs)
+      if (includePhotos && poi.photo) {
+        if (poi.photo.startsWith('data:image/')) {
+          const imgFile = `images/poi_${i + 1}.jpg`;
+          zip.file(imgFile, global.PhotoExifEngine.dataUrlToUint8Array(poi.photo));
+          poiHtml += `<p style="margin:6px 0;"><img src="${imgFile}" style="max-width:340px;height:auto;border-radius:6px;"/></p>`;
+        } else if (/^https?:\/\//i.test(poi.photo)) {
+          let embedded = false;
+          try {
+            const imgRes = await fetch(poi.photo);
+            if (imgRes.ok) {
+              const buf = await imgRes.arrayBuffer();
+              const imgFile = `images/poi_${i + 1}.jpg`;
+              zip.file(imgFile, new Uint8Array(buf));
+              poiHtml += `<p style="margin:6px 0;"><img src="${imgFile}" style="max-width:340px;height:auto;border-radius:6px;"/></p>`;
+              embedded = true;
+            }
+          } catch (_) {}
+          if (!embedded) {
+            poiHtml += `<p style="margin:6px 0;"><img src="${escapeHtml(poi.photo)}" style="max-width:340px;height:auto;border-radius:6px;"/></p>`;
+          }
+        }
       }
 
       poiHtml += `<p>${escapeHtml(poi.description || '')}</p>`;
+
+      // Practical info (opening hours, fee, wheelchair, links)
+      const practical = [];
+      if (poi.openingHours) practical.push(`<b>Horario:</b> ${escapeHtml(poi.openingHours)}`);
+      if (poi.fee) practical.push(`<b>Acceso:</b> ${escapeHtml(poi.fee)}`);
+      if (poi.wheelchair) practical.push(`<b>Accesibilidad:</b> ${escapeHtml(poi.wheelchair)}`);
+      if (poi.website) practical.push(`<a href="${escapeHtml(poi.website)}" target="_blank">Web oficial</a>`);
+      if (poi.wikiUrl) practical.push(`<a href="${escapeHtml(poi.wikiUrl)}" target="_blank">Wikipedia</a>`);
+      if (practical.length > 0) {
+        poiHtml += `<div style="font-size:11.5px;color:#1f2937;padding:5px;background:#eef6f3;border-radius:4px;margin-top:5px;">${practical.join(' · ')}</div>`;
+      }
 
       // EXIF metadata block
       if (poi.exif) {

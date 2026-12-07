@@ -206,6 +206,69 @@
               </div>
             </div>
 
+            <!-- Smart Nearby Sightseeing & Shortest Pedestrian Tour (TSP 2-Opt) -->
+            <div class="accordion-card" id="accSightseeingTour">
+              <button class="accordion-head" type="button" data-acc="accSightseeingTour">
+                <span>🏛 Ruta peatonal por monumentos, ruinas y vistas</span>
+                <span>▾</span>
+              </button>
+              <div class="accordion-body">
+                <p style="font-size:11.5px;color:var(--ink-secondary);margin-bottom:8px;line-height:1.4">
+                  Busca monumentos, ruinas históricas, miradores y espacios naturales cerca de tu punto de partida y crea una ruta peatonal en el <strong>orden más corto</strong> con fotos, horarios y notas.
+                </p>
+
+                <div class="form-row" style="margin-bottom:6px">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartGps">🛰 Mi GPS</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartMap">📍 Elegir en mapa</button>
+                </div>
+                <div id="tourStartStatus" class="mono" style="font-size:11px;color:var(--accent-pine);margin-bottom:8px">
+                  Salida: punto de referencia o centro del mapa
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label class="form-label" for="tourRadiusRange">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
+                    <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="10" step="0.5" value="2.5" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="tourMaxStops">Máx. paradas</label>
+                    <input class="input mono" id="tourMaxStops" type="number" min="2" max="12" value="7" />
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin-bottom:6px">
+                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                    <input type="checkbox" id="chkTourHistoria" checked />
+                    <span>🏛 Monumentos / Ruinas</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                    <input type="checkbox" id="chkTourMirador" checked />
+                    <span>🔭 Miradores / Vistas</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                    <input type="checkbox" id="chkTourNaturaleza" checked />
+                    <span>🌿 Naturaleza / Parques</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                    <input type="checkbox" id="chkTourCultura" checked />
+                    <span>⭐ Cultura / Arte</span>
+                  </label>
+                </div>
+
+                <label class="check-row" style="margin:4px 0 8px;font-size:12px">
+                  <input type="checkbox" id="chkTourCircular" checked />
+                  <span>🔁 Circuito circular (volver al punto de salida)</span>
+                </label>
+
+                <div class="form-row">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover">🔍 Buscar puntos</button>
+                  <button class="btn btn-primary btn-sm" type="button" id="btnTourBuildShort">🚶 Crear ruta corta</button>
+                </div>
+
+                <div id="tourResultsBox" style="margin-top:8px"></div>
+              </div>
+            </div>
+
             <!-- Local Library Filter & List -->
             <div class="search-row">
               <input class="input" id="routeSearch" type="search" placeholder="Filtrar biblioteca local (Algaida, Tarelo, Salinas...)" aria-label="Filtrar rutas locales" />

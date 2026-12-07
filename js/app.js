@@ -44,6 +44,10 @@
     pointA: null,             // { lat, lon, name }
     pointB: null,             // { lat, lon, name }
 
+    // Smart Sightseeing Tour (nearby POIs + TSP 2-Opt)
+    tourStart: null,          // { lat, lon, name }
+    tourCandidates: [],       // [{ ...poi, selected: true }]
+
     // Batch Photo Geotagger
     photoBatch: [],           // [{ id, exif, thumbDataUrl, jpegDataUrl, assignedLat, assignedLon, assignedEle, assignedDistKm, matchMethod }]
 
@@ -229,6 +233,9 @@
       } else if (mode === 'pointB') {
         setPointB(lat, lon, `Punto B (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
         openAccordion('accTwoPoints');
+      } else if (mode === 'tourStart') {
+        setTourStart(lat, lon, `Punto elegido (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+        openAccordion('accSightseeingTour');
       }
     });
   }
@@ -251,7 +258,8 @@
       poi: '📍 Toca el mapa para colocar el nuevo Punto de Interés',
       ref: '📡 Toca el mapa para elegir el centro de búsqueda por distancia',
       pointA: '🅰 Toca el mapa para fijar el punto de ORIGEN (A)',
-      pointB: '🅱 Toca el mapa para fijar el punto de DESTINO (B)'
+      pointB: '🅱 Toca el mapa para fijar el punto de DESTINO (B)',
+      tourStart: '🏛 Toca el mapa para elegir el punto de salida de la ruta cultural'
     };
     if (mode && labels[mode]) {
       txt.textContent = labels[mode];
@@ -432,12 +440,22 @@
       const exifBrief = poi.exif ? window.PhotoExifEngine.formatExifLine(poi.exif) : '';
 
       const canDelete = isPoiDeletable(route, poi);
+      const practicalParts = [];
+      if (poi.openingHours) practicalParts.push(`🕒 ${escapeHtml(poi.openingHours)}`);
+      if (poi.fee) practicalParts.push(`🎟 ${escapeHtml(poi.fee)}`);
+      if (poi.wheelchair) practicalParts.push(`♿ ${escapeHtml(poi.wheelchair)}`);
+      const linksParts = [];
+      if (poi.website) linksParts.push(`<a href="${escapeAttr(poi.website)}" target="_blank" rel="noopener">Web ↗</a>`);
+      if (poi.wikiUrl) linksParts.push(`<a href="${escapeAttr(poi.wikiUrl)}" target="_blank" rel="noopener">Wikipedia ↗</a>`);
+
       const popupHtml = `
         <div class="popup-card">
           <div class="popup-cat">${cat.icon} ${escapeHtml(cat.label)}</div>
           ${poi.photo ? `<img class="popup-photo-img" src="${poi.photo}" alt="${escapeAttr(poi.name)}" onclick="window.__openPoiLightbox('${escapeAttr(poi.id)}')" />` : ''}
           <div class="popup-title">${escapeHtml(poi.name)}</div>
           <div class="popup-desc">${escapeHtml(poi.description)}</div>
+          ${practicalParts.length ? `<div class="popup-meta" style="color:var(--ink-primary)">${practicalParts.join(' · ')}</div>` : ''}
+          ${linksParts.length ? `<div class="popup-meta">${linksParts.join(' · ')}</div>` : ''}
           ${exifBrief ? `<div class="popup-meta" style="color:var(--accent-pine)">📷 ${escapeHtml(exifBrief)}</div>` : ''}
           <div class="popup-meta mono">Km ${nearPt.distKm.toFixed(1)} · Alt ${Math.round(nearPt.ele)} m · ${cmtCount} coment.</div>
           <div style="display:flex;gap:5px">
@@ -848,6 +866,166 @@
     }
   }
 
+  /* ========================================================================
+     Smart Nearby Sightseeing & Shortest Pedestrian Tour (TSP 2-Opt)
+     ======================================================================== */
+
+  function setTourStart(lat, lon, name) {
+    state.tourStart = { lat, lon, name };
+    $('tourStartStatus').textContent = `✓ Salida: ${name} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+    setReferencePoint(lat, lon, name, true);
+  }
+
+  function getEffectiveTourStart() {
+    if (state.tourStart) return state.tourStart;
+    if (state.refPoint) return state.refPoint;
+    const c = map.getCenter();
+    return { lat: c.lat, lon: c.lng, name: `Centro mapa (${c.lat.toFixed(4)}, ${c.lng.toFixed(4)})` };
+  }
+
+  function getTourSelectedGroups() {
+    const groups = [];
+    if ($('chkTourHistoria').checked) groups.push('historia');
+    if ($('chkTourMirador').checked) groups.push('mirador');
+    if ($('chkTourNaturaleza').checked) groups.push('naturaleza');
+    if ($('chkTourCultura').checked) groups.push('cultura');
+    return groups.length ? groups : ['historia', 'mirador', 'naturaleza', 'cultura'];
+  }
+
+  async function handleTourDiscover() {
+    const startPt = getEffectiveTourStart();
+    const radiusKm = Number($('tourRadiusRange').value) || 2.5;
+    const maxStops = Math.min(12, Math.max(2, Number($('tourMaxStops').value) || 7));
+    const groups = getTourSelectedGroups();
+    const box = $('tourResultsBox');
+
+    const setStatus = (msg) => {
+      box.innerHTML = `<div style="font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> ${escapeHtml(msg)}</div>`;
+    };
+    setStatus(`Buscando monumentos, ruinas y vistas en ${radiusKm} km...`);
+
+    try {
+      const found = await window.GeoServices.discoverNearbySightseeingPois({
+        lat: startPt.lat,
+        lon: startPt.lon,
+        radiusKm,
+        groups,
+        maxResults: Math.max(maxStops + 5, 14),
+        onStatus: setStatus
+      });
+
+      if (found.length === 0) {
+        state.tourCandidates = [];
+        box.innerHTML = `<div class="status-banner status-warn" style="margin-top:0">No se encontraron puntos catalogados en ${radiusKm} km. Prueba ampliar el radio o elegir una zona más céntrica.</div>`;
+        return [];
+      }
+
+      // Auto-select top maxStops candidates
+      state.tourCandidates = found.map((p, idx) => ({ ...p, selected: idx < maxStops }));
+      renderTourCandidates();
+      return state.tourCandidates;
+    } catch (err) {
+      box.innerHTML = `<div class="status-banner status-err" style="margin-top:0">Error buscando puntos: ${escapeHtml(err.message)}</div>`;
+      return [];
+    }
+  }
+
+  function renderTourCandidates() {
+    const box = $('tourResultsBox');
+    const cands = state.tourCandidates;
+    if (!cands || cands.length === 0) {
+      box.innerHTML = '';
+      return;
+    }
+
+    const selectedCount = cands.filter((c) => c.selected).length;
+    const startPt = getEffectiveTourStart();
+    const circular = $('chkTourCircular').checked;
+    const { estimatedDirectKm } = window.GeoServices.optimizeWaypointOrder(
+      startPt,
+      cands.filter((c) => c.selected),
+      circular
+    );
+
+    box.innerHTML = `
+      <div style="font-size:11.5px;font-weight:700;color:var(--accent-pine);margin-bottom:6px">
+        ✓ ${cands.length} lugares encontrados · ${selectedCount} marcados (~${estimatedDirectKm} km en línea recta optimizada):
+      </div>
+      <div style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px">
+        ${cands
+          .map(
+            (c, i) => `
+          <label class="public-route-card" style="margin-top:0;display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+            <input type="checkbox" data-tour-cand="${i}" ${c.selected ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent-pine)" />
+            ${c.photo ? `<img src="${escapeAttr(c.photo)}" alt="" style="width:48px;height:40px;object-fit:cover;border-radius:4px;flex-shrink:0" />` : ''}
+            <div style="min-width:0;flex:1">
+              <div class="public-route-title" style="font-size:12px">${escapeHtml(c.name)}</div>
+              <div class="public-route-meta mono" style="margin:2px 0">
+                ${escapeHtml(c.subType)} · a ${c.distFromStartKm} km${c.openingHours ? ` · 🕒 ${escapeHtml(c.openingHours)}` : ''}
+              </div>
+              <div style="font-size:11px;color:var(--ink-secondary);line-height:1.35">
+                ${escapeHtml((c.description || '').slice(0, 110))}${(c.description || '').length > 110 ? '…' : ''}
+              </div>
+            </div>
+          </label>`
+          )
+          .join('')}
+      </div>
+      <button type="button" class="btn btn-primary btn-sm btn-block" id="btnTourConfirmBuild" style="margin-top:8px">
+        🚶 Generar ruta peatonal corta con estos ${selectedCount} puntos
+      </button>
+    `;
+
+    box.querySelectorAll('input[data-tour-cand]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        state.tourCandidates[Number(chk.dataset.tourCand)].selected = chk.checked;
+        renderTourCandidates();
+      });
+    });
+
+    const confirmBtn = $('btnTourConfirmBuild');
+    if (confirmBtn) confirmBtn.addEventListener('click', () => handleTourBuildShort(true));
+  }
+
+  async function handleTourBuildShort(useExistingCandidates = false) {
+    const startPt = getEffectiveTourStart();
+    const box = $('tourResultsBox');
+    const setStatus = (msg) => {
+      box.innerHTML = `<div style="font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> ${escapeHtml(msg)}</div>`;
+    };
+
+    if (!useExistingCandidates || state.tourCandidates.length === 0) {
+      const found = await handleTourDiscover();
+      if (!found || found.length === 0) return;
+    }
+
+    const selected = state.tourCandidates.filter((c) => c.selected);
+    if (selected.length === 0) {
+      return toast('Marca al menos un punto de interés para crear la ruta.');
+    }
+
+    const circular = $('chkTourCircular').checked;
+    try {
+      const newRoute = await window.GeoServices.buildOptimizedWalkingTour(startPt, selected, {
+        circular,
+        onStatus: setStatus
+      });
+      state.userRoutes.unshift(newRoute);
+      savePersistedState();
+      const s = window.GPXEngine.analyzeTrack(newRoute.track, 'senderismo').stats;
+      box.innerHTML = `
+        <div class="status-banner status-ok" style="margin-top:0">
+          ✓ Ruta peatonal corta creada: ${s.distanceKm} km · +${s.ascentM} m · ${selected.length} paradas en orden óptimo.
+        </div>`;
+      toast(`¡Paseo cultural creado (${s.distanceKm} km, ${selected.length} paradas)!`);
+      selectRoute(newRoute.id, true);
+      switchTab('detail');
+      if (window.innerWidth <= 920) closeMobileSidebar();
+    } catch (err) {
+      box.innerHTML = `<div class="status-banner status-err" style="margin-top:0">Error creando ruta: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+
   function renderRoutesList() {
     const container = $('routesList');
     const all = getAllRoutes();
@@ -1087,6 +1265,16 @@
                 </div>`
               : '';
 
+            const practicalChips = [];
+            if (poi.openingHours) practicalChips.push(`<span class="exif-chip">🕒 ${escapeHtml(poi.openingHours)}</span>`);
+            if (poi.fee) practicalChips.push(`<span class="exif-chip">🎟 ${escapeHtml(poi.fee)}</span>`);
+            if (poi.wheelchair) practicalChips.push(`<span class="exif-chip">♿ ${escapeHtml(poi.wheelchair)}</span>`);
+            if (poi.website) practicalChips.push(`<a class="exif-chip" href="${escapeAttr(poi.website)}" target="_blank" rel="noopener">🌐 Web ↗</a>`);
+            if (poi.wikiUrl) practicalChips.push(`<a class="exif-chip" href="${escapeAttr(poi.wikiUrl)}" target="_blank" rel="noopener">📖 Wikipedia ↗</a>`);
+            const practicalBlock = practicalChips.length
+              ? `<div class="exif-strip" style="margin-top:6px;border-radius:6px;border:1px solid var(--border-subtle)">${practicalChips.join('')}</div>`
+              : '';
+
             return `
               <div class="poi-item" id="poi-card-${escapeAttr(poi.id)}">
                 <div class="poi-item-head" data-fly-lat="${poi.lat}" data-fly-lon="${poi.lon}">
@@ -1097,6 +1285,7 @@
                   </div>
                 </div>
                 ${photoBlock}
+                ${practicalBlock}
                 <p class="poi-desc">${escapeHtml(poi.description)}</p>
                 <div class="poi-comments-box">
                   ${cmtsHtml}
@@ -2235,6 +2424,27 @@
     $('btnBuildFootRoute').addEventListener('click', () => handleBuildOsmRoute('foot'));
     $('btnBuildBikeRoute').addEventListener('click', () => handleBuildOsmRoute('bike'));
 
+    // Smart Sightseeing Tour (nearby POIs + shortest 2-Opt walk)
+    $('btnTourStartMap').addEventListener('click', () => {
+      setMapPickMode('tourStart');
+      if (window.innerWidth <= 920) closeMobileSidebar();
+    });
+    $('btnTourStartGps').addEventListener('click', () => {
+      if (!navigator.geolocation) return toast('Sin GPS disponible. Usa «Elegir en mapa».');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setTourStart(pos.coords.latitude, pos.coords.longitude, 'Mi ubicación GPS');
+          toast('Punto de salida fijado en tu GPS actual.');
+        },
+        () => toast('No se pudo obtener tu GPS. Prueba «Elegir en mapa».')
+      );
+    });
+    $('tourRadiusRange').addEventListener('input', (e) => {
+      $('tourRadiusVal').textContent = `${e.target.value} km`;
+    });
+    $('btnTourDiscover').addEventListener('click', handleTourDiscover);
+    $('btnTourBuildShort').addEventListener('click', () => handleTourBuildShort(state.tourCandidates.length > 0));
+
     // Local Library Search & Zone Chips
     $('routeSearch').addEventListener('input', (e) => { state.searchQuery = e.target.value; renderRoutesList(); });
     document.querySelectorAll('.chip').forEach((chip) => {
@@ -2271,6 +2481,7 @@
         else if (mode === 'ref') setReferencePoint(lat, lon, 'Mi GPS', true);
         else if (mode === 'pointA') setPointA(lat, lon, 'Mi GPS');
         else if (mode === 'pointB') setPointB(lat, lon, 'Mi GPS');
+        else if (mode === 'tourStart') setTourStart(lat, lon, 'Mi GPS');
       };
       if (state.follow.progress) return applyCoord(state.follow.progress.point.lat, state.follow.progress.point.lon);
       if (!navigator.geolocation) return toast('Sin GPS disponible. Toca directamente en el mapa.');
