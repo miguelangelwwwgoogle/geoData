@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ayuda y Guía Visual — geoData GPS (Provincia de Cádiz)</title>
+  <meta name="description" content="Guía visual interactiva de geoData con pantallas explicativas de cada funcionalidad y ejemplos prácticos de uso." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-page: #f4f1ea;
+      --bg-card: #ffffff;
+      --bg-soft: #f8f6f0;
+      --ink-primary: #1a2421;
+      --ink-secondary: #4a5954;
+      --ink-muted: #6c7a75;
+      --border: #dfd9cc;
+      --accent-pine: #1b5e4b;
+      --accent-pine-soft: #e6f2ee;
+      --accent-red: #dc2626;
+      --accent-red-soft: #fee2e2;
+      --accent-ochre: #c85a32;
+      --accent-ochre-soft: #fbebe4;
+      --accent-blue: #2563eb;
+      --accent-amber: #b45309;
+      --shadow: 0 8px 24px rgba(20, 34, 28, 0.08);
+      --radius: 14px;
+    }
+
+    [data-theme="dark"] {
+      --bg-page: #0f1614;
+      --bg-card: #17211e;
+      --bg-soft: #1e2b27;
+      --ink-primary: #edf3f0;
+      --ink-secondary: #b7c6c0;
+      --ink-muted: #8a9c96;
+      --border: #2a3b36;
+      --accent-pine: #34a080;
+      --accent-pine-soft: rgba(52, 160, 128, 0.16);
+      --accent-red-soft: rgba(220, 38, 38, 0.18);
+      --accent-ochre-soft: rgba(200, 90, 50, 0.18);
+      --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      line-height: 1.55;
+      min-height: 100dvh;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Header */
+    .help-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-pine);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      font-weight: 800;
+    }
+    .brand h1 { font-size: 16px; font-weight: 800; line-height: 1.2; }
+    .brand span { font-size: 12px; color: var(--ink-muted); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+      color: var(--ink-primary);
+      transition: all 150ms ease;
+    }
+    .btn:hover { border-color: var(--accent-pine); }
+    .btn-primary {
+      background: var(--accent-pine);
+      color: #fff;
+      border-color: var(--accent-pine);
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+
+    /* Layout */
+    .help-layout {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    /* Sidebar TOC */
+    .toc-panel {
+      position: sticky;
+      top: 74px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow);
+    }
+    .toc-title {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      margin-bottom: 10px;
+      padding: 0 6px;
+    }
+    .toc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .toc-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 9px 10px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 140ms ease;
+    }
+    .toc-btn:hover {
+      background: var(--bg-soft);
+      color: var(--ink-primary);
+    }
+    .toc-btn.active {
+      background: var(--accent-pine-soft);
+      color: var(--accent-pine);
+      border-color: rgba(27, 94, 75, 0.25);
+      font-weight: 700;
+    }
+    .toc-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--bg-soft);
+      color: var(--ink-muted);
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .toc-btn.active .toc-num {
+      background: var(--accent-pine);
+      color: #fff;
+    }
+
+    /* Main Screen Card */
+    .screen-stage {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .screen-panel {
+      display: none;
+      padding: 24px 26px 26px;
+      animation: fadeIn 180ms ease;
+    }
+    .screen-panel.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .screen-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent-pine);
+      background: var(--accent-pine-soft);
+      padding: 4px 10px;
+      border-radius: 99px;
+      margin-bottom: 10px;
+    }
+    .screen-panel h2 {
+      font-size: 22px;
+      font-weight: 800;
+      margin-bottom: 8px;
+      line-height: 1.25;
+    }
+    .screen-lead {
+      font-size: 14px;
+      color: var(--ink-secondary);
+      margin-bottom: 18px;
+    }
+
+    /* Interactive Visual Mockup Frame */
+    .mockup-frame {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 20px;
+    }
+    .mockup-bar {
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+    .mockup-dots {
+      display: flex;
+      gap: 5px;
+    }
+    .mockup-dots i {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: block;
+    }
+    .mockup-body {
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .mockup-body svg {
+      width: 100%;
+      max-width: 780px;
+      height: auto;
+      display: block;
+      border-radius: 8px;
+    }
+
+    /* Two-column guide & example grid */
+    .guide-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .info-box {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 16px;
+    }
+    .info-box h3 {
+      font-size: 13.5px;
+      font-weight: 800;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .step-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+    .step-list li {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .step-badge {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--accent-pine);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .example-box {
+      background: var(--accent-ochre-soft);
+      border: 1px solid rgba(200, 90, 50, 0.35);
+      border-radius: 12px;
+      padding: 15px 16px;
+    }
+    .example-box h3 {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--accent-ochre);
+      margin-bottom: 8px;
+    }
+    .example-box p, .example-box li {
+      font-size: 13px;
+      color: var(--ink-primary);
+    }
+    .example-box ul {
+      margin: 6px 0 0 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .tip-strip {
+      background: var(--accent-pine-soft);
+      border: 1px solid rgba(27, 94, 75, 0.3);
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 12.5px;
+      color: var(--ink-primary);
+    }
+    .tip-strip strong { color: var(--accent-pine); }
+
+    /* Bottom Pager */
+    .screen-pager {
+      border-top: 1px solid var(--border);
+      background: var(--bg-soft);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pager-indicator {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+
+    /* Mobile */
+    @media (max-width: 900px) {
+      .help-layout {
+        grid-template-columns: 1fr;
+        padding: 12px;
+      }
+      .toc-panel {
+        position: static;
+      }
+      .toc-list {
+        flex-direction: row;
+        overflow-x: auto;
+        padding-bottom: 4px;
+      }
+      .toc-btn {
+        width: auto;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .guide-grid {
+        grid-template-columns: 1fr;
+      }
+      .screen-panel {
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="help-header">
+    <div class="brand">
+      <div class="brand-mark">?</div>
+      <div>
+        <h1>Guía Visual de Ayuda · geoData</h1>
+        <span>9 pantallas interactivas con ejemplos prácticos en Sanlúcar y Cádiz</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn" id="btnHelpTheme">🌓 Tema</button>
+      <a class="btn btn-primary" href="index.html">← Volver a la app</a>
+    </div>
+  </header>
+
+  <main class="help-layout">
+    <!-- Left Navigation: 9 Feature Screens -->
+    <aside class="toc-panel" aria-label="Índice de pantallas de ayuda">
+      <div class="toc-title">Pantallas por funcionalidad</div>
+      <div class="toc-list" id="tocList">
+        <button type="button" class="toc-btn active" data-screen="0"><span class="toc-num">1</span> Inicio rápido y mapa</button>
+        <button type="button" class="toc-btn" data-screen="1"><span class="toc-num">2</span> 119 rutas y vista múltiple</button>
+        <button type="button" class="toc-btn" data-screen="2"><span class="toc-num">3</span> Categorías dinámicas</button>
+        <button type="button" class="toc-btn" data-screen="3"><span class="toc-num">4</span> Lugares y rutas públicas</button>
+        <button type="button" class="toc-btn" data-screen="4"><span class="toc-num">5</span> Planificador A → B</button>
+        <button type="button" class="toc-btn" data-screen="5"><span class="toc-num">6</span> Paseo por monumentos</button>
+        <button type="button" class="toc-btn" data-screen="6"><span class="toc-num">7</span> POIs, fotos y EXIF</button>
+        <button type="button" class="toc-btn" data-screen="7"><span class="toc-num">8</span> GeoTag masivo de fotos</button>
+        <button type="button" class="toc-btn" data-screen="8"><span class="toc-num">9</span> GPS, avisos y KMZ/GPX</button>
+      </div>
+    </aside>
+
+    <!-- Right Stage: Feature Screens -->
+    <section class="screen-stage">
+      <!-- ================================================================
+           PANTALLA 1: Inicio rápido, Mapa y Gráficas
+           ================================================================ -->
+      <article class="screen-panel active" data-panel="0">
+        <div class="screen-kicker">Pantalla 1 de 9 · Visión general</div>
+        <h2>🏠 Inicio rápido, mapa multicapa y telemetría sincronizada</h2>
+        <p class="screen-lead">
+          <strong>geoData</strong> funciona 100% en tu navegador sobre GitHub Pages (sin registros ni servidor). Todos tus recorridos, fotos, categorías y comentarios se guardan localmente y pueden exportarse a KMZ, GPX o JSON.
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">geoData · Espacio de trabajo principal</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="320" rx="8" fill="#ece8de"/>
+              <!-- Topbar -->
+              <rect width="760" height="38" fill="#1b5e4b"/>
+              <text x="16" y="24" fill="#fff" font-size="13" font-weight="700" font-family="sans-serif">geoData · Sanlúcar &amp; Doñana GPS</text>
+              <rect x="445" y="9" width="76" height="20" rx="5" fill="#ffffff22"/><text x="457" y="23" fill="#fff" font-size="10" font-family="sans-serif">GPX / KMZ</text>
+              <rect x="528" y="9" width="78" height="20" rx="5" fill="#c85a32"/><text x="537" y="23" fill="#fff" font-size="10" font-family="sans-serif">GPS / Grabar</text>
+              <rect x="613" y="9" width="66" height="20" rx="5" fill="#ffffff33"/><text x="625" y="23" fill="#fff" font-size="10" font-family="sans-serif">❓ Ayuda</text>
+              <!-- Left Sidebar -->
+              <rect x="0" y="38" width="215" height="282" fill="#ffffff"/>
+              <rect x="0" y="38" width="215" height="28" fill="#f7f5ef"/>
+              <text x="10" y="56" fill="#1b5e4b" font-size="9.5" font-weight="700" font-family="sans-serif">Biblioteca</text>
+              <text x="62" y="56" fill="#64748b" font-size="9.5" font-family="sans-serif">Puntos</text>
+              <text x="102" y="56" fill="#64748b" font-size="9.5" font-family="sans-serif">Fotos</text>
+              <text x="136" y="56" fill="#64748b" font-size="9.5" font-family="sans-serif">GPS</text>
+              <text x="164" y="56" fill="#64748b" font-size="9.5" font-family="sans-serif">GPX/KMZ</text>
+              <rect x="10" y="76" width="195" height="22" rx="5" fill="#f1efe8" stroke="#d6d1c4"/>
+              <text x="18" y="91" fill="#6c7a75" font-size="9.5" font-family="sans-serif">🔍 Buscar lugar / rutas cercanas...</text>
+              <rect x="10" y="106" width="195" height="62" rx="7" fill="#fef2f2" stroke="#dc2626" stroke-width="1.6"/>
+              <text x="18" y="123" fill="#1a2421" font-size="10.5" font-weight="700" font-family="sans-serif">Pinar de la Algaida</text>
+              <rect x="150" y="112" width="46" height="14" rx="7" fill="#dc2626"/>
+              <text x="156" y="122" fill="#fff" font-size="8.5" font-weight="700" font-family="sans-serif">★ Activa</text>
+              <text x="18" y="140" fill="#4a5954" font-size="9" font-family="sans-serif">🥾 Senderismo · 6.2 km · +48 m</text>
+              <text x="18" y="156" fill="#1b5e4b" font-size="8.5" font-family="sans-serif">Sanlúcar y Doñana · Ríos y Lagunas</text>
+              <rect x="10" y="176" width="195" height="52" rx="7" fill="#fff" stroke="#dfd9cc"/>
+              <text x="18" y="193" fill="#1a2421" font-size="10" font-weight="700" font-family="sans-serif">Sendero del Río Majaceite</text>
+              <text x="18" y="210" fill="#6c7a75" font-size="9" font-family="sans-serif">Sierra de Grazalema · 5.4 km · +160 m</text>
+              <!-- Map area -->
+              <rect x="216" y="38" width="544" height="186" fill="#d9e8d8"/>
+              <path d="M 216 140 Q 380 100 540 165 T 760 120" fill="none" stroke="#9ec5e8" stroke-width="18" opacity="0.55"/>
+              <!-- Active Red Track -->
+              <path d="M 285 165 C 330 95, 430 85, 480 135 S 590 175, 650 110" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+              <path d="M 285 165 C 330 95, 430 85, 480 135 S 590 175, 650 110" fill="none" stroke="#dc2626" stroke-width="4.5" stroke-linecap="round"/>
+              <circle cx="285" cy="165" r="9" fill="#dc2626" stroke="#fff" stroke-width="2"/><text x="281" y="169" fill="#fff" font-size="10" font-weight="800" font-family="sans-serif">S</text>
+              <circle cx="420" cy="100" r="9" fill="#0e7490" stroke="#fff" stroke-width="2"/><text x="415" y="104" fill="#fff" font-size="9">🦩</text>
+              <circle cx="565" cy="156" r="9" fill="#b45309" stroke="#fff" stroke-width="2"/><text x="560" y="160" fill="#fff" font-size="9">📷</text>
+              <!-- Layer Switcher -->
+              <rect x="605" y="48" width="144" height="24" rx="6" fill="#ffffffee" stroke="#cbd5e1"/>
+              <rect x="609" y="51" width="44" height="18" rx="4" fill="#1b5e4b"/>
+              <text x="619" y="63" fill="#fff" font-size="9.5" font-weight="700" font-family="sans-serif">Mapa</text>
+              <text x="664" y="63" fill="#475569" font-size="9.5" font-weight="600" font-family="sans-serif">Topo</text>
+              <text x="703" y="63" fill="#475569" font-size="9.5" font-weight="600" font-family="sans-serif">Satélite</text>
+              <!-- Telemetry Chart Drawer -->
+              <rect x="216" y="224" width="544" height="96" fill="#ffffff" stroke="#dfd9cc"/>
+              <text x="230" y="241" fill="#1b5e4b" font-size="10" font-weight="700" font-family="monospace">Dist: 6.2 km · Desnivel: +48 m · Vel. media: 4.5 km/h</text>
+              <path d="M 235 305 L 290 296 L 350 282 L 420 260 L 490 270 L 570 250 L 650 268 L 735 294 L 735 305 Z" fill="#1b5e4b22"/>
+              <path d="M 235 305 L 290 296 L 350 282 L 420 260 L 490 270 L 570 250 L 650 268 L 735 294" fill="none" stroke="#1b5e4b" stroke-width="2.5"/>
+              <path d="M 235 288 L 350 276 L 490 284 L 650 274 L 735 280" fill="none" stroke="#0e7490" stroke-width="1.8" stroke-dasharray="4,3"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>⚙ Organización de las 5 pestañas</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span><strong>Biblioteca:</strong> catálogo de 119 rutas de Cádiz, categorías multietiqueta, buscador por lugar, A→B y paseo cultural.</span></li>
+              <li><span class="step-badge">2</span><span><strong>Puntos:</strong> detalle de la ruta activa, lista de POIs con fotos/EXIF y comentarios comunitarios.</span></li>
+              <li><span class="step-badge">3</span><span><strong>Fotos:</strong> geoetiquetador masivo (GeoTag EXIF) para asignar GPS a fotos de cámara según la ruta.</span></li>
+              <li><span class="step-badge">4</span><span><strong>GPS:</strong> seguir la ruta en vivo («alturas que quedan» + avisos sonoros) y grabar recorridos propios.</span></li>
+              <li><span class="step-badge">5</span><span><strong>GPX/KMZ:</strong> importar/exportar archivos KMZ con miniaturas, GPX, enlace compartible y copia JSON.</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo práctico rápido</h3>
+            <p><strong>Explorar el perfil de altitud antes de salir:</strong></p>
+            <ul>
+              <li>Cambia la capa superior derecha a <strong>Satélite</strong> o <strong>Topo</strong> para ver relieves reales.</li>
+              <li>Pasa el ratón (o el dedo) sobre la <strong>gráfica inferior</strong>: un punto azul se desplazará sincronizado sobre el mapa mostrando la altitud, pendiente y velocidad exacta de ese tramo.</li>
+              <li>Pulsa <strong>▼ Ocultar</strong> si prefieres ver el mapa a pantalla completa.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="tip-strip">
+          <strong>Consejo:</strong> En móvil, pulsa el botón <strong>☰</strong> arriba a la izquierda para abrir o cerrar el panel lateral en cualquier momento.
+        </div>
+      </article>
+
+      <!-- ================================================================
+           PANTALLA 2: 119 rutas de Cádiz + Visualización múltiple y Limpiar
+           ================================================================ -->
+      <article class="screen-panel" data-panel="1">
+        <div class="screen-kicker">Pantalla 2 de 9 · Exploración comparativa</div>
+        <h2>🗺 119 rutas de Cádiz, vista simultánea multicolor y botón «Limpiar»</h2>
+        <p class="screen-lead">
+          Explora a la vez varias rutas de la provincia de Cádiz sobre el mapa para comparar zonas, enlaces y desniveles sin perder de vista cuál es tu ruta activa.
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">Ruta activa (rojo grueso + POIs) vs. Rutas en exploración (trazo fino multicolor)</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="320" rx="8" fill="#dbe9d6"/>
+              <!-- Non-active thin tracks -->
+              <path d="M 70 110 Q 170 50, 290 95 T 480 75" fill="none" stroke="#ffffff" stroke-width="5" opacity="0.6"/>
+              <path d="M 70 110 Q 170 50, 290 95 T 480 75" fill="none" stroke="#2563eb" stroke-width="3.2"/>
+              <path d="M 410 245 Q 520 190, 620 230 T 720 160" fill="none" stroke="#ffffff" stroke-width="5" opacity="0.6"/>
+              <path d="M 410 245 Q 520 190, 620 230 T 720 160" fill="none" stroke="#7c3aed" stroke-width="3.2"/>
+              <path d="M 140 240 Q 250 185, 360 220" fill="none" stroke="#ffffff" stroke-width="5" opacity="0.6"/>
+              <path d="M 140 240 Q 250 185, 360 220" fill="none" stroke="#059669" stroke-width="3.2"/>
+              <!-- Active bold red track with POIs -->
+              <path d="M 190 165 C 270 115, 390 120, 495 165" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
+              <path d="M 190 165 C 270 115, 390 120, 495 165" fill="none" stroke="#dc2626" stroke-width="5.5" stroke-linecap="round"/>
+              <circle cx="190" cy="165" r="10" fill="#dc2626" stroke="#fff" stroke-width="2"/><text x="186" y="169" fill="#fff" font-size="10" font-weight="800" font-family="sans-serif">S</text>
+              <circle cx="340" cy="127" r="9" fill="#9a3412" stroke="#fff" stroke-width="2"/><text x="335" y="131" fill="#fff" font-size="9">🏰</text>
+              <circle cx="495" cy="165" r="10" fill="#991b1b" stroke="#fff" stroke-width="2"/><text x="490" y="169" fill="#fff" font-size="10" font-weight="800" font-family="sans-serif">M</text>
+              <!-- Floating Clear Button -->
+              <rect x="615" y="14" width="130" height="28" rx="8" fill="#ffffffee" stroke="#dc2626" stroke-width="1.2"/>
+              <text x="630" y="32" fill="#dc2626" font-size="11.5" font-weight="700" font-family="sans-serif">🧹 Limpiar mapa</text>
+              <!-- Floating On-Map Info Card (when clicking blue track) -->
+              <rect x="18" y="158" width="290" height="148" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+              <rect x="18" y="158" width="290" height="6" rx="3" fill="#2563eb"/>
+              <text x="30" y="180" fill="#2563eb" font-size="9.5" font-weight="700" font-family="sans-serif">👁 RUTA EN VISUALIZACIÓN · SIERRA DE GRAZALEMA</text>
+              <text x="30" y="198" fill="#1a2421" font-size="12.5" font-weight="800" font-family="sans-serif">Sendero de El Pinsapar</text>
+              <rect x="30" y="208" width="128" height="32" rx="6" fill="#f8f6f0" stroke="#e2ddd0"/>
+              <text x="38" y="220" fill="#6c7a75" font-size="8.5" font-weight="700" font-family="sans-serif">LONGITUD</text>
+              <text x="38" y="234" fill="#1a2421" font-size="11.5" font-weight="700" font-family="monospace">10.42 km</text>
+              <rect x="166" y="208" width="128" height="32" rx="6" fill="#f8f6f0" stroke="#e2ddd0"/>
+              <text x="174" y="220" fill="#6c7a75" font-size="8.5" font-weight="700" font-family="sans-serif">DESNIVEL (+ / -)</text>
+              <text x="174" y="234" fill="#1a2421" font-size="11.5" font-weight="700" font-family="monospace">+390 / -745 m</text>
+              <rect x="30" y="254" width="166" height="28" rx="6" fill="#dc2626"/>
+              <text x="58" y="272" fill="#fff" font-size="11" font-weight="700" font-family="sans-serif">★ Activar esta ruta</text>
+              <rect x="204" y="254" width="90" height="28" rx="6" fill="#f1efe8" stroke="#cbd5e1"/>
+              <text x="223" y="272" fill="#334155" font-size="11" font-weight="700" font-family="sans-serif">✕ Ocultar</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>📋 Cómo comparar varias rutas</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span>Marca la <strong>casilla izquierda</strong> de cualquier tarjeta en la lista para dibujarla en el mapa en trazo fino de color distinto (sin cambiar la ruta activa ni mostrar sus POIs).</span></li>
+              <li><span class="step-badge">2</span><span>Pulsa sobre cualquier trazo fino en el mapa: aparecerá el <strong>cuadro flotante</strong> con longitud, desnivel, cotas, velocidad y categorías <em>sin salir del mapa</em>.</span></li>
+              <li><span class="step-badge">3</span><span>Pulsa <strong>★ Activar esta ruta</strong> (en el cuadro o tocando la tarjeta) para destacarla en <strong>rojo grueso</strong> con todos sus POIs y su gráfica de altitud.</span></li>
+              <li><span class="step-badge">4</span><span>Pulsa <strong>🧹 Limpiar</strong> (en la lista o en el botón flotante sobre el mapa) para quitar todas las rutas seleccionadas y dejar el mapa sin ruta activa.</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo: Elegir ruta en Grazalema</h3>
+            <ul>
+              <li>Pulsa el filtro <strong>Sierra de Grazalema</strong> (24 rutas).</li>
+              <li>Marca las casillas de <em>Río Majaceite</em>, <em>El Pinsapar</em>, <em>Garganta Verde</em> y <em>Llanos del Endrinal</em>.</li>
+              <li>Pulsa <strong>🔍 Encuadrar</strong> para ver las 4 a la vez sobre la sierra en azul, verde, violeta y ámbar.</li>
+              <li>Toca la línea azul para ver sus <strong>+390 m de desnivel</strong> en pantalla y pulsa <strong>★ Activar esta ruta</strong> si decides hacerla.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           PANTALLA 3: Categorías dinámicas multietiqueta
+           ================================================================ -->
+      <article class="screen-panel" data-panel="2">
+        <div class="screen-kicker">Pantalla 3 de 9 · Organización inteligente</div>
+        <h2>🏷 Categorías dinámicas multietiqueta (palabras clave, filtros y borrado)</h2>
+        <p class="screen-lead">
+          Las rutas se agrupan por <strong>palabras clave y selecciones manuales</strong>, pudiendo pertenecer a varias categorías a la vez (por ejemplo, <em>Río Majaceite</em> está en <em>Sierra de Grazalema</em> y en <em>Ríos y Lagunas</em>). La pestaña <strong>⭐ Mis Rutas</strong> conserva siempre tus rutas creadas o cargadas.
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">Creación de categoría con palabras clave + filtros lógicos + eliminación segura</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="300" rx="8" fill="#f5f3ec"/>
+              <!-- Left card: Create category -->
+              <rect x="20" y="20" width="350" height="260" rx="10" fill="#fff" stroke="#d5cfc2"/>
+              <text x="36" y="46" fill="#1a2421" font-size="13" font-weight="800" font-family="sans-serif">🏷 Nueva categoría</text>
+              <text x="36" y="68" fill="#6c7a75" font-size="10" font-weight="700" font-family="sans-serif">Nombre</text>
+              <rect x="36" y="74" width="318" height="26" rx="6" fill="#faf9f5" stroke="#cbd5e1"/>
+              <text x="45" y="91" fill="#1a2421" font-size="11" font-family="sans-serif">Escapadas Costeras Cortas</text>
+              <text x="36" y="116" fill="#6c7a75" font-size="10" font-weight="700" font-family="sans-serif">Palabras clave automáticas (comas)</text>
+              <rect x="36" y="122" width="318" height="26" rx="6" fill="#faf9f5" stroke="#1b5e4b"/>
+              <text x="45" y="139" fill="#1b5e4b" font-size="11" font-family="monospace">bolonia, trafalgar, roche, caleta</text>
+              <rect x="36" y="158" width="318" height="72" rx="7" fill="#f4f7f5" stroke="#d1e2db"/>
+              <text x="46" y="175" fill="#1a2421" font-size="10" font-weight="700" font-family="sans-serif">🔍 Filtros lógicos de asignación:</text>
+              <text x="46" y="193" fill="#4a5954" font-size="9.5" font-family="sans-serif">• Dist. desde punto: ≤ 20 km   • Actividad: Senderismo</text>
+              <text x="46" y="209" fill="#4a5954" font-size="9.5" font-family="sans-serif">• Dificultad: Baja             • Long. máx: 10 km</text>
+              <text x="46" y="224" fill="#1b5e4b" font-size="9.5" font-weight="700" font-family="sans-serif">✓ [Marcar filtradas] → 14 rutas seleccionadas</text>
+              <rect x="36" y="242" width="318" height="28" rx="6" fill="#1b5e4b"/>
+              <text x="142" y="260" fill="#fff" font-size="11.5" font-weight="700" font-family="sans-serif">Guardar categoría</text>
+              <!-- Right card: Delete category options -->
+              <rect x="392" y="20" width="348" height="260" rx="10" fill="#fff" stroke="#d5cfc2"/>
+              <text x="408" y="46" fill="#dc2626" font-size="13" font-weight="800" font-family="sans-serif">🗑 Eliminar categoría</text>
+              <text x="408" y="68" fill="#4a5954" font-size="10.5" font-family="sans-serif">Contiene 16 rutas (4 exclusivas · 12 en otras categorías):</text>
+              <rect x="408" y="84" width="316" height="44" rx="7" fill="#f1f5f9" stroke="#cbd5e1"/>
+              <text x="420" y="102" fill="#1e293b" font-size="10.5" font-weight="700" font-family="sans-serif">1. Solo eliminar la categoría</text>
+              <text x="420" y="118" fill="#64748b" font-size="9.5" font-family="sans-serif">Conserva todas las rutas en la biblioteca y otras categorías.</text>
+              <rect x="408" y="138" width="316" height="48" rx="7" fill="#fbebe4" stroke="#c85a32"/>
+              <text x="420" y="156" fill="#9a3412" font-size="10.5" font-weight="700" font-family="sans-serif">2. Borrar solo las rutas exclusivas (4)</text>
+              <text x="420" y="172" fill="#7c2d12" font-size="9.5" font-family="sans-serif">Las 12 compartidas permanecen intactas en sus otras categorías.</text>
+              <rect x="408" y="196" width="316" height="48" rx="7" fill="#fee2e2" stroke="#dc2626"/>
+              <text x="420" y="214" fill="#b91c1c" font-size="10.5" font-weight="700" font-family="sans-serif">3. Borrar TODAS las rutas contenidas (16)</text>
+              <text x="420" y="230" fill="#7f1d1d" font-size="9.5" font-family="sans-serif">Elimina tanto rutas propias como rutas de origen.</text>
+              <text x="408" y="264" fill="#1b5e4b" font-size="9.5" font-weight="600" font-family="sans-serif">↺ Recuperable desde GPX/KMZ → «Restaurar catálogo de Cádiz»</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>🛠 Cómo gestionar tus categorías</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span>Pulsa <strong>+ Categoría</strong> encima de las etiquetas. Escribe un nombre y, si quieres, palabras clave separadas por comas.</span></li>
+              <li><span class="step-badge">2</span><span>Usa los filtros (distancia desde el punto de referencia, actividad, dificultad o km máximos) y pulsa <strong>✓ Marcar filtradas</strong> para añadirlas en bloque.</span></li>
+              <li><span class="step-badge">3</span><span>Para editar o borrar una categoría, selecciónala en la barra y pulsa <strong>✎</strong> o <strong>🗑</strong>.</span></li>
+              <li><span class="step-badge">4</span><span>En cualquier tarjeta o vista de Detalle, pulsa <strong>🏷</strong> para marcar o desmarcar a qué categorías pertenece esa ruta.</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo: «Rutas fáciles en bici cerca de Sanlúcar»</h3>
+            <ul>
+              <li>Fija el punto de referencia en Sanlúcar y pulsa <strong>+ Categoría</strong>.</li>
+              <li>Filtra: <em>Dist. desde punto = 25 km</em>, <em>Actividad = Bicicleta</em>, <em>Dificultad = Baja</em>.</li>
+              <li>Pulsa <strong>✓ Marcar filtradas</strong> y guarda: obtendrás automáticamente la Vía Verde Entre Ríos, Marismas de Bonanza, Trebujena y Los Toruños en tu nueva categoría.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           PANTALLA 4: Buscar lugares, cercanía y rutas públicas
+           ================================================================ -->
+      <article class="screen-panel" data-panel="3">
+        <div class="screen-kicker">Pantalla 4 de 9 · Búsqueda geográfica y web</div>
+        <h2>🔍 Buscar lugares, rutas por cercanía y bibliotecas públicas</h2>
+        <p class="screen-lead">
+          Posiciona cualquier restaurante, playa o monumento en el mapa, filtra qué rutas pasan a una distancia determinada, consulta bibliotecas públicas de OpenStreetMap y asigna el resultado directamente a una categoría.
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">Buscador de lugares + Radio de cercanía + Asignar resultado a categorías</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 280" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="280" rx="8" fill="#eef2ed"/>
+              <!-- Left box -->
+              <rect x="20" y="18" width="335" height="244" rx="10" fill="#fff" stroke="#d5cfc2"/>
+              <text x="34" y="42" fill="#1a2421" font-size="12" font-weight="800" font-family="sans-serif">🔎 Buscar lugar en mapa / Google Maps</text>
+              <rect x="34" y="50" width="215" height="26" rx="6" fill="#faf9f5" stroke="#1b5e4b"/>
+              <text x="42" y="67" fill="#1a2421" font-size="10.5" font-family="sans-serif">Restaurante El Bigote, Sanlúcar</text>
+              <rect x="255" y="50" width="44" height="26" rx="6" fill="#1b5e4b"/><text x="267" y="67" fill="#fff" font-size="10" font-weight="700" font-family="sans-serif">Ir</text>
+              <rect x="304" y="50" width="38" height="26" rx="6" fill="#f1efe8" stroke="#cbd5e1"/><text x="313" y="67" fill="#1a2421" font-size="10" font-weight="700" font-family="sans-serif">G↗</text>
+
+              <text x="34" y="100" fill="#1a2421" font-size="11.5" font-weight="800" font-family="sans-serif">📍 Cercanía: Radio 10 km · Long. 3–18 km</text>
+              <rect x="34" y="110" width="308" height="32" rx="7" fill="#e6f2ee" stroke="#1b5e4b"/>
+              <text x="44" y="130" fill="#1b5e4b" font-size="10.5" font-weight="700" font-family="sans-serif">9 rutas en 10 km · [🏷 Asignar a categoría]</text>
+
+              <text x="34" y="164" fill="#1a2421" font-size="11.5" font-weight="800" font-family="sans-serif">🌐 Rutas públicas (OSM / Waymarked Trails)</text>
+              <rect x="34" y="174" width="308" height="72" rx="7" fill="#f8f6f0" stroke="#dfd9cc"/>
+              <text x="44" y="193" fill="#1a2421" font-size="10.5" font-weight="700" font-family="sans-serif">🥾 Sendero Litoral Bajo de Guía · 8.4 km</text>
+              <rect x="44" y="204" width="160" height="26" rx="6" fill="#1b5e4b"/><text x="72" y="221" fill="#fff" font-size="10" font-weight="700" font-family="sans-serif">⬇ Cargar al mapa</text>
+              <rect x="212" y="204" width="120" height="26" rx="6" fill="#fff" stroke="#1b5e4b"/><text x="234" y="221" fill="#1b5e4b" font-size="10" font-weight="700" font-family="sans-serif">🏷 Categoría</text>
+
+              <!-- Right map with radius circle -->
+              <rect x="376" y="18" width="364" height="244" rx="10" fill="#d8e7d6" stroke="#cbd5e1"/>
+              <circle cx="558" cy="140" r="88" fill="#0e749018" stroke="#0e7490" stroke-width="2" stroke-dasharray="6,5"/>
+              <circle cx="558" cy="140" r="12" fill="#0e7490" stroke="#fff" stroke-width="2.5"/>
+              <text x="553" y="144" fill="#fff" font-size="12" font-weight="800">◎</text>
+              <rect x="480" y="96" width="156" height="24" rx="6" fill="#fff" stroke="#0e7490"/>
+              <text x="490" y="112" fill="#1a2421" font-size="10" font-weight="700" font-family="sans-serif">📍 Casa Bigote · Radio 10 km</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>📋 Paso a paso</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span>Escribe cualquier término (ej. <em>«Restaurante El Bigote, Sanlúcar»</em>) en <strong>Buscar lugar en mapa</strong> y pulsa <strong>Ir</strong> (o <strong>G↗</strong> para abrirlo en Google Maps).</span></li>
+              <li><span class="step-badge">2</span><span>Ajusta el <strong>Radio (km)</strong> y el rango de <strong>Distancia total (km)</strong> en el acordeón <em>Rutas cercanas y bibliotecas públicas</em>.</span></li>
+              <li><span class="step-badge">3</span><span>Pulsa <strong>🏷 Asignar a categoría</strong> en la barra verde para añadir todas las rutas encontradas a categorías existentes o crear una nueva.</span></li>
+              <li><span class="step-badge">4</span><span>Pulsa <strong>🌐 Buscar públicas</strong> para consultar senderos oficiales en OpenStreetMap y guardarlos con sus altitudes DEM y su categoría.</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo: Alojamiento en Tarifa</h3>
+            <ul>
+              <li>Busca <em>«Tarifa, Cádiz»</em> → se dibuja un círculo de 10 km en el mapa.</li>
+              <li>La lista se ordena automáticamente por cercanía (<em>Isla de las Palomas</em> a 0.3 km, <em>Colada de la Costa</em> a 0.6 km, <em>Los Lances</em> a 2.8 km...).</li>
+              <li>Pulsa <strong>🏷 Asignar a categoría</strong> y crea la categoría <em>«Fin de semana Tarifa»</em> con todas esas rutas en 1 clic.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           PANTALLA 5: Planificador A -> B
+           ================================================================ -->
+      <article class="screen-panel" data-panel="4">
+        <div class="screen-kicker">Pantalla 5 de 9 · Enrutador sobre caminos reales</div>
+        <h2>🧭 Planificador entre dos puntos (A → B): local, web y trazado OSM</h2>
+        <p class="screen-lead">
+          Elige un origen <strong>A</strong> y un destino <strong>B</strong>: comprueba si ya existe una ruta en tu biblioteca o en OpenStreetMap, o genera al instante una ruta <strong>peatonal o ciclista</strong> siguiendo senderos y caminos existentes.
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">Origen A → Destino B · Trazado automático por caminos peatonales o ciclistas OSM</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="250" rx="8" fill="#dde9d9"/>
+              <path d="M 120 180 C 190 140, 270 155, 360 115 S 520 130, 640 72" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
+              <path d="M 120 180 C 190 140, 270 155, 360 115 S 520 130, 640 72" fill="none" stroke="#dc2626" stroke-width="5" stroke-linecap="round"/>
+              <circle cx="120" cy="180" r="14" fill="#1b5e4b" stroke="#fff" stroke-width="2.5"/><text x="115" y="185" fill="#fff" font-size="13" font-weight="800" font-family="sans-serif">A</text>
+              <circle cx="640" cy="72" r="14" fill="#c85a32" stroke="#fff" stroke-width="2.5"/><text x="635" y="77" fill="#fff" font-size="13" font-weight="800" font-family="sans-serif">B</text>
+              <rect x="210" y="176" width="340" height="54" rx="9" fill="#ffffff" stroke="#cbd5e1"/>
+              <text x="226" y="198" fill="#1b5e4b" font-size="11.5" font-weight="800" font-family="sans-serif">✓ Ruta peatonal creada sobre caminos OSM</text>
+              <text x="226" y="216" fill="#4a5954" font-size="10.5" font-family="monospace">Bajo de Guía → Pinar de la Algaida · 7.8 km · +32 m DEM</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>📋 Cómo crear una ruta A → B</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span>Abre <strong>Ruta entre dos puntos (A → B)</strong> en Biblioteca.</span></li>
+              <li><span class="step-badge">2</span><span>Marca <strong>A</strong> y <strong>B</strong> escribiendo sus nombres (botón 🔍) o tocando directamente sobre el mapa (botón <strong>📍 Mapa</strong>).</span></li>
+              <li><span class="step-badge">3</span><span>Pulsa <strong>Buscar local/web</strong> para localizar rutas ya publicadas que conecten ambos puntos.</span></li>
+              <li><span class="step-badge">4</span><span>O pulsa <strong>🚶 Crear peatonal</strong> / <strong>🚴 Crear ciclista</strong> para trazar el camino real y descargar sus altitudes reales del terreno (Open-Meteo DEM).</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo: Conectar dos pueblos o playas</h3>
+            <ul>
+              <li><strong>Origen A:</strong> <em>«Bajo de Guía, Sanlúcar»</em>.</li>
+              <li><strong>Destino B:</strong> <em>«Faro de Chipiona»</em>.</li>
+              <li>Pulsa <strong>🚴 Crear ruta ciclista por caminos OSM</strong> → se guarda automáticamente en <em>⭐ Mis Rutas</em> lista para seguir con GPS o exportar a GPX/KMZ.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           PANTALLA 6: Ruta peatonal inteligente por monumentos y vistas
+           ================================================================ -->
+      <article class="screen-panel" data-panel="5">
+        <div class="screen-kicker">Pantalla 6 de 9 · Turismo cultural optimizado</div>
+        <h2>🏛 Ruta peatonal corta por monumentos, museos y miradores</h2>
+        <p class="screen-lead">
+          Descubre automáticamente los puntos de interés alrededor de tu ubicación GPS o de cualquier punto del mapa usando <strong>5 fuentes abiertas</strong> (OpenStreetMap, Wikipedia ES/EN, Wikidata, Wikimedia Commons y biblioteca local) más <strong>Google Maps Places opcional</strong>, y crea la ruta peatonal en el <strong>orden más corto</strong> (algoritmo 2-Opt).
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">5 categorías cortas · Candidatos interactivos en el mapa · Ruta óptima 2-Opt</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="300" rx="8" fill="#e5ece3"/>
+              <!-- Optimized walking loop -->
+              <path d="M 150 210 L 235 120 L 370 85 L 510 120 L 470 220 L 290 235 Z" fill="none" stroke="#dc2626" stroke-width="4" stroke-dasharray="7,4"/>
+              <!-- Selected colored candidate pins -->
+              <circle cx="150" cy="210" r="13" fill="#1b5e4b" stroke="#fff" stroke-width="2.5"/><text x="145" y="214" fill="#fff" font-size="11" font-weight="800" font-family="sans-serif">0</text>
+              <circle cx="235" cy="120" r="14" fill="#b45309" stroke="#fff" stroke-width="2.5"/><text x="228" y="125" fill="#fff" font-size="12">⭐</text>
+              <circle cx="370" cy="85" r="14" fill="#7c3aed" stroke="#fff" stroke-width="2.5"/><text x="363" y="90" fill="#fff" font-size="12">🏛</text>
+              <circle cx="510" cy="120" r="14" fill="#0e7490" stroke="#fff" stroke-width="2.5"/><text x="503" y="125" fill="#fff" font-size="12">🏺</text>
+              <circle cx="470" cy="220" r="14" fill="#c85a32" stroke="#fff" stroke-width="2.5"/><text x="463" y="225" fill="#fff" font-size="12">🔭</text>
+              <circle cx="290" cy="235" r="14" fill="#1b5e4b" stroke="#fff" stroke-width="2.5"/><text x="283" y="240" fill="#fff" font-size="12">🌿</text>
+              <!-- Unselected muted pin -->
+              <circle cx="645" cy="215" r="12" fill="#f1f5f9" stroke="#64748b" stroke-width="2" opacity="0.85"/><text x="639" y="219" fill="#475569" font-size="11">🏛</text>
+              <!-- Popup on clicked pin -->
+              <rect x="528" y="18" width="214" height="156" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+              <text x="540" y="36" fill="#b45309" font-size="9.5" font-weight="800" font-family="sans-serif">⭐ SINGULAR · OSM + WIKIPEDIA</text>
+              <text x="540" y="53" fill="#1a2421" font-size="12" font-weight="800" font-family="sans-serif">Castillo de Santiago</text>
+              <text x="540" y="69" fill="#4a5954" font-size="9.5" font-family="sans-serif">🕒 Lun-Dom 10:00–14:00 · a 0.4 km</text>
+              <rect x="540" y="78" width="190" height="44" rx="5" fill="#f8f6f0" stroke="#e2ddd0"/>
+              <text x="547" y="93" fill="#1a2421" font-size="9" font-weight="700" font-family="sans-serif">💬 Comentarios y reseñas:</text>
+              <text x="547" y="108" fill="#4a5954" font-size="8.5" font-family="sans-serif">«Imprescindible subir a la Torre del Homenaje»</text>
+              <rect x="540" y="132" width="190" height="28" rx="6" fill="#1b5e4b"/>
+              <text x="562" y="150" fill="#fff" font-size="10" font-weight="700" font-family="sans-serif">✓ Seleccionado (Quitar)</text>
+              <!-- Legend pills -->
+              <rect x="18" y="18" width="380" height="32" rx="8" fill="#ffffffee" stroke="#cbd5e1"/>
+              <text x="30" y="38" fill="#1a2421" font-size="10.5" font-weight="700" font-family="sans-serif">⭐ Singular · 🏛 Histórico · 🏺 Museos · 🔭 Miradores · 🌿 Naturaleza</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>📋 Cómo crear tu paseo optimizado</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span>Fija la salida con <strong>🛰 Mi GPS</strong> o <strong>📍 Elegir en mapa</strong>, ajusta el radio (0.5–10 km) y las <strong>Paradas por defecto</strong> (ej. 8).</span></li>
+              <li><span class="step-badge">2</span><span>Elige categorías (<strong>Singular, Histórico, Museos, Miradores, Naturaleza</strong>) y pulsa <strong>🔍 Buscar puntos</strong>.</span></li>
+              <li><span class="step-badge">3</span><span>Todos los lugares aparecen en el mapa: pulsa cualquiera para ver su <strong>foto, horarios, comentarios</strong> y marcarlo o desmarcarlo.</span></li>
+              <li><span class="step-badge">4</span><span>Pulsa <strong>🚶 Generar ruta peatonal corta</strong>: limpia los puntos sobrantes y crea el recorrido real por calles y caminos peatonales en el orden más corto.</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo: Paseo por el Barrio Alto de Sanlúcar</h3>
+            <ul>
+              <li>Marca la salida en la <em>Plaza del Cabildo</em>, radio <strong>2 km</strong>, 8 paradas por defecto y circuito circular.</li>
+              <li>Aparecerán el <em>Castillo de Santiago</em>, <em>Palacio de Medina Sidonia</em>, <em>Iglesia de la O</em>, <em>Las Covachas</em>, <em>Auditorio de la Merced</em>...</li>
+              <li>Al generar la ruta, cada parada queda numerada con su foto, horario de apertura y lista para exportar a <strong>.KMZ</strong>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="tip-strip">
+          <strong>Opcional Google Maps:</strong> Si despliegas <em>«Añadir fuente Google Maps Places»</em> y pegas tu clave propia de Places API (New), se guarda solo en tu navegador y suma valoraciones, horarios semanales y reseñas de Google Maps.
+        </div>
+      </article>
+
+      <!-- ================================================================
+           PANTALLA 7: POIs, Fotos con EXIF y Comentarios
+           ================================================================ -->
+      <article class="screen-panel" data-panel="6">
+        <div class="screen-kicker">Pantalla 7 de 9 · Puntos de interés y metadatos</div>
+        <h2>📍 Puntos de interés (POIs), fotos con EXIF completo y comentarios</h2>
+        <p class="screen-lead">
+          Enriquece cualquier ruta añadiendo nuevos puntos de interés sobre el mapa o tu GPS, adjuntando fotos que extraen automáticamente todos sus metadatos EXIF (cámara, objetivo, ISO, apertura, fecha y GPS) y eliminando los que ya no necesites.
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">Tarjeta de POI con foto + Lightbox EXIF + Borrado individual</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="250" rx="8" fill="#f4f1ea"/>
+              <rect x="24" y="18" width="340" height="214" rx="10" fill="#fff" stroke="#d5cfc2"/>
+              <text x="40" y="42" fill="#1a2421" font-size="13" font-weight="800" font-family="sans-serif">🦩 Observatorio Laguna de Tarelo</text>
+              <text x="40" y="58" fill="#6c7a75" font-size="10" font-family="monospace">Km 1.1 · Alt 4 m · 📷 Foto con EXIF</text>
+              <rect x="40" y="68" width="308" height="72" rx="7" fill="#1e3a34"/>
+              <circle cx="150" cy="100" r="18" fill="#f59e0b" opacity="0.75"/>
+              <path d="M 40 125 Q 160 95, 348 118 L 348 140 L 40 140 Z" fill="#0e7490" opacity="0.65"/>
+              <text x="52" y="132" fill="#fff" font-size="9.5" font-family="monospace">📷 Sony A6400 · 70mm · f/5.6 · 1/500s · ISO 200</text>
+              <text x="40" y="162" fill="#4a5954" font-size="10.5" font-family="sans-serif">💬 Elena V.: «Hoy contamos más de 40 malvasías»</text>
+              <rect x="40" y="180" width="84" height="26" rx="6" fill="#e6f2ee"/><text x="50" y="197" fill="#1b5e4b" font-size="10" font-weight="700" font-family="sans-serif">+ Comentar</text>
+              <rect x="132" y="180" width="90" height="26" rx="6" fill="#f1efe8"/><text x="142" y="197" fill="#1a2421" font-size="10" font-weight="700" font-family="sans-serif">ℹ Ver EXIF</text>
+              <rect x="230" y="180" width="80" height="26" rx="6" fill="#fee2e2"/><text x="242" y="197" fill="#dc2626" font-size="10" font-weight="700" font-family="sans-serif">🗑 Borrar</text>
+
+              <rect x="392" y="18" width="344" height="214" rx="10" fill="#17211e" stroke="#2a3b36"/>
+              <text x="410" y="44" fill="#edf3f0" font-size="12.5" font-weight="800" font-family="sans-serif">ℹ Inspector completo de metadatos EXIF</text>
+              <text x="410" y="72" fill="#94a3b8" font-size="10.5" font-family="monospace">Cámara:     Sony ILCE-6400</text>
+              <text x="410" y="94" fill="#94a3b8" font-size="10.5" font-family="monospace">Objetivo:   E 18-135mm F3.5-5.6</text>
+              <text x="410" y="116" fill="#94a3b8" font-size="10.5" font-family="monospace">Fecha:      14/11/2026 09:42:18</text>
+              <text x="410" y="138" fill="#34a080" font-size="10.5" font-family="monospace">GPS EXIF:   36.84720, -6.31810</text>
+              <text x="410" y="160" fill="#34a080" font-size="10.5" font-family="monospace">Altitud:    4 m</text>
+              <text x="410" y="182" fill="#94a3b8" font-size="10.5" font-family="monospace">Ajustes:    70mm · f/5.6 · 1/500s · ISO200</text>
+              <rect x="410" y="198" width="220" height="22" rx="5" fill="#1b5e4b"/><text x="422" y="213" fill="#fff" font-size="9.5" font-weight="700" font-family="sans-serif">🛰 Botón «Usar GPS de la foto» disponible</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>📋 Cómo trabajar con puntos y fotos</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span>En la pestaña <strong>Puntos</strong>, pulsa <strong>+ Añadir punto</strong> y toca el mapa (o usa tu GPS).</span></li>
+              <li><span class="step-badge">2</span><span>Adjunta una foto: geoData lee todos sus campos EXIF y, si la imagen trae coordenadas, te ofrece el botón <strong>🛰 Usar GPS de la foto</strong> para situar el punto con exactitud.</span></li>
+              <li><span class="step-badge">3</span><span>Pulsa sobre cualquier foto (en el mapa o la lista) para abrir el <strong>Lightbox</strong> con la tabla completa de metadatos.</span></li>
+              <li><span class="step-badge">4</span><span>Si estás grabando una ruta GPS, los puntos nuevos se asocian automáticamente a esa grabación (con opción de copiarlos también a la ruta que estás siguiendo).</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo: Documentar un avistamiento</h3>
+            <ul>
+              <li>Haces una foto con el móvil en la <em>Laguna de Tarelo</em>.</li>
+              <li>Pulsas <strong>+ Añadir punto</strong>, subes la foto y pulsas <strong>🛰 Usar GPS de la foto</strong>: el marcador salta al metro exacto donde disparaste, guardando fecha, cámara y comentario.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           PANTALLA 8: GeoTag masivo de fotos en ruta
+           ================================================================ -->
+      <article class="screen-panel" data-panel="7">
+        <div class="screen-kicker">Pantalla 8 de 9 · Lote de fotos sin GPS</div>
+        <h2>📷 Geoetiquetar un lote de fotos según la ruta (con desfase horario)</h2>
+        <p class="screen-lead">
+          ¿Hiciste fotos con una cámara réflex o compacta sin GPS? Sube todo el lote en la pestaña <strong>Fotos</strong>: geoData calcula latitud, longitud y altitud desde el trazado activo, escribe los metadatos GPS reales en el archivo JPEG y puede crear automáticamente puntos y comentarios con foto en la ruta.
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">Pestaña Fotos · Desfase horario (+/- min) · Descarga JPEG/ZIP con GPS EXIF real</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="250" rx="8" fill="#f5f3ec"/>
+              <rect x="20" y="18" width="720" height="58" rx="9" fill="#ffffff" stroke="#1b5e4b" stroke-dasharray="5,4"/>
+              <text x="195" y="45" fill="#1b5e4b" font-size="12.5" font-weight="800" font-family="sans-serif">📷 Arrastra aquí 5, 20 o 50 fotos (.JPG / .PNG / .WebP)</text>
+              <text x="235" y="63" fill="#6c7a75" font-size="10" font-family="sans-serif">Se posicionan automáticamente sobre la ruta activa</text>
+
+              <rect x="20" y="88" width="225" height="62" rx="8" fill="#fff" stroke="#d5cfc2"/>
+              <text x="32" y="108" fill="#6c7a75" font-size="9.5" font-weight="700" font-family="sans-serif">MODO DE ASIGNACIÓN</text>
+              <text x="32" y="128" fill="#1a2421" font-size="11" font-weight="700" font-family="sans-serif">Por hora EXIF del track / Proporcional</text>
+
+              <rect x="258" y="88" width="225" height="62" rx="8" fill="#fbebe4" stroke="#c85a32"/>
+              <text x="270" y="108" fill="#9a3412" font-size="9.5" font-weight="700" font-family="sans-serif">DESFASE HORARIO CÁMARA (MIN)</text>
+              <text x="270" y="130" fill="#1a2421" font-size="14" font-weight="800" font-family="monospace">+60 min   (por defecto 0)</text>
+
+              <rect x="496" y="88" width="244" height="62" rx="8" fill="#e6f2ee" stroke="#1b5e4b"/>
+              <text x="508" y="108" fill="#1b5e4b" font-size="9.5" font-weight="700" font-family="sans-serif">SALIDA AUTOMÁTICA</text>
+              <text x="508" y="126" fill="#1a2421" font-size="10.5" font-weight="700" font-family="sans-serif">⬇ ZIP con JPEG + GPS EXIF escrito</text>
+              <text x="508" y="142" fill="#1b5e4b" font-size="10" font-weight="700" font-family="sans-serif">✓ Crear POIs y comentarios con foto</text>
+
+              <!-- Photo card with slider -->
+              <rect x="20" y="164" width="720" height="68" rx="9" fill="#ffffff" stroke="#d5cfc2"/>
+              <rect x="34" y="176" width="54" height="44" rx="5" fill="#1b5e4b"/>
+              <text x="52" y="203" fill="#fff" font-size="16">📷</text>
+              <text x="102" y="192" fill="#1a2421" font-size="11.5" font-weight="700" font-family="sans-serif">#1 · DSC04218.JPG  →  Km 3.45 · 36.77450, -5.39100 · 1185 m</text>
+              <rect x="102" y="204" width="420" height="6" rx="3" fill="#e2e8f0"/>
+              <rect x="102" y="204" width="190" height="6" rx="3" fill="#1b5e4b"/>
+              <circle cx="292" cy="207" r="7" fill="#1b5e4b" stroke="#fff" stroke-width="2"/>
+              <text x="536" y="211" fill="#4a5954" font-size="10" font-family="sans-serif">Ajuste fino manual (km)</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>📋 Paso a paso</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span>Activa la ruta que hiciste y entra en la pestaña <strong>Fotos</strong>.</span></li>
+              <li><span class="step-badge">2</span><span>Arrastra todas tus fotos al recuadro. Si tu cámara tenía la hora desfasada respecto al móvil, ajusta <strong>Desfase horario (min)</strong> (ej. <code>+60</code> o <code>-5</code>).</span></li>
+              <li><span class="step-badge">3</span><span>Puedes afinar la posición exacta de cada foto con su <strong>deslizador de Km</strong> mientras ves su pin naranja moverse en el mapa.</span></li>
+              <li><span class="step-badge">4</span><span>Descarga el <strong>ZIP con los JPEG geoetiquetados</strong> y pulsa <strong>Crear POIs y comentarios en la ruta</strong> para incorporarlos a tu guía y al futuro KMZ.</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo: Cambio de hora en tu cámara réflex</h3>
+            <ul>
+              <li>Hiciste 18 fotos en <em>El Pinsapar</em> pero la cámara aún tenía el horario de invierno (-60 min respecto al GPS del móvil).</li>
+              <li>Escribe <strong>+60</strong> en el campo de desfase horario: las 18 fotos se recolocan al instante en su kilómetro real y las descargas con GPS EXIF listo para Google Fotos o Lightroom.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           PANTALLA 9: Navegación GPS, Avisos sonoros, Grabación y KMZ/GPX
+           ================================================================ -->
+      <article class="screen-panel" data-panel="8">
+        <div class="screen-kicker">Pantalla 9 de 9 · En ruta y compartición</div>
+        <h2>📡 Navegación GPS, avisos sonoros (&lt;30 m y desvío), grabación y KMZ</h2>
+        <p class="screen-lead">
+          Sigue cualquier ruta con tu GPS viendo en tiempo real las <strong>alturas que quedan</strong>, recibe un <strong>acorde musical al acercarte a un punto (&lt; 30 m)</strong> y una alerta si te sales del trazado (&gt; 50 m), graba tus propios recorridos y expórtalos a <strong>.KMZ</strong> con fotos embebidas.
+        </p>
+
+        <div class="mockup-frame">
+          <div class="mockup-bar">
+            <div class="mockup-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span class="mono">Navegación GPS en vivo + Avisos sonoros diferenciados + Exportación .KMZ</span>
+          </div>
+          <div class="mockup-body">
+            <svg viewBox="0 0 760 270" xmlns="http://www.w3.org/2000/svg">
+              <rect width="760" height="270" rx="8" fill="#f4f1ea"/>
+              <!-- Live Navigation HUD -->
+              <rect x="20" y="18" width="350" height="234" rx="10" fill="#fff" stroke="#d5cfc2"/>
+              <text x="36" y="42" fill="#1a2421" font-size="12.5" font-weight="800" font-family="sans-serif">📡 Seguimiento GPS real (o Simulador)</text>
+              <rect x="36" y="54" width="152" height="46" rx="7" fill="#fbebe4" stroke="#c85a32"/>
+              <text x="46" y="70" fill="#9a3412" font-size="9" font-weight="700" font-family="sans-serif">DISTANCIA QUE QUEDA</text>
+              <text x="46" y="90" fill="#1a2421" font-size="15" font-weight="800" font-family="monospace">3.40 km</text>
+              <rect x="198" y="54" width="156" height="46" rx="7" fill="#fbebe4" stroke="#c85a32"/>
+              <text x="208" y="70" fill="#9a3412" font-size="9" font-weight="700" font-family="sans-serif">SUBIDA QUE QUEDA</text>
+              <text x="208" y="90" fill="#1a2421" font-size="15" font-weight="800" font-family="monospace">+142 m</text>
+
+              <rect x="36" y="112" width="318" height="48" rx="7" fill="#e6f2ee" stroke="#1b5e4b"/>
+              <text x="46" y="130" fill="#1b5e4b" font-size="10.5" font-weight="800" font-family="sans-serif">🔔 Punto cercano (≤ 30 m · primera vez):</text>
+              <text x="46" y="147" fill="#1a2421" font-size="10" font-family="sans-serif">Acorde campana Do–Mi–Sol + vibración suave</text>
+
+              <rect x="36" y="170" width="318" height="48" rx="7" fill="#fee2e2" stroke="#dc2626"/>
+              <text x="46" y="188" fill="#b91c1c" font-size="10.5" font-weight="800" font-family="sans-serif">⚠ Alerta de desvío (&gt; 50 m del track):</text>
+              <text x="46" y="205" fill="#7f1d1d" font-size="10" font-family="sans-serif">Doble pitido agudo + banner rojo «FUERA DE RUTA»</text>
+
+              <!-- Export & Share -->
+              <rect x="390" y="18" width="350" height="234" rx="10" fill="#fff" stroke="#d5cfc2"/>
+              <text x="406" y="42" fill="#1a2421" font-size="12.5" font-weight="800" font-family="sans-serif">📦 Exportar .KMZ, .GPX y Enlace</text>
+              <rect x="406" y="56" width="318" height="62" rx="7" fill="#f8f6f0" stroke="#dfd9cc"/>
+              <text x="418" y="76" fill="#1b5e4b" font-size="11" font-weight="800" font-family="sans-serif">⬇ Descargar .KMZ (Google Earth / OsmAnd)</text>
+              <text x="418" y="94" fill="#4a5954" font-size="9.5" font-family="sans-serif">✓ Trazado GPS + miniaturas de fotos embebidas</text>
+              <text x="418" y="109" fill="#4a5954" font-size="9.5" font-family="sans-serif">✓ Horarios, comentarios y tabla EXIF · extensión .kmz</text>
+
+              <rect x="406" y="128" width="318" height="50" rx="7" fill="#f8f6f0" stroke="#dfd9cc"/>
+              <text x="418" y="148" fill="#1a2421" font-size="11" font-weight="800" font-family="sans-serif">🔗 Compartir enlace por WhatsApp</text>
+              <text x="418" y="165" fill="#6c7a75" font-size="9.5" font-family="monospace">https://.../geoData/#r=...</text>
+
+              <rect x="406" y="188" width="318" height="48" rx="7" fill="#f8f6f0" stroke="#dfd9cc"/>
+              <text x="418" y="207" fill="#1a2421" font-size="11" font-weight="800" font-family="sans-serif">💾 Copia de seguridad JSON</text>
+              <text x="418" y="224" fill="#4a5954" font-size="9.5" font-family="sans-serif">Guarda rutas, categorías, fotos y permite restaurar origen.</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="info-box">
+            <h3>📋 Navegación, grabación y archivos</h3>
+            <ul class="step-list">
+              <li><span class="step-badge">1</span><span>Pulsa <strong>📡 Seguir con GPS</strong> en la pestaña <strong>GPS</strong> (solo simula si pulsas explícitamente <em>▶ Simular recorrido</em>).</span></li>
+              <li><span class="step-badge">2</span><span>Al caminar, oirás un <strong>sonido campana ascendente</strong> la primera vez que estés a &lt; 30 m de un punto de interés, y un aviso distinto si te desvías &gt; 50 m.</span></li>
+              <li><span class="step-badge">3</span><span>Para grabar tu propia ruta pulsa <strong>● Grabar con GPS</strong>; incluso puedes grabar mientras sigues otra ruta y añadir puntos sobre la marcha.</span></li>
+              <li><span class="step-badge">4</span><span>En <strong>GPX/KMZ</strong> arrastra cualquier <code>.gpx</code>, <code>.kmz</code> o <code>.kml</code> para importarlo, o descarga tu ruta en <strong>.KMZ</strong> con fotos y comentarios incluidos.</span></li>
+            </ul>
+          </div>
+          <div class="example-box">
+            <h3>💡 Ejemplo: Probar el aviso &lt; 30 m ahora mismo</h3>
+            <ul>
+              <li>Activa <em>Pinar de la Algaida</em>, abre la pestaña <strong>GPS</strong> y pulsa <strong>▶ Simular recorrido</strong>.</li>
+              <li>Comprueba cómo al acercarse al <em>Observatorio Laguna de Tarelo</em> a menos de 30 m suena la campana y aparece la notificación <em>«🔔 ¡Punto de interés a X m!»</em>.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- Bottom Pager -->
+      <footer class="screen-pager">
+        <button type="button" class="btn" id="btnPrevScreen">← Anterior</button>
+        <span class="pager-indicator mono" id="pagerIndicator">Pantalla 1 / 9</span>
+        <button type="button" class="btn btn-primary" id="btnNextScreen">Siguiente →</button>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+      const STORAGE_KEY = 'geodata_sanlucar_state_v1';
+      const panels = Array.from(document.querySelectorAll('.screen-panel'));
+      const tocBtns = Array.from(document.querySelectorAll('.toc-btn'));
+      let current = 0;
+
+      // Sync theme with main geoData app
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed.theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (_) {}
+
+      document.getElementById('btnHelpTheme').addEventListener('click', () => {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      });
+
+      function showScreen(index) {
+        current = Math.max(0, Math.min(panels.length - 1, index));
+        panels.forEach((p, i) => p.classList.toggle('active', i === current));
+        tocBtns.forEach((b, i) => b.classList.toggle('active', i === current));
+        document.getElementById('pagerIndicator').textContent = `Pantalla ${current + 1} / ${panels.length}`;
+        document.getElementById('btnPrevScreen').disabled = current === 0;
+        document.getElementById('btnNextScreen').disabled = current === panels.length - 1;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      tocBtns.forEach((btn) => {
+        btn.addEventListener('click', () => showScreen(Number(btn.dataset.screen)));
+      });
+      document.getElementById('btnPrevScreen').addEventListener('click', () => showScreen(current - 1));
+      document.getElementById('btnNextScreen').addEventListener('click', () => showScreen(current + 1));
+
+      // Support keyboard arrows
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' && current < panels.length - 1) showScreen(current + 1);
+        if (e.key === 'ArrowLeft' && current > 0) showScreen(current - 1);
+      });
+
+      // Support optional hash like #pantalla-6
+      const hashMatch = window.location.hash.match(/pantalla-(\d+)/i);
+      if (hashMatch) {
+        const idx = Number(hashMatch[1]) - 1;
+        if (idx >= 0 && idx < panels.length) showScreen(idx);
+      } else {
+        showScreen(0);
+      }
+    })();
+  </script>
+</body>
+</html>
