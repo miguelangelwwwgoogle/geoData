@@ -705,7 +705,13 @@
             <div id="map"></div>
           </div>
 
-          <!-- Floating Live HUD (complementary metrics: ETA, Restante, Vel. media, Dist. subida) -->
+          <!-- Floating Horizontal Zoom Controls (top-left, aligned with map layer switcher) -->
+          <div class="map-zoom-pill" role="group" aria-label="Zoom del mapa">
+            <button type="button" class="map-zoom-btn" id="btnMapZoomIn" title="Acercar mapa" aria-label="Acercar">+</button>
+            <button type="button" class="map-zoom-btn" id="btnMapZoomOut" title="Alejar mapa" aria-label="Alejar">−</button>
+          </div>
+
+          <!-- Floating Live HUD (complementary metrics with Route <-> GPS/Ritmo toggle) -->
           <div class="map-hud" id="mapHud">
             <div class="hud-metric">
               <span class="hud-lbl" id="hudEtaLbl">ETA</span>
@@ -723,6 +729,9 @@
               <span class="hud-lbl" id="hudClimbDistLbl">Dist. subida</span>
               <span class="hud-val accent mono" id="hudClimbDist">Llano</span>
             </div>
+            <button type="button" class="hud-mode-btn" id="btnToggleHudMode" title="Alternar entre datos de ruta (ETA/Restante) y datos GPS (Ritmo/Pendiente)" style="display:none">
+              Ruta ⇄
+            </button>
             <div class="badge badge-hard mono" id="hudOffTrackBadge" style="display:none;font-size:11px;padding:4px 8px">
               ⚠ FUERA DE RUTA
             </div>

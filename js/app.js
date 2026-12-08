@@ -159,6 +159,7 @@
     searchQuery: '',
     activeTab: 'library',
     chartMode: 'both',
+    hudMode: 'route',         // 'route' (ETA/Restante/Vel.media/Dist.subida) | 'gps' (Ritmo/Pendiente/Vel.media/Dist.subida)
 
     // Interactive map picking modes: null | 'poi' | 'ref' | 'pointA' | 'pointB' | 'tourStart'
     mapPickMode: null,
@@ -617,7 +618,7 @@
     map = L.map('map', {
       center: [36.815, -6.345],
       zoom: 12,
-      zoomControl: true
+      zoomControl: false
     });
 
     const makeLayer = (key, url, opts) => {
@@ -4689,6 +4690,161 @@
     return climbInfo.state === 'down' ? 'Bajada' : 'Llano';
   }
 
+  function formatPaceMinKm(kmh) {
+    if (!Number.isFinite(kmh) || kmh < 0.5) return '--:--';
+    const minPerKm = 60 / kmh;
+    let pM = Math.floor(minPerKm);
+    let pS = Math.round((minPerKm - pM) * 60);
+    if (pS === 60) { pM += 1; pS = 0; }
+    return `${pM}:${String(pS).padStart(2, '0')} /km`;
+  }
+
+  function renderMapHud() {
+    const hud = $('mapHud');
+    const offBadge = $('hudOffTrackBadge');
+    const modeBtn = $('btnToggleHudMode');
+    if (!hud) return;
+
+    const f = state.follow;
+    const r = state.record;
+    const hasFollow = Boolean(f.active && f.progress);
+    const hasRec = Boolean(r.active);
+
+    if (!hasFollow && !hasRec) {
+      hud.classList.remove('visible');
+      if (offBadge) offBadge.style.display = 'none';
+      if (modeBtn) modeBtn.style.display = 'none';
+      return;
+    }
+
+    hud.classList.add('visible');
+    const activeRoute = getActiveRoute();
+
+    // Determine route progress (directly from Follow, or projected onto active route during Recording)
+    let routeProgress = hasFollow && activeRoute ? f.progress : null;
+    if (!routeProgress && hasRec && activeRoute && r.points.length > 0) {
+      const lastRaw = r.points[r.points.length - 1];
+      routeProgress = window.GPXEngine.computeFollowProgress(
+        activeRoute.analyzed,
+        activeRoute.pois,
+        lastRaw.lat,
+        lastRaw.lon
+      );
+    }
+
+    const canShowRouteMode = Boolean(activeRoute && routeProgress);
+    const effectiveMode = canShowRouteMode && state.hudMode !== 'gps' ? 'route' : 'gps';
+
+    if (modeBtn) {
+      if (canShowRouteMode) {
+        modeBtn.style.display = 'inline-flex';
+        modeBtn.textContent = effectiveMode === 'route' ? 'Ruta ⇄' : 'Ritmo ⇄';
+        modeBtn.title =
+          effectiveMode === 'route'
+            ? 'Mostrando datos de ruta · Pulsa para ver Ritmo / Pendiente GPS'
+            : 'Mostrando datos GPS · Pulsa para ver ETA / Restante de ruta';
+      } else {
+        modeBtn.style.display = 'none';
+      }
+    }
+
+    // Compute average speed & slope depending on active session
+    let avgKmh = 0;
+    let curSlope = 0;
+    let climbAhead = null;
+    let climbRecorded = null;
+
+    if (hasFollow) {
+      const p = f.progress;
+      const defaultSpd = activeRoute && activeRoute.activity === 'bici' ? 14 : 4.2;
+      const routeAvgSpd =
+        activeRoute && activeRoute.analyzed && activeRoute.analyzed.stats && activeRoute.analyzed.stats.avgSpeedKmh > 0.5
+          ? activeRoute.analyzed.stats.avgSpeedKmh
+          : defaultSpd;
+      const elapsedHrs = (f.elapsedMs || 0) / 3600000;
+      avgKmh = routeAvgSpd;
+      if (f.mode === 'real' && elapsedHrs >= 15 / 3600 && p.completedKm >= 0.02) {
+        avgKmh = p.completedKm / elapsedHrs;
+      } else if (Number.isFinite(p.liveSpeedKmh) && p.liveSpeedKmh >= 0.5) {
+        avgKmh = p.liveSpeedKmh;
+      }
+      curSlope = p.point && Number.isFinite(p.point.slopePct) ? p.point.slopePct : 0;
+      if (activeRoute && activeRoute.analyzed && window.GPXEngine.computeCurrentClimbAhead) {
+        climbAhead = window.GPXEngine.computeCurrentClimbAhead(activeRoute.analyzed.points, p.index, 1.5, 50);
+      }
+    }
+
+    if (hasRec && (!hasFollow || effectiveMode === 'gps')) {
+      const analyzed = window.GPXEngine.analyzeTrack(r.points, 'senderismo');
+      const lastPt = analyzed.points[analyzed.points.length - 1];
+      const dispSpd = r.autoPaused ? 0 : (Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0));
+      const elapsedHrs = (r.elapsedMs || 0) / 3600000;
+      const recAvgKmh =
+        elapsedHrs >= 5 / 3600 && analyzed.stats.distanceKm >= 0.01
+          ? analyzed.stats.distanceKm / elapsedHrs
+          : dispSpd;
+      if (!hasFollow) {
+        avgKmh = recAvgKmh;
+        curSlope = lastPt && Number.isFinite(lastPt.slopePct) ? lastPt.slopePct : 0;
+      }
+      if (window.GPXEngine.computeCurrentClimbRecorded) {
+        climbRecorded = window.GPXEngine.computeCurrentClimbRecorded(analyzed.points, 1.5, 50);
+      }
+      if (!climbAhead && activeRoute && routeProgress && window.GPXEngine.computeCurrentClimbAhead) {
+        climbAhead = window.GPXEngine.computeCurrentClimbAhead(activeRoute.analyzed.points, routeProgress.index, 1.5, 50);
+      }
+    }
+
+    if (effectiveMode === 'route' && canShowRouteMode) {
+      const defaultSpd = activeRoute.activity === 'bici' ? 14 : 4.2;
+      const routeAvgSpd =
+        activeRoute.analyzed && activeRoute.analyzed.stats && activeRoute.analyzed.stats.avgSpeedKmh > 0.5
+          ? activeRoute.analyzed.stats.avgSpeedKmh
+          : defaultSpd;
+      const etaPace = avgKmh >= 0.8 ? avgKmh : routeAvgSpd;
+      let etaText = 'Meta';
+      if (routeProgress.remainingKm > 0.02 && etaPace > 0) {
+        const etaDate = new Date(Date.now() + (routeProgress.remainingKm / etaPace) * 3600000);
+        etaText = etaDate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+      }
+      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'ETA';
+      if ($('hudEta')) $('hudEta').textContent = etaText;
+      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Restante';
+      if ($('hudDistRem')) $('hudDistRem').textContent = `${routeProgress.remainingKm.toFixed(2)} km`;
+      if ($('hudAvgSpeedLbl')) $('hudAvgSpeedLbl').textContent = 'Vel. media';
+      if ($('hudAvgSpeed')) $('hudAvgSpeed').textContent = `${avgKmh.toFixed(1)} km/h`;
+      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Dist. subida';
+      if ($('hudClimbDist')) {
+        $('hudClimbDist').textContent = formatClimbHudText(climbAhead);
+        $('hudClimbDist').title = climbAhead && climbAhead.climbing
+          ? `Quedan ${climbAhead.distanceM} m de subida (+${climbAhead.gainM} m) hasta bajada o ≥50 m llanos`
+          : 'Sin subida continua activa en este tramo';
+      }
+    } else {
+      const climbUse = hasFollow ? climbAhead : climbRecorded;
+      const slopeText = `${curSlope > 0 ? '+' : ''}${curSlope.toFixed(1)}%`;
+      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'Ritmo';
+      if ($('hudEta')) $('hudEta').textContent = formatPaceMinKm(avgKmh);
+      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Pendiente';
+      if ($('hudDistRem')) $('hudDistRem').textContent = slopeText;
+      if ($('hudAvgSpeedLbl')) $('hudAvgSpeedLbl').textContent = 'Vel. media';
+      if ($('hudAvgSpeed')) $('hudAvgSpeed').textContent = `${avgKmh.toFixed(1)} km/h`;
+      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Dist. subida';
+      if ($('hudClimbDist')) {
+        $('hudClimbDist').textContent = formatClimbHudText(climbUse);
+        $('hudClimbDist').title = climbUse && climbUse.climbing
+          ? `${hasFollow ? 'Quedan' : 'Llevas'} ${climbUse.distanceM} m de subida continua (+${climbUse.gainM} m)`
+          : 'Sin subida continua activa en este tramo';
+      }
+    }
+
+    if (offBadge) {
+      const showOff = Boolean(hasFollow && f.progress && f.progress.isOffTrack);
+      offBadge.style.display = showOff ? 'inline-flex' : 'none';
+      if (showOff) offBadge.textContent = `⚠ FUERA DE RUTA (${f.progress.offTrackMeters} m)`;
+    }
+  }
+
   function updateFollowUI() {
     const f = state.follow;
     const p = f.progress;
@@ -4697,49 +4853,7 @@
     $('btnStopFollow').style.display = f.active ? 'inline-flex' : 'none';
     $('btnSimToggle').textContent = f.simPaused ? '▶ Reanudar' : '⏸ Pausar';
 
-    const hud = $('mapHud');
-    const offBadge = $('hudOffTrackBadge');
     if (f.active && p) {
-      hud.classList.add('visible');
-      const route = getActiveRoute();
-      const defaultSpd = route && route.activity === 'bici' ? 14 : 4.2;
-      const routeAvgSpd = route && route.analyzed && route.analyzed.stats && route.analyzed.stats.avgSpeedKmh > 0.5
-        ? route.analyzed.stats.avgSpeedKmh
-        : defaultSpd;
-      const elapsedHrs = (f.elapsedMs || 0) / 3600000;
-      let avgKmh = routeAvgSpd;
-      if (f.mode === 'real' && elapsedHrs >= 15 / 3600 && p.completedKm >= 0.02) {
-        avgKmh = p.completedKm / elapsedHrs;
-      } else if (Number.isFinite(p.liveSpeedKmh) && p.liveSpeedKmh >= 0.5) {
-        avgKmh = p.liveSpeedKmh;
-      }
-
-      const etaPace = avgKmh >= 0.8 ? avgKmh : routeAvgSpd;
-      let etaText = 'Meta';
-      if (p.remainingKm > 0.02 && etaPace > 0) {
-        const etaDate = new Date(Date.now() + (p.remainingKm / etaPace) * 3600000);
-        etaText = etaDate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-      }
-
-      const climbInfo =
-        route && route.analyzed && window.GPXEngine.computeCurrentClimbAhead
-          ? window.GPXEngine.computeCurrentClimbAhead(route.analyzed.points, p.index, 1.5, 50)
-          : null;
-
-      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'ETA';
-      if ($('hudEta')) $('hudEta').textContent = etaText;
-      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Restante';
-      if ($('hudDistRem')) $('hudDistRem').textContent = `${p.remainingKm.toFixed(2)} km`;
-      if ($('hudAvgSpeedLbl')) $('hudAvgSpeedLbl').textContent = 'Vel. media';
-      if ($('hudAvgSpeed')) $('hudAvgSpeed').textContent = `${avgKmh.toFixed(1)} km/h`;
-      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Dist. subida';
-      if ($('hudClimbDist')) {
-        $('hudClimbDist').textContent = formatClimbHudText(climbInfo);
-        $('hudClimbDist').title = climbInfo && climbInfo.climbing
-          ? `Quedan ${climbInfo.distanceM} m de subida (+${climbInfo.gainM} m) hasta bajada o ≥50 m llanos`
-          : 'Sin subida continua activa en este tramo';
-      }
-
       $('flCompleted').textContent = `${p.completedKm.toFixed(2)} km`;
       $('flRemaining').textContent = `${p.remainingKm.toFixed(2)} km`;
       $('flRemAscent').textContent = `+${p.remainingAscentM} m`;
@@ -4759,15 +4873,8 @@
       const offEl = $('flOffTrack');
       offEl.style.display = p.isOffTrack ? 'flex' : 'none';
       if (p.isOffTrack) offEl.textContent = `⚠ Te has alejado ${p.offTrackMeters} m del trazado de la ruta.`;
-
-      if (offBadge) {
-        offBadge.style.display = p.isOffTrack ? 'inline-flex' : 'none';
-        if (p.isOffTrack) offBadge.textContent = `⚠ FUERA DE RUTA (${p.offTrackMeters} m)`;
-      }
-    } else {
-      if (offBadge) offBadge.style.display = 'none';
-      if (!state.record.active) hud.classList.remove('visible');
     }
+    renderMapHud();
   }
 
   /* GPS Recorder (with Adaptive Sampling + Auto-Pause < 0.5 km/h) */
@@ -5340,7 +5447,7 @@
       }
     }
     if (!r.active) {
-      if (!state.follow.active) $('mapHud').classList.remove('visible');
+      renderMapHud();
       return;
     }
     $('recTime').textContent = formatDurationHMS(r.elapsedMs);
@@ -5353,39 +5460,7 @@
     $('recPtsCount').textContent = `${r.points.length} pts`;
     $('recPoisCount').textContent = `${r.pois.length} POIs`;
 
-    if (!state.follow.active) {
-      $('mapHud').classList.add('visible');
-      const elapsedHrs = (r.elapsedMs || 0) / 3600000;
-      const recAvgKmh = elapsedHrs >= 5 / 3600 && analyzed.stats.distanceKm >= 0.01
-        ? analyzed.stats.distanceKm / elapsedHrs
-        : dispSpd;
-      let paceText = '--:--';
-      if (recAvgKmh >= 0.5) {
-        const minPerKm = 60 / recAvgKmh;
-        const pM = Math.floor(minPerKm);
-        const pS = Math.round((minPerKm - pM) * 60);
-        paceText = `${pM}:${String(pS === 60 ? 0 : pS).padStart(2, '0')} /km`;
-      }
-      const curSlope = lastPt && Number.isFinite(lastPt.slopePct) ? lastPt.slopePct : 0;
-      const slopeText = `${curSlope > 0 ? '+' : ''}${curSlope.toFixed(1)}%`;
-      const climbRec = window.GPXEngine.computeCurrentClimbRecorded
-        ? window.GPXEngine.computeCurrentClimbRecorded(analyzed.points, 1.5, 50)
-        : null;
-
-      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'Ritmo';
-      if ($('hudEta')) $('hudEta').textContent = paceText;
-      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Pendiente';
-      if ($('hudDistRem')) $('hudDistRem').textContent = slopeText;
-      if ($('hudAvgSpeedLbl')) $('hudAvgSpeedLbl').textContent = 'Vel. media';
-      if ($('hudAvgSpeed')) $('hudAvgSpeed').textContent = `${recAvgKmh.toFixed(1)} km/h`;
-      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Dist. subida';
-      if ($('hudClimbDist')) {
-        $('hudClimbDist').textContent = formatClimbHudText(climbRec);
-        $('hudClimbDist').title = climbRec && climbRec.climbing
-          ? `Llevas ${climbRec.distanceM} m de subida continua (+${climbRec.gainM} m)`
-          : 'Sin subida continua activa en este tramo';
-      }
-    }
+    renderMapHud();
   }
 
   /* ========================================================================
@@ -5934,9 +6009,20 @@
     $('btnCloseAssignCatModal').addEventListener('click', () => $('assignCategoryModal').classList.remove('open'));
     $('btnConfirmAssignCat').addEventListener('click', confirmAssignCategoryModal);
 
-    // Map layers, Floating Clear & Telemetry drawer
+    // Map zoom pill (+ / −), layers, Floating Clear, HUD mode toggle & Telemetry drawer
+    if ($('btnMapZoomIn')) $('btnMapZoomIn').addEventListener('click', () => map && map.zoomIn());
+    if ($('btnMapZoomOut')) $('btnMapZoomOut').addEventListener('click', () => map && map.zoomOut());
+    if ($('btnToggleHudMode')) {
+      $('btnToggleHudMode').addEventListener('click', () => {
+        state.hudMode = state.hudMode === 'gps' ? 'route' : 'gps';
+        renderMapHud();
+      });
+    }
     document.querySelectorAll('.layer-btn').forEach((btn) => btn.addEventListener('click', () => switchMapLayer(btn.dataset.layer)));
-    $('btnFloatingClearMap').addEventListener('click', clearAllRoutesSelection);
+    $('btnFloatingClearMap').addEventListener('click', () => {
+      clearAllRoutesSelection();
+      renderMapHud();
+    });
     document.querySelectorAll('.chart-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         setTelemetryMode(btn.dataset.chart, true);

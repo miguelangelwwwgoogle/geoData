@@ -1049,21 +1049,57 @@ a:hover {
   color: #ffffff;
 }
 
+.map-zoom-pill {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 410;
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-glass);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-md);
+  padding: 2px;
+  gap: 2px;
+}
+
+.map-zoom-btn {
+  width: 28px;
+  height: 26px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink-primary);
+  transition: background var(--transition), color var(--transition);
+}
+
+.map-zoom-btn:hover {
+  background: var(--accent-pine-soft);
+  color: var(--accent-pine);
+}
+
 .map-hud {
   position: absolute;
-  top: 12px;
-  left: 54px;
+  top: 50px;
+  left: 10px;
   z-index: 400;
   background: var(--bg-glass);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 8px 12px;
+  padding: 7px 10px;
   box-shadow: var(--shadow-md);
   display: none;
   align-items: center;
-  gap: 14px;
-  max-width: calc(100% - 240px);
+  gap: 12px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 20px);
 }
 
 .map-hud.visible {
@@ -1083,13 +1119,32 @@ a:hover {
 }
 
 .hud-val {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ink-primary);
 }
 
 .hud-val.accent {
   color: var(--accent-ochre);
+}
+
+.hud-mode-btn {
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-alt);
+  color: var(--accent-pine);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.hud-mode-btn:hover {
+  background: var(--accent-pine-soft);
+  border-color: var(--accent-pine);
 }
 
 .map-pick-banner {
@@ -1501,13 +1556,37 @@ a:hover {
     font-size: 10.5px;
   }
 
+  .map-zoom-pill {
+    top: 8px;
+    left: 8px;
+  }
+
+  .map-zoom-btn {
+    width: 26px;
+    height: 24px;
+    font-size: 15px;
+  }
+
   .map-hud {
-    left: 10px;
-    top: 50px;
-    max-width: calc(100% - 20px);
-    gap: 10px;
+    left: 8px;
+    top: 44px;
+    max-width: calc(100% - 16px);
+    gap: 8px;
     flex-wrap: wrap;
-    padding: 6px 10px;
+    padding: 6px 8px;
+  }
+
+  .map-hud .hud-lbl {
+    font-size: 9px;
+  }
+
+  .map-hud .hud-val {
+    font-size: 12.5px;
+  }
+
+  .map-hud .hud-mode-btn {
+    padding: 3px 7px;
+    font-size: 10.5px;
   }
 
   .telemetry-bar {
