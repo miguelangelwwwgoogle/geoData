@@ -4775,7 +4775,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261208-pubmap', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261208-pubfast', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })

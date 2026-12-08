@@ -282,7 +282,7 @@
     };
   }
 
-  async function queryOverpass(ql, onStatus = null) {
+  async function queryOverpass(ql, onStatus = null, maxRounds = 1, timeoutMs = 12000) {
     const cached = overpassCache.get(ql);
     if (cached && Date.now() - cached.at < OVERPASS_CACHE_TTL_MS) {
       return cached.data;
@@ -295,12 +295,11 @@
     ];
 
     let lastReason = 'servidores ocupados';
-    const maxRounds = 2;
 
     for (let round = 0; round < maxRounds; round++) {
       if (round > 0) {
         if (onStatus) onStatus('Servidores ocupados, reintentando consulta...');
-        await sleep(1600);
+        await sleep(1000);
       }
 
       for (let i = 0; i < endpoints.length; i++) {
@@ -319,7 +318,7 @@
               },
               body: 'data=' + encodeURIComponent(ql)
             },
-            22000
+            timeoutMs
           );
 
           const text = await res.text();
@@ -355,8 +354,414 @@
     throw new Error(`Servidores Overpass ocupados (${lastReason}).`);
   }
 
+  // Web Mercator (EPSG:3857) helpers for Waymarked Trails official OSM trail API
+  function lonLatTo3857(lon, lat) {
+    const x = (lon * 20037508.34) / 180;
+    const clampedLat = Math.max(-85, Math.min(85, lat));
+    const y = ((Math.log(Math.tan(((90 + clampedLat) * Math.PI) / 360)) / (Math.PI / 180)) * 20037508.34) / 180;
+    return [x, y];
+  }
+
+  function mercator3857ToLatLon(x, y) {
+    const lat = (Math.atan(Math.sinh((y * Math.PI) / 20037508.34)) * 180) / Math.PI;
+    const lon = (x * 180) / 20037508.34;
+    return [lat, lon];
+  }
+
+  function extractWaymarkedTrackAndMeta(routeObj) {
+    const segs = [];
+    const surfaces = new Map();
+
+    function walk(node) {
+      if (!node || typeof node !== 'object') return;
+      if (node.tags && node.tags.surface) {
+        const s = String(node.tags.surface).trim();
+        if (s) surfaces.set(s, (surfaces.get(s) || 0) + 1);
+      }
+      if (node.geometry && node.geometry.type === 'LineString' && Array.isArray(node.geometry.coordinates)) {
+        const pts = [];
+        for (const pair of node.geometry.coordinates) {
+          if (!Array.isArray(pair) || pair.length < 2) continue;
+          const [lat, lon] = mercator3857ToLatLon(pair[0], pair[1]);
+          if (Number.isFinite(lat) && Number.isFinite(lon)) {
+            pts.push({ lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), ele: 0 });
+          }
+        }
+        if (node.direction === -1) pts.reverse();
+        if (pts.length >= 2) segs.push(pts);
+      }
+      if (Array.isArray(node.ways)) node.ways.forEach(walk);
+      if (Array.isArray(node.main)) node.main.forEach(walk);
+      if (Array.isArray(node.forward)) node.forward.forEach(walk);
+      if (Array.isArray(node.backward)) node.backward.forEach(walk);
+      if (Array.isArray(node.appendices)) node.appendices.forEach(walk);
+    }
+
+    walk(routeObj);
+
+    const flat = [];
+    for (const seg of segs) {
+      for (const pt of seg) {
+        const prev = flat[flat.length - 1];
+        if (!prev || prev.lat !== pt.lat || prev.lon !== pt.lon) {
+          flat.push(pt);
+        }
+      }
+    }
+
+    // Keep maps snappy even for long regional/national trails
+    let track = flat;
+    if (flat.length > 900) {
+      const step = Math.ceil(flat.length / 600);
+      track = flat.filter((_, i) => i % step === 0 || i === flat.length - 1);
+    }
+
+    let topSurface = '';
+    if (surfaces.size > 0) {
+      topSurface = Array.from(surfaces.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 2)
+        .map(([k]) => k)
+        .join(', ');
+    }
+
+    return { track, rawPointCount: flat.length, topSurface };
+  }
+
+  function buildPublicRouteItemFromTags({ osmId, tags, track, rawPointCount, act, lat, lon, extra = {} }) {
+    const analyzed = global.GPXEngine.analyzeTrack(track, act);
+    const mappedKm = extra.mappedLengthM ? Number((extra.mappedLengthM / 1000).toFixed(2)) : 0;
+    const distKm = mappedKm > 0.2 ? mappedKm : analyzed.stats.distanceKm;
+    const proxKm = minDistanceToRouteKm({ track }, lat, lon);
+
+    const name = extra.name || tags.name || tags.ref || `Ruta OSM #${osmId}`;
+    const itinerary = Array.isArray(extra.itinerary) ? extra.itinerary.filter(Boolean) : [];
+    const circular =
+      tags.roundtrip === 'yes' ||
+      (itinerary.length >= 2 && itinerary[0].toLowerCase() === itinerary[itinerary.length - 1].toLowerCase()) ||
+      global.GPXEngine.haversineMeters(
+        track[0].lat,
+        track[0].lon,
+        track[track.length - 1].lat,
+        track[track.length - 1].lon
+      ) < 350;
+
+    const sacRaw = String(tags.sac_scale || tags['mtb:scale'] || tags.difficulty || '').toLowerCase();
+    let difficulty = 'Baja';
+    if (/alpine|demanding|difficult|hard|alta|3|4|5|6/.test(sacRaw) || (act === 'senderismo' && distKm > 20) || (act === 'bici' && distKm > 45)) {
+      difficulty = 'Alta';
+    } else if (/mountain|moderate|medium|media|t2|1|2/.test(sacRaw) || (act === 'senderismo' && distKm > 10) || (act === 'bici' && distKm > 22)) {
+      difficulty = 'Media';
+    }
+
+    const netLabels = {
+      iwn: 'Red Internacional (IWN)',
+      nwn: 'Red Nacional (NWN)',
+      rwn: 'Red Regional / GR-PR (RWN)',
+      lwn: 'Red Local / SL-PR (LWN)',
+      icn: 'EuroVelo / Internacional (ICN)',
+      ncn: 'Red Ciclista Nacional (NCN)',
+      rcn: 'Red Ciclista Regional (RCN)',
+      lcn: 'Red Ciclista Local (LCN)',
+      LOC: 'Red Local (OSM)',
+      REG: 'Red Regional (OSM)',
+      NAT: 'Red Nacional (OSM)',
+      INT: 'Red Internacional (OSM)'
+    };
+    const netKey = String(tags.network || extra.group || '');
+    const networkLabel = netLabels[netKey.toLowerCase()] || netLabels[netKey] || netKey;
+
+    const wikiTag = tags.wikipedia || extra.wikipedia || '';
+    let wikiUrl = '';
+    if (wikiTag) {
+      if (/^https?:\/\//i.test(wikiTag)) {
+        wikiUrl = wikiTag;
+      } else {
+        const parts = wikiTag.split(':');
+        wikiUrl =
+          parts.length >= 2
+            ? `https://${parts[0]}.wikipedia.org/wiki/${encodeURIComponent(parts.slice(1).join(':'))}`
+            : `https://es.wikipedia.org/wiki/${encodeURIComponent(wikiTag)}`;
+      }
+    }
+
+    const from = tags.from || (itinerary.length >= 2 ? itinerary[0] : '');
+    const to = tags.to || (itinerary.length >= 2 ? itinerary[itinerary.length - 1] : '');
+    const surfaceMap = {
+      dirt: 'tierra',
+      ground: 'camino natural',
+      gravel: 'grava',
+      fine_gravel: 'zahorra',
+      sand: 'arena',
+      paved: 'pavimentado',
+      asphalt: 'asfalto',
+      concrete: 'hormigón',
+      unhewn_cobblestone: 'empedrado tradicional',
+      cobblestone: 'empedrado',
+      paving_stones: 'adoquín',
+      pebblestone: 'piedra suelta',
+      compacted: 'tierra compactada',
+      rock: 'roca',
+      grass: 'hierba',
+      unpaved: 'sin asfaltar',
+      wood: 'pasarela de madera'
+    };
+    const rawSurface = tags.surface || extra.topSurface || '';
+    const surface = rawSurface
+      ? rawSurface
+          .split(',')
+          .map((s) => {
+            const k = s.trim().toLowerCase();
+            return surfaceMap[k] || s.trim();
+          })
+          .filter(Boolean)
+          .join(', ')
+      : '';
+    const rawSymbol = String(tags.symbol || extra.symbolDescription || tags['osmc:symbol'] || '').trim();
+    const symbol = rawSymbol && !/^[-–—_]+$/.test(rawSymbol) && rawSymbol.toLowerCase() !== 'none' ? rawSymbol : '';
+    const operator = extra.operator || tags.operator || 'OpenStreetMap / Waymarked Trails';
+    const description =
+      extra.description ||
+      tags.description ||
+      tags.note ||
+      `Ruta pública oficial catalogada en OpenStreetMap (${act === 'bici' ? 'ciclismo/MTB' : 'senderismo'}${networkLabel ? `, ${networkLabel}` : ''}).`;
+
+    const comments = [];
+    const noteText = extra.note || tags.note || '';
+    if (noteText) {
+      comments.push({ author: 'Nota OSM', date: 'OSM', text: noteText });
+    }
+    if (description && description !== noteText && (extra.description || tags.description)) {
+      comments.push({ author: 'Descripción oficial', date: 'OSM', text: description });
+    }
+    const trailDetails = [];
+    if (from && to) trailDetails.push(`Recorrido: ${from} → ${to}`);
+    if (tags.via) trailDetails.push(`Paso por: ${tags.via}`);
+    if (surface) trailDetails.push(`Firme: ${surface}`);
+    if (symbol) trailDetails.push(`Señalización: ${symbol}`);
+    if (tags.duration) trailDetails.push(`Duración estimada: ${tags.duration}`);
+    if (tags.ascent || extra.ascent) trailDetails.push(`Desnivel+: ${tags.ascent || extra.ascent} m`);
+    if (tags.sac_scale) trailDetails.push(`Escala SAC: ${tags.sac_scale}`);
+    if (tags['mtb:scale']) trailDetails.push(`Escala MTB: ${tags['mtb:scale']}`);
+    if (tags.access && tags.access !== 'yes') trailDetails.push(`Acceso: ${tags.access}`);
+    if (trailDetails.length) {
+      comments.push({
+        author: operator,
+        date: 'Ficha técnica',
+        text: trailDetails.join(' · ')
+      });
+    }
+    if (comments.length === 0) {
+      comments.push({
+        author: operator,
+        date: 'Catálogo público',
+        text: `Ruta pública ${circular ? 'circular' : 'lineal'} de ${distKm} km (${rawPointCount || track.length} puntos en trazado OSM)${networkLabel ? ` · ${networkLabel}` : ''}.`
+      });
+    }
+
+    return {
+      osmId,
+      name,
+      ref: extra.ref || tags.ref || '',
+      network: tags.network || extra.group || '',
+      networkLabel,
+      activity: act,
+      difficulty,
+      circular,
+      distanceKm: distKm,
+      proximityKm: proxKm,
+      trackPoints: rawPointCount || track.length,
+      from,
+      to,
+      surface,
+      symbol,
+      duration: tags.duration || '',
+      ascent: tags.ascent || extra.ascent || '',
+      website: extra.url || tags.website || tags.url || '',
+      wikiUrl,
+      osmUrl: `https://www.openstreetmap.org/relation/${osmId}`,
+      description,
+      operator,
+      comments,
+      track
+    };
+  }
+
+  const waymarkedDetailCache = new Map();
+  const publicSearchCache = new Map();
+  const PUBLIC_SEARCH_TTL_MS = 180000;
+
+  async function searchPublicRoutesViaWaymarked({ lat, lon, radiusKm, minDistKm, maxDistKm, activity, onStatus }) {
+    const bb = bboxFromRadius(lat, lon, radiusKm);
+    const [x1, y1] = lonLatTo3857(bb.west, bb.south);
+    const [x2, y2] = lonLatTo3857(bb.east, bb.north);
+    const bboxParam = `${x1.toFixed(2)},${y1.toFixed(2)},${x2.toFixed(2)},${y2.toFixed(2)}`;
+
+    const modes =
+      activity === 'senderismo'
+        ? [{ host: 'hiking.waymarkedtrails.org', act: 'senderismo', label: 'senderismo' }]
+        : activity === 'bici'
+          ? [
+              { host: 'cycling.waymarkedtrails.org', act: 'bici', label: 'ciclismo' },
+              { host: 'mtb.waymarkedtrails.org', act: 'bici', label: 'MTB' }
+            ]
+          : [
+              { host: 'hiking.waymarkedtrails.org', act: 'senderismo', label: 'senderismo' },
+              { host: 'cycling.waymarkedtrails.org', act: 'bici', label: 'ciclismo' },
+              { host: 'mtb.waymarkedtrails.org', act: 'bici', label: 'MTB' }
+            ];
+
+    if (onStatus) onStatus(`Consultando Waymarked Trails (OSM) en radio ${radiusKm} km...`);
+
+    const fetchListsOnce = () =>
+      Promise.all(
+        modes.map(async (m) => {
+          try {
+            const res = await fetchWithTimeout(
+              `https://${m.host}/api/v1/list/by_area?bbox=${bboxParam}&limit=30`,
+              { headers: { Accept: 'application/json' } },
+              10000
+            );
+            if (!res.ok) return { ok: false, list: [] };
+            const json = await res.json();
+            const arr = Array.isArray(json.results) ? json.results : [];
+            return {
+              ok: true,
+              list: arr
+                .filter((r) => r && r.type === 'relation' && r.id)
+                .map((r) => ({ ...r, _host: m.host, _act: m.act }))
+            };
+          } catch (_) {
+            return { ok: false, list: [] };
+          }
+        })
+      );
+
+    let listResults = await fetchListsOnce();
+    if (!listResults.some((r) => r.ok)) {
+      if (onStatus) onStatus('Reintentando consulta a Waymarked Trails (OSM)...');
+      await sleep(900);
+      listResults = await fetchListsOnce();
+    }
+
+    const anySucceeded = listResults.some((r) => r.ok);
+    if (!anySucceeded) {
+      throw new Error('Waymarked Trails no respondió temporalmente');
+    }
+
+    // Deduplicate by OSM relation ID & prioritize LOC -> REG -> NAT (skip huge INT continental superroutes unless maxDistKm >= 150)
+    const byId = new Map();
+    for (const batch of listResults) {
+      for (const r of batch.list) {
+        if (!byId.has(r.id)) byId.set(r.id, r);
+      }
+    }
+
+    const groupPriority = { LOC: 1, REG: 2, NAT: 3, INT: 4 };
+    const candidates = Array.from(byId.values())
+      .filter((r) => {
+        if (r.group === 'INT' && maxDistKm < 150) return false;
+        return true;
+      })
+      .sort((a, b) => (groupPriority[a.group] || 5) - (groupPriority[b.group] || 5))
+      .slice(0, 14);
+
+    if (candidates.length === 0) return [];
+
+    if (onStatus) onStatus(`Cargando trazados y fichas de ${candidates.length} rutas públicas...`);
+
+    const items = [];
+    const BATCH = 4;
+    for (let i = 0; i < candidates.length; i += BATCH) {
+      if (i > 0) await sleep(150);
+      const slice = candidates.slice(i, i + BATCH);
+      const fetched = await Promise.all(
+        slice.map(async (cand) => {
+          const cacheKey = `${cand._host}:${cand.id}`;
+          let detail = waymarkedDetailCache.get(cacheKey);
+          if (!detail) {
+            try {
+              const res = await fetchWithTimeout(
+                `https://${cand._host}/api/v1/details/relation/${cand.id}`,
+                { headers: { Accept: 'application/json' } },
+                9000
+              );
+              if (!res.ok) return null;
+              detail = await res.json();
+              waymarkedDetailCache.set(cacheKey, detail);
+            } catch (_) {
+              return null;
+            }
+          }
+          if (!detail || !detail.route) return null;
+
+          const { track, rawPointCount, topSurface } = extractWaymarkedTrackAndMeta(detail.route);
+          if (track.length < 3) return null;
+
+          const item = buildPublicRouteItemFromTags({
+            osmId: detail.id || cand.id,
+            tags: detail.tags || {},
+            track,
+            rawPointCount,
+            act: cand._act,
+            lat,
+            lon,
+            extra: {
+              name: detail.name || cand.name,
+              ref: detail.ref || cand.ref,
+              group: detail.group || cand.group,
+              itinerary: detail.itinerary || cand.itinerary,
+              symbolDescription: cand.symbol_description || '',
+              mappedLengthM: detail.route && Number(detail.route.length) > 0 ? Number(detail.route.length) : 0,
+              operator: detail.operator,
+              description: detail.description,
+              note: detail.note,
+              url: detail.url,
+              wikipedia: detail.wikipedia,
+              ascent: detail.ascent,
+              topSurface
+            }
+          });
+
+          if (item.distanceKm < minDistKm || item.distanceKm > maxDistKm) return null;
+          if (item.proximityKm > radiusKm + 1.5) return null;
+          return item;
+        })
+      );
+      for (const it of fetched) {
+        if (it) items.push(it);
+      }
+    }
+
+    return items.sort((a, b) => a.proximityKm - b.proximityKm);
+  }
+
   async function searchPublicRoutes({ lat, lon, radiusKm = 10, minDistKm = 0, maxDistKm = 100, activity = 'all', onStatus = null }) {
     const safeRadiusKm = Math.min(35, Math.max(0.5, Number(radiusKm) || 10));
+    const cacheKey = `${lat.toFixed(3)},${lon.toFixed(3)},${safeRadiusKm},${minDistKm},${maxDistKm},${activity}`;
+    const cached = publicSearchCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < PUBLIC_SEARCH_TTL_MS) {
+      return cached.items;
+    }
+
+    // 1. Primary fast engine: Waymarked Trails (official OSM hiking/cycling/MTB API, CORS=*, ~1-2s, never hangs!)
+    try {
+      const wmItems = await searchPublicRoutesViaWaymarked({
+        lat,
+        lon,
+        radiusKm: safeRadiusKm,
+        minDistKm,
+        maxDistKm,
+        activity,
+        onStatus
+      });
+      publicSearchCache.set(cacheKey, { at: Date.now(), items: wmItems });
+      return wmItems;
+    } catch (wmErr) {
+      if (onStatus) onStatus('Waymarked ocupado, probando espejo Overpass OSM...');
+    }
+
+    // 2. Fallback: single-pass Overpass with short timeout so it never hangs
     const bb = bboxFromRadius(lat, lon, safeRadiusKm);
     const bboxStr = `${bb.south.toFixed(5)},${bb.west.toFixed(5)},${bb.north.toFixed(5)},${bb.east.toFixed(5)}`;
 
@@ -367,14 +772,13 @@
           ? '"route"~"^(hiking|foot|walking)$"'
           : '"route"~"^(hiking|foot|walking|bicycle|mtb)$"';
 
-    // BBox query is 10x-50x faster on Overpass than around: on relations
-    const ql = `[out:json][timeout:20][maxsize:16777216];
+    const ql = `[out:json][timeout:12][maxsize:12582912];
 (
   relation["type"="route"][${routeFilter}](${bboxStr});
 );
-out geom 25;`;
+out geom 20;`;
 
-    const data = await queryOverpass(ql, onStatus);
+    const data = await queryOverpass(ql, onStatus, 1, 10000);
     const items = [];
 
     for (const el of data.elements || []) {
@@ -384,117 +788,24 @@ out geom 25;`;
       if (track.length < 3) continue;
 
       const act = /bicycle|mtb/.test(tags.route || '') ? 'bici' : 'senderismo';
-      const analyzed = global.GPXEngine.analyzeTrack(track, act);
-      const distKm = analyzed.stats.distanceKm;
-
-      if (distKm < minDistKm || distKm > maxDistKm) continue;
-
-      const proxKm = minDistanceToRouteKm({ track }, lat, lon);
-      if (proxKm > safeRadiusKm + 0.5) continue;
-
-      const name = tags.name || tags.ref || `Ruta OSM #${el.id}`;
-      const circular =
-        tags.roundtrip === 'yes' ||
-        global.GPXEngine.haversineMeters(
-          track[0].lat,
-          track[0].lon,
-          track[track.length - 1].lat,
-          track[track.length - 1].lon
-        ) < 350;
-
-      // Derive difficulty from OSM tags (sac_scale, mtb:scale, difficulty) or distance
-      const sacRaw = String(tags.sac_scale || tags['mtb:scale'] || tags.difficulty || '').toLowerCase();
-      let difficulty = 'Baja';
-      if (/alpine|demanding|difficult|hard|alta|3|4|5|6/.test(sacRaw) || (act === 'senderismo' && distKm > 20) || (act === 'bici' && distKm > 45)) {
-        difficulty = 'Alta';
-      } else if (/mountain|moderate|medium|media|t2|1|2/.test(sacRaw) || (act === 'senderismo' && distKm > 10) || (act === 'bici' && distKm > 22)) {
-        difficulty = 'Media';
-      }
-
-      const netLabels = {
-        iwn: 'Red Internacional (IWN)',
-        nwn: 'Red Nacional (NWN)',
-        rwn: 'Red Regional / GR (RWN)',
-        lwn: 'Red Local / PR-SL (LWN)',
-        icn: 'EuroVelo / Internacional (ICN)',
-        ncn: 'Red Ciclista Nacional (NCN)',
-        rcn: 'Red Ciclista Regional (RCN)',
-        lcn: 'Red Ciclista Local (LCN)'
-      };
-      const networkLabel = netLabels[String(tags.network || '').toLowerCase()] || tags.network || '';
-
-      const wikiTag = tags.wikipedia || '';
-      let wikiUrl = '';
-      if (wikiTag) {
-        const parts = wikiTag.split(':');
-        if (parts.length >= 2) {
-          wikiUrl = `https://${parts[0]}.wikipedia.org/wiki/${encodeURIComponent(parts.slice(1).join(':'))}`;
-        } else {
-          wikiUrl = `https://es.wikipedia.org/wiki/${encodeURIComponent(wikiTag)}`;
-        }
-      }
-
-      const comments = [];
-      if (tags.note) {
-        comments.push({ author: 'Nota OSM', date: 'OSM', text: tags.note });
-      }
-      if (tags.description && tags.description !== tags.note) {
-        comments.push({ author: 'Descripción oficial', date: 'OSM', text: tags.description });
-      }
-      const trailDetails = [];
-      if (tags.from && tags.to) trailDetails.push(`Recorrido: ${tags.from} → ${tags.to}`);
-      if (tags.via) trailDetails.push(`Paso por: ${tags.via}`);
-      if (tags.surface) trailDetails.push(`Firme: ${tags.surface}`);
-      if (tags.symbol || tags['osmc:symbol']) trailDetails.push(`Señalización: ${tags.symbol || tags['osmc:symbol']}`);
-      if (tags.duration) trailDetails.push(`Duración estimada: ${tags.duration}`);
-      if (tags.ascent) trailDetails.push(`Desnivel+: ${tags.ascent} m`);
-      if (tags.sac_scale) trailDetails.push(`Escala SAC: ${tags.sac_scale}`);
-      if (tags['mtb:scale']) trailDetails.push(`Escala MTB: ${tags['mtb:scale']}`);
-      if (tags.access && tags.access !== 'yes') trailDetails.push(`Acceso: ${tags.access}`);
-      if (trailDetails.length) {
-        comments.push({
-          author: tags.operator || 'OpenStreetMap',
-          date: 'Ficha técnica',
-          text: trailDetails.join(' · ')
-        });
-      }
-      if (comments.length === 0) {
-        comments.push({
-          author: tags.operator || 'OpenStreetMap / Waymarked Trails',
-          date: 'Catálogo público',
-          text: `Ruta pública ${circular ? 'circular' : 'lineal'} de ${distKm} km (${track.length} puntos en trazado OSM)${networkLabel ? ` · ${networkLabel}` : ''}.`
-        });
-      }
-
-      items.push({
+      const item = buildPublicRouteItemFromTags({
         osmId: el.id,
-        name,
-        ref: tags.ref || '',
-        network: tags.network || '',
-        networkLabel,
-        activity: act,
-        difficulty,
-        circular,
-        distanceKm: distKm,
-        proximityKm: proxKm,
-        trackPoints: track.length,
-        from: tags.from || '',
-        to: tags.to || '',
-        surface: tags.surface || '',
-        symbol: tags.symbol || tags['osmc:symbol'] || '',
-        duration: tags.duration || '',
-        ascent: tags.ascent || '',
-        website: tags.website || tags.url || '',
-        wikiUrl,
-        osmUrl: `https://www.openstreetmap.org/relation/${el.id}`,
-        description: tags.description || tags.note || `Ruta pública oficial catalogada en OpenStreetMap (${tags.route || 'trail'}${networkLabel ? `, ${networkLabel}` : ''}).`,
-        operator: tags.operator || 'OpenStreetMap / Waymarked Trails',
-        comments,
-        track
+        tags,
+        track,
+        rawPointCount: track.length,
+        act,
+        lat,
+        lon
       });
+
+      if (item.distanceKm < minDistKm || item.distanceKm > maxDistKm) continue;
+      if (item.proximityKm > safeRadiusKm + 1.5) continue;
+      items.push(item);
     }
 
-    return items.sort((a, b) => a.proximityKm - b.proximityKm);
+    const sorted = items.sort((a, b) => a.proximityKm - b.proximityKm);
+    publicSearchCache.set(cacheKey, { at: Date.now(), items: sorted });
+    return sorted;
   }
 
   async function searchPublicRoutesBetween(ptA, ptB, onStatus = null) {
