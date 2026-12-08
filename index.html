@@ -284,7 +284,7 @@
               </div>
             </div>
 
-            <!-- Local Library Filter & Dynamic Multi-Category System (Cádiz, Huelva y Portugal: 265 rutas) -->
+            <!-- Local Library Filter & Dynamic Multi-Category System (Cádiz, Huelva y Portugal: 292 rutas) -->
             <div class="search-row">
               <input class="input" id="routeSearch" type="search" placeholder="Filtrar rutas (Grazalema, Aracena, Andévalo, Tavira, Alcoutim...)" aria-label="Filtrar rutas locales" />
             </div>
@@ -298,10 +298,39 @@
               </div>
             </div>
 
+            <!-- 4 Category Group Tabs: General, Cádiz, Huelva, Portugal -->
+            <div class="cat-group-tabs" id="categoryGroupTabs" role="tablist" aria-label="Agrupaciones de categorías">
+              <button type="button" class="cat-group-tab active" data-cat-group="general" role="tab" aria-selected="true">🌐 General</button>
+              <button type="button" class="cat-group-tab" data-cat-group="cadiz" role="tab" aria-selected="false">🌊 Cádiz</button>
+              <button type="button" class="cat-group-tab" data-cat-group="huelva" role="tab" aria-selected="false">🌲 Huelva</button>
+              <button type="button" class="cat-group-tab" data-cat-group="portugal" role="tab" aria-selected="false">🇵🇹 Portugal</button>
+            </div>
+
             <div class="filter-chips" id="categoryChipsBar" role="group" aria-label="Filtrar por categoría"></div>
 
             <div id="proxAssignBar" style="display:none;margin-bottom:8px"></div>
             <div id="mapSelectionBar" style="display:none;margin-bottom:8px"></div>
+
+            <!-- Select All / Deselect All + Sort Controls for Active Category -->
+            <div class="cat-list-toolbar" id="categoryListToolbar">
+              <label class="cat-select-all" title="Seleccionar o deseleccionar todas las rutas de esta categoría en el mapa">
+                <input type="checkbox" id="chkSelectAllCategory" />
+                <span id="lblSelectAllCategory">Todas (0)</span>
+              </label>
+              <div class="cat-sort-controls">
+                <select class="select cat-sort-select" id="routeSortBy" aria-label="Ordenar rutas de esta categoría">
+                  <option value="default">Orden: Defecto</option>
+                  <option value="length">Longitud (km)</option>
+                  <option value="ascent">Desnivel (+m)</option>
+                  <option value="circular">Circular / Lineal</option>
+                  <option value="difficulty">Dificultad</option>
+                  <option value="name">Nombre (A–Z)</option>
+                  <option value="pois">Nº de POIs</option>
+                  <option value="activity">Pie / Bici</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm cat-sort-dir-btn" id="btnRouteSortDir" title="Cambiar sentido (ascendente / descendente)" aria-label="Cambiar sentido de ordenación">↑</button>
+              </div>
+            </div>
 
             <div class="routes-list" id="routesList"></div>
           </section>
@@ -777,9 +806,20 @@
       </div>
       <form id="categoryForm">
         <input type="hidden" id="catEditId" />
-        <div class="form-group">
-          <label class="form-label" for="catNameInput">Nombre de la categoría</label>
-          <input class="input" id="catNameInput" type="text" placeholder="Ej. Playas salvajes, Rutas cortas Grazalema..." required maxlength="50" />
+        <div class="form-row">
+          <div class="form-group" style="flex:1.4">
+            <label class="form-label" for="catNameInput">Nombre de la categoría</label>
+            <input class="input" id="catNameInput" type="text" placeholder="Ej. Playas salvajes, Rutas cortas..." required maxlength="50" />
+          </div>
+          <div class="form-group" style="flex:1">
+            <label class="form-label" for="catGroupSelect">Pestaña / Grupo</label>
+            <select class="select" id="catGroupSelect">
+              <option value="general">🌐 General</option>
+              <option value="cadiz">🌊 Cádiz</option>
+              <option value="huelva">🌲 Huelva</option>
+              <option value="portugal">🇵🇹 Portugal</option>
+            </select>
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label" for="catKeywordsInput">Palabras clave automáticas (separadas por comas, opcional)</label>

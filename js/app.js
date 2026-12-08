@@ -13,12 +13,13 @@
   'use strict';
 
   const STORAGE_KEY = 'geodata_sanlucar_state_v1';
-  const CURRENT_CATALOG_VERSION = 2;
+  const CURRENT_CATALOG_VERSION = 3;
 
   const DEFAULT_CATEGORIES = [
     {
       id: 'cat-sanlucar-donana',
       name: 'Sanlúcar y Doñana',
+      group: 'cadiz',
       keywords: ['sanlucar de barrameda', 'algaida', 'tarelo', 'bonanza', 'bajo de guia', 'guadalquivir', 'chipiona', 'rota', 'costa noroeste', 'trebujena', 'miraflores', 'martin miguel', 'barrio alto', 'playa de la jara', 'montijo', 'parque nacional de donana', 'espacio natural de donana', 'la rocina', 'acebron', 'el acebuche', 'cuesta maneli', 'matalascanas', 'laguna del jaral'],
       routeIds: [],
       excludedRouteIds: []
@@ -26,6 +27,7 @@
     {
       id: 'cat-grazalema',
       name: 'Sierra de Grazalema',
+      group: 'cadiz',
       keywords: ['grazalema', 'pinsapar', 'majaceite', 'benamahoma', 'ubrique', 'zahara de la sierra', 'garganta verde', 'torreon', 'salto del cabrero', 'benaocaz', 'villaluenga', 'republicano', 'algodonales', 'lijar', 'simancon', 'reloj', 'el gastor', 'boyar', 'palomas', 'bosque - benamahoma', 'en el bosque'],
       routeIds: [],
       excludedRouteIds: []
@@ -33,6 +35,7 @@
     {
       id: 'cat-alcornocales',
       name: 'Los Alcornocales',
+      group: 'cadiz',
       keywords: ['los alcornocales', 'picacho', 'aljibe', 'alcala de los gazules', 'jimena', 'castellar', 'hozgarganta', 'valdeinfierno', 'rio de la miel', 'garganta del capitan', 'los barrios', 'algeciras', 'ojen', 'sauceda', 'hurones', 'bosque de niebla', 'san roque', 'montera'],
       routeIds: [],
       excludedRouteIds: []
@@ -40,48 +43,55 @@
     {
       id: 'cat-aracena',
       name: 'Sierra de Aracena',
-      keywords: ['aracena', 'alajar', 'castano del robledo', 'fuenteheridos', 'galaroza', 'jabugo', 'linares de la sierra', 'los marines', 'valdelarco', 'cortegana', 'almonaster', 'santa ana la real', 'cortelazor', 'higuera de la sierra', 'valdeflores', 'pena de arias montano', 'castanar', 'picos de aroche'],
+      group: 'huelva',
+      keywords: ['aracena', 'alajar', 'castano del robledo', 'fuenteheridos', 'galaroza', 'jabugo', 'linares de la sierra', 'los marines', 'valdelarco', 'cortegana', 'almonaster', 'santa ana la real', 'cortelazor', 'higuera de la sierra', 'valdeflores', 'pena de arias montano', 'castanar', 'picos de aroche', 'la nava', 'navahermosa'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-sierra-norte-minas',
       name: 'Sierra Norte y Minas',
-      keywords: ['sierra norte', 'zufre', 'santa olalla del cala', 'arroyomolinos de leon', 'minas de cala', 'cumbres mayores', 'cumbres de san bartolome', 'encinasola', 'aroche', 'rosal de la frontera', 'riotinto', 'cuenca minera', 'nerva', 'zalamea', 'berrocal', 'murtigas', 'rivera de huelva'],
+      group: 'huelva',
+      keywords: ['sierra norte', 'zufre', 'santa olalla del cala', 'arroyomolinos de leon', 'minas de cala', 'cumbres mayores', 'cumbres de san bartolome', 'encinasola', 'aroche', 'rosal de la frontera', 'riotinto', 'rio tinto', 'cuenca minera', 'nerva', 'zalamea', 'berrocal', 'murtigas', 'rivera de huelva', 'sierra del viento', 'hinojales', 'canaveral de leon'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-andevalo',
       name: 'El Andévalo',
-      keywords: ['andevalo', 'tharsis', 'valverde del camino', 'puebla de guzman', 'el almendro', 'sanlucar de guadiana', 'el granado', 'san bartolome de la torre', 'paymogo', 'santa barbara de casa', 'cabezas rubias', 'calanas', 'alosno', 'cerro de andevalo', 'villanueva de los castillejos', 'chanza', 'sotiel coronada', 'puerto de la laja', 'via verde del guadiana'],
+      group: 'huelva',
+      keywords: ['andevalo', 'tharsis', 'valverde del camino', 'puebla de guzman', 'el almendro', 'sanlucar de guadiana', 'el granado', 'san bartolome de la torre', 'paymogo', 'santa barbara de casa', 'cabezas rubias', 'calanas', 'alosno', 'cerro de andevalo', 'villanueva de los castillejos', 'chanza', 'sotiel coronada', 'puerto de la laja', 'via verde del guadiana', 'bajo guadiana', 'valdecerros', 'san silvestre'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-costa-huelva',
       name: 'Costa de Huelva y Doñana',
-      keywords: ['costa de huelva', 'aldea del rocio', 'la rocina', 'matalascanas', 'mazagon', 'asperillo', 'cuesta maneli', 'el acebuche', 'acebron', 'palos de la frontera', 'rabida', 'marismas del odiel', 'punta umbria', 'enebrales', 'el portil', 'rompido', 'flecha del rompido', 'cartaya', 'el terron', 'lepe', 'islantilla', 'isla cristina', 'isla canela', 'ayamonte', 'punta del moral', 'moguer', 'almonte', 'donana huelva'],
+      group: 'huelva',
+      keywords: ['costa de huelva', 'costa oeste de huelva', 'aldea del rocio', 'la rocina', 'matalascanas', 'mazagon', 'asperillo', 'cuesta maneli', 'el acebuche', 'acebron', 'palos de la frontera', 'rabida', 'marismas del odiel', 'punta umbria', 'enebrales', 'el portil', 'rompido', 'flecha del rompido', 'cartaya', 'el terron', 'lepe', 'islantilla', 'isla cristina', 'isla canela', 'ayamonte', 'punta del moral', 'moguer', 'almonte', 'donana huelva', 'via verde del litoral'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-portugal-algarve',
       name: 'Portugal · Tavira y Algarve',
-      keywords: ['algarve', 'tavira', 'vila real de santo antonio', 'castro marim', 'monte gordo', 'praia da altura', 'manta rota', 'cacela velha', 'cabanas', 'santa luzia', 'ilha de tavira', 'ria formosa', 'odeleite', 'pedras del rei', 'barrocal', 'pego do inferno', 'santo estevao', 'conceicao de tavira', 'ecovia do litoral', 'sapal'],
+      group: 'portugal',
+      keywords: ['algarve', 'tavira', 'vila real de santo antonio', 'castro marim', 'monte gordo', 'praia da altura', 'manta rota', 'cacela', 'cabanas', 'santa luzia', 'ilha de tavira', 'ria formosa', 'odeleite', 'beliche', 'pedras del rei', 'barrocal', 'pego do inferno', 'santo estevao', 'conceicao de tavira', 'ecovia do litoral', 'sapal', 'alcaria do cume', 'pr1vrs', 'pr2vrs', 'pr3vrs', 'ctm', 'tvr'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-portugal-guadiana',
       name: 'Portugal · Guadiana y Alentejo',
-      keywords: ['alentejo', 'alcoutim', 'guerreiros do rio', 'mertola', 'pulo do lobo', 'sao domingos', 'pomarao', 'serpa', 'barrancos', 'noudar', 'pereiro', 'vau', 'azambujal', 'gr15', 'grande rota do guadiana', 'portugal · guadiana', 'baixo alentejo', 'mina de sao domingos', 'vascao', 'martim longo', 'alcaria ruiva'],
+      group: 'portugal',
+      keywords: ['alentejo', 'alcoutim', 'guerreiros do rio', 'mertola', 'pulo do lobo', 'sao domingos', 'pomarao', 'serpa', 'barrancos', 'noudar', 'pereiro', 'vau', 'azambujal', 'gr15', 'grande rota do guadiana', 'portugal · guadiana', 'baixo alentejo', 'mina de sao domingos', 'vascao', 'martim longo', 'alcaria ruiva', 'pr1act', 'pr2act', 'pr4act', 'pr7act', 'pr8act', 'pr1mtl', 'pr5mtl', 'pontal'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-costa-playas',
       name: 'Costa y Acantilados',
+      group: 'general',
       keywords: ['playa', 'praia', 'costa', 'acantilado', 'faro', 'trafalgar', 'bolonia', 'tarifa', 'barbate', 'brena', 'conil', 'roche', 'canos', 'estrecho', 'camarinal', 'sancti petri', 'corrales', 'calzada', 'piletas', 'palmar', 'cala', 'ria formosa', 'enebrales', 'asperillo', 'mazagon', 'isla canela', 'flecha del rompido', 'cacela'],
       routeIds: [],
       excludedRouteIds: []
@@ -89,6 +99,7 @@
     {
       id: 'cat-bahia-marismas',
       name: 'Bahía y Marismas',
+      group: 'general',
       keywords: ['bahia', 'san fernando', 'puerto real', 'puerto de santa maria', 'chiclana', 'torunos', 'boqueron', 'salinas', 'marisma', 'rio san pedro', 'esteros', 'san cristobal', 'canteras', 'matagorda', 'caleta', 'cortadura', 'sapal'],
       routeIds: [],
       excludedRouteIds: []
@@ -96,6 +107,7 @@
     {
       id: 'cat-vias-verdes-bici',
       name: 'Vías Verdes y Bici',
+      group: 'general',
       keywords: ['via verde', 'bici', 'ciclista', 'btt', 'zaframagon', 'puerto serrano', 'coripe', 'entre rios', 'eurovelo', 'corredor verde', 'vinedos', 'ecovia', 'molinos del agua'],
       routeIds: [],
       excludedRouteIds: []
@@ -103,14 +115,16 @@
     {
       id: 'cat-rios-lagunas',
       name: 'Ríos y Lagunas',
-      keywords: ['rio', 'garganta', 'laguna', 'embalse', 'cascada', 'cascata', 'charco', 'arroyo', 'salto', 'canuto', 'molino', 'guadalete', 'ribeira', 'barragem', 'guadiana', 'tinto', 'odiel', 'chanza', 'murtigas', 'rivera', 'pego'],
+      group: 'general',
+      keywords: ['rio', 'garganta', 'laguna', 'embalse', 'cascada', 'cascata', 'charco', 'arroyo', 'salto', 'canuto', 'molino', 'guadalete', 'ribeira', 'barragem', 'guadiana', 'tinto', 'odiel', 'chanza', 'murtigas', 'rivera', 'pego', 'vascao', 'beliche', 'odeleite'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-pueblos-historia',
       name: 'Pueblos e Historia',
-      keywords: ['castillo', 'castelo', 'forte', 'romano', 'romana', 'baelo claudia', 'arcos', 'medina sidonia', 'vejer', 'torre', 'santuario', 'calzada', 'dolmen', 'fortaleza', 'setenil', 'olvera', 'bornos', 'espera', 'cartuja', 'alcazar', 'pueblos blancos', 'ponte romana', 'mesquita', 'mezquita', 'rabida', 'muralla', 'mina', 'minero', 'minera'],
+      group: 'general',
+      keywords: ['castillo', 'castelo', 'forte', 'romano', 'romana', 'baelo claudia', 'arcos', 'medina sidonia', 'vejer', 'torre', 'santuario', 'calzada', 'dolmen', 'fortaleza', 'setenil', 'olvera', 'bornos', 'espera', 'cartuja', 'alcazar', 'pueblos blancos', 'ponte romana', 'mesquita', 'mezquita', 'rabida', 'muralla', 'mina', 'minero', 'minera', 'pombalina', 'aldeas'],
       routeIds: [],
       excludedRouteIds: []
     }
@@ -119,6 +133,7 @@
   function cloneDefaultCategories() {
     return DEFAULT_CATEGORIES.map((c) => ({
       ...c,
+      group: c.group || 'general',
       keywords: [...c.keywords],
       routeIds: [...c.routeIds],
       excludedRouteIds: [...c.excludedRouteIds]
@@ -134,7 +149,10 @@
     categories: cloneDefaultCategories(),
     deletedRouteIds: [],      // Built-in routes explicitly deleted via category deletion
     activeRouteId: null,
-    activeFilter: 'Todas',    // 'Todas' | 'Mis Rutas' | category.id
+    activeCategoryGroup: 'general', // 'general' | 'cadiz' | 'huelva' | 'portugal'
+    activeFilter: 'Todas',    // 'Todas' | 'Mis Rutas' | '__group_cadiz' | '__group_huelva' | '__group_portugal' | category.id
+    sortBy: 'default',        // 'default' | 'length' | 'ascent' | 'circular' | 'difficulty' | 'name' | 'pois' | 'activity'
+    sortDir: 'asc',           // 'asc' | 'desc'
     searchQuery: '',
     activeTab: 'library',
     chartMode: 'both',
@@ -254,20 +272,26 @@
       if (parsed.userPoiComments) state.userPoiComments = parsed.userPoiComments;
       if (parsed.userPoiPhotos) state.userPoiPhotos = parsed.userPoiPhotos;
       if (Array.isArray(parsed.categories)) {
-        state.categories = parsed.categories.map((c) => ({
-          id: c.id || 'cat-' + Date.now().toString(36),
-          name: String(c.name || 'Categoría'),
-          keywords: Array.isArray(c.keywords) ? c.keywords : [],
-          routeIds: Array.isArray(c.routeIds) ? c.routeIds : [],
-          excludedRouteIds: Array.isArray(c.excludedRouteIds) ? c.excludedRouteIds : []
-        }));
+        const defaultByIdInit = new Map(DEFAULT_CATEGORIES.map((d) => [d.id, d]));
+        state.categories = parsed.categories.map((c) => {
+          const def = defaultByIdInit.get(c.id);
+          return {
+            id: c.id || 'cat-' + Date.now().toString(36),
+            name: String(c.name || 'Categoría'),
+            group: c.group || (def ? def.group : 'general'),
+            keywords: Array.isArray(c.keywords) ? c.keywords : [],
+            routeIds: Array.isArray(c.routeIds) ? c.routeIds : [],
+            excludedRouteIds: Array.isArray(c.excludedRouteIds) ? c.excludedRouteIds : []
+          };
+        });
 
-        // Non-destructive migration to catalogVersion 2 (adds Huelva & Portugal categories for returning users)
+        // Non-destructive migration to catalogVersion 3 (adds Huelva & Portugal categories & assigns 4 group tabs)
         const savedCatalogVer = Number(parsed.catalogVersion || 1);
         if (savedCatalogVer < CURRENT_CATALOG_VERSION) {
           const existingIds = new Set(state.categories.map((c) => c.id));
           const newDefaults = DEFAULT_CATEGORIES.filter((d) => !existingIds.has(d.id)).map((c) => ({
             ...c,
+            group: c.group || 'general',
             keywords: [...c.keywords],
             routeIds: [...c.routeIds],
             excludedRouteIds: [...c.excludedRouteIds]
@@ -275,16 +299,19 @@
           if (newDefaults.length > 0) {
             state.categories.push(...newDefaults);
           }
-          // Refine old v1 default keywords cleanly (avoid cross-region false matches and enrich cross-cutting keywords)
+          // Refine old v1/v2 default keywords cleanly and ensure default group assignment
           const v1StaleByCat = {
             'cat-sanlucar-donana': ['sanlucar', 'donana'],
             'cat-grazalema': ['el bosque'],
             'cat-alcornocales': ['alcornocales']
           };
-          const defaultById = new Map(DEFAULT_CATEGORIES.map((d) => [d.id, d]));
           state.categories.forEach((cat) => {
-            const def = defaultById.get(cat.id);
-            if (!def) return;
+            const def = defaultByIdInit.get(cat.id);
+            if (!def) {
+              if (!cat.group) cat.group = 'general';
+              return;
+            }
+            cat.group = def.group || 'general';
             const stale = v1StaleByCat[cat.id];
             if (stale) {
               cat.keywords = cat.keywords.filter((k) => !stale.includes(normText(k)));
@@ -858,6 +885,7 @@
 
     renderMultiRoutesOnMap();
     updateMapSelectionBar();
+    syncSelectAllCategoryCheckbox();
 
     // If newly checked route is outside current map view, fit all visible routes so user sees it right away
     if (isNowSelected && routeId !== state.activeRouteId) {
@@ -868,6 +896,84 @@
           fitAllVisibleRoutesOnMap();
         }
       }
+    }
+  }
+
+  function syncSelectAllCategoryCheckbox() {
+    const chk = $('chkSelectAllCategory');
+    const lbl = $('lblSelectAllCategory');
+    if (!chk || !lbl) return;
+    const ids = state.lastFilteredRouteIds || [];
+    const total = ids.length;
+    if (total === 0) {
+      chk.checked = false;
+      chk.indeterminate = false;
+      chk.disabled = true;
+      lbl.textContent = 'Todas (0)';
+      return;
+    }
+    chk.disabled = false;
+    let selectedCount = 0;
+    for (const id of ids) {
+      if (state.selectedMapRouteIds.has(id)) selectedCount++;
+    }
+    if (selectedCount === 0) {
+      chk.checked = false;
+      chk.indeterminate = false;
+      lbl.textContent = `Seleccionar todas (${total})`;
+    } else if (selectedCount === total) {
+      chk.checked = true;
+      chk.indeterminate = false;
+      lbl.textContent = `Deseleccionar todas (${total})`;
+    } else {
+      chk.checked = false;
+      chk.indeterminate = true;
+      lbl.textContent = `Todas (${selectedCount}/${total})`;
+    }
+  }
+
+  function toggleSelectAllCategory(shouldSelectAll) {
+    const ids = state.lastFilteredRouteIds || [];
+    if (ids.length === 0) return;
+
+    if (shouldSelectAll) {
+      ids.forEach((id) => {
+        state.selectedMapRouteIds.add(id);
+        getMultiRouteColor(id);
+      });
+      if (!state.activeRouteId || !getRouteById(state.activeRouteId)) {
+        selectRoute(ids[0], false);
+      }
+      renderMultiRoutesOnMap();
+      updateMapSelectionBar();
+      renderRoutesList();
+      fitAllVisibleRoutesOnMap();
+      toast(`👁 ${ids.length} ruta(s) de la categoría mostradas en el mapa.`);
+    } else {
+      const idSet = new Set(ids);
+      ids.forEach((id) => state.selectedMapRouteIds.delete(id));
+      if (state.activeRouteId && idSet.has(state.activeRouteId)) {
+        const remaining = Array.from(state.selectedMapRouteIds).find((id) => Boolean(getRouteById(id)));
+        if (remaining) {
+          selectRoute(remaining, false);
+        } else {
+          if (state.follow.active) stopFollow();
+          state.activeRouteId = null;
+          hideMapRouteInfoCard();
+          if (routeLayerGroup) routeLayerGroup.clearLayers();
+          if (poiLayerGroup) poiLayerGroup.clearLayers();
+          if (map) map.closePopup();
+          renderRouteDetail(null);
+          renderTelemetryBar(null, null);
+          if (chart) chart.setData(null, [], null);
+          renderFollowPanel(null);
+          renderPhotoBatchPanel(null);
+        }
+      }
+      renderMultiRoutesOnMap();
+      updateMapSelectionBar();
+      renderRoutesList();
+      toast(`🧹 ${ids.length} ruta(s) de la categoría quitadas del mapa.`);
     }
   }
 
@@ -1782,29 +1888,111 @@
      Dynamic Multi-Category Bar & CRUD Modals (Keywords + Filters + Cascade)
      ======================================================================== */
 
+  function isRouteInRegionGroup(route, groupKey, allCats = null) {
+    if (!route) return false;
+    const cats = (allCats || state.categories).filter((c) => (c.group || 'general') === groupKey);
+    if (cats.some((c) => isRouteInCategory(route, c))) return true;
+    const z = normText(route.zone || '');
+    const id = normText(route.id || '');
+    if (groupKey === 'portugal') {
+      return z.includes('portugal') || z.includes('algarve') || z.includes('alentejo') || id.startsWith('pt-');
+    }
+    if (groupKey === 'huelva') {
+      return (
+        z.includes('aracena') ||
+        z.includes('sierra norte') ||
+        z.includes('andevalo') ||
+        z.includes('huelva') ||
+        id.startsWith('huelva-')
+      );
+    }
+    if (groupKey === 'cadiz') {
+      if (isRouteInRegionGroup(route, 'portugal', allCats) || isRouteInRegionGroup(route, 'huelva', allCats)) {
+        return false;
+      }
+      return (
+        !route.isUserRoute ||
+        z.includes('cadiz') ||
+        z.includes('grazalema') ||
+        z.includes('alcornocales') ||
+        z.includes('sanlucar') ||
+        z.includes('bahia') ||
+        z.includes('estrecho') ||
+        z.includes('brena') ||
+        z.includes('campina')
+      );
+    }
+    return true;
+  }
+
+  function switchCategoryGroup(groupKey) {
+    const validGroups = ['general', 'cadiz', 'huelva', 'portugal'];
+    const grp = validGroups.includes(groupKey) ? groupKey : 'general';
+    state.activeCategoryGroup = grp;
+    if (grp === 'general') {
+      state.activeFilter = 'Todas';
+    } else {
+      state.activeFilter = `__group_${grp}`;
+    }
+    renderCategoryChips();
+    renderRoutesList();
+  }
+
   function renderCategoryChips() {
     const bar = $('categoryChipsBar');
     if (!bar) return;
     const all = getAllRoutes();
     const userCount = all.filter((r) => r.isUserRoute).length;
 
+    // Sync active visual state on the 4 group tabs
+    const tabsWrap = $('categoryGroupTabs');
+    if (tabsWrap) {
+      tabsWrap.querySelectorAll('.cat-group-tab').forEach((btn) => {
+        const isAct = btn.dataset.catGroup === state.activeCategoryGroup;
+        btn.classList.toggle('active', isAct);
+        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+    }
+
+    const grp = state.activeCategoryGroup || 'general';
+    const isGroupSummaryFilter =
+      state.activeFilter === '__group_cadiz' ||
+      state.activeFilter === '__group_huelva' ||
+      state.activeFilter === '__group_portugal';
+
     // Validate activeFilter still exists
     if (
       state.activeFilter !== 'Todas' &&
       state.activeFilter !== 'Mis Rutas' &&
+      !isGroupSummaryFilter &&
       !state.categories.some((c) => c.id === state.activeFilter)
     ) {
-      state.activeFilter = 'Todas';
+      state.activeFilter = grp === 'general' ? 'Todas' : `__group_${grp}`;
     }
 
-    const chips = [
-      { id: 'Todas', label: `Todas (${all.length})` },
-      ...state.categories.map((cat) => ({
-        id: cat.id,
-        label: `${cat.name} (${getRoutesInCategory(cat, all).length})`
-      })),
-      { id: 'Mis Rutas', label: `⭐ Mis Rutas (${userCount})` }
-    ];
+    const groupCats = state.categories.filter((cat) => (cat.group || 'general') === grp);
+    let chips = [];
+
+    if (grp === 'general') {
+      chips = [
+        { id: 'Todas', label: `Todas (${all.length})` },
+        { id: 'Mis Rutas', label: `⭐ Mis Rutas (${userCount})` },
+        ...groupCats.map((cat) => ({
+          id: cat.id,
+          label: `${cat.name} (${getRoutesInCategory(cat, all).length})`
+        }))
+      ];
+    } else {
+      const grpLabels = { cadiz: 'Todas Cádiz', huelva: 'Todas Huelva', portugal: 'Todas Portugal' };
+      const grpCount = all.filter((r) => isRouteInRegionGroup(r, grp)).length;
+      chips = [
+        { id: `__group_${grp}`, label: `${grpLabels[grp] || 'Todas'} (${grpCount})` },
+        ...groupCats.map((cat) => ({
+          id: cat.id,
+          label: `${cat.name} (${getRoutesInCategory(cat, all).length})`
+        }))
+      ];
+    }
 
     bar.innerHTML = chips
       .map(
@@ -1821,9 +2009,12 @@
       });
     });
 
-    const isCustomCat = state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas';
-    if ($('btnEditActiveCat')) $('btnEditActiveCat').style.display = isCustomCat ? 'inline-flex' : 'none';
-    if ($('btnDeleteActiveCat')) $('btnDeleteActiveCat').style.display = isCustomCat ? 'inline-flex' : 'none';
+    const isEditableCat =
+      state.activeFilter !== 'Todas' &&
+      state.activeFilter !== 'Mis Rutas' &&
+      !state.activeFilter.startsWith('__group_');
+    if ($('btnEditActiveCat')) $('btnEditActiveCat').style.display = isEditableCat ? 'inline-flex' : 'none';
+    if ($('btnDeleteActiveCat')) $('btnDeleteActiveCat').style.display = isEditableCat ? 'inline-flex' : 'none';
   }
 
   function parseKeywordsString(str) {
@@ -1936,6 +2127,9 @@
     $('catEditId').value = existing ? existing.id : '';
     $('catModalTitle').textContent = existing ? `✎ Editar categoría: ${existing.name}` : '🏷 Nueva categoría';
     $('catNameInput').value = existing ? existing.name : '';
+    if ($('catGroupSelect')) {
+      $('catGroupSelect').value = existing ? existing.group || 'general' : state.activeCategoryGroup || 'general';
+    }
     $('catKeywordsInput').value = existing ? (existing.keywords || []).join(', ') : '';
 
     $('catFilterText').value = '';
@@ -1960,6 +2154,7 @@
     const editId = $('catEditId').value.trim();
     const name = $('catNameInput').value.trim();
     if (!name) return;
+    const group = ($('catGroupSelect') && $('catGroupSelect').value) || 'general';
     const keywords = parseKeywordsString($('catKeywordsInput').value);
 
     const routeIds = Array.from(state.catModalDraftSelected);
@@ -1969,20 +2164,24 @@
       const cat = state.categories.find((c) => c.id === editId);
       if (cat) {
         cat.name = name;
+        cat.group = group;
         cat.keywords = keywords;
         cat.routeIds = routeIds;
         cat.excludedRouteIds = excludedRouteIds;
+        state.activeCategoryGroup = group;
       }
       toast(`Categoría «${name}» actualizada.`);
     } else {
       const newCat = {
         id: 'cat-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
         name,
+        group,
         keywords,
         routeIds,
         excludedRouteIds
       };
       state.categories.push(newCat);
+      state.activeCategoryGroup = group;
       state.activeFilter = newCat.id;
       toast(`Categoría «${name}» creada.`);
     }
@@ -2195,11 +2394,13 @@
       const newCat = {
         id: 'cat-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
         name: newCatName,
+        group: 'general',
         keywords: [],
         routeIds: [...targetRouteIds],
         excludedRouteIds: []
       };
       state.categories.push(newCat);
+      state.activeCategoryGroup = 'general';
       state.activeFilter = newCat.id;
     }
 
@@ -2222,13 +2423,61 @@
     );
   }
 
+  function getDifficultyRank(diff) {
+    const d = normText(diff || '');
+    if (d.includes('baja') || d.includes('facil')) return 1;
+    if (d.includes('media-alta') || d.includes('media alta')) return 3;
+    if (d.includes('alta') || d.includes('dificil') || d.includes('muy')) return 4;
+    if (d.includes('media') || d.includes('moderada')) return 2;
+    return 2;
+  }
+
+  function sortFilteredRoutes(items) {
+    const sortBy = state.sortBy || 'default';
+    const dir = state.sortDir === 'desc' ? -1 : 1;
+
+    if (sortBy === 'default') {
+      if (state.refPoint) {
+        items.sort((a, b) => (a.proxKm ?? 999) - (b.proxKm ?? 999));
+      }
+      return items;
+    }
+
+    items.sort((a, b) => {
+      const ra = a.route;
+      const rb = b.route;
+      let cmp = 0;
+      if (sortBy === 'length') {
+        cmp = ra.analyzed.stats.distanceKm - rb.analyzed.stats.distanceKm;
+      } else if (sortBy === 'ascent') {
+        cmp = ra.analyzed.stats.ascentM - rb.analyzed.stats.ascentM;
+      } else if (sortBy === 'circular') {
+        // Circular first on asc (0 vs 1), linear first on desc
+        cmp = (ra.circular ? 0 : 1) - (rb.circular ? 0 : 1);
+      } else if (sortBy === 'difficulty') {
+        cmp = getDifficultyRank(ra.difficulty) - getDifficultyRank(rb.difficulty);
+      } else if (sortBy === 'name') {
+        cmp = normText(ra.name).localeCompare(normText(rb.name), 'es');
+      } else if (sortBy === 'pois') {
+        cmp = (ra.pois ? ra.pois.length : 0) - (rb.pois ? rb.pois.length : 0);
+      } else if (sortBy === 'activity') {
+        cmp = (ra.activity === 'bici' ? 1 : 0) - (rb.activity === 'bici' ? 1 : 0);
+      }
+      if (cmp !== 0) return cmp * dir;
+      return normText(ra.name).localeCompare(normText(rb.name), 'es');
+    });
+    return items;
+  }
+
   function renderRoutesList() {
     const container = $('routesList');
     const proxBar = $('proxAssignBar');
     const all = getAllRoutes();
     const q = normText(state.searchQuery.trim());
+    const isGroupFilter = typeof state.activeFilter === 'string' && state.activeFilter.startsWith('__group_');
+    const groupFilterKey = isGroupFilter ? state.activeFilter.replace('__group_', '') : null;
     const activeCat =
-      state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas'
+      state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas' && !isGroupFilter
         ? state.categories.find((c) => c.id === state.activeFilter)
         : null;
 
@@ -2241,6 +2490,7 @@
 
     filtered = filtered.filter(({ route: r, proxKm }) => {
       if (state.activeFilter === 'Mis Rutas' && !r.isUserRoute) return false;
+      if (groupFilterKey && !isRouteInRegionGroup(r, groupFilterKey)) return false;
       if (activeCat && !isRouteInCategory(r, activeCat)) return false;
       if (state.refPoint && proxKm !== null && proxKm > state.proxRadiusKm) {
         return false;
@@ -2255,11 +2505,10 @@
       return true;
     });
 
-    if (state.refPoint) {
-      filtered.sort((a, b) => (a.proxKm ?? 999) - (b.proxKm ?? 999));
-    }
+    sortFilteredRoutes(filtered);
 
     state.lastFilteredRouteIds = filtered.map((x) => x.route.id);
+    syncSelectAllCategoryCheckbox();
 
     // Show quick "Assign found routes to category / new category" bar when searching by point or query
     if (proxBar) {
@@ -2305,6 +2554,7 @@
         const cardStyle = !isActive && isMultiVis ? `style="--route-multi-color:${multiCol}"` : '';
         const diffCls = r.difficulty === 'Alta' ? 'badge-hard' : r.difficulty === 'Media' ? 'badge-mod' : 'badge-easy';
         const actIcon = r.activity === 'bici' ? '🚴 Bici' : '🥾 Senderismo';
+        const typePill = r.circular ? '<span class="route-type-pill">🔁 Circular</span>' : '<span class="route-type-pill">↔ Lineal</span>';
         const photoCount = r.pois.filter((p) => p.photo).length;
         const routeCats = getCategoriesForRoute(r);
         const catPillsHtml = routeCats.length
@@ -2334,6 +2584,8 @@
             </div>
             <div class="route-card-zone">
               <span>${actIcon}</span>
+              <span>·</span>
+              ${typePill}
               <span>·</span>
               <span>${escapeHtml(r.zone)}</span>
               ${proxKm !== null ? `<span class="prox-pill mono">a ${proxKm} km</span>` : ''}
@@ -3685,9 +3937,11 @@
     }
     state.deletedRouteIds = [];
     state.categories = cloneDefaultCategories();
+    state.activeCategoryGroup = 'general';
     state.activeFilter = 'Todas';
     savePersistedState();
     renderCategoryChips();
+    renderRoutesList();
     const first = getAllRoutes()[0];
     if (first) selectRoute(state.activeRouteId && getRouteById(state.activeRouteId) ? state.activeRouteId : first.id, false);
     toast('Catálogo original (Cádiz, Huelva y Portugal) y categorías restaurados.');
@@ -3835,14 +4089,60 @@
 
     // Local Library Search & Dynamic Category Management
     $('routeSearch').addEventListener('input', (e) => { state.searchQuery = e.target.value; renderRoutesList(); });
+
+    // 4 Category Group Tabs (General, Cádiz, Huelva, Portugal)
+    const groupTabs = $('categoryGroupTabs');
+    if (groupTabs) {
+      groupTabs.querySelectorAll('.cat-group-tab').forEach((btn) => {
+        btn.addEventListener('click', () => switchCategoryGroup(btn.dataset.catGroup));
+      });
+    }
+
+    // Master Select All / Deselect All Checkbox for Active Category
+    const chkAllCat = $('chkSelectAllCategory');
+    if (chkAllCat) {
+      chkAllCat.addEventListener('change', (e) => {
+        toggleSelectAllCategory(Boolean(e.target.checked));
+      });
+    }
+
+    // Route Sorting inside Active Category
+    const sortSel = $('routeSortBy');
+    const sortDirBtn = $('btnRouteSortDir');
+    const updateSortDirBtn = () => {
+      if (!sortDirBtn) return;
+      sortDirBtn.textContent = state.sortDir === 'desc' ? '↓' : '↑';
+      sortDirBtn.title = state.sortDir === 'desc' ? 'Orden descendente (clic para invertir)' : 'Orden ascendente (clic para invertir)';
+    };
+    if (sortSel) {
+      sortSel.addEventListener('change', (e) => {
+        state.sortBy = e.target.value || 'default';
+        // Smart default direction: POIs defaults to descending (most POIs first), others ascending
+        state.sortDir = state.sortBy === 'pois' ? 'desc' : 'asc';
+        updateSortDirBtn();
+        renderRoutesList();
+      });
+    }
+    if (sortDirBtn) {
+      sortDirBtn.addEventListener('click', () => {
+        if (state.sortBy === 'default') {
+          state.sortBy = 'length';
+          if (sortSel) sortSel.value = 'length';
+        }
+        state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+        updateSortDirBtn();
+        renderRoutesList();
+      });
+    }
+
     $('btnNewCategory').addEventListener('click', () => openCategoryModal(null));
     $('btnEditActiveCat').addEventListener('click', () => {
-      if (state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas') {
+      if (state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas' && !state.activeFilter.startsWith('__group_')) {
         openCategoryModal(state.activeFilter);
       }
     });
     $('btnDeleteActiveCat').addEventListener('click', () => {
-      if (state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas') {
+      if (state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas' && !state.activeFilter.startsWith('__group_')) {
         openDeleteCategoryModal(state.activeFilter);
       }
     });
