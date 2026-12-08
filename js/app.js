@@ -13,61 +13,104 @@
   'use strict';
 
   const STORAGE_KEY = 'geodata_sanlucar_state_v1';
+  const CURRENT_CATALOG_VERSION = 2;
 
   const DEFAULT_CATEGORIES = [
     {
       id: 'cat-sanlucar-donana',
       name: 'Sanlúcar y Doñana',
-      keywords: ['sanlucar', 'algaida', 'donana', 'tarelo', 'bonanza', 'bajo de guia', 'guadalquivir', 'chipiona', 'rota', 'costa noroeste', 'trebujena'],
+      keywords: ['sanlucar de barrameda', 'algaida', 'tarelo', 'bonanza', 'bajo de guia', 'guadalquivir', 'chipiona', 'rota', 'costa noroeste', 'trebujena', 'miraflores', 'martin miguel', 'barrio alto', 'playa de la jara', 'montijo', 'parque nacional de donana', 'espacio natural de donana', 'la rocina', 'acebron', 'el acebuche', 'cuesta maneli', 'matalascanas', 'laguna del jaral'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-grazalema',
       name: 'Sierra de Grazalema',
-      keywords: ['grazalema', 'pinsapar', 'majaceite', 'el bosque', 'benamahoma', 'ubrique', 'zahara de la sierra', 'garganta verde', 'torreon', 'salto del cabrero', 'benaocaz', 'villaluenga', 'republicano', 'algodonales', 'lijar', 'simancon', 'reloj', 'el gastor', 'boyar', 'palomas'],
+      keywords: ['grazalema', 'pinsapar', 'majaceite', 'benamahoma', 'ubrique', 'zahara de la sierra', 'garganta verde', 'torreon', 'salto del cabrero', 'benaocaz', 'villaluenga', 'republicano', 'algodonales', 'lijar', 'simancon', 'reloj', 'el gastor', 'boyar', 'palomas', 'bosque - benamahoma', 'en el bosque'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-alcornocales',
       name: 'Los Alcornocales',
-      keywords: ['alcornocales', 'picacho', 'aljibe', 'alcala de los gazules', 'jimena', 'castellar', 'hozgarganta', 'valdeinfierno', 'rio de la miel', 'garganta del capitan', 'los barrios', 'algeciras', 'ojen', 'sauceda', 'hurones', 'bosque de niebla', 'san roque', 'montera'],
+      keywords: ['los alcornocales', 'picacho', 'aljibe', 'alcala de los gazules', 'jimena', 'castellar', 'hozgarganta', 'valdeinfierno', 'rio de la miel', 'garganta del capitan', 'los barrios', 'algeciras', 'ojen', 'sauceda', 'hurones', 'bosque de niebla', 'san roque', 'montera'],
+      routeIds: [],
+      excludedRouteIds: []
+    },
+    {
+      id: 'cat-aracena',
+      name: 'Sierra de Aracena',
+      keywords: ['aracena', 'alajar', 'castano del robledo', 'fuenteheridos', 'galaroza', 'jabugo', 'linares de la sierra', 'los marines', 'valdelarco', 'cortegana', 'almonaster', 'santa ana la real', 'cortelazor', 'higuera de la sierra', 'valdeflores', 'pena de arias montano', 'castanar', 'picos de aroche'],
+      routeIds: [],
+      excludedRouteIds: []
+    },
+    {
+      id: 'cat-sierra-norte-minas',
+      name: 'Sierra Norte y Minas',
+      keywords: ['sierra norte', 'zufre', 'santa olalla del cala', 'arroyomolinos de leon', 'minas de cala', 'cumbres mayores', 'cumbres de san bartolome', 'encinasola', 'aroche', 'rosal de la frontera', 'riotinto', 'cuenca minera', 'nerva', 'zalamea', 'berrocal', 'murtigas', 'rivera de huelva'],
+      routeIds: [],
+      excludedRouteIds: []
+    },
+    {
+      id: 'cat-andevalo',
+      name: 'El Andévalo',
+      keywords: ['andevalo', 'tharsis', 'valverde del camino', 'puebla de guzman', 'el almendro', 'sanlucar de guadiana', 'el granado', 'san bartolome de la torre', 'paymogo', 'santa barbara de casa', 'cabezas rubias', 'calanas', 'alosno', 'cerro de andevalo', 'villanueva de los castillejos', 'chanza', 'sotiel coronada', 'puerto de la laja', 'via verde del guadiana'],
+      routeIds: [],
+      excludedRouteIds: []
+    },
+    {
+      id: 'cat-costa-huelva',
+      name: 'Costa de Huelva y Doñana',
+      keywords: ['costa de huelva', 'aldea del rocio', 'la rocina', 'matalascanas', 'mazagon', 'asperillo', 'cuesta maneli', 'el acebuche', 'acebron', 'palos de la frontera', 'rabida', 'marismas del odiel', 'punta umbria', 'enebrales', 'el portil', 'rompido', 'flecha del rompido', 'cartaya', 'el terron', 'lepe', 'islantilla', 'isla cristina', 'isla canela', 'ayamonte', 'punta del moral', 'moguer', 'almonte', 'donana huelva'],
+      routeIds: [],
+      excludedRouteIds: []
+    },
+    {
+      id: 'cat-portugal-algarve',
+      name: 'Portugal · Tavira y Algarve',
+      keywords: ['algarve', 'tavira', 'vila real de santo antonio', 'castro marim', 'monte gordo', 'praia da altura', 'manta rota', 'cacela velha', 'cabanas', 'santa luzia', 'ilha de tavira', 'ria formosa', 'odeleite', 'pedras del rei', 'barrocal', 'pego do inferno', 'santo estevao', 'conceicao de tavira', 'ecovia do litoral', 'sapal'],
+      routeIds: [],
+      excludedRouteIds: []
+    },
+    {
+      id: 'cat-portugal-guadiana',
+      name: 'Portugal · Guadiana y Alentejo',
+      keywords: ['alentejo', 'alcoutim', 'guerreiros do rio', 'mertola', 'pulo do lobo', 'sao domingos', 'pomarao', 'serpa', 'barrancos', 'noudar', 'pereiro', 'vau', 'azambujal', 'gr15', 'grande rota do guadiana', 'portugal · guadiana', 'baixo alentejo', 'mina de sao domingos', 'vascao', 'martim longo', 'alcaria ruiva'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-costa-playas',
       name: 'Costa y Acantilados',
-      keywords: ['playa', 'costa', 'acantilado', 'faro', 'trafalgar', 'bolonia', 'tarifa', 'barbate', 'brena', 'conil', 'roche', 'canos', 'estrecho', 'camarinal', 'sancti petri', 'corrales', 'calzada', 'piletas', 'palmar', 'cala'],
+      keywords: ['playa', 'praia', 'costa', 'acantilado', 'faro', 'trafalgar', 'bolonia', 'tarifa', 'barbate', 'brena', 'conil', 'roche', 'canos', 'estrecho', 'camarinal', 'sancti petri', 'corrales', 'calzada', 'piletas', 'palmar', 'cala', 'ria formosa', 'enebrales', 'asperillo', 'mazagon', 'isla canela', 'flecha del rompido', 'cacela'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-bahia-marismas',
       name: 'Bahía y Marismas',
-      keywords: ['bahia', 'san fernando', 'puerto real', 'puerto de santa maria', 'chiclana', 'torunos', 'boqueron', 'salinas', 'marisma', 'rio san pedro', 'esteros', 'san cristobal', 'canteras', 'matagorda', 'caleta', 'cortadura'],
+      keywords: ['bahia', 'san fernando', 'puerto real', 'puerto de santa maria', 'chiclana', 'torunos', 'boqueron', 'salinas', 'marisma', 'rio san pedro', 'esteros', 'san cristobal', 'canteras', 'matagorda', 'caleta', 'cortadura', 'sapal'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-vias-verdes-bici',
       name: 'Vías Verdes y Bici',
-      keywords: ['via verde', 'bici', 'ciclista', 'btt', 'zaframagon', 'puerto serrano', 'coripe', 'entre rios', 'eurovelo', 'corredor verde', 'vinedos'],
+      keywords: ['via verde', 'bici', 'ciclista', 'btt', 'zaframagon', 'puerto serrano', 'coripe', 'entre rios', 'eurovelo', 'corredor verde', 'vinedos', 'ecovia', 'molinos del agua'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-rios-lagunas',
       name: 'Ríos y Lagunas',
-      keywords: ['rio', 'garganta', 'laguna', 'embalse', 'cascada', 'charco', 'arroyo', 'salto', 'canuto', 'molino', 'guadalete'],
+      keywords: ['rio', 'garganta', 'laguna', 'embalse', 'cascada', 'cascata', 'charco', 'arroyo', 'salto', 'canuto', 'molino', 'guadalete', 'ribeira', 'barragem', 'guadiana', 'tinto', 'odiel', 'chanza', 'murtigas', 'rivera', 'pego'],
       routeIds: [],
       excludedRouteIds: []
     },
     {
       id: 'cat-pueblos-historia',
       name: 'Pueblos e Historia',
-      keywords: ['castillo', 'romano', 'romana', 'baelo claudia', 'arcos', 'medina sidonia', 'vejer', 'torre', 'santuario', 'calzada', 'dolmen', 'fortaleza', 'setenil', 'olvera', 'bornos', 'espera', 'cartuja', 'alcazar', 'pueblos blancos'],
+      keywords: ['castillo', 'castelo', 'forte', 'romano', 'romana', 'baelo claudia', 'arcos', 'medina sidonia', 'vejer', 'torre', 'santuario', 'calzada', 'dolmen', 'fortaleza', 'setenil', 'olvera', 'bornos', 'espera', 'cartuja', 'alcazar', 'pueblos blancos', 'ponte romana', 'mesquita', 'mezquita', 'rabida', 'muralla', 'mina', 'minero', 'minera'],
       routeIds: [],
       excludedRouteIds: []
     }
@@ -218,6 +261,43 @@
           routeIds: Array.isArray(c.routeIds) ? c.routeIds : [],
           excludedRouteIds: Array.isArray(c.excludedRouteIds) ? c.excludedRouteIds : []
         }));
+
+        // Non-destructive migration to catalogVersion 2 (adds Huelva & Portugal categories for returning users)
+        const savedCatalogVer = Number(parsed.catalogVersion || 1);
+        if (savedCatalogVer < CURRENT_CATALOG_VERSION) {
+          const existingIds = new Set(state.categories.map((c) => c.id));
+          const newDefaults = DEFAULT_CATEGORIES.filter((d) => !existingIds.has(d.id)).map((c) => ({
+            ...c,
+            keywords: [...c.keywords],
+            routeIds: [...c.routeIds],
+            excludedRouteIds: [...c.excludedRouteIds]
+          }));
+          if (newDefaults.length > 0) {
+            state.categories.push(...newDefaults);
+          }
+          // Refine old v1 default keywords cleanly (avoid cross-region false matches and enrich cross-cutting keywords)
+          const v1StaleByCat = {
+            'cat-sanlucar-donana': ['sanlucar', 'donana'],
+            'cat-grazalema': ['el bosque'],
+            'cat-alcornocales': ['alcornocales']
+          };
+          const defaultById = new Map(DEFAULT_CATEGORIES.map((d) => [d.id, d]));
+          state.categories.forEach((cat) => {
+            const def = defaultById.get(cat.id);
+            if (!def) return;
+            const stale = v1StaleByCat[cat.id];
+            if (stale) {
+              cat.keywords = cat.keywords.filter((k) => !stale.includes(normText(k)));
+            }
+            const kwSet = new Set(cat.keywords.map((k) => normText(k)));
+            def.keywords.forEach((dk) => {
+              if (!kwSet.has(normText(dk))) {
+                cat.keywords.push(dk);
+                kwSet.add(normText(dk));
+              }
+            });
+          });
+        }
       }
       if (Array.isArray(parsed.deletedRouteIds)) state.deletedRouteIds = parsed.deletedRouteIds;
       if (typeof parsed.googleApiKey === 'string') state.googleApiKey = parsed.googleApiKey;
@@ -232,6 +312,7 @@
   function savePersistedState() {
     try {
       const payload = {
+        catalogVersion: CURRENT_CATALOG_VERSION,
         userRoutes: state.userRoutes,
         userPoisByRoute: state.userPoisByRoute,
         userCommentsByRoute: state.userCommentsByRoute,
@@ -3599,7 +3680,7 @@
   }
 
   function restoreOriginCatalog() {
-    if (!confirm('¿Restaurar todas las rutas de origen de la provincia de Cádiz y las categorías iniciales? (Tus rutas propias se conservarán).')) {
+    if (!confirm('¿Restaurar todas las rutas de origen (Cádiz, Huelva y Portugal) y las categorías iniciales? (Tus rutas propias se conservarán).')) {
       return;
     }
     state.deletedRouteIds = [];
@@ -3609,7 +3690,7 @@
     renderCategoryChips();
     const first = getAllRoutes()[0];
     if (first) selectRoute(state.activeRouteId && getRouteById(state.activeRouteId) ? state.activeRouteId : first.id, false);
-    toast('Catálogo original de Cádiz y categorías restaurados.');
+    toast('Catálogo original (Cádiz, Huelva y Portugal) y categorías restaurados.');
   }
 
   /* ========================================================================
