@@ -321,7 +321,19 @@ a:hover {
   flex: 1;
   min-height: 220px;
   position: relative;
+  overflow: hidden;
   background: #d8e5e1;
+}
+
+.map-rotator {
+  position: absolute;
+  inset: 0;
+  transform-origin: center center;
+  transition: transform 200ms linear;
+}
+
+.map-rotator.heading-active {
+  inset: -22%;
 }
 
 #map {
@@ -2124,6 +2136,269 @@ a:hover {
   background: var(--bg-surface-alt);
   border: 1px solid var(--border-subtle);
   color: var(--ink-secondary);
+}
+
+/* Floating Compass Orientation Button (Norte arriba / Rumbo arriba) */
+.map-compass-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.map-compass-btn:hover {
+  border-color: var(--accent-pine);
+}
+
+.map-compass-btn.heading-mode {
+  background: var(--accent-pine);
+  border-color: var(--accent-pine);
+  color: #ffffff;
+}
+
+.compass-needle-svg {
+  flex-shrink: 0;
+  transition: transform 200ms linear;
+}
+
+/* Offline Map Storage Meter & Packages */
+.offline-usage-box {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.offline-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.offline-progress-fill {
+  height: 100%;
+  background: var(--accent-pine);
+  border-radius: 99px;
+  transition: width 180ms ease;
+}
+
+.offline-progress-fill.warn {
+  background: var(--accent-ochre);
+}
+
+.offline-progress-fill.full {
+  background: #dc2626;
+}
+
+.offline-pkg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+}
+
+.offline-route-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Bottom Telemetry Drawer — GPS Vivo Tab (Turn Assistant + Live Metrics) */
+.live-drawer-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-surface);
+  overflow-x: auto;
+  overflow-y: auto;
+}
+
+.live-turn-card {
+  flex: 0 0 auto;
+  min-width: 220px;
+  max-width: 280px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+  border: 1.5px solid var(--border-subtle);
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.live-turn-card.turn-left,
+.live-turn-card.turn-right {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+[data-theme="dark"] .live-turn-card.turn-left,
+[data-theme="dark"] .live-turn-card.turn-right {
+  background: rgba(217, 119, 6, 0.22);
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+
+.live-turn-card.turn-sharp {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #7f1d1d;
+}
+
+[data-theme="dark"] .live-turn-card.turn-sharp {
+  background: rgba(220, 38, 38, 0.24);
+  border-color: #ef4444;
+  color: #fee2e2;
+}
+
+.live-turn-card.turn-straight {
+  background: var(--accent-pine-soft);
+  border-color: var(--accent-pine);
+}
+
+.live-turn-arrow {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.live-turn-card.turn-left .live-turn-arrow,
+.live-turn-card.turn-right .live-turn-arrow {
+  background: #d97706;
+  border-color: #b45309;
+  color: #ffffff;
+}
+
+.live-turn-card.turn-sharp .live-turn-arrow {
+  background: #dc2626;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+
+.live-turn-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.live-turn-dist {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.live-turn-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.live-turn-sub {
+  font-size: 10.5px;
+  opacity: 0.85;
+  line-height: 1.25;
+}
+
+.live-drawer-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(92px, 1fr));
+  gap: 6px;
+  align-content: center;
+}
+
+.live-drawer-cell {
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.live-drawer-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+}
+
+.live-drawer-val {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 920px) {
+  .live-drawer-panel {
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  .live-turn-card {
+    max-width: none;
+    min-width: 0;
+    padding: 6px 10px;
+  }
+
+  .live-turn-arrow {
+    width: 40px;
+    height: 40px;
+    font-size: 24px;
+  }
+
+  .live-drawer-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+
+  .live-drawer-cell {
+    padding: 4px 6px;
+  }
+
+  .live-drawer-val {
+    font-size: 12px;
+  }
 }
 
 

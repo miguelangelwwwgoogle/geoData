@@ -196,10 +196,15 @@
       mode: null,
       watchId: null,
       simTimer: null,
+      timerId: null,
+      startTime: null,
+      elapsedMs: 0,
       simIndex: 0,
       simSpeed: 5,
       simPaused: false,
       progress: null,
+      lastCoord: null,
+      upcomingTurn: null,
       lastOffTrackAlertAt: 0,
       announcedPoiIds: new Set()
     },
@@ -208,14 +213,47 @@
     record: {
       active: false,
       paused: false,
+      autoPaused: false,
+      lowSpeedSince: null,
       isDemo: false,
       watchId: null,
       timerId: null,
       demoTimerId: null,
       startTime: null,
       elapsedMs: 0,
+      lastSampleTime: 0,
+      lastRawCoord: null,
+      lastBearing: null,
+      lastSpeedKmh: 0,
       points: [],
       pois: []
+    },
+
+    // Adaptive GPS Sampling & Auto-Pause (< 0.5 km/h)
+    gpsSettings: {
+      sampleMode: 'adaptive', // 'adaptive' | '1s' | '5s' | '10s' | '15m'
+      autoPause: true,
+      autoPauseThresholdKmh: 0.5
+    },
+
+    // Offline Map Tiles Settings (configured in Ajustes tab)
+    offlineSettings: {
+      maxMB: 100,
+      zoomPreset: '12-15',
+      bufferMeters: 600
+    },
+    offlineDownload: {
+      active: false,
+      abortController: null,
+      routeId: null
+    },
+
+    // Map Compass & Orientation ('north' = Norte arriba | 'heading' = Rumbo arriba)
+    compass: {
+      mode: 'north',
+      headingDeg: 0,
+      sensorActive: false,
+      lastSensorTime: 0
     },
 
     // Multi-route map exploration (visual-only thin colored tracks alongside bold red active route)
@@ -328,6 +366,20 @@
       }
       if (Array.isArray(parsed.deletedRouteIds)) state.deletedRouteIds = parsed.deletedRouteIds;
       if (typeof parsed.googleApiKey === 'string') state.googleApiKey = parsed.googleApiKey;
+      if (parsed.gpsSettings && typeof parsed.gpsSettings === 'object') {
+        state.gpsSettings = {
+          sampleMode: parsed.gpsSettings.sampleMode || 'adaptive',
+          autoPause: parsed.gpsSettings.autoPause !== false,
+          autoPauseThresholdKmh: Number(parsed.gpsSettings.autoPauseThresholdKmh) || 0.5
+        };
+      }
+      if (parsed.offlineSettings && typeof parsed.offlineSettings === 'object') {
+        state.offlineSettings = {
+          maxMB: Number(parsed.offlineSettings.maxMB) || 100,
+          zoomPreset: parsed.offlineSettings.zoomPreset || '12-15',
+          bufferMeters: Number(parsed.offlineSettings.bufferMeters) || 600
+        };
+      }
       if (parsed.theme === 'dark') {
         document.documentElement.setAttribute('data-theme', 'dark');
       }
@@ -348,6 +400,8 @@
         categories: state.categories,
         deletedRouteIds: state.deletedRouteIds,
         googleApiKey: state.googleApiKey || '',
+        gpsSettings: state.gpsSettings,
+        offlineSettings: state.offlineSettings,
         theme: document.documentElement.getAttribute('data-theme') || 'light'
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -462,16 +516,23 @@
       zoomControl: true
     });
 
+    const makeLayer = (key, url, opts) => {
+      if (window.OfflineTilesEngine && window.OfflineTilesEngine.createOfflineAwareLayer) {
+        return window.OfflineTilesEngine.createOfflineAwareLayer(L, key, opts);
+      }
+      return L.tileLayer(url, opts);
+    };
+
     tileLayers = {
-      osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      osm: makeLayer('osm', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap'
       }),
-      topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+      topo: makeLayer('topo', 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
         maxZoom: 17,
         attribution: '&copy; OpenTopoMap (CC-BY-SA)'
       }),
-      sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      sat: makeLayer('sat', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 18,
         attribution: 'Tiles &copy; Esri'
       })
@@ -522,6 +583,110 @@
     document.querySelectorAll('.layer-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.layer === key);
     });
+    const active = getActiveRoute();
+    if (active) refreshDetailOfflineBox(active);
+  }
+
+  /* ========================================================================
+     Map Compass & Orientation: "Norte arriba" vs "Rumbo arriba"
+     ======================================================================== */
+
+  function formatCardinal(deg) {
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+    const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+    return dirs[idx];
+  }
+
+  function applyMapHeading(headingDeg, fromSensor = false) {
+    if (!Number.isFinite(headingDeg)) return;
+    const norm = ((headingDeg % 360) + 360) % 360;
+    if (fromSensor) {
+      state.compass.lastSensorTime = Date.now();
+    } else if (state.compass.sensorActive && Date.now() - state.compass.lastSensorTime < 4000) {
+      return;
+    }
+    state.compass.headingDeg = norm;
+
+    const rotator = $('mapRotator');
+    const needle = $('compassNeedleSvg');
+    const lbl = $('compassLabel');
+    const btn = $('btnMapCompass');
+
+    if (state.compass.mode === 'heading') {
+      if (rotator) {
+        rotator.classList.add('heading-active');
+        rotator.style.transform = `rotate(${-norm.toFixed(1)}deg)`;
+      }
+      if (needle) needle.style.transform = `rotate(${-norm.toFixed(1)}deg)`;
+      if (lbl) lbl.textContent = `Rumbo ${formatCardinal(norm)}`;
+      if (btn) btn.classList.add('heading-mode');
+    } else {
+      if (rotator) {
+        rotator.classList.remove('heading-active');
+        rotator.style.transform = 'rotate(0deg)';
+      }
+      if (needle) needle.style.transform = 'rotate(0deg)';
+      if (lbl) lbl.textContent = 'Norte';
+      if (btn) btn.classList.remove('heading-mode');
+    }
+  }
+
+  function onDeviceOrientation(ev) {
+    if (state.compass.mode !== 'heading') return;
+    let heading = null;
+    if (typeof ev.webkitCompassHeading === 'number' && Number.isFinite(ev.webkitCompassHeading)) {
+      heading = ev.webkitCompassHeading;
+    } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
+      const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
+      heading = (360 - ev.alpha + screenAngle) % 360;
+    }
+    if (heading !== null) {
+      applyMapHeading(heading, true);
+    }
+  }
+
+  function stopCompassSensor() {
+    if (!state.compass.sensorActive) return;
+    window.removeEventListener('deviceorientationabsolute', onDeviceOrientation, true);
+    window.removeEventListener('deviceorientation', onDeviceOrientation, true);
+    state.compass.sensorActive = false;
+  }
+
+  async function toggleCompassMode() {
+    if (state.compass.mode === 'north') {
+      state.compass.mode = 'heading';
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm === 'granted') {
+            window.addEventListener('deviceorientation', onDeviceOrientation, true);
+            state.compass.sensorActive = true;
+          }
+        } catch (_) {}
+      } else if (typeof window !== 'undefined' && 'ondeviceorientationabsolute' in window) {
+        window.addEventListener('deviceorientationabsolute', onDeviceOrientation, true);
+        state.compass.sensorActive = true;
+      } else if (typeof window !== 'undefined' && 'ondeviceorientation' in window) {
+        window.addEventListener('deviceorientation', onDeviceOrientation, true);
+        state.compass.sensorActive = true;
+      }
+
+      if (state.follow.active && state.follow.upcomingTurn && Number.isFinite(state.follow.upcomingTurn.bearingDeg)) {
+        applyMapHeading(state.follow.upcomingTurn.bearingDeg, false);
+      } else if (state.record.active && Number.isFinite(state.record.lastBearing)) {
+        applyMapHeading(state.record.lastBearing, false);
+      } else {
+        applyMapHeading(state.compass.headingDeg || 0, false);
+      }
+      setTimeout(() => map && map.invalidateSize(), 230);
+      toast('🧭 Modo Rumbo arriba: el mapa gira según tu brújula o sentido de marcha.', 2600);
+    } else {
+      state.compass.mode = 'north';
+      stopCompassSensor();
+      applyMapHeading(0, false);
+      setTimeout(() => map && map.invalidateSize(), 230);
+      toast('🧭 Modo Norte arriba activado.', 2000);
+    }
   }
 
   function setMapPickMode(mode) {
@@ -2877,6 +3042,7 @@
           <button class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx">⬇ Descargar GPX</button>
           <button class="btn btn-secondary btn-sm" id="btnDetailGoPhotos">📷 GeoTag Fotos</button>
         </div>
+        <div class="offline-route-box" id="detailOfflineBox"></div>
         ${
           route.isUserRoute
             ? `<button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">🗑 Eliminar esta ruta propia</button>`
@@ -2941,6 +3107,7 @@
     $('btnDetailKmz').addEventListener('click', () => downloadRouteKMZ(route));
     $('btnDetailDownloadGpx').addEventListener('click', () => downloadRouteGPX(route));
     $('btnDetailGoPhotos').addEventListener('click', () => switchTab('photos'));
+    refreshDetailOfflineBox(route);
 
     const delBtn = $('btnDeleteUserRoute');
     if (delBtn) {
@@ -3338,11 +3505,367 @@
      TAB 4: Follow Route ("Alturas que quedan") & GPS Recorder
      ======================================================================== */
 
+  /* ========================================================================
+     Offline Map Tiles UI (Ruta activa + Ajustes)
+     ======================================================================== */
+
+  function parseZoomPreset(presetStr) {
+    const parts = String(presetStr || '12-15').split('-').map(Number);
+    return {
+      minZoom: Number.isFinite(parts[0]) ? parts[0] : 12,
+      maxZoom: Number.isFinite(parts[1]) ? parts[1] : 15
+    };
+  }
+
+  async function refreshDetailOfflineBox(route) {
+    const box = $('detailOfflineBox');
+    if (!box || !route || !window.OfflineTilesEngine) return;
+    const eng = window.OfflineTilesEngine;
+    const layerKey = activeTileKey || 'osm';
+    const layerCfg = eng.LAYER_CONFIGS[layerKey] || eng.LAYER_CONFIGS.osm;
+    const { minZoom, maxZoom } = parseZoomPreset(state.offlineSettings.zoomPreset);
+    const buf = state.offlineSettings.bufferMeters || 600;
+    const est = eng.estimateDownloadMB(route.track, layerKey, minZoom, maxZoom, buf);
+    const existing = await eng.getPackage(route.id, layerKey);
+    const isDownloadingThis = state.offlineDownload.active && state.offlineDownload.routeId === route.id;
+
+    if (isDownloadingThis) {
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px">
+          <span style="font-size:11.5px;font-weight:700;color:var(--accent-pine)">📥 Descargando mapa (${escapeHtml(layerCfg.name)})...</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCancelOfflineDl" style="padding:2px 6px;font-size:11px;color:#dc2626">✕ Cancelar</button>
+        </div>
+        <div class="offline-progress-track"><div class="offline-progress-fill" id="detailOfflineProgFill" style="width:0%"></div></div>
+        <div class="mono" id="detailOfflineProgText" style="font-size:10.5px;color:var(--ink-muted);margin-top:4px">Preparando teselas...</div>`;
+      const cancelBtn = $('btnCancelOfflineDl');
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+          if (state.offlineDownload.abortController) state.offlineDownload.abortController.abort();
+        });
+      }
+      return;
+    }
+
+    if (existing) {
+      const mb = (existing.bytes / (1024 * 1024)).toFixed(2);
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+          <div style="font-size:11.5px">
+            <strong style="color:var(--accent-pine)">✓ Mapa offline guardado (${escapeHtml(existing.layerName)})</strong>
+            <div class="mono" style="font-size:10.5px;color:var(--ink-muted)">${existing.tileCount} teselas · ${mb} MB · z${existing.minZoom}–${existing.maxZoom}${existing.partial ? ' (parcial)' : ''}</div>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnDetailOfflineDownload" style="padding:3px 7px;font-size:11px">↻ Actualizar</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDetailOfflineDelete" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)">🗑</button>
+          </div>
+        </div>`;
+      $('btnDetailOfflineDownload').addEventListener('click', () => startOfflineDownloadForRoute(route));
+      $('btnDetailOfflineDelete').addEventListener('click', async () => {
+        await eng.deletePackage(existing.key);
+        toast(`Mapa offline de «${route.name}» eliminado.`);
+        refreshDetailOfflineBox(route);
+        renderOfflineSettingsPanel();
+      });
+    } else {
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+          <div style="font-size:11.5px">
+            <strong>🗺 Mapa offline (${escapeHtml(layerCfg.name)})</strong>
+            <div class="mono" style="font-size:10.5px;color:var(--ink-muted)">~${est.estimatedMB.toFixed(1)} MB (${est.tileCount} teselas, z${minZoom}–${maxZoom}) · Límite: ${state.offlineSettings.maxMB} MB</div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOfflineDownload" style="padding:4px 9px;font-size:11px">📥 Bajar offline</button>
+        </div>`;
+      $('btnDetailOfflineDownload').addEventListener('click', () => startOfflineDownloadForRoute(route));
+    }
+  }
+
+  async function startOfflineDownloadForRoute(route) {
+    if (!route || !window.OfflineTilesEngine) return;
+    if (state.offlineDownload.active) {
+      return toast('Ya hay una descarga de mapa offline en curso.');
+    }
+    const eng = window.OfflineTilesEngine;
+    const layerKey = activeTileKey || 'osm';
+    const { minZoom, maxZoom } = parseZoomPreset(state.offlineSettings.zoomPreset);
+    const bufferMeters = state.offlineSettings.bufferMeters || 600;
+    const maxTotalMB = state.offlineSettings.maxMB || 100;
+
+    const ac = new AbortController();
+    state.offlineDownload = { active: true, abortController: ac, routeId: route.id };
+    refreshDetailOfflineBox(route);
+
+    try {
+      const res = await eng.downloadRouteTiles({
+        route,
+        layerKey,
+        minZoom,
+        maxZoom,
+        bufferMeters,
+        maxTotalMB,
+        signal: ac.signal,
+        onProgress: ({ done, total, pkgBytes, failed }) => {
+          const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+          const fill = $('detailOfflineProgFill');
+          const txt = $('detailOfflineProgText');
+          if (fill) fill.style.width = `${pct}%`;
+          if (txt) {
+            txt.textContent = `${done}/${total} teselas (${pct}%) · ${(pkgBytes / (1024 * 1024)).toFixed(2)} MB${failed ? ` · ${failed} omit.` : ''}`;
+          }
+        }
+      });
+
+      if (res.aborted) {
+        toast(`Descarga cancelada (${res.savedCount} teselas guardadas).`);
+      } else if (res.hitLimit) {
+        toast(`⚠ Límite local de ${maxTotalMB} MB alcanzado (${res.savedCount}/${res.totalPlanned} teselas). Aumenta el límite en Ajustes.`);
+      } else {
+        toast(`✓ Mapa offline guardado (${res.savedCount} teselas, ${(res.bytes / (1024 * 1024)).toFixed(2)} MB).`);
+      }
+    } catch (err) {
+      toast('Error descargando mapa offline: ' + (err.message || err));
+    } finally {
+      state.offlineDownload = { active: false, abortController: null, routeId: null };
+      const cur = getActiveRoute();
+      if (cur) refreshDetailOfflineBox(cur);
+      renderOfflineSettingsPanel();
+    }
+  }
+
+  async function renderOfflineSettingsPanel() {
+    if (!window.OfflineTilesEngine) return;
+    if ($('offlineMaxMbSelect')) $('offlineMaxMbSelect').value = String(state.offlineSettings.maxMB || 100);
+    if ($('offlineZoomPresetSelect')) $('offlineZoomPresetSelect').value = state.offlineSettings.zoomPreset || '12-15';
+    if ($('offlineBufferSelect')) $('offlineBufferSelect').value = String(state.offlineSettings.bufferMeters || 600);
+
+    const stats = await window.OfflineTilesEngine.getStorageStats();
+    const maxMB = state.offlineSettings.maxMB || 100;
+    const pct = Math.min(100, Math.round((stats.totalMB / Math.max(1, maxMB)) * 100));
+
+    if ($('offlineStorageUsageText')) {
+      $('offlineStorageUsageText').textContent = `${stats.totalMB.toFixed(2)} MB / ${maxMB} MB (${stats.tileCount} teselas)`;
+    }
+    const barFill = $('offlineStorageBarFill');
+    if (barFill) {
+      barFill.style.width = `${pct}%`;
+      barFill.classList.toggle('warn', pct >= 70 && pct < 92);
+      barFill.classList.toggle('full', pct >= 92);
+    }
+
+    const list = $('offlinePackagesList');
+    if (!list) return;
+    if (!stats.packages.length) {
+      list.innerHTML = '<div style="font-size:11.5px;color:var(--ink-muted)">Todavía no hay mapas offline guardados. Abre una ruta en <strong>Ruta activa</strong> y pulsa <strong>📥 Bajar offline</strong>.</div>';
+      return;
+    }
+
+    list.innerHTML = stats.packages
+      .map((p) => {
+        const mb = ((p.bytes || 0) / (1024 * 1024)).toFixed(2);
+        return `
+          <div class="offline-pkg-row">
+            <div style="min-width:0;flex:1">
+              <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.routeName)}</div>
+              <div class="mono" style="font-size:10.5px;color:var(--ink-muted)">${escapeHtml(p.layerName)} · ${p.tileCount} teselas · ${mb} MB</div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-del-offline-pkg="${escapeAttr(p.key)}" style="padding:2px 6px;color:var(--accent-danger)" title="Borrar mapa offline">🗑</button>
+          </div>`;
+      })
+      .join('');
+
+    list.querySelectorAll('[data-del-offline-pkg]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await window.OfflineTilesEngine.deletePackage(btn.dataset.delOfflinePkg);
+        toast('Mapa offline borrado.');
+        renderOfflineSettingsPanel();
+        const active = getActiveRoute();
+        if (active) refreshDetailOfflineBox(active);
+      });
+    });
+  }
+
+  function syncGpsSettingsUI() {
+    const { sampleMode, autoPause } = state.gpsSettings;
+    if ($('recSampleModeSelect')) $('recSampleModeSelect').value = sampleMode;
+    if ($('settingsSampleModeSelect')) $('settingsSampleModeSelect').value = sampleMode;
+    if ($('chkRecAutoPause')) $('chkRecAutoPause').checked = Boolean(autoPause);
+    if ($('chkSettingsAutoPause')) $('chkSettingsAutoPause').checked = Boolean(autoPause);
+  }
+
+  /* ========================================================================
+     Bottom Drawer: Chart Modes + "🧭 GPS Vivo" Tab (50m Turn Assistant)
+     ======================================================================== */
+
+  function formatDurationHMS(ms) {
+    const secs = Math.max(0, Math.floor((ms || 0) / 1000));
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    const s = secs % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function setTelemetryMode(mode, autoExpand = false) {
+    state.chartMode = mode || 'both';
+    document.querySelectorAll('.chart-tab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.chart === state.chartMode);
+    });
+    const isLive = state.chartMode === 'live';
+    const canvas = $('telemetryChart');
+    const tip = $('chartTooltip');
+    const livePanel = $('liveTelemetryPanel');
+    if (canvas) canvas.style.display = isLive ? 'none' : 'block';
+    if (tip && isLive) tip.style.display = 'none';
+    if (livePanel) livePanel.style.display = isLive ? 'flex' : 'none';
+
+    if (autoExpand) {
+      const drawer = $('telemetryDrawer');
+      if (drawer && drawer.classList.contains('collapsed')) {
+        drawer.classList.remove('collapsed');
+        if ($('btnToggleTelemetry')) $('btnToggleTelemetry').textContent = '▼ Ocultar';
+        setTimeout(() => map && map.invalidateSize(), 220);
+      }
+    }
+
+    if (isLive) {
+      renderLiveTelemetryDrawer();
+    } else if (chart) {
+      chart.setMode(state.chartMode);
+    }
+  }
+
+  function renderLiveTelemetryDrawer() {
+    const card = $('liveTurnCard');
+    const arrowEl = $('liveTurnArrow');
+    const distEl = $('liveTurnDist');
+    const titleEl = $('liveTurnTitle');
+    const subEl = $('liveTurnSub');
+    if (!card || !arrowEl) return;
+
+    const f = state.follow;
+    const r = state.record;
+    card.classList.remove('turn-left', 'turn-right', 'turn-sharp', 'turn-straight');
+
+    // Priority 1: Active Follow Mode (real GPS or Simulation) -> shows 50m continuous turn > 35° + follow telemetry
+    if (f.active && f.progress) {
+      const p = f.progress;
+      const turn = f.upcomingTurn || { direction: 'straight', distanceM: null, angleDeg: 0, sharp: false, bearingDeg: 0 };
+
+      if (turn.direction === 'right') {
+        card.classList.add('turn-right');
+        if (turn.sharp) card.classList.add('turn-sharp');
+        arrowEl.textContent = turn.sharp ? '↪' : '↱';
+        distEl.textContent = `en ${turn.distanceM} m`;
+        titleEl.textContent = turn.sharp ? 'Giro cerrado a la derecha' : 'Desviación a la derecha';
+        subEl.textContent = `Giro continuo +${turn.angleDeg}° en los próximos 50 m`;
+      } else if (turn.direction === 'left') {
+        card.classList.add('turn-left');
+        if (turn.sharp) card.classList.add('turn-sharp');
+        arrowEl.textContent = turn.sharp ? '↩' : '↰';
+        distEl.textContent = `en ${turn.distanceM} m`;
+        titleEl.textContent = turn.sharp ? 'Giro cerrado a la izquierda' : 'Desviación a la izquierda';
+        subEl.textContent = `Giro continuo -${turn.angleDeg}° en los próximos 50 m`;
+      } else if (turn.direction === 'finish') {
+        card.classList.add('turn-straight');
+        arrowEl.textContent = '🏁';
+        distEl.textContent = `${turn.distanceM} m`;
+        titleEl.textContent = 'Llegando a la meta';
+        subEl.textContent = 'Tramo final del recorrido';
+      } else {
+        card.classList.add('turn-straight');
+        arrowEl.textContent = '⬆';
+        distEl.textContent = 'Recto · 50 m';
+        titleEl.textContent = `Sigue de frente (${formatCardinal(turn.bearingDeg || 0)})`;
+        subEl.textContent = p.isOffTrack
+          ? `⚠ Fuera de ruta a ${p.offTrackMeters} m`
+          : 'Sin giros continuos > 35° en los próximos 50 m';
+      }
+
+      $('liveDrawerSpeed').textContent = `${p.liveSpeedKmh.toFixed(1)} km/h`;
+      $('liveDrawerDistLbl').textContent = 'Hecho / Queda';
+      $('liveDrawerDist').textContent = `${p.completedKm.toFixed(2)} / ${p.remainingKm.toFixed(2)} km`;
+      $('liveDrawerTime').textContent = formatDurationHMS(f.elapsedMs);
+      $('liveDrawerEle').textContent = `${p.currentEle} m`;
+      $('liveDrawerAscLbl').textContent = 'Subida queda';
+      $('liveDrawerAsc').textContent = `+${p.remainingAscentM} m`;
+      $('liveDrawerExtraLbl').textContent = p.nextPoi ? 'Próx. POI' : 'Cota máx.';
+      if (p.nextPoi) {
+        const dStr = p.nextPoi.distanceKm < 1 ? `${Math.round(p.nextPoi.distanceKm * 1000)} m` : `${p.nextPoi.distanceKm.toFixed(1)} km`;
+        $('liveDrawerExtra').textContent = `${dStr} · ${p.nextPoi.poi.name.slice(0, 14)}`;
+      } else {
+        $('liveDrawerExtra').textContent = `${p.remainingMaxEle} m`;
+      }
+      return;
+    }
+
+    // Priority 2: Active GPS Recording Mode (without following a route)
+    if (r.active) {
+      const analyzed = window.GPXEngine.analyzeTrack(r.points, 'senderismo');
+      const lastPt = analyzed.points[analyzed.points.length - 1];
+      const heading = Number.isFinite(r.lastBearing) ? r.lastBearing : state.compass.headingDeg || 0;
+      const spd = Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0);
+
+      if (r.paused || r.autoPaused) {
+        card.classList.add('turn-right');
+        arrowEl.textContent = '⏸';
+        distEl.textContent = r.autoPaused ? 'Auto-pausa' : 'En pausa';
+        titleEl.textContent = r.autoPaused ? 'Velocidad < 0,5 km/h' : 'Grabación pausada';
+        subEl.textContent = r.autoPaused ? 'Se reanuda sola al volver a caminar' : 'Pulsa Reanudar para seguir grabando';
+      } else {
+        card.classList.add('turn-straight');
+        arrowEl.textContent = '🧭';
+        distEl.textContent = `${formatCardinal(heading)} ${Math.round(heading)}°`;
+        titleEl.textContent = `Grabando · ${r.points.length} pts`;
+        subEl.textContent = `Muestreo: ${state.gpsSettings.sampleMode} · ${state.gpsSettings.autoPause ? 'Auto-pausa ON' : 'Auto-pausa OFF'}`;
+      }
+
+      $('liveDrawerSpeed').textContent = `${spd.toFixed(1)} km/h`;
+      $('liveDrawerDistLbl').textContent = 'Grabado';
+      $('liveDrawerDist').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
+      $('liveDrawerTime').textContent = formatDurationHMS(r.elapsedMs);
+      $('liveDrawerEle').textContent = `${lastPt ? Math.round(lastPt.ele) : 0} m`;
+      $('liveDrawerAscLbl').textContent = 'Desnivel +';
+      $('liveDrawerAsc').textContent = `+${analyzed.stats.ascentM} m`;
+      $('liveDrawerExtraLbl').textContent = 'POIs / Puntos';
+      $('liveDrawerExtra').textContent = `${r.pois.length} POIs · ${r.points.length} pts`;
+      return;
+    }
+
+    // Idle state
+    arrowEl.textContent = '🧭';
+    distEl.textContent = 'En espera';
+    titleEl.textContent = 'Sin navegación ni grabación activa';
+    subEl.textContent = 'Inicia «Seguir ruta» (para giros a 50 m) o «Grabar GPS»';
+    $('liveDrawerSpeed').textContent = '0.0 km/h';
+    $('liveDrawerDistLbl').textContent = 'Distancia';
+    $('liveDrawerDist').textContent = '0.00 km';
+    $('liveDrawerTime').textContent = '00:00:00';
+    $('liveDrawerEle').textContent = '0 m';
+    $('liveDrawerAscLbl').textContent = 'Desnivel +';
+    $('liveDrawerAsc').textContent = '+0 m';
+    $('liveDrawerExtraLbl').textContent = 'Orientación';
+    $('liveDrawerExtra').textContent = state.compass.mode === 'heading' ? 'Rumbo arriba' : 'Norte arriba';
+  }
+
+  /* ========================================================================
+     TAB 4: Follow Active Route (GPS / Sim) & Record GPS (Adaptive + Auto-Pause)
+     ======================================================================== */
+
   function renderFollowPanel(route) {
     if ($('followRouteName')) {
       $('followRouteName').textContent = route ? route.name : 'Ninguna ruta seleccionada';
     }
     updateFollowUI();
+  }
+
+  function startFollowElapsedTimer() {
+    if (state.follow.timerId) clearInterval(state.follow.timerId);
+    state.follow.startTime = Date.now();
+    state.follow.elapsedMs = 0;
+    state.follow.timerId = setInterval(() => {
+      if (!state.follow.active) return;
+      if (state.follow.mode === 'sim' && state.follow.simPaused) return;
+      state.follow.elapsedMs += 1000;
+      if (state.chartMode === 'live') renderLiveTelemetryDrawer();
+    }, 1000);
   }
 
   function startRealGpsFollow() {
@@ -3352,9 +3875,12 @@
     stopFollow();
     state.follow.active = true;
     state.follow.mode = 'gps';
+    state.follow.lastCoord = null;
+    startFollowElapsedTimer();
+    setTelemetryMode('live', true);
     toast('Activando seguimiento GPS real...');
     state.follow.watchId = navigator.geolocation.watchPosition(
-      (pos) => applyFollowPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.speed),
+      (pos) => applyFollowPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, pos.coords.heading),
       (err) => {
         toast('Error GPS: ' + err.message);
         stopFollow();
@@ -3372,12 +3898,15 @@
     state.follow.mode = 'sim';
     state.follow.simIndex = 0;
     state.follow.simPaused = false;
+    state.follow.lastCoord = null;
+    startFollowElapsedTimer();
+    setTelemetryMode('live', true);
     $('simSlider').max = route.analyzed.points.length - 1;
     $('simSlider').value = 0;
     stepSimulation(0);
     runSimLoop();
     updateFollowUI();
-    toast('Simulación GPS iniciada: observa las alturas que quedan.');
+    toast('Simulación GPS iniciada: observa giros a 50 m y datos en «🧭 GPS Vivo».');
   }
 
   function runSimLoop() {
@@ -3406,7 +3935,12 @@
     state.follow.simIndex = safeIdx;
     const pt = pts[safeIdx];
     $('simSlider').value = safeIdx;
-    applyFollowPosition(pt.lat, pt.lon, pt.speedKmh / 3.6);
+    let simHeading = null;
+    if (safeIdx < pts.length - 1) {
+      const nxt = pts[safeIdx + 1];
+      simHeading = window.GPXEngine.computeBearingDeg(pt.lat, pt.lon, nxt.lat, nxt.lon);
+    }
+    applyFollowPosition(pt.lat, pt.lon, pt.speedKmh / 3.6, simHeading);
   }
 
   function triggerOffTrackAlert(meters) {
@@ -3479,7 +4013,7 @@
     } catch (_) {}
   }
 
-  function applyFollowPosition(lat, lon, speedMs) {
+  function applyFollowPosition(lat, lon, speedMs, gpsHeading = null) {
     const route = getActiveRoute();
     if (!route) return;
     const progress = window.GPXEngine.computeFollowProgress(route.analyzed, route.pois, lat, lon);
@@ -3489,6 +4023,27 @@
       ? Number((speedMs * 3.6).toFixed(1))
       : progress.point.speedKmh;
     state.follow.progress = progress;
+
+    // Detect continuous turn (> 35°) in the next 50 m along the route
+    const turnInfo = window.GPXEngine.detectUpcomingTurn(route.analyzed.points, progress.index, 50, 35);
+    state.follow.upcomingTurn = turnInfo;
+
+    // Compute movement heading for "Rumbo arriba" map rotation
+    let moveHeading = Number.isFinite(gpsHeading) ? gpsHeading : null;
+    if (moveHeading === null && state.follow.lastCoord) {
+      const movedM = window.GPXEngine.haversineMeters(state.follow.lastCoord.lat, state.follow.lastCoord.lon, lat, lon);
+      if (movedM > 3) {
+        moveHeading = window.GPXEngine.computeBearingDeg(state.follow.lastCoord.lat, state.follow.lastCoord.lon, lat, lon);
+      }
+    }
+    if (moveHeading === null && Number.isFinite(turnInfo.bearingDeg)) {
+      moveHeading = turnInfo.bearingDeg;
+    }
+    state.follow.lastCoord = { lat, lon };
+    if (state.compass.mode === 'heading' && Number.isFinite(moveHeading)) {
+      applyMapHeading(moveHeading, false);
+      if (map) map.panTo([lat, lon], { animate: true, duration: 0.25 });
+    }
 
     if (progress.isOffTrack) {
       triggerOffTrackAlert(progress.offTrackMeters);
@@ -3521,16 +4076,22 @@
     renderTelemetryBar(route, progress);
     chart.setProgressIndex(progress.index);
     updateFollowUI();
+    renderLiveTelemetryDrawer();
   }
 
   function stopFollow() {
     if (state.follow.watchId !== null) navigator.geolocation.clearWatch(state.follow.watchId);
     if (state.follow.simTimer) clearInterval(state.follow.simTimer);
+    if (state.follow.timerId) clearInterval(state.follow.timerId);
     state.follow.watchId = null;
     state.follow.simTimer = null;
+    state.follow.timerId = null;
     state.follow.active = false;
     state.follow.mode = null;
     state.follow.progress = null;
+    state.follow.upcomingTurn = null;
+    state.follow.lastCoord = null;
+    state.follow.elapsedMs = 0;
     state.follow.lastOffTrackAlertAt = 0;
     state.follow.announcedPoiIds = new Set();
     if (userGpsMarker && !state.record.active) {
@@ -3544,6 +4105,7 @@
       chart.setProgressIndex(null);
     }
     updateFollowUI();
+    renderLiveTelemetryDrawer();
   }
 
   function updateFollowUI() {
@@ -3593,7 +4155,7 @@
     }
   }
 
-  /* GPS Recorder (can run independently or simultaneously while following a route) */
+  /* GPS Recorder (with Adaptive Sampling + Auto-Pause < 0.5 km/h) */
   function clearRecordingPoiMarkers() {
     recordingPoiMarkers.forEach((m) => liveLayerGroup.removeLayer(m));
     recordingPoiMarkers = [];
@@ -3614,14 +4176,34 @@
     recordingPoiMarkers.push(m);
   }
 
+  function shouldAcceptRecordedPoint(distM, dtMs, speedKmh, headingDeltaDeg) {
+    const mode = state.gpsSettings.sampleMode || 'adaptive';
+    if (mode === '1s') return dtMs >= 1000 && distM >= 2;
+    if (mode === '5s') return dtMs >= 5000 && distM >= 3;
+    if (mode === '10s') return dtMs >= 10000 && distM >= 4;
+    if (mode === '15m') return distM >= 15;
+
+    // Adaptive mode: high frequency (1 s) on curves > 25° or fast speeds, relaxed (3–8 s) on straight slow sections
+    if (Math.abs(headingDeltaDeg) >= 25 && distM >= 3) return dtMs >= 1000;
+    if (speedKmh >= 12) return dtMs >= 1500 && distM >= 4;
+    if (speedKmh >= 4) return dtMs >= 3000 && distM >= 4;
+    return dtMs >= 7000 && distM >= 5;
+  }
+
   function startRecording(isDemo = false) {
     if (!isDemo && !navigator.geolocation) return toast('Sin GPS disponible. Prueba «Simular grabación».');
 
     state.record.active = true;
     state.record.paused = false;
+    state.record.autoPaused = false;
+    state.record.lowSpeedSince = null;
     state.record.isDemo = isDemo;
     state.record.startTime = Date.now();
     state.record.elapsedMs = 0;
+    state.record.lastSampleTime = 0;
+    state.record.lastRawCoord = null;
+    state.record.lastBearing = null;
+    state.record.lastSpeedKmh = 0;
     state.record.points = [];
     state.record.pois = [];
     clearRecordingPoiMarkers();
@@ -3629,11 +4211,14 @@
     if (recordingPolyline) liveLayerGroup.removeLayer(recordingPolyline);
     recordingPolyline = L.polyline([], { color: '#c0262d', weight: 5, opacity: 0.95 }).addTo(liveLayerGroup);
 
+    setTelemetryMode('live', true);
+
     state.record.timerId = setInterval(() => {
-      if (!state.record.paused) {
+      if (!state.record.paused && !state.record.autoPaused) {
         state.record.elapsedMs += 1000;
-        updateRecordUI();
       }
+      updateRecordUI();
+      renderLiveTelemetryDrawer();
     }, 1000);
 
     if (isDemo) {
@@ -3646,7 +4231,7 @@
         const lat = startLat - step * 0.00035 + Math.sin(step * 0.14) * 0.00025;
         const lon = startLon - step * 0.00055 + Math.cos(step * 0.14) * 0.0002;
         const ele = 3 + Math.max(0, Math.sin(step * 0.22) * 14 + step * 0.25);
-        pushRecordedPoint(lat, lon, ele, Date.now());
+        pushRecordedPoint(lat, lon, ele, Date.now(), 1.45, true);
         step += 1;
       };
       pushDemo();
@@ -3656,34 +4241,111 @@
       state.record.watchId = navigator.geolocation.watchPosition(
         (pos) => {
           if (state.record.paused || (pos.coords.accuracy && pos.coords.accuracy > 55)) return;
-          pushRecordedPoint(pos.coords.latitude, pos.coords.longitude, Number.isFinite(pos.coords.altitude) ? pos.coords.altitude : 5, pos.timestamp || Date.now());
+          pushRecordedPoint(
+            pos.coords.latitude,
+            pos.coords.longitude,
+            Number.isFinite(pos.coords.altitude) ? pos.coords.altitude : 5,
+            pos.timestamp || Date.now(),
+            pos.coords.speed,
+            false
+          );
         },
         (err) => toast('Error GPS al grabar: ' + err.message),
-        { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
       );
-      toast('Grabación GPS real en marcha. Los puntos nuevos se asociarán a esta ruta.');
+      toast(`Grabación GPS iniciada (muestreo: ${state.gpsSettings.sampleMode}${state.gpsSettings.autoPause ? ', auto-pausa < 0,5 km/h' : ''}).`);
     }
     updateRecordUI();
+    renderLiveTelemetryDrawer();
   }
 
-  function pushRecordedPoint(lat, lon, ele, timestamp) {
-    const pts = state.record.points;
-    if (pts.length > 0 && window.GPXEngine.haversineMeters(pts[pts.length - 1].lat, pts[pts.length - 1].lon, lat, lon) < 4) return;
-    pts.push({ lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), ele: Number(ele.toFixed(1)), time: new Date(timestamp).toISOString() });
-    recordingPolyline.addLatLng([lat, lon]);
+  function pushRecordedPoint(lat, lon, ele, timestamp, gpsSpeedMs = null, bypassSampling = false) {
+    const r = state.record;
+    const pts = r.points;
+    const nowMs = timestamp || Date.now();
 
+    // Compute instantaneous speed & bearing from raw GPS ticks
+    let speedKmh = Number.isFinite(gpsSpeedMs) && gpsSpeedMs >= 0 ? gpsSpeedMs * 3.6 : null;
+    let rawDistM = 0;
+    if (r.lastRawCoord) {
+      rawDistM = window.GPXEngine.haversineMeters(r.lastRawCoord.lat, r.lastRawCoord.lon, lat, lon);
+      const rawDtS = Math.max(0.5, (nowMs - r.lastRawCoord.time) / 1000);
+      if (speedKmh === null) {
+        speedKmh = (rawDistM / rawDtS) * 3.6;
+      }
+      if (rawDistM > 2.5) {
+        r.lastBearing = window.GPXEngine.computeBearingDeg(r.lastRawCoord.lat, r.lastRawCoord.lon, lat, lon);
+      }
+    }
+    if (speedKmh === null) speedKmh = 0;
+    r.lastSpeedKmh = speedKmh;
+    r.lastRawCoord = { lat, lon, time: nowMs };
+
+    // Always update live blue marker & heading-up map even if point is skipped by sampling
     if (!userGpsMarker) {
       const icon = L.divIcon({ className: '', html: '<div class="gps-user-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
       userGpsMarker = L.marker([lat, lon], { icon, zIndexOffset: 900 }).addTo(liveLayerGroup);
     } else {
       userGpsMarker.setLatLng([lat, lon]);
     }
+    if (state.compass.mode === 'heading' && !state.follow.active && Number.isFinite(r.lastBearing)) {
+      applyMapHeading(r.lastBearing, false);
+      if (map) map.panTo([lat, lon], { animate: true, duration: 0.25 });
+    }
+
+    // Auto-Pause logic (< 0.5 km/h)
+    const threshold = state.gpsSettings.autoPauseThresholdKmh || 0.5;
+    if (state.gpsSettings.autoPause && !bypassSampling && pts.length >= 1) {
+      if (speedKmh < threshold) {
+        if (!r.lowSpeedSince) r.lowSpeedSince = nowMs;
+        if (!r.autoPaused && nowMs - r.lowSpeedSince >= 2500) {
+          r.autoPaused = true;
+          toast('⏸ Auto-pausa activada (velocidad < 0,5 km/h).', 2200);
+        }
+        if (r.autoPaused) {
+          updateRecordUI();
+          renderLiveTelemetryDrawer();
+          return;
+        }
+      } else {
+        r.lowSpeedSince = null;
+        if (r.autoPaused && (speedKmh >= threshold + 0.3 || rawDistM >= 5)) {
+          r.autoPaused = false;
+          toast('▶ Grabación reanudada automáticamente.', 2000);
+        }
+      }
+    }
+
+    // Adaptive / interval / distance sampling filter
+    if (pts.length > 0) {
+      const lastSaved = pts[pts.length - 1];
+      const distFromLastSaved = window.GPXEngine.haversineMeters(lastSaved.lat, lastSaved.lon, lat, lon);
+      const dtFromLastSaved = Math.max(0, nowMs - (r.lastSampleTime || 0));
+      let headingDelta = 0;
+      if (pts.length >= 2) {
+        const prevB = window.GPXEngine.computeBearingDeg(pts[pts.length - 2].lat, pts[pts.length - 2].lon, lastSaved.lat, lastSaved.lon);
+        const curB = window.GPXEngine.computeBearingDeg(lastSaved.lat, lastSaved.lon, lat, lon);
+        headingDelta = window.GPXEngine.normalizeAngleDelta(curB - prevB);
+      }
+      if (!bypassSampling && !shouldAcceptRecordedPoint(distFromLastSaved, dtFromLastSaved, speedKmh, headingDelta)) {
+        updateRecordUI();
+        renderLiveTelemetryDrawer();
+        return;
+      }
+      if (bypassSampling && distFromLastSaved < 4) return;
+    }
+
+    r.lastSampleTime = nowMs;
+    pts.push({ lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), ele: Number(ele.toFixed(1)), time: new Date(nowMs).toISOString() });
+    recordingPolyline.addLatLng([lat, lon]);
+
     if (pts.length >= 2 && !state.follow.active) {
       const analyzed = window.GPXEngine.analyzeTrack(pts, 'senderismo');
       chart.setData(analyzed, state.record.pois, null);
       renderTelemetryBar({ analyzed }, null);
     }
     updateRecordUI();
+    renderLiveTelemetryDrawer();
   }
 
   function stopAndSaveRecording() {
@@ -3696,6 +4358,8 @@
     const recordedPois = [...state.record.pois];
     state.record.active = false;
     state.record.paused = false;
+    state.record.autoPaused = false;
+    state.record.lowSpeedSince = null;
     state.record.watchId = null;
     state.record.timerId = null;
     state.record.demoTimerId = null;
@@ -3705,6 +4369,7 @@
     clearRecordingPoiMarkers();
     if (userGpsMarker && !state.follow.active) { liveLayerGroup.removeLayer(userGpsMarker); userGpsMarker = null; }
     updateRecordUI();
+    renderLiveTelemetryDrawer();
 
     if (recordedPts.length < 2) {
       toast('Recorrido demasiado corto para guardar.');
@@ -3749,16 +4414,19 @@
     $('recIdleControls').style.display = r.active ? 'none' : 'flex';
     $('recActiveBox').style.display = r.active ? 'block' : 'none';
     $('btnRecPause').textContent = r.paused ? '▶ Reanudar' : '⏸ Pausar';
+    if ($('recStateLabel')) {
+      $('recStateLabel').textContent = r.paused ? 'Pausada' : r.autoPaused ? '⏸ Auto-pausa (<0,5 km/h)' : 'Grabando';
+    }
     if (!r.active) {
       if (!state.follow.active) $('mapHud').classList.remove('visible');
       return;
     }
-    const secs = Math.floor(r.elapsedMs / 1000);
-    $('recTime').textContent = `${String(Math.floor(secs / 3600)).padStart(2, '0')}:${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+    $('recTime').textContent = formatDurationHMS(r.elapsedMs);
     const analyzed = window.GPXEngine.analyzeTrack(r.points, 'senderismo');
     const lastPt = analyzed.points[analyzed.points.length - 1];
+    const dispSpd = r.autoPaused ? 0 : (Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0));
     $('recDist').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
-    $('recSpeed').textContent = `${lastPt ? lastPt.speedKmh.toFixed(1) : '0.0'} km/h`;
+    $('recSpeed').textContent = `${dispSpd.toFixed(1)} km/h`;
     $('recAscent').textContent = `+${analyzed.stats.ascentM} m`;
     $('recPtsCount').textContent = `${r.points.length} pts`;
     $('recPoisCount').textContent = `${r.pois.length} POIs`;
@@ -3767,7 +4435,7 @@
       $('mapHud').classList.add('visible');
       $('hudDistRem').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
       $('hudAscRem').textContent = `+${analyzed.stats.ascentM} m`;
-      $('hudSpeed').textContent = `${lastPt ? lastPt.speedKmh.toFixed(1) : '0.0'} km/h`;
+      $('hudSpeed').textContent = `${dispSpd.toFixed(1)} km/h`;
       $('hudEle').textContent = `${lastPt ? Math.round(lastPt.ele) : 0} m`;
     }
   }
@@ -3954,7 +4622,13 @@
     state.activeTab = tabName;
     document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabName));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tabName));
-    if (tabName === 'share') updateSharePreview(getActiveRoute());
+    if (tabName === 'share') {
+      updateSharePreview(getActiveRoute());
+      renderOfflineSettingsPanel();
+      syncGpsSettingsUI();
+    } else if (tabName === 'follow') {
+      syncGpsSettingsUI();
+    }
   }
 
   function openMobileSidebar() { $('sidebar').classList.add('mobile-open'); }
@@ -4188,17 +4862,68 @@
     $('btnFloatingClearMap').addEventListener('click', clearAllRoutesSelection);
     document.querySelectorAll('.chart-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.chartMode = btn.dataset.chart;
-        document.querySelectorAll('.chart-tab').forEach((b) => b.classList.toggle('active', b === btn));
-        chart.setMode(state.chartMode);
+        setTelemetryMode(btn.dataset.chart, true);
       });
     });
     $('btnToggleTelemetry').addEventListener('click', () => {
       const drawer = $('telemetryDrawer');
       drawer.classList.toggle('collapsed');
       $('btnToggleTelemetry').textContent = drawer.classList.contains('collapsed') ? '▲ Gráficas' : '▼ Ocultar';
-      setTimeout(() => { map.invalidateSize(); chart.render(); }, 220);
+      setTimeout(() => { map.invalidateSize(); if (state.chartMode !== 'live') chart.render(); }, 220);
     });
+
+    // Floating Compass Orientation Button (Norte arriba <-> Rumbo arriba)
+    if ($('btnMapCompass')) {
+      $('btnMapCompass').addEventListener('click', toggleCompassMode);
+    }
+
+    // Offline Maps Settings (Ajustes tab)
+    const onOfflineSettingsChange = () => {
+      if ($('offlineMaxMbSelect')) state.offlineSettings.maxMB = Number($('offlineMaxMbSelect').value) || 100;
+      if ($('offlineZoomPresetSelect')) state.offlineSettings.zoomPreset = $('offlineZoomPresetSelect').value || '12-15';
+      if ($('offlineBufferSelect')) state.offlineSettings.bufferMeters = Number($('offlineBufferSelect').value) || 600;
+      savePersistedState();
+      renderOfflineSettingsPanel();
+      const active = getActiveRoute();
+      if (active) refreshDetailOfflineBox(active);
+    };
+    ['offlineMaxMbSelect', 'offlineZoomPresetSelect', 'offlineBufferSelect'].forEach((id) => {
+      if ($(id)) $(id).addEventListener('change', onOfflineSettingsChange);
+    });
+    if ($('btnClearAllOffline')) {
+      $('btnClearAllOffline').addEventListener('click', async () => {
+        if (!window.OfflineTilesEngine) return;
+        if (!confirm('¿Borrar todos los mapas offline guardados en este dispositivo?')) return;
+        await window.OfflineTilesEngine.clearAll();
+        toast('Todos los mapas offline locales han sido eliminados.');
+        renderOfflineSettingsPanel();
+        const active = getActiveRoute();
+        if (active) refreshDetailOfflineBox(active);
+      });
+    }
+
+    // Adaptive GPS Sampling & Auto-Pause (< 0.5 km/h) Controls (synced between GPS tab & Ajustes tab)
+    const setSampleMode = (val) => {
+      state.gpsSettings.sampleMode = val || 'adaptive';
+      syncGpsSettingsUI();
+      savePersistedState();
+      renderLiveTelemetryDrawer();
+    };
+    const setAutoPause = (checked) => {
+      state.gpsSettings.autoPause = Boolean(checked);
+      if (!state.gpsSettings.autoPause && state.record.autoPaused) {
+        state.record.autoPaused = false;
+        state.record.lowSpeedSince = null;
+      }
+      syncGpsSettingsUI();
+      savePersistedState();
+      updateRecordUI();
+      renderLiveTelemetryDrawer();
+    };
+    if ($('recSampleModeSelect')) $('recSampleModeSelect').addEventListener('change', (e) => setSampleMode(e.target.value));
+    if ($('settingsSampleModeSelect')) $('settingsSampleModeSelect').addEventListener('change', (e) => setSampleMode(e.target.value));
+    if ($('chkRecAutoPause')) $('chkRecAutoPause').addEventListener('change', (e) => setAutoPause(e.target.checked));
+    if ($('chkSettingsAutoPause')) $('chkSettingsAutoPause').addEventListener('change', (e) => setAutoPause(e.target.checked));
 
     // Map Pick Banner buttons
     $('btnCancelPickPoi').addEventListener('click', () => setMapPickMode(null));
@@ -4477,6 +5202,9 @@
     });
 
     bindGlobalEvents();
+    syncGpsSettingsUI();
+    renderOfflineSettingsPanel();
+    renderLiveTelemetryDrawer();
     renderCategoryChips();
 
     const available = getAllRoutes();

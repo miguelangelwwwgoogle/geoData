@@ -659,8 +659,136 @@ ${trkpts}
     return null;
   }
 
+  /**
+   * Initial bearing in degrees [0, 360) from (lat1, lon1) to (lat2, lon2).
+   */
+  function computeBearingDeg(lat1, lon1, lat2, lon2) {
+    const phi1 = (lat1 * Math.PI) / 180;
+    const phi2 = (lat2 * Math.PI) / 180;
+    const dLam = ((lon2 - lon1) * Math.PI) / 180;
+    const y = Math.sin(dLam) * Math.cos(phi2);
+    const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
+    return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  }
+
+  /**
+   * Signed angular difference (target - ref) normalized to (-180, 180].
+   * Positive = turn RIGHT (clockwise), Negative = turn LEFT (counter-clockwise).
+   */
+  function normalizeAngleDelta(deltaDeg) {
+    let d = ((deltaDeg + 180) % 360 + 360) % 360 - 180;
+    if (d === -180) d = 180;
+    return d;
+  }
+
+  /**
+   * Sample interpolated {lat, lon} at distance targetDistM along analyzed points.
+   */
+  function samplePointAtDistM(points, targetDistM) {
+    if (!points || points.length === 0) return null;
+    const targetKm = Math.max(0, targetDistM / 1000);
+    if (targetKm <= points[0].distKm) return points[0];
+    const last = points[points.length - 1];
+    if (targetKm >= last.distKm) return last;
+
+    // Binary search
+    let lo = 0;
+    let hi = points.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid].distKm <= targetKm) lo = mid;
+      else hi = mid;
+    }
+    const a = points[lo];
+    const b = points[hi];
+    const span = b.distKm - a.distKm;
+    const t = span > 1e-7 ? (targetKm - a.distKm) / span : 0;
+    return {
+      lat: a.lat + (b.lat - a.lat) * t,
+      lon: a.lon + (b.lon - a.lon) * t,
+      distKm: targetKm
+    };
+  }
+
+  /**
+   * Detect a continuous turn (> minAngleDeg, default 35°) within the next lookaheadM (default 50 m).
+   * Verifies the deviation stays sustained over 15–25 m past the turn point so small GPS wiggles are ignored.
+   */
+  function detectUpcomingTurn(points, nearestIdx, lookaheadM = 50, minAngleDeg = 35) {
+    if (!Array.isArray(points) || points.length < 3) {
+      return { direction: 'straight', distanceM: null, angleDeg: 0, signedDeg: 0, sharp: false, bearingDeg: 0 };
+    }
+    const idx = Math.max(0, Math.min(points.length - 1, nearestIdx || 0));
+    const curM = (points[idx].distKm || 0) * 1000;
+    const totalM = (points[points.length - 1].distKm || 0) * 1000;
+
+    // Reference incoming heading over current segment
+    const pBack = samplePointAtDistM(points, Math.max(0, curM - 15));
+    const pNow = samplePointAtDistM(points, curM);
+    const pAheadShort = samplePointAtDistM(points, Math.min(totalM, curM + 10));
+    const inRefA = curM >= 8 ? pBack : pNow;
+    const inRefB = curM >= 8 ? pNow : pAheadShort;
+    const inBearing =
+      inRefA && inRefB && haversineMeters(inRefA.lat, inRefA.lon, inRefB.lat, inRefB.lon) > 1
+        ? computeBearingDeg(inRefA.lat, inRefA.lon, inRefB.lat, inRefB.lon)
+        : 0;
+
+    if (totalM - curM < 15) {
+      return { direction: 'finish', distanceM: Math.max(0, Math.round(totalM - curM)), angleDeg: 0, signedDeg: 0, sharp: false, bearingDeg: Math.round(inBearing) };
+    }
+
+    // Scan 5 m .. lookaheadM in 5 m steps for the actual vertex of the first sustained turn >= minAngleDeg
+    for (let d = 5; d <= lookaheadM; d += 5) {
+      const turnM = curM + d;
+      if (turnM + 12 > totalM) break;
+      const pTurn = samplePointAtDistM(points, turnM);
+      const pOut5 = samplePointAtDistM(points, Math.min(totalM, turnM + 5));
+      const pOut18 = samplePointAtDistM(points, Math.min(totalM, turnM + 18));
+      const pOut28 = samplePointAtDistM(points, Math.min(totalM, turnM + 28));
+      if (!pTurn || !pOut5 || !pOut18 || !pOut28) continue;
+
+      const b5 = computeBearingDeg(pTurn.lat, pTurn.lon, pOut5.lat, pOut5.lon);
+      const b18 = computeBearingDeg(pTurn.lat, pTurn.lon, pOut18.lat, pOut18.lon);
+      const b28 = computeBearingDeg(pTurn.lat, pTurn.lon, pOut28.lat, pOut28.lon);
+      const delta5 = normalizeAngleDelta(b5 - inBearing);
+      const delta18 = normalizeAngleDelta(b18 - inBearing);
+      const delta28 = normalizeAngleDelta(b28 - inBearing);
+
+      // Continuous turn starting at pTurn: immediate 5m onset + sustained 18m & 28m deflection on the same side
+      const sign = Math.sign(delta28);
+      const sameSide = sign !== 0 && Math.sign(delta18) === sign && Math.sign(delta5) === sign;
+      const onsetStarted = Math.abs(delta5) >= Math.min(20, minAngleDeg * 0.55);
+      const sustainedMag = Math.max(Math.abs(delta18), Math.abs(delta28));
+
+      if (sameSide && onsetStarted && Math.abs(delta28) >= minAngleDeg && Math.abs(delta18) >= minAngleDeg * 0.8) {
+        const signed = Math.abs(delta18) > Math.abs(delta28) ? delta18 : delta28;
+        const absDeg = Math.round(sustainedMag);
+        return {
+          direction: signed > 0 ? 'right' : 'left',
+          distanceM: Math.round(d),
+          angleDeg: absDeg,
+          signedDeg: Math.round(signed),
+          sharp: absDeg >= 75,
+          bearingDeg: Math.round(inBearing)
+        };
+      }
+    }
+
+    return {
+      direction: 'straight',
+      distanceM: null,
+      angleDeg: 0,
+      signedDeg: 0,
+      sharp: false,
+      bearingDeg: Math.round(inBearing)
+    };
+  }
+
   global.GPXEngine = {
     haversineMeters,
+    computeBearingDeg,
+    normalizeAngleDelta,
+    detectUpcomingTurn,
     analyzeTrack,
     computeFollowProgress,
     findNearestTrackIndex,
