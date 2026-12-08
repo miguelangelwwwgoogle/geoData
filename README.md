@@ -5,7 +5,7 @@ Aplicación web 100% estática (HTML, CSS y JavaScript puro, sin servidor) despl
 - **Aplicación en vivo (GitHub Pages):** https://miguelangelwwwgoogle.github.io/geoData/
 - **Repositorio:** https://github.com/miguelangelwwwgoogle/geoData
 
-## Novedades respecto a GPSapp
+## Novedades 
 
 1. **Fotos y metadatos EXIF completos en puntos de interés (POIs):**
    - Adjunta fotos al crear un punto o sobre cualquier punto existente (también en comentarios).
@@ -25,7 +25,6 @@ Aplicación web 100% estática (HTML, CSS y JavaScript puro, sin servidor) despl
 5. **Buscador y creador de rutas entre dos puntos (A → B):**
    - Dados un origen **A** y un destino **B**, busca coincidencias en la **biblioteca local**, busca rutas públicas en la **web** (Overpass OSM + enlaces directos a Wikiloc, Waymarked Trails y Google Maps) y permite **generar automáticamente una ruta peatonal o ciclista por caminos existentes** usando los motores de enrutamiento de OpenStreetMap (`routing.openstreetmap.de` + altitudes Copernicus DEM de Open-Meteo).
 
-## Todo lo de GPSapp sigue incluido
-- Biblioteca curada de 6 rutas de Sanlúcar de Barrameda (Pinar de la Algaida, Laguna de Tarelo, Salinas y Marismas de Bonanza, Bajo de Guía – La Jara, Vía Verde Entre Ríos, Barrio Alto y Viñedos de Miraflores – Martín Miguel).
+
 - Seguimiento GPS en vivo y simulador con **alturas que quedan (`+m` / `-m`)**, alerta fuera de ruta y gráficas interactivas de altitud, pendiente y velocidad sincronizadas con el mapa.
 - Grabador GPS real y modo demo, compartición mediante enlace comprimido y copia de seguridad JSON.
