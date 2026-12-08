@@ -4,7 +4,7 @@
    when online, with instant cache fallback for 100% offline boot.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v1';
+const CACHE_NAME = 'geodata-pwa-v2';
 
 const APP_SHELL_ASSETS = [
   './',
