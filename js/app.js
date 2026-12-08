@@ -405,7 +405,9 @@
           bufferMeters: Number(parsed.offlineSettings.bufferMeters) || 600
         };
       }
-      if (parsed.theme === 'dark') {
+      if (parsed.theme === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+      } else {
         document.documentElement.setAttribute('data-theme', 'dark');
       }
     } catch (err) {
@@ -430,7 +432,7 @@
         googleApiKey: state.googleApiKey || '',
         gpsSettings: state.gpsSettings,
         offlineSettings: state.offlineSettings,
-        theme: document.documentElement.getAttribute('data-theme') || 'light'
+        theme: document.documentElement.getAttribute('data-theme') || 'dark'
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch (err) {

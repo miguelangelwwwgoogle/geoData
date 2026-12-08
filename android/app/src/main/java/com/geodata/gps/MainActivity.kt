@@ -5,12 +5,14 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -20,11 +22,16 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.health.connect.client.PermissionController
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +47,8 @@ import java.io.FileOutputStream
 /**
  * Pure native Android WebView shell (zero Capacitor) for geoData GPS.
  * Bundles the entire web app locally via WebViewAssetLoader (100% offline capable),
- * exposes Foreground GPS Recording Service and Google Health Connect (HR, Steps, Calories, SpO2)
+ * keeps system status/nav bars visible (safe below camera cutout & clock on Android 15+),
+ * and exposes Foreground GPS Recording Service and Google Health Connect (HR, Steps, Calories, SpO2)
  * via window.GeoDataAndroid.
  */
 class MainActivity : AppCompatActivity() {
@@ -96,6 +104,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Keep Android status bar (clock, notifications, battery, camera cutout) and nav bar visible
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            show(WindowInsetsCompat.Type.systemBars())
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+
         requestRuntimePermissionsIfNeeded()
 
         val assetLoader = WebViewAssetLoader.Builder()
@@ -103,6 +119,7 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         webView = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#111827"))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
@@ -172,7 +189,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        setContentView(webView)
+        // Wrap WebView in a dark root container padded by systemBars + displayCutout insets
+        // so Android 15+ edge-to-edge enforcement NEVER overlaps top tabs with the camera/status bar
+        val rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#111827"))
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
+        setContentView(rootContainer)
+        ViewCompat.requestApplyInsets(rootContainer)
 
         // Hook hardware back button to close modals/sidebar first
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -262,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         fun isNativeApp(): Boolean = true
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.0.0"
+        fun getAppVersion(): String = "1.0.1"
 
         // --- Foreground GPS Service Controls ---
 
