@@ -762,6 +762,7 @@ ${trkpts}
     return {
       lat: a.lat + (b.lat - a.lat) * t,
       lon: a.lon + (b.lon - a.lon) * t,
+      ele: (a.ele || 0) + ((b.ele || 0) - (a.ele || 0)) * t,
       distKm: targetKm
     };
   }
@@ -840,11 +841,146 @@ ${trkpts}
     };
   }
 
+  /**
+   * Compute remaining uphill distance on the current climb from nearestIdx until
+   * the trail turns downhill or maintains minimal slope (< minGradePct) for at least flatBreakM (default 50 m).
+   */
+  function computeCurrentClimbAhead(points, nearestIdx, minGradePct = 1.5, flatBreakM = 50) {
+    if (!Array.isArray(points) || points.length < 2) {
+      return { climbing: false, distanceM: 0, gainM: 0, state: 'flat' };
+    }
+    const idx = Math.max(0, Math.min(points.length - 1, nearestIdx || 0));
+    const curM = (points[idx].distKm || 0) * 1000;
+    const totalM = (points[points.length - 1].distKm || 0) * 1000;
+    if (totalM - curM < 10) {
+      return { climbing: false, distanceM: 0, gainM: 0, state: 'flat' };
+    }
+
+    const stepM = 10;
+    const pStart = samplePointAtDistM(points, curM);
+    const startEle = pStart ? pStart.ele : points[idx].ele || 0;
+    let prevEle = startEle;
+    let peakEle = startEle;
+    let peakDistM = curM;
+    let startedClimb = false;
+    let flatOrDownRunM = 0;
+    let downRunM = 0;
+
+    for (let d = curM + stepM; d <= totalM; d += stepM) {
+      const p = samplePointAtDistM(points, d);
+      if (!p) break;
+      const gradePct = ((p.ele - prevEle) / stepM) * 100;
+      prevEle = p.ele;
+
+      if (gradePct >= minGradePct) {
+        startedClimb = true;
+        flatOrDownRunM = 0;
+        downRunM = 0;
+        if (p.ele >= peakEle) {
+          peakEle = p.ele;
+          peakDistM = d;
+        }
+      } else {
+        flatOrDownRunM += stepM;
+        if (gradePct <= -minGradePct) {
+          downRunM += stepM;
+        } else {
+          downRunM = 0;
+        }
+
+        if (!startedClimb) {
+          if (downRunM >= 20) {
+            return { climbing: false, distanceM: 0, gainM: 0, state: 'down' };
+          }
+          if (flatOrDownRunM >= flatBreakM) {
+            return { climbing: false, distanceM: 0, gainM: 0, state: 'flat' };
+          }
+        } else {
+          if (flatOrDownRunM >= flatBreakM || downRunM >= 20 || peakEle - p.ele >= 2.5) {
+            break;
+          }
+        }
+      }
+    }
+
+    if (startedClimb && peakDistM > curM) {
+      return {
+        climbing: true,
+        distanceM: Math.round(peakDistM - curM),
+        gainM: Math.max(0, Math.round(peakEle - startEle)),
+        state: 'up'
+      };
+    }
+    return { climbing: false, distanceM: 0, gainM: 0, state: downRunM > 0 ? 'down' : 'flat' };
+  }
+
+  /**
+   * Compute continuous uphill distance already climbed on the current hill during free recording
+   * (walking backwards from latest point until a descent or >= 50 m of minimal slope < 1.5%).
+   */
+  function computeCurrentClimbRecorded(points, minGradePct = 1.5, flatBreakM = 50) {
+    if (!Array.isArray(points) || points.length < 2) {
+      return { climbing: false, distanceM: 0, gainM: 0, state: 'flat' };
+    }
+    const totalM = (points[points.length - 1].distKm || 0) * 1000;
+    if (totalM < 10) return { climbing: false, distanceM: 0, gainM: 0, state: 'flat' };
+
+    const stepM = 10;
+    const pEnd = samplePointAtDistM(points, totalM);
+    const endEle = pEnd ? pEnd.ele : 0;
+    let nextEle = endEle;
+    let baseEle = endEle;
+    let baseDistM = totalM;
+    let isClimbing = false;
+    let flatOrDownRunM = 0;
+    let downRunM = 0;
+
+    for (let d = totalM - stepM; d >= 0; d -= stepM) {
+      const p = samplePointAtDistM(points, d);
+      if (!p) break;
+      const gradePct = ((nextEle - p.ele) / stepM) * 100;
+      nextEle = p.ele;
+
+      if (gradePct >= minGradePct) {
+        isClimbing = true;
+        flatOrDownRunM = 0;
+        downRunM = 0;
+        if (p.ele <= baseEle) {
+          baseEle = p.ele;
+          baseDistM = d;
+        }
+      } else {
+        flatOrDownRunM += stepM;
+        if (gradePct <= -minGradePct) downRunM += stepM;
+        else downRunM = 0;
+
+        if (!isClimbing) {
+          if (downRunM >= 20) return { climbing: false, distanceM: 0, gainM: 0, state: 'down' };
+          if (flatOrDownRunM >= flatBreakM) return { climbing: false, distanceM: 0, gainM: 0, state: 'flat' };
+        } else {
+          if (flatOrDownRunM >= flatBreakM || downRunM >= 20 || p.ele - baseEle >= 2.5) break;
+        }
+      }
+    }
+
+    if (isClimbing && totalM > baseDistM) {
+      return {
+        climbing: true,
+        distanceM: Math.round(totalM - baseDistM),
+        gainM: Math.max(0, Math.round(endEle - baseEle)),
+        state: 'up'
+      };
+    }
+    return { climbing: false, distanceM: 0, gainM: 0, state: downRunM > 0 ? 'down' : 'flat' };
+  }
+
   global.GPXEngine = {
     haversineMeters,
     computeBearingDeg,
     normalizeAngleDelta,
     detectUpcomingTurn,
+    computeCurrentClimbAhead,
+    computeCurrentClimbRecorded,
     analyzeTrack,
     computeFollowProgress,
     findNearestTrackIndex,

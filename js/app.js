@@ -4679,6 +4679,16 @@
     renderLiveTelemetryDrawer();
   }
 
+  function formatClimbHudText(climbInfo) {
+    if (!climbInfo) return 'Llano';
+    if (climbInfo.climbing && climbInfo.distanceM > 0) {
+      return climbInfo.distanceM >= 1000
+        ? `${(climbInfo.distanceM / 1000).toFixed(2)} km`
+        : `${climbInfo.distanceM} m`;
+    }
+    return climbInfo.state === 'down' ? 'Bajada' : 'Llano';
+  }
+
   function updateFollowUI() {
     const f = state.follow;
     const p = f.progress;
@@ -4691,10 +4701,44 @@
     const offBadge = $('hudOffTrackBadge');
     if (f.active && p) {
       hud.classList.add('visible');
-      $('hudDistRem').textContent = `${p.remainingKm.toFixed(2)} km`;
-      $('hudAscRem').textContent = `+${p.remainingAscentM} m`;
-      $('hudSpeed').textContent = `${p.liveSpeedKmh.toFixed(1)} km/h`;
-      $('hudEle').textContent = `${p.currentEle} m`;
+      const route = getActiveRoute();
+      const defaultSpd = route && route.activity === 'bici' ? 14 : 4.2;
+      const routeAvgSpd = route && route.analyzed && route.analyzed.stats && route.analyzed.stats.avgSpeedKmh > 0.5
+        ? route.analyzed.stats.avgSpeedKmh
+        : defaultSpd;
+      const elapsedHrs = (f.elapsedMs || 0) / 3600000;
+      let avgKmh = routeAvgSpd;
+      if (f.mode === 'real' && elapsedHrs >= 15 / 3600 && p.completedKm >= 0.02) {
+        avgKmh = p.completedKm / elapsedHrs;
+      } else if (Number.isFinite(p.liveSpeedKmh) && p.liveSpeedKmh >= 0.5) {
+        avgKmh = p.liveSpeedKmh;
+      }
+
+      const etaPace = avgKmh >= 0.8 ? avgKmh : routeAvgSpd;
+      let etaText = 'Meta';
+      if (p.remainingKm > 0.02 && etaPace > 0) {
+        const etaDate = new Date(Date.now() + (p.remainingKm / etaPace) * 3600000);
+        etaText = etaDate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+      }
+
+      const climbInfo =
+        route && route.analyzed && window.GPXEngine.computeCurrentClimbAhead
+          ? window.GPXEngine.computeCurrentClimbAhead(route.analyzed.points, p.index, 1.5, 50)
+          : null;
+
+      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'ETA';
+      if ($('hudEta')) $('hudEta').textContent = etaText;
+      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Restante';
+      if ($('hudDistRem')) $('hudDistRem').textContent = `${p.remainingKm.toFixed(2)} km`;
+      if ($('hudAvgSpeedLbl')) $('hudAvgSpeedLbl').textContent = 'Vel. media';
+      if ($('hudAvgSpeed')) $('hudAvgSpeed').textContent = `${avgKmh.toFixed(1)} km/h`;
+      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Dist. subida';
+      if ($('hudClimbDist')) {
+        $('hudClimbDist').textContent = formatClimbHudText(climbInfo);
+        $('hudClimbDist').title = climbInfo && climbInfo.climbing
+          ? `Quedan ${climbInfo.distanceM} m de subida (+${climbInfo.gainM} m) hasta bajada o ≥50 m llanos`
+          : 'Sin subida continua activa en este tramo';
+      }
 
       $('flCompleted').textContent = `${p.completedKm.toFixed(2)} km`;
       $('flRemaining').textContent = `${p.remainingKm.toFixed(2)} km`;
@@ -5311,10 +5355,36 @@
 
     if (!state.follow.active) {
       $('mapHud').classList.add('visible');
-      $('hudDistRem').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
-      $('hudAscRem').textContent = `+${analyzed.stats.ascentM} m`;
-      $('hudSpeed').textContent = `${dispSpd.toFixed(1)} km/h`;
-      $('hudEle').textContent = `${lastPt ? Math.round(lastPt.ele) : 0} m`;
+      const elapsedHrs = (r.elapsedMs || 0) / 3600000;
+      const recAvgKmh = elapsedHrs >= 5 / 3600 && analyzed.stats.distanceKm >= 0.01
+        ? analyzed.stats.distanceKm / elapsedHrs
+        : dispSpd;
+      let paceText = '--:--';
+      if (recAvgKmh >= 0.5) {
+        const minPerKm = 60 / recAvgKmh;
+        const pM = Math.floor(minPerKm);
+        const pS = Math.round((minPerKm - pM) * 60);
+        paceText = `${pM}:${String(pS === 60 ? 0 : pS).padStart(2, '0')} /km`;
+      }
+      const curSlope = lastPt && Number.isFinite(lastPt.slopePct) ? lastPt.slopePct : 0;
+      const slopeText = `${curSlope > 0 ? '+' : ''}${curSlope.toFixed(1)}%`;
+      const climbRec = window.GPXEngine.computeCurrentClimbRecorded
+        ? window.GPXEngine.computeCurrentClimbRecorded(analyzed.points, 1.5, 50)
+        : null;
+
+      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'Ritmo';
+      if ($('hudEta')) $('hudEta').textContent = paceText;
+      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Pendiente';
+      if ($('hudDistRem')) $('hudDistRem').textContent = slopeText;
+      if ($('hudAvgSpeedLbl')) $('hudAvgSpeedLbl').textContent = 'Vel. media';
+      if ($('hudAvgSpeed')) $('hudAvgSpeed').textContent = `${recAvgKmh.toFixed(1)} km/h`;
+      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Dist. subida';
+      if ($('hudClimbDist')) {
+        $('hudClimbDist').textContent = formatClimbHudText(climbRec);
+        $('hudClimbDist').title = climbRec && climbRec.climbing
+          ? `Llevas ${climbRec.distanceM} m de subida continua (+${climbRec.gainM} m)`
+          : 'Sin subida continua activa en este tramo';
+      }
     }
   }
 
@@ -5535,13 +5605,78 @@
   }
 
   /* ========================================================================
-     UI Navigation & Event Wiring
+     UI Navigation & Event Wiring (Unified Topbar Tabs + Map Return)
      ======================================================================== */
 
-  function switchTab(tabName) {
+  function isSidebarOpen() {
+    const sb = $('sidebar');
+    if (!sb) return false;
+    if (window.innerWidth <= 920) {
+      return sb.classList.contains('mobile-open');
+    }
+    return !sb.classList.contains('desktop-collapsed');
+  }
+
+  function syncTopbarTabHighlight() {
+    const open = isSidebarOpen();
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      const isActive = open && btn.dataset.tab === state.activeTab;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    const mapBtn = $('btnReturnToMap');
+    if (mapBtn) {
+      mapBtn.classList.toggle('is-map-active', !open);
+      mapBtn.title = open ? 'Volver al mapa (ocultar panel)' : 'Viendo el mapa';
+    }
+    const backdrop = $('sidebarBackdrop');
+    if (backdrop) {
+      backdrop.classList.toggle('visible', window.innerWidth <= 920 && open);
+    }
+  }
+
+  function openSidebarPanel() {
+    const sb = $('sidebar');
+    if (!sb) return;
+    if (window.innerWidth <= 920) {
+      sb.classList.add('mobile-open');
+    } else {
+      sb.classList.remove('desktop-collapsed');
+      setTimeout(() => map && map.invalidateSize(), 230);
+    }
+    syncTopbarTabHighlight();
+  }
+
+  function closeSidebarPanel() {
+    const sb = $('sidebar');
+    if (!sb) return;
+    if (window.innerWidth <= 920) {
+      sb.classList.remove('mobile-open');
+    } else {
+      sb.classList.add('desktop-collapsed');
+      setTimeout(() => map && map.invalidateSize(), 230);
+    }
+    syncTopbarTabHighlight();
+  }
+
+  function openMobileSidebar() {
+    openSidebarPanel();
+  }
+
+  function closeMobileSidebar() {
+    if (window.innerWidth <= 920) {
+      closeSidebarPanel();
+    }
+  }
+
+  function switchTab(tabName, openPanel = false) {
     state.activeTab = tabName;
-    document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabName));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tabName));
+    if (openPanel) {
+      openSidebarPanel();
+    } else {
+      syncTopbarTabHighlight();
+    }
     if (tabName === 'share') {
       updateSharePreview(getActiveRoute());
       renderOfflineSettingsPanel();
@@ -5553,12 +5688,17 @@
     }
   }
 
-  function openMobileSidebar() { $('sidebar').classList.add('mobile-open'); }
-  function closeMobileSidebar() { $('sidebar').classList.remove('mobile-open'); }
+  function updateThemeToggleLabel() {
+    const btn = $('btnThemeToggle');
+    if (!btn) return;
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    btn.textContent = isDark ? '☀ Claro' : '🌙 Oscuro';
+  }
 
   function toggleTheme() {
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+    updateThemeToggleLabel();
     savePersistedState();
     chart.render();
   }
@@ -5584,19 +5724,34 @@
   }
 
   function bindGlobalEvents() {
-    // Sidebar tabs & accordions
-    document.querySelectorAll('.tab-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+    // Unified topbar tabs: tap once opens panel, tap same active tab again folds back to map
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        if (isSidebarOpen() && state.activeTab === target) {
+          closeSidebarPanel();
+        } else {
+          switchTab(target, true);
+        }
+      });
+    });
+
+    // Return-to-map small icon on right of topbar + tap outside sidebar backdrop
+    if ($('btnReturnToMap')) {
+      $('btnReturnToMap').addEventListener('click', closeSidebarPanel);
+    }
+    if ($('sidebarBackdrop')) {
+      $('sidebarBackdrop').addEventListener('click', closeSidebarPanel);
+    }
+    window.addEventListener('resize', syncTopbarTabHighlight);
+
     document.querySelectorAll('.accordion-head').forEach((btn) => {
       btn.addEventListener('click', () => $(btn.dataset.acc).classList.toggle('open'));
     });
 
-    // Topbar
-    $('btnMobileMenu').addEventListener('click', () => $('sidebar').classList.toggle('mobile-open'));
-    $('btnTopImport').addEventListener('click', () => { switchTab('share'); openMobileSidebar(); });
-    $('btnTopPhotos').addEventListener('click', () => { switchTab('photos'); openMobileSidebar(); });
-    $('btnTopRecord').addEventListener('click', () => { switchTab('follow'); openMobileSidebar(); });
-    $('btnTopShare').addEventListener('click', copyShareLink);
-    $('btnThemeToggle').addEventListener('click', toggleTheme);
+    // Ajustes quick actions (Share & Theme)
+    if ($('btnSettingsShare')) $('btnSettingsShare').addEventListener('click', copyShareLink);
+    if ($('btnThemeToggle')) $('btnThemeToggle').addEventListener('click', toggleTheme);
 
     // Place Search
     $('placeSearchForm').addEventListener('submit', handlePlaceSearch);
@@ -6308,6 +6463,8 @@
     });
 
     bindGlobalEvents();
+    syncTopbarTabHighlight();
+    updateThemeToggleLabel();
     syncGpsSettingsUI();
     renderOfflineSettingsPanel();
     updateHiddenOriginInfo();
