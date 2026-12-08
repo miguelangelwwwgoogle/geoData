@@ -146,9 +146,11 @@
     userPoisByRoute: {},      // { [routeId]: Poi[] }
     userCommentsByRoute: {},  // { [routeId]: Comment[] }
     userPoiComments: {},      // { [poiId]: {author, date, text}[] }
-    userPoiPhotos: {},        // { [poiId]: { photo, exif } }
+    userPoiPhotos: {},        // { [poiId]: { photo, exif, removed?: boolean } }
+    userPoiEdits: {},         // { [poiId]: { name, category, lat, lon, description, author } }
+    deletedPoiIds: [],        // Built-in POI IDs deleted/hidden by user
     categories: cloneDefaultCategories(),
-    deletedRouteIds: [],      // Built-in routes explicitly deleted via category deletion
+    deletedRouteIds: [],      // Built-in routes hidden/deleted by user (restorable)
     activeRouteId: null,
     activeCategoryGroup: 'general', // 'general' | 'cadiz' | 'huelva' | 'portugal'
     activeFilter: 'Todas',    // 'Todas' | 'Mis Rutas' | '__group_cadiz' | '__group_huelva' | '__group_portugal' | category.id
@@ -161,8 +163,10 @@
     // Interactive map picking modes: null | 'poi' | 'ref' | 'pointA' | 'pointB' | 'tourStart'
     mapPickMode: null,
 
-    // Pending photo data in POI modals
+    // Pending photo & edit data in POI modals
     pendingPoiPhoto: null,
+    pendingPoiPhotoRemoved: false,
+    editingPoiTarget: null,   // null | { scope: 'route', routeId, poiId } | { scope: 'recording', poiId }
     pendingAttachPhoto: null,
 
     // Category modals working state
@@ -324,6 +328,8 @@
       if (parsed.userCommentsByRoute) state.userCommentsByRoute = parsed.userCommentsByRoute;
       if (parsed.userPoiComments) state.userPoiComments = parsed.userPoiComments;
       if (parsed.userPoiPhotos) state.userPoiPhotos = parsed.userPoiPhotos;
+      if (parsed.userPoiEdits && typeof parsed.userPoiEdits === 'object') state.userPoiEdits = parsed.userPoiEdits;
+      if (Array.isArray(parsed.deletedPoiIds)) state.deletedPoiIds = parsed.deletedPoiIds;
       if (Array.isArray(parsed.categories)) {
         const defaultByIdInit = new Map(DEFAULT_CATEGORIES.map((d) => [d.id, d]));
         state.categories = parsed.categories.map((c) => {
@@ -415,6 +421,8 @@
         userCommentsByRoute: state.userCommentsByRoute,
         userPoiComments: state.userPoiComments,
         userPoiPhotos: state.userPoiPhotos,
+        userPoiEdits: state.userPoiEdits,
+        deletedPoiIds: state.deletedPoiIds,
         userRouteHealth: state.userRouteHealth,
         categories: state.categories,
         deletedRouteIds: state.deletedRouteIds,
@@ -498,16 +506,22 @@
   function hydrateRoute(raw) {
     const extraPois = state.userPoisByRoute[raw.id] || [];
     const extraComments = state.userCommentsByRoute[raw.id] || [];
+    const deletedPoiSet = new Set(state.deletedPoiIds || []);
 
-    const mergedPois = [...(raw.pois || []), ...extraPois].map((poi) => {
-      const photoOverride = state.userPoiPhotos[poi.id];
-      return {
-        ...poi,
-        photo: (photoOverride && photoOverride.photo) || poi.photo || null,
-        exif: (photoOverride && photoOverride.exif) || poi.exif || null,
-        comments: [...(poi.comments || []), ...(state.userPoiComments[poi.id] || [])]
-      };
-    });
+    const mergedPois = [...(raw.pois || []), ...extraPois]
+      .filter((poi) => !deletedPoiSet.has(poi.id))
+      .map((poi) => {
+        const edit = state.userPoiEdits[poi.id];
+        const photoOverride = state.userPoiPhotos[poi.id];
+        const base = edit ? { ...poi, ...edit } : { ...poi };
+        const photoRemoved = Boolean(photoOverride && photoOverride.removed);
+        return {
+          ...base,
+          photo: photoRemoved ? null : (photoOverride && photoOverride.photo) || base.photo || null,
+          exif: photoRemoved ? null : (photoOverride && photoOverride.exif) || base.exif || null,
+          comments: [...(poi.comments || []), ...(state.userPoiComments[poi.id] || [])]
+        };
+      });
 
     const mergedComments = [...extraComments, ...(raw.comments || [])];
     const healthOverride = state.userRouteHealth[raw.id] || null;
@@ -537,6 +551,62 @@
 
   function getActiveRoute() {
     return getRouteById(state.activeRouteId);
+  }
+
+  function buildGoogleMapsDirectionsUrl(origin, destination, waypoints = [], travelmode = 'walking') {
+    if (!origin || !destination) return '';
+    const fmt = (p) => `${Number(p.lat).toFixed(6)},${Number(p.lon).toFixed(6)}`;
+    const validWps = (waypoints || []).filter((p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)));
+    // Google Maps Directions URL reliably accepts up to 9 intermediate waypoints on mobile & desktop
+    let capped = validWps;
+    if (validWps.length > 9) {
+      capped = [];
+      for (let i = 0; i < 9; i++) {
+        const idx = Math.round((i * (validWps.length - 1)) / 8);
+        capped.push(validWps[idx]);
+      }
+    }
+    const params = new URLSearchParams({
+      api: '1',
+      origin: fmt(origin),
+      destination: fmt(destination),
+      travelmode: travelmode === 'bicycling' ? 'bicycling' : 'walking'
+    });
+    if (capped.length > 0) {
+      params.set('waypoints', capped.map(fmt).join('|'));
+    }
+    return `https://www.google.com/maps/dir/?${params.toString()}`;
+  }
+
+  function buildGoogleMapsUrlForRoute(route) {
+    if (!route) return '';
+    const mode = route.activity === 'bici' ? 'bicycling' : 'walking';
+    const pois = (route.pois || []).filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)));
+    const track = (route.track || []).filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)));
+
+    // Prefer ordered POIs when the route was built as a sightseeing tour or has multiple waypoints
+    if (pois.length >= 2 && (String(route.id || '').startsWith('tour-') || pois.length >= 3)) {
+      const origin = pois[0];
+      const destination = route.circular ? origin : pois[pois.length - 1];
+      const waypoints = route.circular ? pois.slice(1) : pois.slice(1, -1);
+      return buildGoogleMapsDirectionsUrl(origin, destination, waypoints, mode);
+    }
+
+    if (track.length >= 2) {
+      const origin = track[0];
+      const destination = track[track.length - 1];
+      // Include POIs or up to 3 intermediate track checkpoints for circular routes
+      let waypoints = pois.slice(0, 9);
+      if (waypoints.length === 0 && route.circular && track.length >= 6) {
+        waypoints = [
+          track[Math.floor(track.length * 0.25)],
+          track[Math.floor(track.length * 0.5)],
+          track[Math.floor(track.length * 0.75)]
+        ];
+      }
+      return buildGoogleMapsDirectionsUrl(origin, destination, waypoints, mode);
+    }
+    return '';
   }
 
   /* ========================================================================
@@ -1302,10 +1372,11 @@
           ${linksParts.length ? `<div class="popup-meta">${linksParts.join(' · ')}</div>` : ''}
           ${exifBrief ? `<div class="popup-meta" style="color:var(--accent-pine)">📷 ${escapeHtml(exifBrief)}</div>` : ''}
           <div class="popup-meta mono">Km ${nearPt.distKm.toFixed(1)} · Alt ${Math.round(nearPt.ele)} m · ${cmtCount} coment.</div>
-          <div style="display:flex;gap:5px">
+          <div style="display:flex;gap:4px">
             <button class="btn btn-primary btn-sm" style="flex:1" onclick="window.__openPoiComment('${escapeAttr(poi.id)}')">Comentar</button>
-            <button class="btn btn-secondary btn-sm" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')" title="Añadir/cambiar foto">📷</button>
-            ${canDelete ? `<button class="btn btn-danger btn-sm" onclick="window.__deletePoi('${escapeAttr(poi.id)}')" title="Eliminar punto">🗑</button>` : ''}
+            <button class="btn btn-secondary btn-sm" onclick="window.__openPoiEdit('${escapeAttr(poi.id)}')" title="Editar punto y foto">✏️</button>
+            <button class="btn btn-secondary btn-sm" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')" title="Cambiar o quitar foto">📷</button>
+            <button class="btn btn-danger btn-sm" onclick="window.__deletePoi('${escapeAttr(poi.id)}')" title="Eliminar punto">🗑</button>
           </div>
         </div>
       `;
@@ -1738,7 +1809,10 @@
       state.userRoutes.unshift(newRoute);
       savePersistedState();
       const s = window.GPXEngine.analyzeTrack(newRoute.track, newRoute.activity).stats;
-      box.innerHTML = `<div class="status-banner status-ok" style="margin-top:0">✓ Ruta creada y guardada: ${s.distanceKm} km · +${s.ascentM} m de subida.</div>`;
+      const gmapsUrl = buildGoogleMapsUrlForRoute(newRoute);
+      box.innerHTML = `
+        <div class="status-banner status-ok" style="margin-top:0">✓ Ruta creada y guardada: ${s.distanceKm} km · +${s.ascentM} m de subida.</div>
+        ${gmapsUrl ? `<a class="btn btn-secondary btn-sm btn-block" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="margin-top:6px;text-align:center">🗺 Abrir y seguir en Google Maps ↗</a>` : ''}`;
       toast(`Ruta ${profile === 'bike' ? 'ciclista' : 'peatonal'} creada sobre caminos OSM.`);
       selectRoute(newRoute.id, true);
       if (window.innerWidth <= 920) closeMobileSidebar();
@@ -1870,6 +1944,15 @@
     }
   }
 
+  function buildTourPreviewGmapsUrl(startPt, selected, circular) {
+    if (!startPt || !selected || selected.length === 0) return '';
+    const { orderedPois } = window.GeoServices.optimizeWaypointOrder(startPt, selected, circular);
+    if (!orderedPois || orderedPois.length === 0) return '';
+    const dest = circular ? startPt : orderedPois[orderedPois.length - 1];
+    const wps = circular ? orderedPois : orderedPois.slice(0, -1);
+    return buildGoogleMapsDirectionsUrl(startPt, dest, wps, 'walking');
+  }
+
   function updateTourSummaryAndButtons() {
     const cands = state.tourCandidates || [];
     const selected = cands.filter((c) => c.selected);
@@ -1884,6 +1967,13 @@
     const confirmBtn = $('btnTourConfirmBuild');
     if (confirmBtn) {
       confirmBtn.textContent = `🚶 Generar ruta peatonal corta con estos ${selected.length} puntos`;
+    }
+    const gmapsLink = $('btnTourOpenGmapsPreview');
+    if (gmapsLink) {
+      const url = buildTourPreviewGmapsUrl(startPt, selected, circular);
+      gmapsLink.href = url || '#';
+      gmapsLink.style.display = url ? 'inline-flex' : 'none';
+      gmapsLink.textContent = `🗺 Abrir estos ${selected.length} puntos en Google Maps ↗`;
     }
   }
 
@@ -1977,14 +2067,16 @@
     const prevList = $('tourCandidatesList');
     const savedScrollTop = prevList ? prevList.scrollTop : 0;
 
-    const selectedCount = cands.filter((c) => c.selected).length;
+    const selected = cands.filter((c) => c.selected);
+    const selectedCount = selected.length;
     const startPt = getEffectiveTourStart();
     const circular = $('chkTourCircular').checked;
     const { estimatedDirectKm } = window.GeoServices.optimizeWaypointOrder(
       startPt,
-      cands.filter((c) => c.selected),
+      selected,
       circular
     );
+    const previewGmapsUrl = buildTourPreviewGmapsUrl(startPt, selected, circular);
 
     box.innerHTML = `
       <div id="tourSummaryHeader" style="font-size:11.5px;font-weight:700;color:var(--accent-pine);margin-bottom:6px">
@@ -2021,6 +2113,9 @@
       <button type="button" class="btn btn-primary btn-sm btn-block" id="btnTourConfirmBuild" style="margin-top:8px">
         🚶 Generar ruta peatonal corta con estos ${selectedCount} puntos
       </button>
+      <a class="btn btn-secondary btn-sm btn-block" id="btnTourOpenGmapsPreview" href="${escapeAttr(previewGmapsUrl || '#')}" target="_blank" rel="noopener" style="margin-top:6px;text-align:center;${previewGmapsUrl ? '' : 'display:none'}">
+        🗺 Abrir estos ${selectedCount} puntos en Google Maps ↗
+      </a>
     `;
 
     const newList = $('tourCandidatesList');
@@ -2074,10 +2169,12 @@
       map.closePopup();
 
       const s = window.GPXEngine.analyzeTrack(newRoute.track, 'senderismo').stats;
+      const gmapsUrl = buildGoogleMapsUrlForRoute(newRoute);
       box.innerHTML = `
         <div class="status-banner status-ok" style="margin-top:0">
           ✓ Ruta peatonal corta creada: ${s.distanceKm} km · +${s.ascentM} m · ${selected.length} paradas en orden óptimo.
-        </div>`;
+        </div>
+        ${gmapsUrl ? `<a class="btn btn-primary btn-sm btn-block" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="margin-top:6px;text-align:center">🗺 Abrir y seguir en Google Maps ↗</a>` : ''}`;
       toast(`¡Paseo cultural creado (${s.distanceKm} km, ${selected.length} paradas)!`);
       selectRoute(newRoute.id, true);
       switchTab('detail');
@@ -2782,7 +2879,7 @@
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
                 ${isActive ? '<span class="badge badge-active-red">★ Activa</span>' : `<span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Mi ruta' : escapeHtml(r.difficulty)}</span>`}
                 <button type="button" class="btn btn-ghost btn-sm" data-cat-route-card="${escapeAttr(r.id)}" title="Asignar categorías" style="padding:2px 4px;font-size:11px">🏷</button>
-                ${r.isUserRoute ? `<button type="button" class="btn btn-ghost btn-sm" data-del-route="${escapeAttr(r.id)}" title="Eliminar ruta propia" style="padding:2px 5px;color:var(--accent-danger)">🗑</button>` : ''}
+                <button type="button" class="btn btn-ghost btn-sm" data-del-route="${escapeAttr(r.id)}" title="${r.isUserRoute ? 'Eliminar ruta propia' : 'Ocultar / eliminar ruta original (restaurable en Ajustes)'}" style="padding:2px 5px;color:var(--accent-danger)">🗑</button>
               </div>
             </div>
             <div class="route-card-zone">
@@ -2856,13 +2953,29 @@
   }
 
   function deleteUserRoute(routeId) {
-    const route = state.userRoutes.find((r) => r.id === routeId);
+    const userRoute = state.userRoutes.find((r) => r.id === routeId);
+    const builtInRoute = !userRoute ? window.SanlucarLibrary.ROUTES.find((r) => r.id === routeId) : null;
+    const route = userRoute || builtInRoute;
     if (!route) return;
-    if (!confirm(`¿Eliminar la ruta "${route.name}" de tu biblioteca local?`)) return;
 
-    removeRoutesPermanently([routeId]);
-    savePersistedState();
-    toast(`Ruta «${route.name}» eliminada.`);
+    if (userRoute) {
+      if (!confirm(`¿Eliminar la ruta propia "${route.name}" de tu biblioteca local?`)) return;
+      removeRoutesPermanently([routeId]);
+      savePersistedState();
+      toast(`Ruta propia «${route.name}» eliminada.`);
+    } else {
+      if (!confirm(`¿Ocultar / eliminar la ruta original "${route.name}"?\n\nPodrás recuperarla en cualquier momento en Ajustes → «Restaurar rutas originales».`)) return;
+      const delSet = new Set(state.deletedRouteIds || []);
+      delSet.add(routeId);
+      state.deletedRouteIds = Array.from(delSet);
+      state.selectedMapRouteIds.delete(routeId);
+      savePersistedState();
+      renderMultiRoutesOnMap();
+      updateMapSelectionBar();
+      updateHiddenOriginInfo();
+      toast(`Ruta original «${route.name}» ocultada (restaurable en Ajustes).`);
+    }
+
     renderCategoryChips();
 
     if (state.activeRouteId === routeId) {
@@ -2870,8 +2983,11 @@
       if (remaining.length > 0) selectRoute(remaining[0].id, true);
       else {
         state.activeRouteId = null;
+        if (routeLayerGroup) routeLayerGroup.clearLayers();
+        if (poiLayerGroup) poiLayerGroup.clearLayers();
         renderRoutesList();
         renderRouteDetail(null);
+        updateMapSelectionBar();
       }
     } else {
       renderRoutesList();
@@ -2879,37 +2995,75 @@
   }
 
   function isPoiDeletable(route, poi) {
-    if (!route || !poi) return false;
-    if (poi.isUserPoi || route.isUserRoute) return true;
-    return (state.userPoisByRoute[route.id] || []).some((p) => p.id === poi.id);
+    return Boolean(route && poi);
+  }
+
+  function refreshActiveRouteViews() {
+    const updated = getActiveRoute();
+    if (!updated) return;
+    renderRoutesList();
+    renderRouteDetail(updated);
+    renderRouteOnMap(updated, false);
+    if (!state.record.active || state.follow.active) {
+      chart.setData(updated.analyzed, updated.pois, state.follow.progress ? state.follow.progress.index : null);
+    }
+    updateSharePreview(updated);
   }
 
   function deletePoi(poiId) {
     const route = getActiveRoute();
     if (!route) return;
     const poi = route.pois.find((p) => p.id === poiId);
-    if (!poi || !isPoiDeletable(route, poi)) return;
+    if (!poi) return;
     if (!confirm(`¿Eliminar el punto "${poi.name}"?`)) return;
 
+    let removedFromUser = false;
     if (state.userPoisByRoute[route.id]) {
+      const before = state.userPoisByRoute[route.id].length;
       state.userPoisByRoute[route.id] = state.userPoisByRoute[route.id].filter((p) => p.id !== poiId);
+      if (state.userPoisByRoute[route.id].length < before) removedFromUser = true;
     }
     const rawUserRoute = state.userRoutes.find((r) => r.id === route.id);
     if (rawUserRoute && Array.isArray(rawUserRoute.pois)) {
+      const before = rawUserRoute.pois.length;
       rawUserRoute.pois = rawUserRoute.pois.filter((p) => p.id !== poiId);
+      if (rawUserRoute.pois.length < before) removedFromUser = true;
     }
+    if (!removedFromUser) {
+      const delSet = new Set(state.deletedPoiIds || []);
+      delSet.add(poiId);
+      state.deletedPoiIds = Array.from(delSet);
+    }
+    delete state.userPoiEdits[poiId];
     delete state.userPoiPhotos[poiId];
     delete state.userPoiComments[poiId];
     savePersistedState();
     map.closePopup();
     toast(`Punto «${poi.name}» eliminado.`);
+    refreshActiveRouteViews();
+  }
 
-    const updated = getActiveRoute();
-    renderRoutesList();
-    renderRouteDetail(updated);
-    renderRouteOnMap(updated, false);
-    chart.setData(updated.analyzed, updated.pois, state.follow.progress ? state.follow.progress.index : null);
-    updateSharePreview(updated);
+  function removeRoutePoiPhoto(poiId) {
+    const route = getActiveRoute();
+    if (!route) return;
+    const poi = route.pois.find((p) => p.id === poiId);
+    if (!poi || !poi.photo) return;
+    if (!confirm(`¿Quitar la foto del punto "${poi.name}"?`)) return;
+
+    // Clear embedded photo on user-owned POI objects if present
+    const extraList = state.userPoisByRoute[route.id] || [];
+    const extraMatch = extraList.find((p) => p.id === poiId);
+    if (extraMatch) { extraMatch.photo = null; extraMatch.exif = null; }
+    const rawUserRoute = state.userRoutes.find((r) => r.id === route.id);
+    if (rawUserRoute && Array.isArray(rawUserRoute.pois)) {
+      const rawMatch = rawUserRoute.pois.find((p) => p.id === poiId);
+      if (rawMatch) { rawMatch.photo = null; rawMatch.exif = null; }
+    }
+    state.userPoiPhotos[poiId] = { removed: true, photo: null, exif: null };
+    savePersistedState();
+    map.closePopup();
+    toast(`Foto eliminada del punto «${poi.name}».`);
+    refreshActiveRouteViews();
   }
 
   /* ========================================================================
@@ -2961,7 +3115,28 @@
   function renderRouteDetail(route) {
     const el = $('detailContent');
     if (!route) {
-      el.innerHTML = '<p style="color:var(--ink-muted)">Selecciona una ruta de la biblioteca.</p>';
+      if (state.record.active) {
+        el.innerHTML = `
+          <div class="panel-card">
+            <div class="panel-card-title">🔴 Grabación GPS en curso (sin ruta activa)</div>
+            <p class="panel-card-desc">
+              Estás grabando un track libre con <strong>${state.record.points.length}</strong> puntos y <strong>${state.record.pois.length}</strong> POIs. Puedes gestionar los puntos desde la pestaña <strong>GPS</strong> o añadir uno en el mapa aquí mismo.
+            </p>
+            <div class="form-row">
+              <button class="btn btn-ochre btn-sm" id="btnEmptyRecAddPoi">📍 + Añadir punto en mapa</button>
+              <button class="btn btn-secondary btn-sm" id="btnEmptyGoGps">📡 Ir a GPS</button>
+            </div>
+          </div>`;
+        if ($('btnEmptyRecAddPoi')) {
+          $('btnEmptyRecAddPoi').addEventListener('click', () => {
+            setMapPickMode('poi');
+            if (window.innerWidth <= 920) closeMobileSidebar();
+          });
+        }
+        if ($('btnEmptyGoGps')) $('btnEmptyGoGps').addEventListener('click', () => switchTab('follow'));
+        return;
+      }
+      el.innerHTML = '<p style="color:var(--ink-muted)">Selecciona una ruta de la biblioteca o inicia una grabación libre en la pestaña GPS.</p>';
       return;
     }
 
@@ -3014,11 +3189,13 @@
                 <p class="poi-desc">${escapeHtml(poi.description)}</p>
                 <div class="poi-comments-box">
                   ${cmtsHtml}
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiComment('${escapeAttr(poi.id)}')">+ Comentar</button>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiEdit('${escapeAttr(poi.id)}')">✏️ Editar</button>
                     <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')">📷 ${poi.photo ? 'Cambiar foto' : 'Añadir foto'}</button>
-                    ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiLightbox('${escapeAttr(poi.id)}')">ℹ Ver EXIF</button>` : ''}
-                    ${isPoiDeletable(route, poi) ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.__deletePoi('${escapeAttr(poi.id)}')">🗑 Eliminar</button>` : ''}
+                    ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.__removePoiPhoto('${escapeAttr(poi.id)}')">🖼 Quitar foto</button>` : ''}
+                    ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiLightbox('${escapeAttr(poi.id)}')">ℹ EXIF</button>` : ''}
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiComment('${escapeAttr(poi.id)}')">💬 Comentar</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.__deletePoi('${escapeAttr(poi.id)}')">🗑 Eliminar</button>
                   </div>
                 </div>
               </div>`;
@@ -3062,6 +3239,8 @@
         <button type="button" class="btn btn-ghost btn-sm" id="btnDetailAssignCats" style="padding:2px 7px;font-size:11px">🏷 Categorías</button>
       </div>`;
 
+    const gmapsUrl = buildGoogleMapsUrlForRoute(route);
+
     el.innerHTML = `
       <div class="detail-header">
         <h2 class="detail-title">${escapeHtml(route.name)}</h2>
@@ -3075,19 +3254,18 @@
         ${route.tips ? `<div class="tip-box"><strong>💡 Consejo local:</strong> ${escapeHtml(route.tips)}</div>` : ''}
         <div class="detail-actions">
           <button class="btn btn-ochre btn-sm" id="btnDetailFollow">📡 Seguir ruta (GPS)</button>
-          <button class="btn btn-primary btn-sm" id="btnDetailKmz">⬇ Exportar KMZ</button>
+          ${gmapsUrl ? `<a class="btn btn-primary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center">🗺 Google Maps ↗</a>` : '<button class="btn btn-primary btn-sm" id="btnDetailKmz">⬇ Exportar KMZ</button>'}
         </div>
         <div class="detail-actions" style="margin-top:6px">
-          <button class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx">⬇ Descargar GPX</button>
-          <button class="btn btn-secondary btn-sm" id="btnDetailGoPhotos">📷 GeoTag Fotos</button>
+          ${gmapsUrl ? '<button class="btn btn-secondary btn-sm" id="btnDetailKmz">⬇ Exportar KMZ</button>' : ''}
+          <button class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx">⬇ GPX</button>
+          <button class="btn btn-secondary btn-sm" id="btnDetailGoPhotos">📷 GeoTag</button>
         </div>
         <div class="offline-route-box" id="detailOfflineBox"></div>
         <div class="health-route-card" id="detailHealthBox"></div>
-        ${
-          route.isUserRoute
-            ? `<button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">🗑 Eliminar esta ruta propia</button>`
-            : ''
-        }
+        <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">
+          ${route.isUserRoute ? '🗑 Eliminar esta ruta propia' : '🗑 Ocultar / eliminar esta ruta original'}
+        </button>
       </div>
 
       <div class="section-head">
@@ -3221,7 +3399,10 @@
      ======================================================================== */
 
   function openPoiModal(lat, lon) {
+    state.editingPoiTarget = null;
     state.pendingPoiPhoto = null;
+    state.pendingPoiPhotoRemoved = false;
+    $('poiModalTitle').textContent = '📍 Nuevo Punto de Interés';
     $('poiLatInput').value = lat.toFixed(6);
     $('poiLonInput').value = lon.toFixed(6);
     $('poiNameInput').value = '';
@@ -3230,8 +3411,9 @@
     $('poiPhotoInput').value = '';
     $('poiPhotoPreviewBox').style.display = 'none';
     $('btnUsePhotoGps').style.display = 'none';
+    if ($('btnDeletePoiFromModal')) $('btnDeletePoiFromModal').style.display = 'none';
 
-    // If a GPS route recording is active, associate POI to the recording by default
+    // If a GPS route recording is active, associate POI to the recording by default (even with NO active route!)
     const targetBox = $('poiTargetBox');
     const alsoChk = $('chkPoiAlsoActiveRoute');
     const alsoLbl = $('lblPoiAlsoActiveRoute');
@@ -3246,17 +3428,67 @@
       } else {
         alsoChk.parentElement.style.display = 'none';
       }
+      if ($('btnPoiFormSubmit')) $('btnPoiFormSubmit').textContent = 'Guardar punto en la grabación';
     } else {
       targetBox.style.display = 'none';
       alsoChk.checked = false;
+      if ($('btnPoiFormSubmit')) $('btnPoiFormSubmit').textContent = 'Guardar punto en la ruta';
     }
 
     $('poiModal').classList.add('open');
   }
 
+  function populatePoiModalForEdit(poi, target) {
+    if (!poi) return;
+    state.editingPoiTarget = target;
+    state.pendingPoiPhoto = null;
+    state.pendingPoiPhotoRemoved = false;
+
+    $('poiModalTitle').textContent = '✏️ Editar Punto de Interés';
+    $('poiLatInput').value = Number(poi.lat).toFixed(6);
+    $('poiLonInput').value = Number(poi.lon).toFixed(6);
+    $('poiNameInput').value = poi.name || '';
+    $('poiCatInput').value = poi.category || 'naturaleza';
+    $('poiAuthorInput').value = poi.author || '';
+    $('poiDescInput').value = poi.description || '';
+    $('poiPhotoInput').value = '';
+    $('poiTargetBox').style.display = 'none';
+    $('chkPoiAlsoActiveRoute').checked = false;
+
+    if (poi.photo) {
+      $('poiPhotoPreviewImg').src = poi.photo;
+      $('poiPhotoExifSummary').innerHTML = renderExifFullTableHtml(poi.exif);
+      $('poiPhotoPreviewBox').style.display = 'block';
+      $('btnUsePhotoGps').style.display = poi.exif && poi.exif.hasGps ? 'inline-flex' : 'none';
+    } else {
+      $('poiPhotoPreviewBox').style.display = 'none';
+      $('btnUsePhotoGps').style.display = 'none';
+    }
+
+    if ($('btnPoiFormSubmit')) $('btnPoiFormSubmit').textContent = 'Guardar cambios del punto';
+    if ($('btnDeletePoiFromModal')) $('btnDeletePoiFromModal').style.display = 'inline-flex';
+    map.closePopup();
+    $('poiModal').classList.add('open');
+  }
+
+  function openPoiEditModal(poiId) {
+    const route = getActiveRoute();
+    const poi = route && route.pois.find((p) => p.id === poiId);
+    if (!poi) return;
+    populatePoiModalForEdit(poi, { scope: 'route', routeId: route.id, poiId });
+  }
+
+  function openRecPoiEditModal(poiId) {
+    const poi = (state.record.pois || []).find((p) => p.id === poiId);
+    if (!poi) return;
+    populatePoiModalForEdit(poi, { scope: 'recording', poiId });
+  }
+
   function closePoiModal() {
     $('poiModal').classList.remove('open');
     state.pendingPoiPhoto = null;
+    state.pendingPoiPhotoRemoved = false;
+    state.editingPoiTarget = null;
   }
 
   function openPoiCommentModal(poiId) {
@@ -3270,15 +3502,30 @@
     $('poiCommentModal').classList.add('open');
   }
 
-  function openPoiAttachPhotoModal(poiId) {
-    const route = getActiveRoute();
-    const poi = route && route.pois.find((p) => p.id === poiId);
+  function openPoiAttachPhotoModal(poiId, scope = 'route') {
+    let poi = null;
+    if (scope === 'recording') {
+      poi = (state.record.pois || []).find((p) => p.id === poiId);
+    } else {
+      const route = getActiveRoute();
+      poi = route && route.pois.find((p) => p.id === poiId);
+    }
     if (!poi) return;
     state.pendingAttachPhoto = null;
     $('attachPoiTargetId').value = poiId;
+    if ($('attachPoiScope')) $('attachPoiScope').value = scope;
     $('poiAttachModalTitle').textContent = '📷 Foto para: ' + poi.name;
     $('attachPhotoInput').value = '';
-    $('attachPreviewBox').style.display = 'none';
+    if (poi.photo) {
+      $('attachPreviewImg').src = poi.photo;
+      $('attachExifSummary').innerHTML = renderExifFullTableHtml(poi.exif);
+      $('attachPreviewBox').style.display = 'block';
+      if ($('btnDeleteAttachPhoto')) $('btnDeleteAttachPhoto').style.display = 'inline-flex';
+    } else {
+      $('attachPreviewBox').style.display = 'none';
+      if ($('btnDeleteAttachPhoto')) $('btnDeleteAttachPhoto').style.display = 'none';
+    }
+    map.closePopup();
     $('poiAttachPhotoModal').classList.add('open');
   }
 
@@ -3290,8 +3537,18 @@
   }
 
   window.__openPoiComment = openPoiCommentModal;
-  window.__openPoiAttachPhoto = openPoiAttachPhotoModal;
+  window.__openPoiEdit = openPoiEditModal;
+  window.__openPoiAttachPhoto = (poiId) => openPoiAttachPhotoModal(poiId, 'route');
+  window.__removePoiPhoto = removeRoutePoiPhoto;
   window.__deletePoi = deletePoi;
+  window.__openRecPoiEdit = openRecPoiEditModal;
+  window.__openRecPoiAttachPhoto = (poiId) => openPoiAttachPhotoModal(poiId, 'recording');
+  window.__removeRecPoiPhoto = (poiId) => removeRecordingPoiPhoto(poiId);
+  window.__deleteRecPoi = (poiId) => deleteRecordingPoi(poiId);
+  window.__openRecPoiLightbox = (poiId) => {
+    const poi = (state.record.pois || []).find((p) => p.id === poiId);
+    if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
+  };
   window.__openPoiLightbox = (poiId) => {
     const route = getActiveRoute();
     const poi = route && route.pois.find((p) => p.id === poiId);
@@ -4482,12 +4739,114 @@
       className: '',
       html: `<div class="poi-marker-pin" style="background:#c0262d"><span>${poi.photo ? '📷' : cat.icon}</span></div>`,
       iconSize: [30, 30],
-      iconAnchor: [15, 30]
+      iconAnchor: [15, 30],
+      popupAnchor: [0, -28]
     });
+    const exifBrief = poi.exif ? window.PhotoExifEngine.formatExifLine(poi.exif) : '';
+    const popupHtml = `
+      <div class="popup-card">
+        <div class="popup-cat" style="color:#c0262d">🔴 Grabación · ${cat.icon} ${escapeHtml(cat.label)}</div>
+        ${poi.photo ? `<img class="popup-photo-img" src="${poi.photo}" alt="${escapeAttr(poi.name)}" onclick="window.__openRecPoiLightbox('${escapeAttr(poi.id)}')" />` : ''}
+        <div class="popup-title">${escapeHtml(poi.name)}</div>
+        <div class="popup-desc">${escapeHtml(poi.description || '')}</div>
+        ${exifBrief ? `<div class="popup-meta" style="color:var(--accent-pine)">📷 ${escapeHtml(exifBrief)}</div>` : ''}
+        <div class="popup-meta mono">${Number(poi.lat).toFixed(5)}, ${Number(poi.lon).toFixed(5)}</div>
+        <div style="display:flex;gap:4px">
+          <button class="btn btn-primary btn-sm" style="flex:1" onclick="window.__openRecPoiEdit('${escapeAttr(poi.id)}')">✏️ Editar</button>
+          <button class="btn btn-secondary btn-sm" onclick="window.__openRecPoiAttachPhoto('${escapeAttr(poi.id)}')" title="Cambiar o quitar foto">📷</button>
+          <button class="btn btn-danger btn-sm" onclick="window.__deleteRecPoi('${escapeAttr(poi.id)}')" title="Eliminar punto">🗑</button>
+        </div>
+      </div>`;
     const m = L.marker([poi.lat, poi.lon], { icon, zIndexOffset: 860 })
       .bindTooltip(`🔴 POI grabación: ${poi.name}`, { direction: 'top' })
+      .bindPopup(popupHtml, { maxWidth: 280 })
       .addTo(liveLayerGroup);
     recordingPoiMarkers.push(m);
+  }
+
+  function rebuildRecordingPoiMarkers() {
+    clearRecordingPoiMarkers();
+    (state.record.pois || []).forEach((p) => addRecordingPoiMarker(p));
+  }
+
+  function renderRecordingPoisList() {
+    const listEl = $('recPoisList');
+    const cntEl = $('recPoisListCount');
+    const pois = state.record.pois || [];
+    if (cntEl) cntEl.textContent = String(pois.length);
+    if (!listEl) return;
+
+    if (pois.length === 0) {
+      listEl.innerHTML =
+        '<p style="font-size:11.5px;color:var(--ink-muted);margin:0">Sin puntos todavía. Pulsa «📍 + Punto aquí» o «🗺 + En el mapa» para añadir puntos a este track (aunque no tengas ninguna ruta activa).</p>';
+      return;
+    }
+
+    const cats = window.SanlucarLibrary.POI_CATEGORIES;
+    listEl.innerHTML = pois
+      .map((poi) => {
+        const cat = cats[poi.category] || cats.naturaleza;
+        const photoBlock = poi.photo
+          ? `<div class="poi-photo-wrap" style="margin-top:6px">
+              <img class="poi-photo-img" style="max-height:110px" src="${poi.photo}" alt="${escapeAttr(poi.name)}" onclick="window.__openRecPoiLightbox('${escapeAttr(poi.id)}')" />
+              ${poi.exif ? `<div class="exif-strip">${renderExifChipsHtml(poi.exif)}</div>` : ''}
+            </div>`
+          : '';
+        return `
+          <div class="poi-item" id="rec-poi-card-${escapeAttr(poi.id)}">
+            <div class="poi-item-head" data-rec-fly-lat="${poi.lat}" data-rec-fly-lon="${poi.lon}">
+              <div class="poi-dot" style="background:#c0262d">${cat.icon}</div>
+              <div class="poi-info">
+                <div class="poi-name">${escapeHtml(poi.name)}</div>
+                <div class="poi-sub mono">${escapeHtml(cat.label)} · ${Number(poi.lat).toFixed(4)}, ${Number(poi.lon).toFixed(4)}</div>
+              </div>
+            </div>
+            ${photoBlock}
+            ${poi.description ? `<p class="poi-desc" style="margin-top:4px">${escapeHtml(poi.description)}</p>` : ''}
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">
+              <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openRecPoiEdit('${escapeAttr(poi.id)}')">✏️ Editar</button>
+              <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openRecPoiAttachPhoto('${escapeAttr(poi.id)}')">📷 ${poi.photo ? 'Cambiar foto' : 'Añadir foto'}</button>
+              ${poi.photo ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.__removeRecPoiPhoto('${escapeAttr(poi.id)}')">🖼 Quitar foto</button>` : ''}
+              <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.__deleteRecPoi('${escapeAttr(poi.id)}')">🗑 Eliminar</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    listEl.querySelectorAll('[data-rec-fly-lat]').forEach((head) => {
+      head.addEventListener('click', () => {
+        map.flyTo([parseFloat(head.dataset.recFlyLat), parseFloat(head.dataset.recFlyLon)], 16, { duration: 0.55 });
+        if (window.innerWidth <= 920) closeMobileSidebar();
+      });
+    });
+  }
+
+  function deleteRecordingPoi(poiId) {
+    const idx = (state.record.pois || []).findIndex((p) => p.id === poiId);
+    if (idx < 0) return;
+    const poi = state.record.pois[idx];
+    if (!confirm(`¿Eliminar el punto "${poi.name}" de la grabación actual?`)) return;
+    state.record.pois.splice(idx, 1);
+    rebuildRecordingPoiMarkers();
+    renderRecordingPoisList();
+    saveRecordingDraft();
+    updateRecordUI();
+    map.closePopup();
+    if (!getActiveRoute()) renderRouteDetail(null);
+    toast(`Punto «${poi.name}» eliminado de la grabación.`);
+  }
+
+  function removeRecordingPoiPhoto(poiId) {
+    const poi = (state.record.pois || []).find((p) => p.id === poiId);
+    if (!poi || !poi.photo) return;
+    if (!confirm(`¿Quitar la foto del punto "${poi.name}"?`)) return;
+    poi.photo = null;
+    poi.exif = null;
+    rebuildRecordingPoiMarkers();
+    renderRecordingPoisList();
+    saveRecordingDraft();
+    map.closePopup();
+    toast(`Foto quitada del punto «${poi.name}».`);
   }
 
   function getSleepIntervalMs(mode) {
@@ -4740,7 +5099,9 @@
       );
     }
     updateRecordUI();
+    renderRecordingPoisList();
     renderLiveTelemetryDrawer();
+    if (!getActiveRoute()) renderRouteDetail(null);
   }
 
   function pushRecordedPoint(lat, lon, ele, timestamp, gpsSpeedMs = null, bypassSampling = false) {
@@ -4866,6 +5227,7 @@
     clearRecordingPoiMarkers();
     if (userGpsMarker && !state.follow.active) { liveLayerGroup.removeLayer(userGpsMarker); userGpsMarker = null; }
     updateRecordUI();
+    renderRecordingPoisList();
     renderLiveTelemetryDrawer();
 
     if (recordedPts.length < 2) {
@@ -5075,6 +5437,8 @@
       userCommentsByRoute: state.userCommentsByRoute,
       userPoiComments: state.userPoiComments,
       userPoiPhotos: state.userPoiPhotos,
+      userPoiEdits: state.userPoiEdits,
+      deletedPoiIds: state.deletedPoiIds,
       categories: state.categories,
       deletedRouteIds: state.deletedRouteIds
     };
@@ -5104,6 +5468,12 @@
         if (data.userPoiPhotos) {
           Object.assign(state.userPoiPhotos, data.userPoiPhotos);
         }
+        if (data.userPoiEdits) {
+          Object.assign(state.userPoiEdits, data.userPoiEdits);
+        }
+        if (Array.isArray(data.deletedPoiIds)) {
+          state.deletedPoiIds = data.deletedPoiIds;
+        }
         if (Array.isArray(data.categories)) {
           state.categories = data.categories;
         }
@@ -5112,6 +5482,7 @@
         }
         savePersistedState();
         renderCategoryChips();
+        updateHiddenOriginInfo();
         toast('Datos JSON importados correctamente.');
         const first = getAllRoutes()[0];
         if (first) selectRoute(state.activeRouteId || first.id, false);
@@ -5122,20 +5493,45 @@
     reader.readAsText(file);
   }
 
+  function updateHiddenOriginInfo() {
+    const infoEl = $('hiddenOriginInfo');
+    if (!infoEl) return;
+    const hiddenRoutes = (state.deletedRouteIds || []).length;
+    const hiddenPois = (state.deletedPoiIds || []).length;
+    if (hiddenRoutes > 0 || hiddenPois > 0) {
+      const parts = [];
+      if (hiddenRoutes > 0) parts.push(`${hiddenRoutes} ruta${hiddenRoutes === 1 ? '' : 's'} original${hiddenRoutes === 1 ? '' : 'es'} oculta${hiddenRoutes === 1 ? '' : 's'}`);
+      if (hiddenPois > 0) parts.push(`${hiddenPois} punto${hiddenPois === 1 ? '' : 's'} original${hiddenPois === 1 ? '' : 'es'} oculto${hiddenPois === 1 ? '' : 's'}`);
+      infoEl.textContent = `Actualmente hay ${parts.join(' y ')}. Restaurar no borra tus rutas propias.`;
+    } else {
+      infoEl.textContent = 'Recupera rutas originales ocultas sin borrar tus rutas propias.';
+    }
+  }
+
   function restoreOriginCatalog() {
-    if (!confirm('¿Restaurar todas las rutas de origen (Cádiz, Huelva y Portugal) y las categorías iniciales? (Tus rutas propias se conservarán).')) {
+    const hiddenCount = (state.deletedRouteIds || []).length;
+    if (!confirm(`¿Restaurar las rutas originales${hiddenCount > 0 ? ` (${hiddenCount} ocultas)` : ''} y las categorías iniciales?\n\nTus rutas propias se conservarán intactas.`)) {
       return;
     }
     state.deletedRouteIds = [];
-    state.categories = cloneDefaultCategories();
+    state.deletedPoiIds = [];
+    // Restore default categories while keeping any custom user categories
+    const defaultIds = new Set(DEFAULT_CATEGORIES.map((d) => d.id));
+    const customCats = (state.categories || []).filter((c) => !defaultIds.has(c.id));
+    state.categories = [...cloneDefaultCategories(), ...customCats];
     state.activeCategoryGroup = 'general';
     state.activeFilter = 'Todas';
     savePersistedState();
     renderCategoryChips();
     renderRoutesList();
+    updateHiddenOriginInfo();
     const first = getAllRoutes()[0];
     if (first) selectRoute(state.activeRouteId && getRouteById(state.activeRouteId) ? state.activeRouteId : first.id, false);
-    toast('Catálogo original (Cádiz, Huelva y Portugal) y categorías restaurados.');
+    toast(
+      hiddenCount > 0
+        ? `✓ ${hiddenCount} ruta(s) original(es) restauradas. Tus rutas propias se mantienen intactas.`
+        : '✓ Rutas originales restauradas. Tus rutas propias se mantienen intactas.'
+    );
   }
 
   /* ========================================================================
@@ -5150,8 +5546,10 @@
       updateSharePreview(getActiveRoute());
       renderOfflineSettingsPanel();
       syncGpsSettingsUI();
+      updateHiddenOriginInfo();
     } else if (tabName === 'follow') {
       syncGpsSettingsUI();
+      if (state.record.active) renderRecordingPoisList();
     }
   }
 
@@ -5489,7 +5887,7 @@
       );
     });
 
-    // New POI Modal + Photo EXIF auto-extraction
+    // New / Edit POI Modal + Photo EXIF auto-extraction
     $('btnClosePoiModal').addEventListener('click', closePoiModal);
     $('poiPhotoInput').addEventListener('change', async (e) => {
       const file = e.target.files[0];
@@ -5497,6 +5895,7 @@
       try {
         const res = await window.PhotoExifEngine.extractPhotoData(file);
         state.pendingPoiPhoto = res;
+        state.pendingPoiPhotoRemoved = false;
         $('poiPhotoPreviewImg').src = res.thumbDataUrl;
         $('poiPhotoExifSummary').innerHTML = renderExifFullTableHtml(res.exif);
         $('poiPhotoPreviewBox').style.display = 'block';
@@ -5522,6 +5921,30 @@
       }
     });
 
+    if ($('btnRemovePoiModalPhoto')) {
+      $('btnRemovePoiModalPhoto').addEventListener('click', () => {
+        state.pendingPoiPhoto = null;
+        state.pendingPoiPhotoRemoved = true;
+        $('poiPhotoInput').value = '';
+        $('poiPhotoPreviewBox').style.display = 'none';
+        $('btnUsePhotoGps').style.display = 'none';
+        toast('Foto retirada. Pulsa «Guardar» para aplicar.');
+      });
+    }
+
+    if ($('btnDeletePoiFromModal')) {
+      $('btnDeletePoiFromModal').addEventListener('click', () => {
+        const target = state.editingPoiTarget;
+        if (!target) return;
+        closePoiModal();
+        if (target.scope === 'recording') {
+          deleteRecordingPoi(target.poiId);
+        } else {
+          deletePoi(target.poiId);
+        }
+      });
+    }
+
     $('poiForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const route = getActiveRoute();
@@ -5533,6 +5956,73 @@
       const author = $('poiAuthorInput').value.trim() || 'Visitante local';
       if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
 
+      // EDIT MODE (recording POI or route POI)
+      if (state.editingPoiTarget) {
+        const target = state.editingPoiTarget;
+        if (target.scope === 'recording') {
+          const poi = (state.record.pois || []).find((p) => p.id === target.poiId);
+          if (poi) {
+            poi.name = name;
+            poi.category = category;
+            poi.lat = lat;
+            poi.lon = lon;
+            poi.description = description || poi.description;
+            poi.author = author;
+            if (state.pendingPoiPhoto) {
+              poi.photo = state.pendingPoiPhoto.thumbDataUrl;
+              poi.exif = state.pendingPoiPhoto.exif;
+            } else if (state.pendingPoiPhotoRemoved) {
+              poi.photo = null;
+              poi.exif = null;
+            }
+            rebuildRecordingPoiMarkers();
+            renderRecordingPoisList();
+            saveRecordingDraft();
+            updateRecordUI();
+          }
+          closePoiModal();
+          toast(`Punto «${name}» actualizado en la grabación.`);
+          return;
+        }
+
+        // Route POI edit (works for both built-in catalog POIs and user POIs)
+        const poiId = target.poiId;
+        const routeId = target.routeId;
+        const patch = {
+          name,
+          category,
+          lat,
+          lon,
+          description: description || 'Punto de interés.',
+          author
+        };
+        const extraMatch = (state.userPoisByRoute[routeId] || []).find((p) => p.id === poiId);
+        if (extraMatch) Object.assign(extraMatch, patch);
+        const rawUserRoute = state.userRoutes.find((r) => r.id === routeId);
+        const rawMatch = rawUserRoute && Array.isArray(rawUserRoute.pois) ? rawUserRoute.pois.find((p) => p.id === poiId) : null;
+        if (rawMatch) Object.assign(rawMatch, patch);
+        state.userPoiEdits[poiId] = { ...(state.userPoiEdits[poiId] || {}), ...patch };
+
+        if (state.pendingPoiPhoto) {
+          if (extraMatch) { extraMatch.photo = state.pendingPoiPhoto.thumbDataUrl; extraMatch.exif = state.pendingPoiPhoto.exif; }
+          if (rawMatch) { rawMatch.photo = state.pendingPoiPhoto.thumbDataUrl; rawMatch.exif = state.pendingPoiPhoto.exif; }
+          state.userPoiPhotos[poiId] = {
+            photo: state.pendingPoiPhoto.thumbDataUrl,
+            exif: state.pendingPoiPhoto.exif
+          };
+        } else if (state.pendingPoiPhotoRemoved) {
+          if (extraMatch) { extraMatch.photo = null; extraMatch.exif = null; }
+          if (rawMatch) { rawMatch.photo = null; rawMatch.exif = null; }
+          state.userPoiPhotos[poiId] = { removed: true, photo: null, exif: null };
+        }
+        savePersistedState();
+        closePoiModal();
+        refreshActiveRouteViews();
+        toast(`Punto «${name}» actualizado.`);
+        return;
+      }
+
+      // CREATE MODE
       const basePoi = {
         id: 'u-poi-' + Date.now().toString(36),
         name,
@@ -5550,9 +6040,17 @@
       const isRecording = state.record.active;
       const alsoActiveRoute = isRecording ? $('chkPoiAlsoActiveRoute').checked : true;
 
+      if (!isRecording && !route) {
+        closePoiModal();
+        toast('Selecciona una ruta o inicia una grabación GPS para guardar puntos.');
+        return;
+      }
+
       if (isRecording) {
         state.record.pois.push({ ...basePoi });
         addRecordingPoiMarker(basePoi);
+        renderRecordingPoisList();
+        saveRecordingDraft();
         updateRecordUI();
       }
 
@@ -5569,24 +6067,19 @@
       if (isRecording && alsoActiveRoute && route) {
         toast(`Punto «${name}» guardado en la grabación GPS y en «${route.name}».`);
       } else if (isRecording) {
-        toast(`Punto «${name}» asociado a la grabación GPS actual.`);
+        toast(`Punto «${name}» añadido a la grabación GPS actual.`);
       } else {
         toast(`Punto «${name}» guardado en el mapa.`);
       }
 
       if (route) {
-        const updated = getActiveRoute();
-        renderRoutesList();
-        renderRouteDetail(updated);
-        renderRouteOnMap(updated, false);
-        if (!isRecording || state.follow.active) {
-          chart.setData(updated.analyzed, updated.pois, state.follow.progress ? state.follow.progress.index : null);
-        }
-        updateSharePreview(updated);
+        refreshActiveRouteViews();
+      } else if (isRecording) {
+        renderRouteDetail(null);
       }
     });
 
-    // Attach Photo to Existing POI Modal
+    // Attach / Change / Delete Photo to Existing POI Modal (Route or Recording)
     $('btnCloseAttachModal').addEventListener('click', () => $('poiAttachPhotoModal').classList.remove('open'));
     $('attachPhotoInput').addEventListener('change', async (e) => {
       const file = e.target.files[0];
@@ -5601,10 +6094,39 @@
         toast('Error leyendo la foto: ' + err.message);
       }
     });
+    if ($('btnDeleteAttachPhoto')) {
+      $('btnDeleteAttachPhoto').addEventListener('click', () => {
+        const poiId = $('attachPoiTargetId').value;
+        const scope = $('attachPoiScope') ? $('attachPoiScope').value : 'route';
+        $('poiAttachPhotoModal').classList.remove('open');
+        state.pendingAttachPhoto = null;
+        if (!poiId) return;
+        if (scope === 'recording') removeRecordingPoiPhoto(poiId);
+        else removeRoutePoiPhoto(poiId);
+      });
+    }
     $('poiAttachPhotoForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const poiId = $('attachPoiTargetId').value;
-      if (!poiId || !state.pendingAttachPhoto) return;
+      const scope = $('attachPoiScope') ? $('attachPoiScope').value : 'route';
+      if (!poiId || !state.pendingAttachPhoto) {
+        toast('Selecciona una foto nueva o pulsa «🗑 Quitar foto».');
+        return;
+      }
+      if (scope === 'recording') {
+        const poi = (state.record.pois || []).find((p) => p.id === poiId);
+        if (poi) {
+          poi.photo = state.pendingAttachPhoto.thumbDataUrl;
+          poi.exif = state.pendingAttachPhoto.exif;
+          rebuildRecordingPoiMarkers();
+          renderRecordingPoisList();
+          saveRecordingDraft();
+        }
+        $('poiAttachPhotoModal').classList.remove('open');
+        state.pendingAttachPhoto = null;
+        toast('Foto y metadatos EXIF guardados en el punto de la grabación.');
+        return;
+      }
       state.userPoiPhotos[poiId] = {
         photo: state.pendingAttachPhoto.thumbDataUrl,
         exif: state.pendingAttachPhoto.exif
@@ -5613,10 +6135,7 @@
       $('poiAttachPhotoModal').classList.remove('open');
       state.pendingAttachPhoto = null;
       toast('Foto y metadatos EXIF guardados en el punto.');
-      const updated = getActiveRoute();
-      renderRoutesList();
-      renderRouteDetail(updated);
-      renderRouteOnMap(updated, false);
+      refreshActiveRouteViews();
     });
 
     // POI Comment Modal & Lightbox Modal
@@ -5707,11 +6226,28 @@
       if (pts.length > 0) {
         const last = pts[pts.length - 1];
         openPoiModal(last.lat, last.lon);
+      } else if (state.record.lastRawCoord) {
+        openPoiModal(state.record.lastRawCoord.lat, state.record.lastRawCoord.lon);
+      } else if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => openPoiModal(pos.coords.latitude, pos.coords.longitude),
+          () => {
+            const c = map.getCenter();
+            openPoiModal(c.lat, c.lng);
+          },
+          { enableHighAccuracy: true, timeout: 6000 }
+        );
       } else {
-        setMapPickMode('poi');
-        if (window.innerWidth <= 920) closeMobileSidebar();
+        const c = map.getCenter();
+        openPoiModal(c.lat, c.lng);
       }
     });
+    if ($('btnRecPickPoiMap')) {
+      $('btnRecPickPoiMap').addEventListener('click', () => {
+        setMapPickMode('poi');
+        if (window.innerWidth <= 920) closeMobileSidebar();
+      });
+    }
     $('btnRecPause').addEventListener('click', () => {
       if (!state.record.active) return;
       state.record.paused = !state.record.paused;
@@ -5774,6 +6310,7 @@
     bindGlobalEvents();
     syncGpsSettingsUI();
     renderOfflineSettingsPanel();
+    updateHiddenOriginInfo();
     renderLiveTelemetryDrawer();
     renderCategoryChips();
 

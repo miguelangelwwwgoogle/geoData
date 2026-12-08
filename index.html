@@ -551,12 +551,24 @@
                   </div>
                 </div>
 
-                <button class="btn btn-ochre btn-sm btn-block" id="btnRecAddPoi" type="button" style="margin-bottom:6px">
-                  📍 + Añadir punto a esta grabación
-                </button>
+                <div class="form-row" style="margin-bottom:6px">
+                  <button class="btn btn-ochre btn-sm" id="btnRecAddPoi" type="button" title="Añadir punto en tu posición GPS actual">
+                    📍 + Punto aquí
+                  </button>
+                  <button class="btn btn-secondary btn-sm" id="btnRecPickPoiMap" type="button" title="Tocar cualquier lugar del mapa para añadir punto a la grabación">
+                    🗺 + En el mapa
+                  </button>
+                </div>
                 <div class="form-row">
                   <button class="btn btn-secondary btn-sm" id="btnRecPause">⏸ Pausar</button>
                   <button class="btn btn-primary btn-sm" id="btnRecStopSave">■ Terminar y guardar</button>
+                </div>
+
+                <div id="recPoisSection" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border-subtle)">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                    <span style="font-size:11.5px;font-weight:700;color:var(--ink-primary)">📍 Puntos de esta grabación (<span class="mono" id="recPoisListCount">0</span>)</span>
+                  </div>
+                  <div id="recPoisList" class="poi-list"></div>
                 </div>
               </div>
             </div>
@@ -693,9 +705,12 @@
                 <button class="btn btn-secondary btn-sm" id="btnExportJson">⬇ Exportar JSON</button>
                 <button class="btn btn-secondary btn-sm" id="btnImportJson">⬆ Importar JSON</button>
               </div>
-              <button class="btn btn-ghost btn-sm btn-block" id="btnRestoreOriginRoutes" type="button" style="margin-top:6px">
-                ↺ Restaurar rutas de origen y categorías iniciales (Cádiz, Huelva y Portugal)
+              <button class="btn btn-ghost btn-sm btn-block" id="btnRestoreOriginRoutes" type="button" style="margin-top:6px;white-space:normal;text-align:center">
+                ↺ Restaurar rutas originales
               </button>
+              <div id="hiddenOriginInfo" style="font-size:11px;color:var(--ink-muted);margin-top:4px;text-align:center">
+                Recupera rutas originales ocultas sin borrar tus rutas propias.
+              </div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
             </div>
           </section>
@@ -844,9 +859,14 @@
           <div id="poiPhotoPreviewBox" style="display:none;margin-top:8px">
             <img id="poiPhotoPreviewImg" class="poi-photo-img" style="border-radius:6px;max-height:140px" alt="Vista previa" />
             <div id="poiPhotoExifSummary" class="exif-details-box"></div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnUsePhotoGps" style="display:none;margin-top:6px">
-              🛰 Usar coordenadas GPS de esta foto
-            </button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnUsePhotoGps" style="display:none">
+                🛰 Usar coordenadas GPS de esta foto
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnRemovePoiModalPhoto" style="color:var(--accent-danger)">
+                🗑 Quitar foto
+              </button>
+            </div>
           </div>
         </div>
 
@@ -886,7 +906,10 @@
           <label class="form-label" for="poiDescInput">Descripción y qué ver aquí</label>
           <textarea class="textarea" id="poiDescInput" placeholder="Describe qué hace especial a este lugar, mejor hora o consejo..." required maxlength="400"></textarea>
         </div>
-        <button class="btn btn-primary btn-block" type="submit">Guardar punto en la ruta</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" id="btnPoiFormSubmit" type="submit" style="flex:1">Guardar punto en la ruta</button>
+          <button class="btn btn-danger btn-sm" id="btnDeletePoiFromModal" type="button" style="display:none">🗑 Eliminar punto</button>
+        </div>
       </form>
     </div>
   </div>
@@ -922,15 +945,19 @@
       </div>
       <form id="poiAttachPhotoForm">
         <input type="hidden" id="attachPoiTargetId" />
+        <input type="hidden" id="attachPoiScope" value="route" />
         <div class="form-group">
           <label class="form-label" for="attachPhotoInput">Selecciona una foto</label>
-          <input class="input" id="attachPhotoInput" type="file" accept="image/*" required />
+          <input class="input" id="attachPhotoInput" type="file" accept="image/*" />
         </div>
         <div id="attachPreviewBox" style="display:none;margin-bottom:10px">
           <img id="attachPreviewImg" class="poi-photo-img" style="border-radius:6px;max-height:170px" alt="Vista previa" />
           <div id="attachExifSummary" class="exif-details-box"></div>
         </div>
-        <button class="btn btn-primary btn-block" type="submit">Guardar foto y metadatos en el punto</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" type="submit" style="flex:1">Guardar foto en el punto</button>
+          <button class="btn btn-danger btn-sm" id="btnDeleteAttachPhoto" type="button" style="display:none">🗑 Quitar foto</button>
+        </div>
       </form>
     </div>
   </div>
