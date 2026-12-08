@@ -527,18 +527,17 @@
   function setMapPickMode(mode) {
     state.mapPickMode = mode;
     const banner = $('mapPickBanner');
-    const txt = $('mapPickBannerText');
     const labels = {
-      poi: '📍 Toca el mapa para colocar el nuevo Punto de Interés',
-      ref: '📡 Toca el mapa para elegir el centro de búsqueda por distancia',
-      pointA: '🅰 Toca el mapa para fijar el punto de ORIGEN (A)',
-      pointB: '🅱 Toca el mapa para fijar el punto de DESTINO (B)',
-      tourStart: '🏛 Toca el mapa para elegir el punto de salida de la ruta cultural'
+      poi: '📍 Toca el mapa para colocar el punto',
+      ref: '📡 Toca el mapa para fijar el centro de búsqueda',
+      pointA: '🅰 Toca el mapa para fijar Origen (A)',
+      pointB: '🅱 Toca el mapa para fijar Destino (B)',
+      tourStart: '🏛 Toca el mapa para fijar la salida de la ruta'
     };
     if (mode && labels[mode]) {
-      txt.textContent = labels[mode];
       banner.classList.add('visible');
       $('map').style.cursor = 'crosshair';
+      toast(labels[mode], 2400);
     } else {
       banner.classList.remove('visible');
       $('map').style.cursor = '';
@@ -3968,7 +3967,7 @@
     chart.render();
   }
 
-  function toast(message) {
+  function toast(message, durationMs = 3400) {
     const el = document.createElement('div');
     el.className = 'toast';
     el.textContent = message;
@@ -3977,7 +3976,7 @@
       el.style.opacity = '0';
       el.style.transition = 'opacity 240ms ease';
       setTimeout(() => el.remove(), 260);
-    }, 3400);
+    }, durationMs);
   }
 
   function escapeHtml(str) {

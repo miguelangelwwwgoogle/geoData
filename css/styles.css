@@ -259,10 +259,12 @@ a:hover {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 7px 4px;
+  padding: 7px 3px;
   border-radius: var(--radius-sm);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
   color: var(--ink-secondary);
   transition: background var(--transition), color var(--transition);
 }
@@ -1072,24 +1074,33 @@ a:hover {
 
 .map-pick-banner {
   position: absolute;
-  bottom: 14px;
+  bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 420;
-  background: var(--ink-primary);
-  color: var(--ink-inverse);
-  padding: 8px 14px;
-  border-radius: var(--radius-full);
-  font-size: 12.5px;
-  font-weight: 600;
-  box-shadow: var(--shadow-lg);
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  pointer-events: none;
   display: none;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 
 .map-pick-banner.visible {
   display: flex;
+}
+
+.map-pick-banner .btn {
+  pointer-events: auto;
+  white-space: nowrap;
+  border-radius: var(--radius-full);
+  padding: 6px 13px;
+  font-size: 12px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
 }
 
 /* Custom Leaflet Markers */
@@ -1428,6 +1439,21 @@ a:hover {
   .chart-tab {
     padding: 4px 6px;
     font-size: 11px;
+  }
+
+  .toast-stack {
+    left: 12px;
+    right: 12px;
+    bottom: 52px;
+    align-items: center;
+  }
+
+  .toast {
+    padding: 7px 12px;
+    font-size: 12px;
+    text-align: center;
+    max-width: 100%;
+    border-radius: var(--radius-full);
   }
 }
 
