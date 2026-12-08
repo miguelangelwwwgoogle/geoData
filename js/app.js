@@ -3250,6 +3250,8 @@
         <div class="detail-meta">
           <span>${route.activity === 'bici' ? '🚴 Ciclismo / BTT' : '🥾 Senderismo'}</span>
           <span>·</span>
+          <span>${(route.track || []).length} pts GPS</span>
+          <span>·</span>
           <span>${escapeHtml(route.source)}</span>
         </div>
         ${detailCatsHtml}
@@ -4378,9 +4380,41 @@
   let deferredPwaPrompt = null;
 
   function initPwaSupport() {
+    const refreshCacheBtn = $('btnForceRefreshCache');
+    if (refreshCacheBtn) {
+      refreshCacheBtn.addEventListener('click', async () => {
+        try {
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.unregister()));
+          }
+        } catch (_) {}
+        toast('🔄 Caché borrada. Recargando catálogo HD...');
+        setTimeout(() => {
+          const base = window.location.href.split('#')[0].split('?')[0];
+          window.location.replace(`${base}?refresh=${Date.now()}`);
+        }, 350);
+      });
+    }
+
     if (getNativeBridge()) return;
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swReloading) return;
+        swReloading = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker
+        .register('./sw.js?v=20261208-hd292', { updateViaCache: 'none' })
+        .then((reg) => {
+          try { reg.update(); } catch (_) {}
+        })
+        .catch(() => {});
     }
     const installBtn = $('btnPwaInstall');
     window.addEventListener('beforeinstallprompt', (e) => {

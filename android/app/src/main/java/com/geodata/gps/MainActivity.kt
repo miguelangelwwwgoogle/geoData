@@ -243,6 +243,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Clear stale WebView cache whenever the APK is upgraded so bundled HD routes load immediately
+        val prefs = getSharedPreferences("geodata_app_meta", MODE_PRIVATE)
+        val currentBuild = "1.0.3"
+        if (prefs.getString("last_web_version", "") != currentBuild) {
+            webView.clearCache(true)
+            prefs.edit().putString("last_web_version", currentBuild).apply()
+        }
+
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
     }
 
@@ -300,7 +308,7 @@ class MainActivity : AppCompatActivity() {
         fun isNativeApp(): Boolean = true
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.0.2"
+        fun getAppVersion(): String = "1.0.3"
 
         // --- Foreground GPS Service Controls ---
 

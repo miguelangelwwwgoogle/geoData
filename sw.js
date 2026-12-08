@@ -1,33 +1,33 @@
 /* ==========================================================================
-   geoData GPS — Service Worker (PWA Offline Shell + Auto-Updating Cache)
-   Network-first for same-origin app assets so updates arrive automatically
-   when online, with instant cache fallback for 100% offline boot.
+   geoData GPS — Service Worker (PWA Offline Shell + Anti-Stale-Cache)
+   Bypasses HTTP disk cache during install & online fetches so GitHub Pages
+   route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v2';
+const CACHE_NAME = 'geodata-pwa-v3';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './ayuda.html',
   './manifest.json',
-  './css/styles.css',
+  './css/styles.css?v=20261208-hd292',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/jszip.min.js',
   './vendor/exifr.umd.js',
   './vendor/piexif.min.js',
-  './js/gpx.js',
-  './js/routes-sanlucar.js',
-  './js/routes-cadiz.js',
-  './js/routes-huelva-portugal.js',
-  './js/photo-exif.js',
-  './js/kmz.js',
-  './js/geo-services.js',
-  './js/offline-tiles.js',
-  './js/health.js',
-  './js/charts.js',
-  './js/app.js',
+  './js/gpx.js?v=20261208-hd292',
+  './js/routes-sanlucar.js?v=20261208-hd292',
+  './js/routes-cadiz.js?v=20261208-hd292',
+  './js/routes-huelva-portugal.js?v=20261208-hd292',
+  './js/photo-exif.js?v=20261208-hd292',
+  './js/kmz.js?v=20261208-hd292',
+  './js/geo-services.js?v=20261208-hd292',
+  './js/offline-tiles.js?v=20261208-hd292',
+  './js/health.js?v=20261208-hd292',
+  './js/charts.js?v=20261208-hd292',
+  './js/app.js?v=20261208-hd292',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'
@@ -37,7 +37,15 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL_ASSETS.map((url) =>
+            fetch(new Request(url, { cache: 'reload' }))
+              .then((resp) => (resp && resp.ok ? cache.put(url, resp) : null))
+              .catch(() => null)
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -58,12 +66,10 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Only intercept same-origin app shell files; external map tiles & APIs pass through
-  // (offline map tiles are managed separately in IndexedDB by offline-tiles.js)
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req)
+    fetch(new Request(req, { cache: 'no-cache' }))
       .then((networkResp) => {
         if (networkResp && networkResp.status === 200 && networkResp.type === 'basic') {
           const clone = networkResp.clone();
