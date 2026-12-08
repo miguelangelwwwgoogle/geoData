@@ -4373,9 +4373,45 @@
     return false;
   };
 
+  let deferredPwaPrompt = null;
+
+  function initPwaSupport() {
+    if (getNativeBridge()) return;
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+    const installBtn = $('btnPwaInstall');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPwaPrompt = e;
+      if (installBtn) installBtn.style.display = 'inline-flex';
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredPwaPrompt = null;
+      if (installBtn) installBtn.style.display = 'none';
+      toast('✓ geoData GPS instalada como aplicación en tu dispositivo.');
+    });
+    if (installBtn) {
+      installBtn.addEventListener('click', async () => {
+        if (!deferredPwaPrompt) return;
+        deferredPwaPrompt.prompt();
+        try {
+          const choice = await deferredPwaPrompt.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            installBtn.style.display = 'none';
+          }
+        } catch (_) {}
+        deferredPwaPrompt = null;
+      });
+    }
+  }
+
   function initNativeAndroidUI() {
     const bridge = getNativeBridge();
-    if (!bridge) return;
+    if (!bridge) {
+      initPwaSupport();
+      return;
+    }
     const card = $('androidNativeSettingsCard');
     if (card) card.style.display = 'block';
     const desc = $('androidNativeStatusDesc');

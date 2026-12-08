@@ -6,6 +6,16 @@
   <title>geoData — Rutas GPS, GPX/KMZ, Fotos EXIF, Bibliotecas Públicas y Enrutador Peatonal</title>
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
+  <!-- PWA Manifest & Standalone Mobile Icons -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#1b5e4b" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="geoData GPS" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+
   <!-- Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -556,6 +566,9 @@
                   🌙 Tema
                 </button>
               </div>
+              <button class="btn btn-ochre btn-sm btn-block" id="btnPwaInstall" type="button" style="display:none;margin-top:8px">
+                📲 Instalar como App (sin navegador)
+              </button>
             </div>
 
             <!-- Native Android App Status & Google Health Connect (visible only inside Android APK) -->
