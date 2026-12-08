@@ -507,10 +507,14 @@
                     <option value="15m">📏 Por distancia (cada 15 m)</option>
                   </select>
                 </div>
-                <label class="check-row" style="margin:0;font-size:12px">
+                <label class="check-row" style="margin:0 0 6px;font-size:12px">
                   <input type="checkbox" id="chkRecAutoPause" checked />
                   <span>⏸ Auto-pausa automática (&lt; 0,5 km/h)</span>
                 </label>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border-subtle)">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnConnectBleHr" style="font-size:11px;padding:4px 8px">❤️ Conectar Band / Sensor BLE</button>
+                  <span class="ble-hr-pill mono" id="bleHrLivePill" style="display:none">❤️ -- lpm</span>
+                </div>
               </div>
 
               <div id="recIdleControls" class="form-row">
@@ -630,15 +634,15 @@
             </div>
 
             <div class="panel-card">
-              <div class="panel-card-title">📂 Importar ruta GPX, KMZ o KML</div>
+              <div class="panel-card-title">📂 Importar ruta GPX, KMZ, KML o TCX (con pulso)</div>
               <p class="panel-card-desc">
-                Soporta <code>.gpx</code>, <code>.kmz</code> (incluyendo fotos embebidas) y <code>.kml</code> de Wikiloc, Google Earth, Strava, Garmin o Komoot.
+                Soporta <code>.gpx</code> (con <code>gpxtpx:hr</code>), <code>.tcx</code> (Mi Fitness / Strava / Garmin con pulsaciones y calorías), <code>.kmz</code> (con fotos) y <code>.kml</code>.
               </p>
               <div class="dropzone" id="gpxDropzone" role="button" tabindex="0">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent-pine)" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <div class="dropzone-title">Arrastra tu archivo .GPX, .KMZ o .KML</div>
+                <div class="dropzone-title">Arrastra tu archivo .GPX, .TCX, .KMZ o .KML</div>
                 <div class="dropzone-sub">o pulsa para elegirlo desde tu móvil u ordenador</div>
-                <input type="file" id="gpxFileInput" accept=".gpx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
+                <input type="file" id="gpxFileInput" accept=".gpx,.tcx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
               </div>
             </div>
 
@@ -720,26 +724,24 @@
             </div>
           </div>
 
-          <!-- Floating Map Layer Switcher, Compass Orientation & Clear Button -->
+          <!-- Floating Map Layer Switcher, Compass Orientation & Clear Button (single top row) -->
           <div class="map-floating-top">
             <div class="layer-switcher" role="group" aria-label="Tipo de mapa">
               <button class="layer-btn active" data-layer="osm">Mapa</button>
               <button class="layer-btn" data-layer="topo">Topo</button>
-              <button class="layer-btn" data-layer="sat">Satélite</button>
+              <button class="layer-btn" data-layer="sat">Sat.</button>
             </div>
-            <div style="display:flex;gap:6px;align-items:center">
-              <button type="button" class="map-compass-btn" id="btnMapCompass" title="Alternar orientación del mapa: Norte arriba / Rumbo arriba" aria-label="Orientación del mapa: Norte arriba o Rumbo arriba">
-                <svg class="compass-needle-svg" id="compassNeedleSvg" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6" opacity="0.35"/>
-                  <polygon points="12,3 15,12 12,10.5 9,12" fill="#dc2626"/>
-                  <polygon points="12,21 15,12 12,13.5 9,12" fill="#94a3b8"/>
-                </svg>
-                <span id="compassLabel">Norte</span>
-              </button>
-              <button type="button" class="map-clear-btn" id="btnFloatingClearMap" title="Quitar todas las rutas visibles y la ruta activa" style="display:none">
-                🧹 Limpiar
-              </button>
-            </div>
+            <button type="button" class="map-compass-btn" id="btnMapCompass" title="Alternar orientación del mapa: Norte arriba / Rumbo arriba" aria-label="Orientación del mapa: Norte arriba o Rumbo arriba">
+              <svg class="compass-needle-svg" id="compassNeedleSvg" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6" opacity="0.35"/>
+                <polygon points="12,3 15,12 12,10.5 9,12" fill="#dc2626"/>
+                <polygon points="12,21 15,12 12,13.5 9,12" fill="#94a3b8"/>
+              </svg>
+              <span id="compassLabel">Norte</span>
+            </button>
+            <button type="button" class="map-clear-btn" id="btnFloatingClearMap" title="Quitar todas las rutas visibles y la ruta activa" style="display:none">
+              🧹 <span class="hide-xs">Limpiar</span>
+            </button>
           </div>
 
           <!-- Floating On-Map Route Info Box (shown when clicking a non-active visual route) -->
@@ -760,6 +762,7 @@
               <button class="chart-tab active" data-chart="both">Altura + Vel.</button>
               <button class="chart-tab" data-chart="elevation">Altitud / Pend.</button>
               <button class="chart-tab" data-chart="speed">Velocidad</button>
+              <button class="chart-tab" data-chart="hr" id="tabChartHr">❤️ Pulso</button>
               <button class="chart-tab" data-chart="live" id="tabChartLive">🧭 GPS Vivo</button>
               <button class="btn btn-ghost btn-sm" id="btnToggleTelemetry">▼ Ocultar</button>
             </div>
@@ -1054,6 +1057,64 @@
     </div>
   </div>
 
+  <!-- Modal: Incorporar / Fusionar Datos de Salud (Mi Fitness, Xiaomi Band Pro, TCX/GPX/CSV/JSON o Resumen) -->
+  <div class="modal-backdrop" id="healthModal" role="dialog" aria-modal="true" aria-labelledby="healthModalTitle">
+    <div class="modal" style="max-width:480px">
+      <div class="modal-head">
+        <h3 class="modal-title" id="healthModalTitle">❤️ Incorporar datos de salud a la ruta</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseHealthModal" type="button">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--ink-secondary);margin-bottom:10px;line-height:1.45" id="healthModalSubtitle">
+        Ruta: <strong id="healthModalRouteName">—</strong>. Los navegadores web no pueden leer Android Health Connect directamente, pero puedes incorporar los datos de tu <strong>Xiaomi Band Pro / Mi Fitness</strong> de 2 formas (y se exportan en el <code>.gpx</code> con <code>&lt;gpxtpx:hr&gt;</code>):
+      </p>
+
+      <div style="padding:9px 10px;border-radius:var(--radius-sm);background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:10px">
+        <div style="font-size:12px;font-weight:700;margin-bottom:4px">1. Fusionar archivo exportado (Mi Fitness / Strava / Health Connect)</div>
+        <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">
+          Soporta <code>.tcx</code>, <code>.gpx</code> (con pulso), <code>.csv</code> o <code>.json</code>. Empareja automáticamente cada pulsación con la hora del trazado para dibujar la gráfica <strong>❤️ Pulso</strong>.
+        </div>
+        <input class="input" id="healthFileInput" type="file" accept=".tcx,.gpx,.csv,.json,text/xml,text/csv,application/json" style="font-size:11.5px" />
+        <div id="healthFileStatus" style="font-size:11px;color:var(--accent-pine);margin-top:4px"></div>
+      </div>
+
+      <form id="healthManualForm">
+        <div style="font-size:12px;font-weight:700;margin-bottom:6px">2. O anotar/ajustar resumen rápido (Mi Fitness / Reloj)</div>
+        <div class="form-row" style="margin-bottom:6px">
+          <div class="form-group" style="margin-bottom:0">
+            <label class="form-label" for="hlAvgHr">FC media (lpm)</label>
+            <input class="input mono" id="hlAvgHr" type="number" min="35" max="230" placeholder="Ej. 134" />
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label class="form-label" for="hlMaxHr">FC máx. (lpm)</label>
+            <input class="input mono" id="hlMaxHr" type="number" min="40" max="240" placeholder="Ej. 168" />
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label class="form-label" for="hlMinHr">FC mín. (lpm)</label>
+            <input class="input mono" id="hlMinHr" type="number" min="30" max="200" placeholder="Ej. 88" />
+          </div>
+        </div>
+        <div class="form-row" style="margin-bottom:10px">
+          <div class="form-group" style="margin-bottom:0">
+            <label class="form-label" for="hlCalories">Calorías (kcal)</label>
+            <input class="input mono" id="hlCalories" type="number" min="1" max="15000" placeholder="Ej. 480" />
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label class="form-label" for="hlSteps">Pasos</label>
+            <input class="input mono" id="hlSteps" type="number" min="1" max="200000" placeholder="Ej. 12450" />
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label class="form-label" for="hlSpo2">SpO₂ (%)</label>
+            <input class="input mono" id="hlSpo2" type="number" min="70" max="100" placeholder="Ej. 98" />
+          </div>
+        </div>
+        <div class="form-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnSkipHealthModal">Omitir / Cerrar</button>
+          <button type="submit" class="btn btn-primary btn-sm">❤️ Guardar datos de salud</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast Notifications -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
@@ -1071,6 +1132,7 @@
   <script src="js/kmz.js"></script>
   <script src="js/geo-services.js"></script>
   <script src="js/offline-tiles.js"></script>
+  <script src="js/health.js"></script>
   <script src="js/charts.js"></script>
   <script src="js/app.js"></script>
 </body>

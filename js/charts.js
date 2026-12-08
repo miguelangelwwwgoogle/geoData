@@ -122,10 +122,14 @@
     _updateTooltip(pt) {
       if (!this.tooltipEl || !pt) return;
       const gradeSign = pt.grade > 0 ? '+' : '';
+      const hrChip = Number.isFinite(pt.hr)
+        ? `<span class="mono" style="color:#e11d48;font-weight:700">❤️ ${pt.hr} lpm</span>`
+        : '';
       this.tooltipEl.innerHTML = `
         <span class="mono"><strong>${pt.distKm.toFixed(2)} km</strong></span>
         <span class="mono">⛰ ${pt.ele.toFixed(0)} m (${gradeSign}${pt.grade.toFixed(1)}%)</span>
         <span class="mono">⚡ ${pt.speedKmh.toFixed(1)} km/h</span>
+        ${hrChip}
         <span class="mono" style="color:var(--accent-ochre)">Queda: +${pt.remAscentM} m</span>
       `;
       this.tooltipEl.classList.add('visible');
@@ -143,6 +147,7 @@
         teal: style.getPropertyValue('--accent-teal').trim() || '#0e7490',
         ochre: style.getPropertyValue('--accent-ochre').trim() || '#c85a32',
         amber: style.getPropertyValue('--accent-amber').trim() || '#b45309',
+        heart: '#e11d48',
         surface: style.getPropertyValue('--bg-surface').trim() || '#ffffff'
       };
     }
@@ -185,7 +190,16 @@
       const stats = this.analyzed.stats;
       const maxDist = Math.max(0.05, stats.distanceKm);
 
-      // Compute Y bounds for elevation and speed
+      if (this.mode === 'hr' && !stats.hasHr) {
+        ctx.fillStyle = colors.muted;
+        ctx.font = '600 12.5px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Esta ruta aún no tiene pulsaciones. Conecta tu Band por BLE al grabar o fusiona datos en «Ruta activa → ❤️ Salud».', cssW / 2, cssH / 2);
+        ctx.restore();
+        return;
+      }
+
+      // Compute Y bounds for elevation, speed & heart rate
       const rawMinEle = stats.minEle;
       const rawMaxEle = stats.maxEle;
       const eleSpan = Math.max(12, rawMaxEle - rawMinEle);
@@ -194,9 +208,13 @@
 
       const maxSpd = Math.max(8, Math.ceil((stats.maxSpeedKmh * 1.18) / 5) * 5);
 
+      const minHr = stats.hasHr ? Math.max(40, Math.floor((stats.minHr - 12) / 10) * 10) : 60;
+      const maxHr = stats.hasHr ? Math.min(220, Math.ceil((stats.maxHr + 15) / 10) * 10) : 180;
+
       const xOf = (distKm) => pad.left + (distKm / maxDist) * plotW;
       const yEle = (ele) => pad.top + plotH - ((ele - minEle) / Math.max(1, maxEle - minEle)) * plotH;
       const ySpd = (spd) => pad.top + plotH - (spd / maxSpd) * plotH;
+      const yHr = (hr) => pad.top + plotH - ((hr - minHr) / Math.max(10, maxHr - minHr)) * plotH;
 
       // 1. Horizontal Gridlines + Axis Labels
       const yTicks = 4;
@@ -211,24 +229,32 @@
         ctx.lineTo(pad.left + plotW, y);
         ctx.stroke();
 
-        // Left axis (Elevation or Speed)
-        ctx.fillStyle = colors.muted;
+        // Left axis (Elevation, Speed or HR)
+        ctx.fillStyle = this.mode === 'hr' ? colors.heart : colors.muted;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
         if (this.mode === 'speed') {
           const v = Math.round(frac * maxSpd);
           ctx.fillText(v + ' km/h', pad.left - 6, y);
+        } else if (this.mode === 'hr') {
+          const v = Math.round(minHr + frac * (maxHr - minHr));
+          ctx.fillText(v + ' lpm', pad.left - 6, y);
         } else {
           const v = Math.round(minEle + frac * (maxEle - minEle));
           ctx.fillText(v + ' m', pad.left - 6, y);
         }
 
-        // Right axis (Speed when mode === 'both')
+        // Right axis (Speed when mode === 'both', Elevation when mode === 'hr')
         if (this.mode === 'both') {
           const sv = Math.round(frac * maxSpd);
           ctx.fillStyle = colors.teal;
           ctx.textAlign = 'left';
           ctx.fillText(sv + ' km/h', pad.left + plotW + 6, y);
+        } else if (this.mode === 'hr') {
+          const ev = Math.round(minEle + frac * (maxEle - minEle));
+          ctx.fillStyle = colors.muted;
+          ctx.textAlign = 'left';
+          ctx.fillText(ev + ' m', pad.left + plotW + 6, y);
         }
       }
 
@@ -252,8 +278,14 @@
         this._drawSpeedLine(ctx, pts, xOf, ySpd, pad, plotH, colors, stats);
       }
 
+      if (this.mode === 'hr') {
+        // Subtle elevation silhouette in background + vivid Heart Rate curve on top
+        this._drawElevationArea(ctx, pts, xOf, yEle, pad, plotH, { ...colors, pine: colors.muted });
+        this._drawHrLine(ctx, pts, xOf, yHr, pad, plotH, colors, stats);
+      }
+
       // 3. Draw POI markers on the elevation profile
-      if (this.mode !== 'speed' && this.poiMarkers.length > 0) {
+      if (this.mode !== 'speed' && this.mode !== 'hr' && this.poiMarkers.length > 0) {
         for (const pm of this.poiMarkers) {
           const px = xOf(pm.distKm);
           const py = yEle(pm.ele);
@@ -271,7 +303,12 @@
       if (this.progressIndex !== null && pts[this.progressIndex]) {
         const cur = pts[this.progressIndex];
         const cx = xOf(cur.distKm);
-        const cy = this.mode === 'speed' ? ySpd(cur.speedKmh) : yEle(cur.ele);
+        const cy =
+          this.mode === 'speed'
+            ? ySpd(cur.speedKmh)
+            : this.mode === 'hr' && Number.isFinite(cur.hr)
+              ? yHr(cur.hr)
+              : yEle(cur.ele);
 
         // Vertical split line
         ctx.save();
@@ -292,19 +329,22 @@
 
         ctx.beginPath();
         ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = colors.ochre;
+        ctx.fillStyle = this.mode === 'hr' ? colors.heart : colors.ochre;
         ctx.fill();
         ctx.lineWidth = 2;
         ctx.strokeStyle = '#ffffff';
         ctx.stroke();
 
         // Remaining ascent tag on chart
-        const tagText = `Quedan +${cur.remAscentM}m · ${(maxDist - cur.distKm).toFixed(1)} km`;
+        const tagText =
+          this.mode === 'hr' && Number.isFinite(cur.hr)
+            ? `❤️ ${cur.hr} lpm · ${(maxDist - cur.distKm).toFixed(1)} km`
+            : `Quedan +${cur.remAscentM}m · ${(maxDist - cur.distKm).toFixed(1)} km`;
         ctx.font = '700 10.5px "JetBrains Mono", monospace';
         const tw = ctx.measureText(tagText).width + 12;
         const bx = Math.min(pad.left + plotW - tw - 4, Math.max(pad.left + 4, cx + 8));
         const by = pad.top + 2;
-        ctx.fillStyle = colors.ochre;
+        ctx.fillStyle = this.mode === 'hr' ? colors.heart : colors.ochre;
         this._roundRect(ctx, bx, by, tw, 18, 4);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
@@ -327,7 +367,7 @@
         ctx.stroke();
         ctx.globalAlpha = 1;
 
-        if (this.mode !== 'speed') {
+        if (this.mode === 'both' || this.mode === 'elevation') {
           ctx.beginPath();
           ctx.arc(hx, yEle(hp.ele), 4.5, 0, Math.PI * 2);
           ctx.fillStyle = colors.pine;
@@ -336,13 +376,22 @@
           ctx.lineWidth = 1.8;
           ctx.stroke();
         }
-        if (this.mode !== 'elevation') {
+        if (this.mode === 'both' || this.mode === 'speed') {
           ctx.beginPath();
           ctx.arc(hx, ySpd(hp.speedKmh), 4, 0, Math.PI * 2);
           ctx.fillStyle = colors.teal;
           ctx.fill();
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+        if (this.mode === 'hr' && Number.isFinite(hp.hr)) {
+          ctx.beginPath();
+          ctx.arc(hx, yHr(hp.hr), 4.8, 0, Math.PI * 2);
+          ctx.fillStyle = colors.heart;
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.8;
           ctx.stroke();
         }
       }
@@ -367,8 +416,61 @@
         ctx.fillStyle = colors.muted;
         ctx.fillText('Velocidad (km/h)', lx + 15, ly);
       }
+      if (this.mode === 'hr') {
+        ctx.fillStyle = colors.heart;
+        ctx.fillRect(lx, ly + 4, 12, 3.5);
+        ctx.fillStyle = colors.heart;
+        ctx.fillText(`❤️ Pulsaciones · Media ${stats.avgHr} lpm · Máx ${stats.maxHr} lpm`, lx + 16, ly);
+      }
 
       ctx.restore();
+    }
+
+    _drawHrLine(ctx, pts, xOf, yHr, pad, plotH, colors, stats) {
+      const hrPts = pts.filter((p) => Number.isFinite(p.hr));
+      if (hrPts.length < 2) return;
+      const bottomY = pad.top + plotH;
+
+      // Soft crimson gradient area under HR curve
+      ctx.beginPath();
+      ctx.moveTo(xOf(hrPts[0].distKm), bottomY);
+      for (let i = 0; i < hrPts.length; i++) {
+        ctx.lineTo(xOf(hrPts[i].distKm), yHr(hrPts[i].hr));
+      }
+      ctx.lineTo(xOf(hrPts[hrPts.length - 1].distKm), bottomY);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, pad.top, 0, bottomY);
+      grad.addColorStop(0, 'rgba(225, 29, 72, 0.28)');
+      grad.addColorStop(1, 'rgba(225, 29, 72, 0.02)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Avg HR dashed reference line
+      if (stats && Number.isFinite(stats.avgHr)) {
+        const yAvg = yHr(stats.avgHr);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(225, 29, 72, 0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, yAvg);
+        ctx.lineTo(pad.left + (xOf(hrPts[hrPts.length - 1].distKm) - pad.left), yAvg);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Main HR stroke
+      ctx.beginPath();
+      for (let i = 0; i < hrPts.length; i++) {
+        const x = xOf(hrPts[i].distKm);
+        const y = yHr(hrPts[i].hr);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = colors.heart;
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
     }
 
     _drawElevationArea(ctx, pts, xOf, yEle, pad, plotH, colors) {

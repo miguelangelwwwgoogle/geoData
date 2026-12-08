@@ -256,6 +256,17 @@
       lastSensorTime: 0
     },
 
+    // Health & Biometrics (BLE Heart Rate Monitor + per-route health summaries/series)
+    userRouteHealth: {},      // { [routeId]: { avgHr, maxHr, minHr, calories, steps, spo2, avgCadence, zonesPct, source, hrByIdx } }
+    bleHr: {
+      connected: false,
+      deviceName: '',
+      currentBpm: null,
+      lastBpmAt: 0
+    },
+    pendingHealthRouteId: null,
+    pendingHealthParsed: null,
+
     // Multi-route map exploration (visual-only thin colored tracks alongside bold red active route)
     selectedMapRouteIds: new Set(),
     routeColorMap: new Map()
@@ -366,6 +377,9 @@
       }
       if (Array.isArray(parsed.deletedRouteIds)) state.deletedRouteIds = parsed.deletedRouteIds;
       if (typeof parsed.googleApiKey === 'string') state.googleApiKey = parsed.googleApiKey;
+      if (parsed.userRouteHealth && typeof parsed.userRouteHealth === 'object') {
+        state.userRouteHealth = parsed.userRouteHealth;
+      }
       if (parsed.gpsSettings && typeof parsed.gpsSettings === 'object') {
         state.gpsSettings = {
           sampleMode: parsed.gpsSettings.sampleMode || 'adaptive',
@@ -397,6 +411,7 @@
         userCommentsByRoute: state.userCommentsByRoute,
         userPoiComments: state.userPoiComments,
         userPoiPhotos: state.userPoiPhotos,
+        userRouteHealth: state.userRouteHealth,
         categories: state.categories,
         deletedRouteIds: state.deletedRouteIds,
         googleApiKey: state.googleApiKey || '',
@@ -491,12 +506,27 @@
     });
 
     const mergedComments = [...extraComments, ...(raw.comments || [])];
-    const analyzed = window.GPXEngine.analyzeTrack(raw.track, raw.activity);
+    const healthOverride = state.userRouteHealth[raw.id] || null;
+    let trackToAnalyze = raw.track;
+    if (healthOverride && Array.isArray(healthOverride.hrSeries) && healthOverride.hrSeries.length === raw.track.length) {
+      trackToAnalyze = raw.track.map((pt, i) => ({
+        ...pt,
+        ...(Number.isFinite(healthOverride.hrSeries[i]) ? { hr: healthOverride.hrSeries[i] } : {})
+      }));
+    }
+
+    const analyzed = window.GPXEngine.analyzeTrack(trackToAnalyze, raw.activity);
+    const mergedHealth =
+      window.HealthEngine && window.HealthEngine.computeHealthStats
+        ? window.HealthEngine.computeHealthStats(trackToAnalyze, healthOverride || raw.health || null)
+        : healthOverride || raw.health || null;
 
     return {
       ...raw,
+      track: trackToAnalyze,
       pois: mergedPois,
       comments: mergedComments,
+      health: mergedHealth,
       analyzed
     };
   }
@@ -1305,6 +1335,10 @@
       const durH = Math.floor(s.durationMin / 60);
       const durM = s.durationMin % 60;
       const durStr = durH > 0 ? `${durH}h ${durM}m` : `${durM} min`;
+      const hrAvgVal = (route.health && route.health.avgHr) || s.avgHr;
+      const hrKpiHtml = hrAvgVal
+        ? `<div class="kpi-inline"><span class="kpi-lbl">Pulso:</span><span class="kpi-val mono" style="color:#e11d48">❤️ ${hrAvgVal} lpm</span></div>`
+        : '';
       kpisEl.innerHTML = `
         <div class="kpi-inline"><span class="kpi-lbl">Dist:</span><span class="kpi-val mono">${s.distanceKm.toFixed(1)} km</span></div>
         <div class="kpi-inline"><span class="kpi-lbl">Desnivel:</span><span class="kpi-val pine mono">+${s.ascentM}m / -${s.descentM}m</span></div>
@@ -1312,6 +1346,7 @@
         <div class="kpi-inline"><span class="kpi-lbl">Vel. media:</span><span class="kpi-val teal mono">${s.avgSpeedKmh} km/h</span></div>
         <div class="kpi-inline"><span class="kpi-lbl">Máx:</span><span class="kpi-val teal mono">${s.maxSpeedKmh} km/h</span></div>
         <div class="kpi-inline"><span class="kpi-lbl">Tiempo:</span><span class="kpi-val mono">${durStr}</span></div>
+        ${hrKpiHtml}
       `;
     }
   }
@@ -3043,6 +3078,7 @@
           <button class="btn btn-secondary btn-sm" id="btnDetailGoPhotos">📷 GeoTag Fotos</button>
         </div>
         <div class="offline-route-box" id="detailOfflineBox"></div>
+        <div class="health-route-card" id="detailHealthBox"></div>
         ${
           route.isUserRoute
             ? `<button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">🗑 Eliminar esta ruta propia</button>`
@@ -3108,6 +3144,7 @@
     $('btnDetailDownloadGpx').addEventListener('click', () => downloadRouteGPX(route));
     $('btnDetailGoPhotos').addEventListener('click', () => switchTab('photos'));
     refreshDetailOfflineBox(route);
+    renderDetailHealthBox(route);
 
     const delBtn = $('btnDeleteUserRoute');
     if (delBtn) {
@@ -3692,6 +3729,251 @@
   }
 
   /* ========================================================================
+     Health & Biometrics Controller (BLE Heart Rate + Mi Fitness / TCX/GPX/CSV)
+     ======================================================================== */
+
+  function updateBleHrUI() {
+    const btn = $('btnConnectBleHr');
+    const pill = $('bleHrLivePill');
+    if (btn) {
+      btn.textContent = state.bleHr.connected
+        ? `❤️ Desconectar (${state.bleHr.deviceName.slice(0, 14)})`
+        : '❤️ Conectar Band / Sensor BLE';
+    }
+    if (pill) {
+      if (state.bleHr.connected) {
+        pill.style.display = 'inline-flex';
+        pill.textContent = Number.isFinite(state.bleHr.currentBpm) ? `❤️ ${state.bleHr.currentBpm} lpm` : '❤️ Conectado…';
+      } else {
+        pill.style.display = 'none';
+      }
+    }
+  }
+
+  async function toggleBleHeartRate() {
+    if (!window.HealthEngine) return;
+    if (state.bleHr.connected) {
+      await window.HealthEngine.disconnectHeartRateMonitor();
+      state.bleHr = { connected: false, deviceName: '', currentBpm: null, lastBpmAt: 0 };
+      updateBleHrUI();
+      renderLiveTelemetryDrawer();
+      toast('Sensor de pulso BLE desconectado.');
+      return;
+    }
+    if (!window.HealthEngine.isBleSupported()) {
+      return toast('Tu navegador no soporta Web Bluetooth. Usa Chrome en Android o fusiona el archivo de Mi Fitness al terminar.');
+    }
+    try {
+      toast('Buscando pulsera / sensor de pulso BLE (activa «Compartir FC» en tu Xiaomi Band Pro)...', 3200);
+      const info = await window.HealthEngine.connectHeartRateMonitor(
+        (bpm, atMs) => {
+          state.bleHr.currentBpm = bpm;
+          state.bleHr.lastBpmAt = atMs;
+          updateBleHrUI();
+          renderLiveTelemetryDrawer();
+        },
+        (devName) => {
+          state.bleHr = { connected: false, deviceName: '', currentBpm: null, lastBpmAt: 0 };
+          updateBleHrUI();
+          renderLiveTelemetryDrawer();
+          toast(`Sensor BLE «${devName}» desconectado.`);
+        }
+      );
+      state.bleHr.connected = true;
+      state.bleHr.deviceName = info.name;
+      updateBleHrUI();
+      toast(`❤️ Conectado a «${info.name}». Las pulsaciones se grabarán en el trazado y el GPX.`);
+    } catch (err) {
+      if (err && err.name !== 'NotFoundError') {
+        toast('No se pudo conectar al sensor BLE: ' + (err.message || err));
+      }
+    }
+  }
+
+  function renderDetailHealthBox(route) {
+    const box = $('detailHealthBox');
+    if (!box || !route) return;
+    const h = route.health || null;
+    const hasHrSeries = Boolean(route.analyzed && route.analyzed.stats && route.analyzed.stats.hasHr);
+
+    if (!h) {
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+          <div style="font-size:11.5px">
+            <strong>❤️ Datos de salud (pulso, calorías, pasos)</strong>
+            <div style="font-size:10.5px;color:var(--ink-muted)">Incorpora datos de Mi Fitness / Band Pro (.tcx, .gpx, .csv o resumen)</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailOpenHealth" style="padding:4px 8px;font-size:11px">❤️ Añadir salud</button>
+        </div>`;
+      $('btnDetailOpenHealth').addEventListener('click', () => openHealthModal(route.id));
+      return;
+    }
+
+    const kpis = [];
+    if (h.avgHr) kpis.push({ val: `${h.avgHr} lpm`, lbl: 'FC Media' });
+    if (h.maxHr) kpis.push({ val: `${h.maxHr} lpm`, lbl: 'FC Máx.' });
+    if (h.minHr) kpis.push({ val: `${h.minHr} lpm`, lbl: 'FC Mín.' });
+    if (h.calories) kpis.push({ val: `${h.calories} kcal`, lbl: 'Calorías' });
+    if (h.steps) kpis.push({ val: `${h.steps.toLocaleString('es-ES')}`, lbl: 'Pasos' });
+    if (h.spo2) kpis.push({ val: `${h.spo2}%`, lbl: 'SpO₂' });
+    else if (h.avgCadence) kpis.push({ val: `${h.avgCadence} ppm`, lbl: 'Cadencia' });
+
+    const zoneColors = ['#64748b', '#0ea5e9', '#10b981', '#f59e0b', '#e11d48'];
+    const zonesHtml = Array.isArray(h.zonesPct) && h.zonesPct.some((z) => z > 0)
+      ? `
+        <div class="hr-zones-bar" title="Distribución de zonas de frecuencia cardíaca Z1–Z5">
+          ${h.zonesPct.map((pct, i) => `<div style="width:${pct}%;background:${zoneColors[i]}" title="Z${i + 1}: ${pct}%"></div>`).join('')}
+        </div>
+        <div class="hr-zones-legend mono">
+          ${h.zonesPct.map((pct, i) => `<span>Z${i + 1} ${pct}%</span>`).join('')}
+        </div>`
+      : '';
+
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+        <strong style="font-size:12px;color:#e11d48">❤️ Datos de salud${h.source ? ` · ${escapeHtml(h.source)}` : ''}</strong>
+        <div style="display:flex;gap:4px">
+          ${hasHrSeries ? `<button type="button" class="btn btn-primary btn-sm" id="btnDetailShowHrChart" style="padding:2px 7px;font-size:10.5px">📈 Gráfica pulso</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" id="btnDetailOpenHealth" style="padding:2px 6px;font-size:11px" title="Editar o fusionar datos de salud">✎</button>
+        </div>
+      </div>
+      <div class="health-kpi-grid">
+        ${kpis.map((k) => `<div class="health-kpi-box"><span class="health-kpi-val mono">${escapeHtml(k.val)}</span><span class="health-kpi-lbl">${escapeHtml(k.lbl)}</span></div>`).join('')}
+      </div>
+      ${zonesHtml}`;
+
+    $('btnDetailOpenHealth').addEventListener('click', () => openHealthModal(route.id));
+    if ($('btnDetailShowHrChart')) {
+      $('btnDetailShowHrChart').addEventListener('click', () => {
+        setTelemetryMode('hr', true);
+        if (window.innerWidth <= 920) closeMobileSidebar();
+      });
+    }
+  }
+
+  function openHealthModal(routeId) {
+    const route = getRouteById(routeId);
+    if (!route) return;
+    state.pendingHealthRouteId = route.id;
+    state.pendingHealthParsed = null;
+
+    if ($('healthModalRouteName')) $('healthModalRouteName').textContent = route.name;
+    if ($('healthFileInput')) $('healthFileInput').value = '';
+    if ($('healthFileStatus')) $('healthFileStatus').textContent = '';
+
+    const h = route.health || {};
+    if ($('hlAvgHr')) $('hlAvgHr').value = h.avgHr || '';
+    if ($('hlMaxHr')) $('hlMaxHr').value = h.maxHr || '';
+    if ($('hlMinHr')) $('hlMinHr').value = h.minHr || '';
+    if ($('hlCalories')) $('hlCalories').value = h.calories || '';
+    if ($('hlSteps')) $('hlSteps').value = h.steps || '';
+    if ($('hlSpo2')) $('hlSpo2').value = h.spo2 || '';
+
+    $('healthModal').classList.add('open');
+  }
+
+  function closeHealthModal() {
+    $('healthModal').classList.remove('open');
+    state.pendingHealthRouteId = null;
+    state.pendingHealthParsed = null;
+  }
+
+  async function handleHealthFileSelected(file) {
+    if (!file || !window.HealthEngine) return;
+    const statusEl = $('healthFileStatus');
+    try {
+      const parsed = await window.HealthEngine.parseHealthFile(file);
+      state.pendingHealthParsed = parsed;
+      const hrSamples = (parsed.samples || []).filter((s) => Number.isFinite(s.hr));
+      if (hrSamples.length > 0) {
+        const vals = hrSamples.map((s) => s.hr);
+        const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+        if ($('hlAvgHr')) $('hlAvgHr').value = avg;
+        if ($('hlMaxHr')) $('hlMaxHr').value = Math.max(...vals);
+        if ($('hlMinHr')) $('hlMinHr').value = Math.min(...vals);
+      }
+      if (parsed.summary && parsed.summary.calories && $('hlCalories')) $('hlCalories').value = parsed.summary.calories;
+      if (parsed.summary && parsed.summary.steps && $('hlSteps')) $('hlSteps').value = parsed.summary.steps;
+
+      if (statusEl) {
+        statusEl.style.color = 'var(--accent-pine)';
+        statusEl.textContent = `✓ Leídas ${hrSamples.length} muestras de pulso${parsed.summary?.calories ? ` · ${parsed.summary.calories} kcal` : ''}${parsed.summary?.steps ? ` · ${parsed.summary.steps} pasos` : ''}. Pulsa «Guardar datos de salud» para fusionarlas al trazado.`;
+      }
+    } catch (err) {
+      state.pendingHealthParsed = null;
+      if (statusEl) {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = '⚠ ' + (err.message || err);
+      }
+    }
+  }
+
+  function saveHealthModal(e) {
+    e.preventDefault();
+    const routeId = state.pendingHealthRouteId;
+    const route = getRouteById(routeId);
+    if (!route) return closeHealthModal();
+
+    const readNum = (id) => {
+      const v = $(id) ? Number($(id).value) : NaN;
+      return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
+    };
+
+    const userRouteObj = state.userRoutes.find((r) => r.id === routeId) || null;
+    const workingTrack = userRouteObj ? userRouteObj.track : route.track.map((pt) => ({ ...pt }));
+    let mergedInfo = { matchedCount: 0, health: null };
+
+    if (state.pendingHealthParsed && window.HealthEngine) {
+      mergedInfo = window.HealthEngine.mergeHealthIntoTrack(workingTrack, state.pendingHealthParsed);
+    }
+
+    const manualHealth = {
+      ...(route.health || {}),
+      ...(mergedInfo.health || {})
+    };
+    const avgHr = readNum('hlAvgHr');
+    const maxHr = readNum('hlMaxHr');
+    const minHr = readNum('hlMinHr');
+    const calories = readNum('hlCalories');
+    const steps = readNum('hlSteps');
+    const spo2 = readNum('hlSpo2');
+
+    if (avgHr) manualHealth.avgHr = avgHr;
+    if (maxHr) manualHealth.maxHr = maxHr;
+    if (minHr) manualHealth.minHr = minHr;
+    if (calories) manualHealth.calories = calories;
+    if (steps) manualHealth.steps = steps;
+    if (spo2) manualHealth.spo2 = spo2;
+    if (!manualHealth.source) manualHealth.source = 'Mi Fitness / Salud';
+
+    // Persist HR series cleanly for built-in routes too
+    const hrSeries = workingTrack.map((pt) => (Number.isFinite(pt.hr) ? pt.hr : null));
+    if (hrSeries.some((v) => v !== null)) {
+      manualHealth.hrSeries = hrSeries;
+    }
+
+    if (userRouteObj) {
+      userRouteObj.health = manualHealth;
+    }
+    state.userRouteHealth[routeId] = manualHealth;
+    savePersistedState();
+    closeHealthModal();
+
+    const updated = getRouteById(routeId);
+    if (updated && state.activeRouteId === routeId) {
+      selectRoute(routeId, false);
+      if (updated.analyzed.stats.hasHr) {
+        setTelemetryMode('hr', true);
+      }
+    }
+    toast(
+      mergedInfo.matchedCount > 0
+        ? `❤️ Datos de salud fusionados (${mergedInfo.matchedCount} puntos con pulso). Ya puedes ver la gráfica ❤️ Pulso y exportar GPX.`
+        : '❤️ Datos de salud guardados en la ruta y listos para exportar en GPX.'
+    );
+  }
+
+  /* ========================================================================
      Bottom Drawer: Chart Modes + "🧭 GPS Vivo" Tab (50m Turn Assistant)
      ======================================================================== */
 
@@ -3786,12 +4068,20 @@
       $('liveDrawerEle').textContent = `${p.currentEle} m`;
       $('liveDrawerAscLbl').textContent = 'Subida queda';
       $('liveDrawerAsc').textContent = `+${p.remainingAscentM} m`;
-      $('liveDrawerExtraLbl').textContent = p.nextPoi ? 'Próx. POI' : 'Cota máx.';
-      if (p.nextPoi) {
-        const dStr = p.nextPoi.distanceKm < 1 ? `${Math.round(p.nextPoi.distanceKm * 1000)} m` : `${p.nextPoi.distanceKm.toFixed(1)} km`;
-        $('liveDrawerExtra').textContent = `${dStr} · ${p.nextPoi.poi.name.slice(0, 14)}`;
+      const liveHrFollow =
+        (state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm) ? state.bleHr.currentBpm : null) ||
+        (p.point && Number.isFinite(p.point.hr) ? p.point.hr : null);
+      if (liveHrFollow) {
+        $('liveDrawerExtraLbl').textContent = 'Pulso ❤️';
+        $('liveDrawerExtra').textContent = `${liveHrFollow} lpm`;
       } else {
-        $('liveDrawerExtra').textContent = `${p.remainingMaxEle} m`;
+        $('liveDrawerExtraLbl').textContent = p.nextPoi ? 'Próx. POI' : 'Cota máx.';
+        if (p.nextPoi) {
+          const dStr = p.nextPoi.distanceKm < 1 ? `${Math.round(p.nextPoi.distanceKm * 1000)} m` : `${p.nextPoi.distanceKm.toFixed(1)} km`;
+          $('liveDrawerExtra').textContent = `${dStr} · ${p.nextPoi.poi.name.slice(0, 14)}`;
+        } else {
+          $('liveDrawerExtra').textContent = `${p.remainingMaxEle} m`;
+        }
       }
       return;
     }
@@ -3824,8 +4114,13 @@
       $('liveDrawerEle').textContent = `${lastPt ? Math.round(lastPt.ele) : 0} m`;
       $('liveDrawerAscLbl').textContent = 'Desnivel +';
       $('liveDrawerAsc').textContent = `+${analyzed.stats.ascentM} m`;
-      $('liveDrawerExtraLbl').textContent = 'POIs / Puntos';
-      $('liveDrawerExtra').textContent = `${r.pois.length} POIs · ${r.points.length} pts`;
+      if (state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm)) {
+        $('liveDrawerExtraLbl').textContent = 'Pulso ❤️';
+        $('liveDrawerExtra').textContent = `${state.bleHr.currentBpm} lpm`;
+      } else {
+        $('liveDrawerExtraLbl').textContent = 'POIs / Puntos';
+        $('liveDrawerExtra').textContent = `${r.pois.length} POIs · ${r.points.length} pts`;
+      }
       return;
     }
 
@@ -3841,8 +4136,13 @@
     $('liveDrawerEle').textContent = '0 m';
     $('liveDrawerAscLbl').textContent = 'Desnivel +';
     $('liveDrawerAsc').textContent = '+0 m';
-    $('liveDrawerExtraLbl').textContent = 'Orientación';
-    $('liveDrawerExtra').textContent = state.compass.mode === 'heading' ? 'Rumbo arriba' : 'Norte arriba';
+    $('liveDrawerExtraLbl').textContent = state.bleHr.connected ? 'Pulso ❤️' : 'Orientación';
+    $('liveDrawerExtra').textContent =
+      state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm)
+        ? `${state.bleHr.currentBpm} lpm`
+        : state.compass.mode === 'heading'
+          ? 'Rumbo arriba'
+          : 'Norte arriba';
   }
 
   /* ========================================================================
@@ -4336,7 +4636,19 @@
     }
 
     r.lastSampleTime = nowMs;
-    pts.push({ lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), ele: Number(ele.toFixed(1)), time: new Date(nowMs).toISOString() });
+    const liveBleHr =
+      state.bleHr.connected &&
+      Number.isFinite(state.bleHr.currentBpm) &&
+      nowMs - (state.bleHr.lastBpmAt || 0) < 15000
+        ? state.bleHr.currentBpm
+        : null;
+    pts.push({
+      lat: Number(lat.toFixed(6)),
+      lon: Number(lon.toFixed(6)),
+      ele: Number(ele.toFixed(1)),
+      time: new Date(nowMs).toISOString(),
+      ...(liveBleHr ? { hr: liveBleHr } : {})
+    });
     recordingPolyline.addLatLng([lat, lon]);
 
     if (pts.length >= 2 && !state.follow.active) {
@@ -4387,6 +4699,10 @@
     }
 
     const analyzed = window.GPXEngine.analyzeTrack(recordedPts, 'senderismo');
+    const bleHealth =
+      window.HealthEngine && analyzed.stats.hasHr
+        ? window.HealthEngine.computeHealthStats(recordedPts, { source: state.bleHr.deviceName || 'Sensor BLE' })
+        : null;
     const newRoute = {
       id: 'rec-' + Date.now().toString(36),
       name: name.trim(),
@@ -4394,19 +4710,25 @@
       activity: analyzed.stats.avgSpeedKmh > 11 ? 'bici' : 'senderismo',
       difficulty: analyzed.stats.ascentM > 150 || analyzed.stats.distanceKm > 12 ? 'Media' : 'Baja',
       circular: false,
-      source: 'Grabada con GPS',
-      description: `Recorrido GPS grabado el ${new Date().toLocaleDateString('es-ES')} (${analyzed.stats.distanceKm.toFixed(2)} km, +${analyzed.stats.ascentM} m).`,
-      tips: 'Puedes añadir fotos con EXIF, exportar a GPX/KMZ o compartir enlace.',
+      source: bleHealth ? 'Grabada con GPS + Pulso BLE' : 'Grabada con GPS',
+      description: `Recorrido GPS grabado el ${new Date().toLocaleDateString('es-ES')} (${analyzed.stats.distanceKm.toFixed(2)} km, +${analyzed.stats.ascentM} m${bleHealth ? `, FC media ${bleHealth.avgHr} lpm` : ''}).`,
+      tips: 'Puedes añadir fotos con EXIF, incorporar datos de Mi Fitness / Salud, exportar a GPX/KMZ o compartir enlace.',
       isUserRoute: true,
       track: recordedPts,
+      ...(bleHealth ? { health: bleHealth } : {}),
       pois: recordedPois,
       comments: []
     };
     state.userRoutes.unshift(newRoute);
+    if (bleHealth) {
+      state.userRouteHealth[newRoute.id] = bleHealth;
+    }
     savePersistedState();
-    toast(`¡Recorrido guardado${recordedPois.length ? ` con ${recordedPois.length} punto(s)` : ''}!`);
+    toast(`¡Recorrido guardado${recordedPois.length ? ` con ${recordedPois.length} punto(s)` : ''}${bleHealth ? ` y FC media ${bleHealth.avgHr} lpm` : ''}!`);
     selectRoute(newRoute.id, true);
     switchTab('detail');
+    // Offer to merge/complete health data (Mi Fitness TCX/GPX/CSV or quick summary) right after finishing the recording
+    setTimeout(() => openHealthModal(newRoute.id), 350);
   }
 
   function updateRecordUI() {
@@ -4441,7 +4763,7 @@
   }
 
   /* ========================================================================
-     TAB 5: Import GPX/KMZ/KML, Export GPX/KMZ, Share Link & JSON Backup
+     TAB 5: Ajustes (Import GPX/TCX/KMZ/KML, Export GPX/KMZ, Share & JSON)
      ======================================================================== */
 
   async function handleRouteFileImport(file) {
@@ -4455,14 +4777,22 @@
       } else if (lower.endsWith('.kml')) {
         const text = await file.text();
         route = window.KMZEngine.parseKML(text, file.name);
+      } else if (lower.endsWith('.tcx') && window.HealthEngine) {
+        const text = await file.text();
+        const parsedTcx = window.HealthEngine.parseTCX(text, file.name);
+        route = window.HealthEngine.tcxToRoute(parsedTcx, file.name);
       } else {
         const text = await file.text();
         route = window.GPXEngine.parseGPX(text, file.name);
       }
       state.userRoutes.unshift(route);
+      if (route.health) {
+        state.userRouteHealth[route.id] = route.health;
+      }
       savePersistedState();
       const photosInPois = (route.pois || []).filter((p) => p.photo).length;
-      toast(`Ruta cargada: ${route.name} (${route.track.length} pts, ${route.pois.length} POIs${photosInPois ? `, ${photosInPois} fotos` : ''})`);
+      const hrNote = route.health && route.health.avgHr ? `, ❤️ ${route.health.avgHr} lpm` : '';
+      toast(`Ruta cargada: ${route.name} (${route.track.length} pts, ${route.pois.length} POIs${photosInPois ? `, ${photosInPois} fotos` : ''}${hrNote})`);
       selectRoute(route.id, true);
       switchTab('detail');
     } catch (err) {
@@ -5142,6 +5472,22 @@
     });
     $('btnStartRealRec').addEventListener('click', () => startRecording(false));
     $('btnStartDemoRec').addEventListener('click', () => startRecording(true));
+    if ($('btnConnectBleHr')) {
+      $('btnConnectBleHr').addEventListener('click', toggleBleHeartRate);
+    }
+    if ($('btnCloseHealthModal')) $('btnCloseHealthModal').addEventListener('click', closeHealthModal);
+    if ($('btnSkipHealthModal')) $('btnSkipHealthModal').addEventListener('click', closeHealthModal);
+    if ($('healthFileInput')) {
+      $('healthFileInput').addEventListener('change', (e) => {
+        if (e.target.files[0]) handleHealthFileSelected(e.target.files[0]);
+      });
+    }
+    if ($('healthManualForm')) $('healthManualForm').addEventListener('submit', saveHealthModal);
+    if ($('healthModal')) {
+      $('healthModal').addEventListener('click', (e) => {
+        if (e.target === $('healthModal')) closeHealthModal();
+      });
+    }
     $('btnRecAddPoi').addEventListener('click', () => {
       const pts = state.record.points;
       if (pts.length > 0) {

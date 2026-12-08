@@ -57,6 +57,8 @@
       ele: Number.isFinite(Number(p.ele)) ? Number(p.ele) : 0,
       time: p.time ? new Date(p.time).getTime() : null,
       rawSpeed: Number.isFinite(Number(p.speed)) ? Number(p.speed) : null,
+      hr: Number.isFinite(Number(p.hr)) && Number(p.hr) > 25 ? Math.round(Number(p.hr)) : null,
+      cad: Number.isFinite(Number(p.cad)) && Number(p.cad) >= 0 ? Math.round(Number(p.cad)) : null,
       distKm: 0,
       grade: 0,
       speedKmh: 0,
@@ -173,6 +175,12 @@
       }
     }
 
+    const hrVals = pts.map((p) => p.hr).filter((v) => Number.isFinite(v));
+    const hasHr = hrVals.length > 0;
+    const avgHr = hasHr ? Math.round(hrVals.reduce((s, v) => s + v, 0) / hrVals.length) : null;
+    const maxHr = hasHr ? Math.max(...hrVals) : null;
+    const minHr = hasHr ? Math.min(...hrVals) : null;
+
     return {
       points: pts,
       stats: {
@@ -184,7 +192,11 @@
         avgSpeedKmh: Number(avgSpeedKmh.toFixed(1)),
         maxSpeedKmh: Number(maxSpeed.toFixed(1)),
         durationMin: Math.round(durationMin),
-        hasTimestamps
+        hasTimestamps,
+        hasHr,
+        avgHr,
+        maxHr,
+        minHr
       }
     };
   }
@@ -311,11 +323,28 @@
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       const eleNode = el.querySelector('ele');
       const timeNode = el.querySelector('time');
+      const readExtNum = (ptEl, names) => {
+        const ext = ptEl.querySelector('extensions');
+        if (!ext) return null;
+        const nodes = ext.getElementsByTagName('*');
+        for (let k = 0; k < nodes.length; k++) {
+          const ln = (nodes[k].localName || nodes[k].nodeName || '').toLowerCase().split(':').pop();
+          if (names.includes(ln)) {
+            const v = parseFloat(nodes[k].textContent);
+            if (Number.isFinite(v)) return v;
+          }
+        }
+        return null;
+      };
+      const hrVal = readExtNum(el, ['hr', 'heartrate', 'heart_rate']);
+      const cadVal = readExtNum(el, ['cad', 'cadence']);
       track.push({
         lat,
         lon,
         ele: eleNode ? parseFloat(eleNode.textContent) || 0 : 0,
-        time: timeNode ? timeNode.textContent.trim() : null
+        time: timeNode ? timeNode.textContent.trim() : null,
+        ...(Number.isFinite(hrVal) && hrVal > 25 && hrVal < 245 ? { hr: Math.round(hrVal) } : {}),
+        ...(Number.isFinite(cadVal) && cadVal >= 0 ? { cad: Math.round(cadVal) } : {})
       });
     }
     // Always include final point
@@ -363,6 +392,12 @@
         : analyzed.stats.distanceKm > 10 || analyzed.stats.ascentM > 140
           ? 'Media'
           : 'Baja';
+    const health =
+      global.HealthEngine && global.HealthEngine.computeHealthStats
+        ? global.HealthEngine.computeHealthStats(track, analyzed.stats.hasHr ? { source: 'GPX (gpxtpx:hr)' } : null)
+        : analyzed.stats.hasHr
+          ? { avgHr: analyzed.stats.avgHr, maxHr: analyzed.stats.maxHr, minHr: analyzed.stats.minHr, source: 'GPX' }
+          : null;
 
     return {
       id: 'gpx-' + Date.now().toString(36),
@@ -373,9 +408,10 @@
       circular: haversineMeters(track[0].lat, track[0].lon, track[track.length - 1].lat, track[track.length - 1].lon) < 350,
       source: 'Archivo GPX local',
       description,
-      tips: 'Revisa el perfil de elevación y la distancia restante en la pestaña Seguir / Grabar.',
+      tips: 'Revisa el perfil de elevación y la distancia restante en la pestaña GPS.',
       isUserRoute: true,
       track,
+      ...(health ? { health } : {}),
       pois,
       comments: []
     };
@@ -432,16 +468,36 @@
           }
           iso = new Date(syntheticTime).toISOString();
         }
-        return `      <trkpt lat="${pt.lat.toFixed(6)}" lon="${pt.lon.toFixed(6)}"><ele>${pt.ele.toFixed(1)}</ele><time>${iso}</time></trkpt>`;
+        let extXml = '';
+        if (Number.isFinite(pt.hr) || Number.isFinite(pt.cad)) {
+          const hrTag = Number.isFinite(pt.hr) ? `<gpxtpx:hr>${Math.round(pt.hr)}</gpxtpx:hr>` : '';
+          const cadTag = Number.isFinite(pt.cad) ? `<gpxtpx:cad>${Math.round(pt.cad)}</gpxtpx:cad>` : '';
+          extXml = `<extensions><gpxtpx:TrackPointExtension>${hrTag}${cadTag}</gpxtpx:TrackPointExtension></extensions>`;
+        }
+        return `      <trkpt lat="${pt.lat.toFixed(6)}" lon="${pt.lon.toFixed(6)}"><ele>${pt.ele.toFixed(1)}</ele><time>${iso}</time>${extXml}</trkpt>`;
       })
       .join('\n');
 
+    const h = route.health || null;
+    const healthParts = [];
+    if (h) {
+      if (h.avgHr) healthParts.push(`FC media ${h.avgHr} lpm`);
+      if (h.maxHr) healthParts.push(`FC máx ${h.maxHr} lpm`);
+      if (h.calories) healthParts.push(`${h.calories} kcal`);
+      if (h.steps) healthParts.push(`${h.steps} pasos`);
+      if (h.spo2) healthParts.push(`SpO2 ${h.spo2}%`);
+    }
+    const fullDesc = healthParts.length ? `${route.description || ''} | Salud: ${healthParts.join(' · ')}`.trim() : (route.description || '');
+    const healthMetaXml = h
+      ? `\n    <extensions><geodata:health xmlns:geodata="https://geodata.local/ns">${h.avgHr ? `<geodata:avgHr>${h.avgHr}</geodata:avgHr>` : ''}${h.maxHr ? `<geodata:maxHr>${h.maxHr}</geodata:maxHr>` : ''}${h.minHr ? `<geodata:minHr>${h.minHr}</geodata:minHr>` : ''}${h.calories ? `<geodata:calories>${h.calories}</geodata:calories>` : ''}${h.steps ? `<geodata:steps>${h.steps}</geodata:steps>` : ''}${h.spo2 ? `<geodata:spo2>${h.spo2}</geodata:spo2>` : ''}</geodata:health></extensions>`
+      : '';
+
     return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Sanlucar &amp; Donana GPS (GitHub Pages)" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="geoData GPS (GitHub Pages)" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
   <metadata>
     <name>${escapeXml(route.name)}</name>
-    <desc>${escapeXml(route.description)}</desc>
-    <time>${now}</time>
+    <desc>${escapeXml(fullDesc)}</desc>
+    <time>${now}</time>${healthMetaXml}
   </metadata>
 ${wpts}
   <trk>
