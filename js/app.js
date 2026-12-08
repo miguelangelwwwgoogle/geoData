@@ -4113,6 +4113,284 @@
     }
   }
 
+  /* ========================================================================
+     Native Android App Bridge (Zero Capacitor: Foreground GPS + Health Connect)
+     ======================================================================== */
+
+  const nativeAsyncCallbacks = new Map();
+  let nativeCbSeq = 1;
+
+  function getNativeBridge() {
+    try {
+      if (window.GeoDataAndroid && typeof window.GeoDataAndroid.isNativeApp === 'function' && window.GeoDataAndroid.isNativeApp()) {
+        return window.GeoDataAndroid;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  window.__onNativeCallback = (cbId, jsonStr) => {
+    const entry = nativeAsyncCallbacks.get(cbId);
+    if (!entry) return;
+    nativeAsyncCallbacks.delete(cbId);
+    try {
+      entry.resolve(JSON.parse(jsonStr || '{}'));
+    } catch (err) {
+      entry.resolve({ ok: false, error: 'Respuesta nativa inválida: ' + err.message });
+    }
+  };
+
+  function callNativeAsync(invoker, timeoutMs = 25000) {
+    return new Promise((resolve) => {
+      const cbId = 'cb_' + (nativeCbSeq++);
+      const timer = setTimeout(() => {
+        if (nativeAsyncCallbacks.has(cbId)) {
+          nativeAsyncCallbacks.delete(cbId);
+          resolve({ ok: false, error: 'Tiempo de espera agotado al comunicar con Android.' });
+        }
+      }, timeoutMs);
+      nativeAsyncCallbacks.set(cbId, {
+        resolve: (val) => {
+          clearTimeout(timer);
+          resolve(val);
+        }
+      });
+      try {
+        invoker(cbId);
+      } catch (err) {
+        clearTimeout(timer);
+        nativeAsyncCallbacks.delete(cbId);
+        resolve({ ok: false, error: err.message || String(err) });
+      }
+    });
+  }
+
+  function getRouteHealthTimeWindow(route) {
+    const pts = (route && route.track) || [];
+    let minMs = Infinity;
+    let maxMs = -Infinity;
+    for (const p of pts) {
+      if (p && p.time) {
+        const ms = Date.parse(p.time);
+        if (Number.isFinite(ms)) {
+          if (ms < minMs) minMs = ms;
+          if (ms > maxMs) maxMs = ms;
+        }
+      }
+    }
+    if (Number.isFinite(minMs) && Number.isFinite(maxMs) && maxMs >= minMs) {
+      // Pad window slightly (-2 min .. +5 min) to catch Xiaomi Band / Mi Fitness sync boundary samples
+      return {
+        startIso: new Date(minMs - 2 * 60 * 1000).toISOString(),
+        endIso: new Date(maxMs + 5 * 60 * 1000).toISOString(),
+        fromTrack: true
+      };
+    }
+    // Fallback: last 3 hours
+    const now = Date.now();
+    return {
+      startIso: new Date(now - 3 * 3600 * 1000).toISOString(),
+      endIso: new Date(now).toISOString(),
+      fromTrack: false
+    };
+  }
+
+  async function requestNativeHealthConnectPermissions() {
+    const bridge = getNativeBridge();
+    if (!bridge) return { ok: false, granted: false, error: 'Solo disponible en la app Android nativa.' };
+    return callNativeAsync((cbId) => bridge.requestHealthPermissions(cbId), 60000);
+  }
+
+  async function readNativeHealthConnectForRoute(route, autoRequestPerms = true) {
+    const bridge = getNativeBridge();
+    if (!bridge) return { ok: false, error: 'Solo disponible en la app Android nativa.' };
+
+    const win = getRouteHealthTimeWindow(route);
+    let res = await callNativeAsync((cbId) => bridge.readHealthData(win.startIso, win.endIso, cbId), 25000);
+    if (res && res.needsPermissions && autoRequestPerms) {
+      const permRes = await requestNativeHealthConnectPermissions();
+      if (permRes && permRes.granted) {
+        res = await callNativeAsync((cbId) => bridge.readHealthData(win.startIso, win.endIso, cbId), 25000);
+      } else {
+        return { ok: false, needsPermissions: true, error: 'Permisos de Google Health Connect no concedidos.' };
+      }
+    }
+    return { ...res, window: win };
+  }
+
+  async function handleReadHealthConnectInModal() {
+    const routeId = state.pendingHealthRouteId;
+    const route = getRouteById(routeId);
+    if (!route) return;
+    const statusEl = $('healthConnectStatus');
+    if (statusEl) {
+      statusEl.style.color = 'var(--ink-secondary)';
+      statusEl.textContent = '⏳ Consultando Google Health Connect (pulso, pasos, calorías)...';
+    }
+    const res = await readNativeHealthConnectForRoute(route, true);
+    if (!res || !res.ok) {
+      if (statusEl) {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = '⚠ ' + ((res && res.error) || 'No se pudieron leer datos de Health Connect.');
+      }
+      return;
+    }
+
+    const samples = Array.isArray(res.samples) ? res.samples : [];
+    const summary = res.summary || {};
+    state.pendingHealthParsed = {
+      source: summary.source || 'Google Health Connect',
+      samples,
+      summary
+    };
+
+    if (summary.avgHr && $('hlAvgHr')) $('hlAvgHr').value = Math.round(summary.avgHr);
+    if (summary.maxHr && $('hlMaxHr')) $('hlMaxHr').value = Math.round(summary.maxHr);
+    if (summary.minHr && $('hlMinHr')) $('hlMinHr').value = Math.round(summary.minHr);
+    if (summary.calories && $('hlCalories')) $('hlCalories').value = Math.round(summary.calories);
+    if (summary.steps && $('hlSteps')) $('hlSteps').value = Math.round(summary.steps);
+    if (summary.spo2 && $('hlSpo2')) $('hlSpo2').value = Math.round(summary.spo2);
+
+    const hasAny = samples.length > 0 || summary.avgHr || summary.calories || summary.steps || summary.spo2;
+    if (statusEl) {
+      if (hasAny) {
+        statusEl.style.color = 'var(--accent-pine)';
+        const parts = [];
+        if (samples.length) parts.push(`${samples.length} muestras de pulso (${summary.avgHr || '?'} lpm med.)`);
+        if (summary.steps) parts.push(`${Number(summary.steps).toLocaleString('es-ES')} pasos`);
+        if (summary.calories) parts.push(`${Math.round(summary.calories)} kcal`);
+        if (summary.spo2) parts.push(`SpO₂ ${Math.round(summary.spo2)}%`);
+        statusEl.textContent = `✓ Health Connect: ${parts.join(' · ')}. Pulsa «Guardar datos de salud» para aplicarlos.`;
+      } else {
+        statusEl.style.color = 'var(--accent-ochre)';
+        statusEl.textContent = 'ℹ No hay registros en Health Connect para ese tramo horario todavía. Si acabas de terminar, abre Mi Fitness para sincronizar tu Xiaomi Band y vuelve a pulsar «Leer de Health Connect».';
+      }
+    }
+  }
+
+  async function tryAutoSyncHealthConnectForRoute(routeId) {
+    const bridge = getNativeBridge();
+    if (!bridge) {
+      setTimeout(() => openHealthModal(routeId), 350);
+      return;
+    }
+    const route = getRouteById(routeId);
+    if (!route) return;
+
+    // Try silent read first (no intrusive permission popup if not yet granted)
+    const res = await readNativeHealthConnectForRoute(route, false);
+    const samples = (res && Array.isArray(res.samples)) ? res.samples : [];
+    const summary = (res && res.summary) || {};
+    const hasAny = Boolean(res && res.ok && (samples.length > 0 || summary.avgHr || summary.calories || summary.steps));
+
+    if (hasAny && window.HealthEngine) {
+      const userRouteObj = state.userRoutes.find((r) => r.id === routeId);
+      const workingTrack = userRouteObj ? userRouteObj.track : route.track.map((pt) => ({ ...pt }));
+      const mergedInfo = window.HealthEngine.mergeHealthIntoTrack(workingTrack, {
+        source: summary.source || 'Google Health Connect',
+        samples,
+        summary
+      });
+      const finalHealth = {
+        ...(route.health || {}),
+        ...(mergedInfo.health || {}),
+        ...(summary.avgHr ? { avgHr: Math.round(summary.avgHr) } : {}),
+        ...(summary.maxHr ? { maxHr: Math.round(summary.maxHr) } : {}),
+        ...(summary.minHr ? { minHr: Math.round(summary.minHr) } : {}),
+        ...(summary.calories ? { calories: Math.round(summary.calories) } : {}),
+        ...(summary.steps ? { steps: Math.round(summary.steps) } : {}),
+        ...(summary.spo2 ? { spo2: Math.round(summary.spo2) } : {}),
+        source: summary.source || 'Google Health Connect'
+      };
+      const hrSeries = workingTrack.map((pt) => (Number.isFinite(pt.hr) ? pt.hr : null));
+      if (hrSeries.some((v) => v !== null)) finalHealth.hrSeries = hrSeries;
+      if (userRouteObj) userRouteObj.health = finalHealth;
+      state.userRouteHealth[routeId] = finalHealth;
+      savePersistedState();
+      selectRoute(routeId, false);
+      if (hrSeries.some((v) => v !== null)) setTelemetryMode('hr', true);
+      const bits = [];
+      if (finalHealth.avgHr) bits.push(`FC ${finalHealth.avgHr} lpm`);
+      if (finalHealth.steps) bits.push(`${finalHealth.steps.toLocaleString('es-ES')} pasos`);
+      if (finalHealth.calories) bits.push(`${finalHealth.calories} kcal`);
+      toast(`❤️ Health Connect sincronizado automáticamente: ${bits.join(' · ')}.`, 4500);
+    } else {
+      // Open modal so user can grant Health Connect permissions or sync after Mi Fitness updates
+      setTimeout(() => openHealthModal(routeId), 350);
+    }
+  }
+
+  function drainNativeGpsBuffer() {
+    const bridge = getNativeBridge();
+    if (!bridge || !state.record.active || state.record.isDemo) return;
+    try {
+      const raw = bridge.drainBufferedNativePoints();
+      if (!raw) return;
+      const pts = JSON.parse(raw);
+      if (!Array.isArray(pts) || pts.length === 0) return;
+      pts.forEach((p) => {
+        if (state.record.active && !state.record.paused) {
+          pushRecordedPoint(p.lat, p.lon, p.ele, p.time, p.speed, Boolean(p.sleepFix));
+        }
+      });
+    } catch (_) {}
+  }
+
+  window.__onNativeGpsPoint = (lat, lon, ele, timestampMs, speedMs, accuracyM, isSleepFix) => {
+    if (!state.record.active || state.record.isDemo || state.record.paused) return;
+    if (accuracyM && accuracyM > (isSleepFix ? 95 : 65)) return;
+    pushRecordedPoint(
+      lat,
+      lon,
+      Number.isFinite(ele) ? ele : 5,
+      timestampMs || Date.now(),
+      Number.isFinite(speedMs) && speedMs >= 0 ? speedMs : null,
+      Boolean(isSleepFix)
+    );
+  };
+
+  window.__onNativeGpsState = (sleeping, nextWakeAtMs) => {
+    if (!state.record.active || state.record.isDemo) return;
+    state.record.gpsSleeping = Boolean(sleeping);
+    state.record.nextWakeAt = Number(nextWakeAtMs) || 0;
+    updateRecordUI();
+    renderLiveTelemetryDrawer();
+  };
+
+  window.__handleAndroidBack = () => {
+    const modals = ['lightboxModal', 'poiModal', 'poiCommentModal', 'poiAttachPhotoModal', 'healthModal', 'categoryModal', 'deleteCategoryModal', 'assignCategoryModal'];
+    for (const id of modals) {
+      const m = $(id);
+      if (m && m.classList.contains('open')) {
+        m.classList.remove('open');
+        return true;
+      }
+    }
+    if (isSidebarOpen() && window.innerWidth <= 920) {
+      closeSidebarPanel();
+      return true;
+    }
+    return false;
+  };
+
+  function initNativeAndroidUI() {
+    const bridge = getNativeBridge();
+    if (!bridge) return;
+    const card = $('androidNativeSettingsCard');
+    if (card) card.style.display = 'block';
+    const desc = $('androidNativeStatusDesc');
+    if (desc) {
+      const hcStatus = bridge.getHealthConnectStatus ? bridge.getHealthConnectStatus() : 'UNAVAILABLE';
+      const hcLabel =
+        hcStatus === 'AVAILABLE'
+          ? 'Google Health Connect disponible ✓'
+          : hcStatus === 'UPDATE_REQUIRED'
+          ? 'Actualiza Google Health Connect en Play Store'
+          : 'Health Connect no instalado en este dispositivo';
+      desc.innerHTML = `<strong>GPS nativo en segundo plano activo</strong> (servicio Android con notificación fija) · <strong>${escapeHtml(hcLabel)}</strong>.`;
+    }
+  }
+
   function openHealthModal(routeId) {
     const route = getRouteById(routeId);
     if (!route) return;
@@ -4122,6 +4400,17 @@
     if ($('healthModalRouteName')) $('healthModalRouteName').textContent = route.name;
     if ($('healthFileInput')) $('healthFileInput').value = '';
     if ($('healthFileStatus')) $('healthFileStatus').textContent = '';
+    if ($('healthConnectStatus')) $('healthConnectStatus').textContent = '';
+
+    const isNative = Boolean(getNativeBridge());
+    if ($('healthConnectNativeBox')) {
+      $('healthConnectNativeBox').style.display = isNative ? 'block' : 'none';
+    }
+    if ($('healthModalSubtitle')) {
+      $('healthModalSubtitle').innerHTML = isNative
+        ? `Ruta: <strong id="healthModalRouteName">${escapeHtml(route.name)}</strong>. Puedes leer directamente <strong>Google Health Connect</strong> (pulsaciones, pasos y calorías de tu Xiaomi Band Pro / Mi Fitness), importar archivo o editar el resumen (se exporta en el <code>.gpx</code> con <code>&lt;gpxtpx:hr&gt;</code>).`
+        : `Ruta: <strong id="healthModalRouteName">${escapeHtml(route.name)}</strong>. Los navegadores web no pueden leer Android Health Connect directamente, pero puedes incorporar los datos de tu <strong>Xiaomi Band Pro / Mi Fitness</strong> de 2 formas (y se exportan en el <code>.gpx</code> con <code>&lt;gpxtpx:hr&gt;</code>):`;
+    }
 
     const h = route.health || {};
     if ($('hlAvgHr')) $('hlAvgHr').value = h.avgHr || '';
@@ -5087,6 +5376,16 @@
   }
 
   function stopRecordingSensors() {
+    const bridge = getNativeBridge();
+    if (bridge) {
+      try {
+        if (state.record.active && state.record.paused && bridge.pauseNativeGpsRecording) {
+          bridge.pauseNativeGpsRecording(true);
+        } else if (bridge.stopNativeGpsRecording) {
+          bridge.stopNativeGpsRecording();
+        }
+      } catch (_) {}
+    }
     if (state.record.watchId !== null) {
       navigator.geolocation.clearWatch(state.record.watchId);
       state.record.watchId = null;
@@ -5154,9 +5453,27 @@
 
   function configureActiveRecordingCapture() {
     if (!state.record.active || state.record.isDemo) return;
-    stopRecordingSensors();
-
     const mode = state.gpsSettings.sampleMode || 'adaptive';
+    const bridge = getNativeBridge();
+
+    // Inside native Android APK: use true Android Foreground GPS Service (survives screen-off all day!)
+    if (bridge && bridge.startNativeGpsRecording) {
+      if (state.record.watchId !== null) {
+        navigator.geolocation.clearWatch(state.record.watchId);
+        state.record.watchId = null;
+      }
+      if (state.record.sleepTimerId) {
+        clearInterval(state.record.sleepTimerId);
+        state.record.sleepTimerId = null;
+      }
+      bridge.startNativeGpsRecording(mode);
+      const sleepMs = getSleepIntervalMs(mode);
+      state.record.gpsSleeping = sleepMs > 0;
+      state.record.nextWakeAt = sleepMs > 0 ? Date.now() + sleepMs : 0;
+      return;
+    }
+
+    stopRecordingSensors();
     const sleepMs = getSleepIntervalMs(mode);
 
     if (sleepMs > 0) {
@@ -5359,6 +5676,8 @@
 
   function stopAndSaveRecording() {
     if (!state.record.active) return;
+    drainNativeGpsBuffer();
+    state.record.paused = false;
     stopRecordingSensors();
     if (state.record.timerId) clearInterval(state.record.timerId);
     if (state.record.demoTimerId) clearInterval(state.record.demoTimerId);
@@ -5425,7 +5744,7 @@
     toast(`¡Recorrido guardado${recordedPois.length ? ` con ${recordedPois.length} punto(s)` : ''}${bleHealth ? ` y FC media ${bleHealth.avgHr} lpm` : ''}!`);
     selectRoute(newRoute.id, true);
     switchTab('detail');
-    setTimeout(() => openHealthModal(newRoute.id), 350);
+    tryAutoSyncHealthConnectForRoute(newRoute.id);
   }
 
   function updateRecordUI() {
@@ -5524,6 +5843,22 @@
   }
 
   function triggerBlobDownload(blob, filename) {
+    const bridge = getNativeBridge();
+    if (bridge && bridge.saveFileBase64) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const comma = res.indexOf(',');
+        const b64 = comma >= 0 ? res.slice(comma + 1) : res;
+        try {
+          bridge.saveFileBase64(filename, blob.type || 'application/octet-stream', b64);
+        } catch (err) {
+          toast('Error guardando archivo en Android: ' + err.message);
+        }
+      };
+      reader.readAsDataURL(blob);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -6098,10 +6433,14 @@
     if ($('chkRecAutoPause')) $('chkRecAutoPause').addEventListener('change', (e) => setAutoPause(e.target.checked));
     if ($('chkSettingsAutoPause')) $('chkSettingsAutoPause').addEventListener('change', (e) => setAutoPause(e.target.checked));
 
-    // Catch-up GPS wake when returning from background sleep in ultra-low-power mode
+    // Catch-up GPS wake when returning from background sleep (browser or native Android service)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
       if (!state.record.active || state.record.isDemo || state.record.paused) return;
+      if (getNativeBridge()) {
+        drainNativeGpsBuffer();
+        return;
+      }
       const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
       if (sleepMs > 0 && Date.now() >= (state.record.nextWakeAt || 0)) {
         captureSingleSleepGpsFix(sleepMs);
@@ -6451,6 +6790,24 @@
     }
     if ($('btnCloseHealthModal')) $('btnCloseHealthModal').addEventListener('click', closeHealthModal);
     if ($('btnSkipHealthModal')) $('btnSkipHealthModal').addEventListener('click', closeHealthModal);
+    if ($('btnReadHealthConnect')) $('btnReadHealthConnect').addEventListener('click', handleReadHealthConnectInModal);
+    const onGrantHealthPerms = async () => {
+      const res = await requestNativeHealthConnectPermissions();
+      if (res && res.granted) {
+        toast('✓ Permisos de Google Health Connect concedidos (pulso, pasos, calorías).');
+        initNativeAndroidUI();
+      } else {
+        toast('⚠ ' + ((res && res.error) || 'No se concedieron los permisos de Health Connect.'));
+      }
+    };
+    if ($('btnGrantHealthConnect')) $('btnGrantHealthConnect').addEventListener('click', onGrantHealthPerms);
+    if ($('btnSettingsHealthConnect')) $('btnSettingsHealthConnect').addEventListener('click', onGrantHealthPerms);
+    if ($('btnSettingsOpenHealthApp')) {
+      $('btnSettingsOpenHealthApp').addEventListener('click', () => {
+        const bridge = getNativeBridge();
+        if (bridge && bridge.openHealthConnectSettings) bridge.openHealthConnectSettings();
+      });
+    }
     if ($('healthFileInput')) {
       $('healthFileInput').addEventListener('change', (e) => {
         if (e.target.files[0]) handleHealthFileSelected(e.target.files[0]);
@@ -6549,6 +6906,7 @@
     });
 
     bindGlobalEvents();
+    initNativeAndroidUI();
     syncTopbarTabHighlight();
     updateThemeToggleLabel();
     syncGpsSettingsUI();

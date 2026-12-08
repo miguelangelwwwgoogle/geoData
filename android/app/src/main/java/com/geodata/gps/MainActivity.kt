@@ -1,0 +1,390 @@
+package com.geodata.gps
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.health.connect.client.PermissionController
+import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Pure native Android WebView shell (zero Capacitor) for geoData GPS.
+ * Bundles the entire web app locally via WebViewAssetLoader (100% offline capable),
+ * exposes Foreground GPS Recording Service and Google Health Connect (HR, Steps, Calories, SpO2)
+ * via window.GeoDataAndroid.
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingHealthPermCallbackId: String? = null
+    private var lastBackPressAt: Long = 0L
+
+    private val locationPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { /* Permissions handled gracefully by GPS service & WebView */ }
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = pendingFileChooserCallback
+        pendingFileChooserCallback = null
+        if (cb == null) return@registerForActivityResult
+
+        val uris: Array<Uri>? = when {
+            result.resultCode != RESULT_OK || result.data == null -> null
+            result.data?.clipData != null -> {
+                val clip = result.data!!.clipData!!
+                Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+            }
+            result.data?.data != null -> arrayOf(result.data!!.data!!)
+            else -> null
+        }
+        cb.onReceiveValue(uris)
+    }
+
+    private val healthPermLauncher = registerForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) { granted: Set<String> ->
+        val cbId = pendingHealthPermCallbackId
+        pendingHealthPermCallbackId = null
+        if (cbId != null) {
+            val anyGranted = granted.any { it in HealthConnectBridge.REQUIRED_PERMISSIONS }
+            val json = JSONObject().apply {
+                put("ok", true)
+                put("granted", anyGranted)
+                put("grantedPermissions", JSONArray(granted.toList()))
+                if (!anyGranted) put("error", "No se concedieron permisos de Health Connect.")
+            }.toString()
+            deliverNativeCallback(cbId, json)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        requestRuntimePermissionsIfNeeded()
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.allowFileAccess = true
+            settings.allowContentAccess = true
+            settings.setGeolocationEnabled(true)
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            addJavascriptInterface(GeoDataAndroidBridge(), "GeoDataAndroid")
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): WebResourceResponse? {
+                    return assetLoader.shouldInterceptRequest(request.url)
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): Boolean {
+                    val url = request.url.toString()
+                    if (url.startsWith("https://appassets.androidplatform.net/")) {
+                        return false
+                    }
+                    // Open external URLs (Google Maps, Wikipedia, external guides) in native Android apps
+                    return try {
+                        val intent = Intent(Intent.ACTION_VIEW, request.url)
+                        startActivity(intent)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String,
+                    callback: GeolocationPermissions.Callback
+                ) {
+                    callback.invoke(origin, true, false)
+                }
+
+                override fun onShowFileChooser(
+                    webView: WebView,
+                    filePathCallback: ValueCallback<Array<Uri>>,
+                    fileChooserParams: FileChooserParams
+                ): Boolean {
+                    pendingFileChooserCallback?.onReceiveValue(null)
+                    pendingFileChooserCallback = filePathCallback
+                    return try {
+                        val intent = fileChooserParams.createIntent().apply {
+                            if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                            }
+                        }
+                        fileChooserLauncher.launch(intent)
+                        true
+                    } catch (_: Exception) {
+                        pendingFileChooserCallback = null
+                        false
+                    }
+                }
+            }
+        }
+
+        setContentView(webView)
+
+        // Hook hardware back button to close modals/sidebar first
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView.evaluateJavascript("window.__handleAndroidBack && window.__handleAndroidBack()") { result ->
+                    if (result == "true") return@evaluateJavascript
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackPressAt < 2000L) {
+                        finish()
+                    } else {
+                        lastBackPressAt = now
+                        Toast.makeText(this@MainActivity, "Pulsa atrás otra vez para salir", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        })
+
+        // Connect live GPS service callbacks when activity is active
+        GpsRecordingService.onLivePoint = { fix ->
+            runOnUiThread {
+                val js = "window.__onNativeGpsPoint && window.__onNativeGpsPoint(" +
+                    "${fix.lat},${fix.lon},${fix.ele},${fix.time},${fix.speed},${fix.accuracy},${fix.sleepFix});"
+                webView.evaluateJavascript(js, null)
+            }
+        }
+        GpsRecordingService.onSleepStateChanged = { sleeping, nextWakeAt ->
+            runOnUiThread {
+                val js = "window.__onNativeGpsState && window.__onNativeGpsState($sleeping,$nextWakeAt);"
+                webView.evaluateJavascript(js, null)
+            }
+        }
+
+        webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        GpsRecordingService.onLivePoint = { fix ->
+            runOnUiThread {
+                val js = "window.__onNativeGpsPoint && window.__onNativeGpsPoint(" +
+                    "${fix.lat},${fix.lon},${fix.ele},${fix.time},${fix.speed},${fix.accuracy},${fix.sleepFix});"
+                webView.evaluateJavascript(js, null)
+            }
+        }
+    }
+
+    override fun onPause() {
+        // While WebView is backgrounded, let GpsRecordingService buffer points safely
+        GpsRecordingService.onLivePoint = null
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        GpsRecordingService.onLivePoint = null
+        GpsRecordingService.onSleepStateChanged = null
+        mainScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun requestRuntimePermissionsIfNeeded() {
+        val toRequest = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            toRequest.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            toRequest.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            toRequest.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (toRequest.isNotEmpty()) {
+            locationPermLauncher.launch(toRequest.toTypedArray())
+        }
+    }
+
+    private fun deliverNativeCallback(cbId: String, jsonPayload: String) {
+        runOnUiThread {
+            val escaped = JSONObject.quote(jsonPayload)
+            val idQuoted = JSONObject.quote(cbId)
+            webView.evaluateJavascript("window.__onNativeCallback && window.__onNativeCallback($idQuoted, $escaped);", null)
+        }
+    }
+
+    inner class GeoDataAndroidBridge {
+
+        @JavascriptInterface
+        fun isNativeApp(): Boolean = true
+
+        @JavascriptInterface
+        fun getAppVersion(): String = "1.0.0"
+
+        // --- Foreground GPS Service Controls ---
+
+        @JavascriptInterface
+        fun startNativeGpsRecording(sampleMode: String) {
+            val intent = Intent(this@MainActivity, GpsRecordingService::class.java).apply {
+                action = GpsRecordingService.ACTION_START
+                putExtra(GpsRecordingService.EXTRA_SAMPLE_MODE, sampleMode)
+            }
+            ContextCompat.startForegroundService(this@MainActivity, intent)
+        }
+
+        @JavascriptInterface
+        fun pauseNativeGpsRecording(paused: Boolean) {
+            val intent = Intent(this@MainActivity, GpsRecordingService::class.java).apply {
+                action = if (paused) GpsRecordingService.ACTION_PAUSE else GpsRecordingService.ACTION_START
+            }
+            ContextCompat.startForegroundService(this@MainActivity, intent)
+        }
+
+        @JavascriptInterface
+        fun stopNativeGpsRecording() {
+            val intent = Intent(this@MainActivity, GpsRecordingService::class.java).apply {
+                action = GpsRecordingService.ACTION_STOP
+            }
+            startService(intent)
+        }
+
+        @JavascriptInterface
+        fun drainBufferedNativePoints(): String {
+            return GpsRecordingService.drainBufferAsJson()
+        }
+
+        // --- Google Health Connect (Heart Rate, Steps, Calories, SpO2) ---
+
+        @JavascriptInterface
+        fun getHealthConnectStatus(): String {
+            return HealthConnectBridge.getAvailabilityStatus(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun openHealthConnectSettings() {
+            runOnUiThread {
+                HealthConnectBridge.openHealthConnectSettings(this@MainActivity)
+            }
+        }
+
+        @JavascriptInterface
+        fun requestHealthPermissions(callbackId: String) {
+            val status = HealthConnectBridge.getAvailabilityStatus(this@MainActivity)
+            if (status != "AVAILABLE") {
+                val err = JSONObject().apply {
+                    put("ok", false)
+                    put("granted", false)
+                    put("error", if (status == "UPDATE_REQUIRED") "Actualiza Google Health Connect en Play Store." else "Google Health Connect no disponible.")
+                }.toString()
+                deliverNativeCallback(callbackId, err)
+                return
+            }
+            runOnUiThread {
+                pendingHealthPermCallbackId = callbackId
+                healthPermLauncher.launch(HealthConnectBridge.REQUIRED_PERMISSIONS)
+            }
+        }
+
+        @JavascriptInterface
+        fun readHealthData(startIso: String, endIso: String, callbackId: String) {
+            mainScope.launch(Dispatchers.IO) {
+                val json = try {
+                    HealthConnectBridge.readHealthWindowJson(this@MainActivity, startIso, endIso)
+                } catch (e: Exception) {
+                    JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error leyendo Google Health Connect")
+                    }.toString()
+                }
+                deliverNativeCallback(callbackId, json)
+            }
+        }
+
+        // --- Native File Export (GPX, KMZ, ZIP, JSON -> Android Downloads) ---
+
+        @JavascriptInterface
+        fun saveFileBase64(filename: String, mimeType: String, base64Data: String): Boolean {
+            return try {
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/geoData")
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return false
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                } else {
+                    val dir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "geoData"
+                    )
+                    if (!dir.exists()) dir.mkdirs()
+                    FileOutputStream(File(dir, safeName)).use { it.write(bytes) }
+                }
+                runOnUiThread {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Guardado en Descargas/geoData/$safeName",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                true
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Error al guardar archivo: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                false
+            }
+        }
+    }
+}

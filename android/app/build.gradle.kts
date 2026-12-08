@@ -1,0 +1,60 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.geodata.gps"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.geodata.gps"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // Sign release with debug keystore if no custom release keystore is supplied,
+            // so the APK is immediately installable on any Android device.
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+// Automatically sync the root web app (index.html, ayuda.html, css/, js/, vendor/) into APK assets/www/
+val syncWebAssets by tasks.registering(Sync::class) {
+    from(rootProject.projectDir.parentFile) {
+        include("index.html", "ayuda.html", "css/**", "js/**", "vendor/**")
+    }
+    into(layout.projectDirectory.dir("src/main/assets/www"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncWebAssets)
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.activity:activity-ktx:1.9.2")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+}

@@ -11,8 +11,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <!-- Leaflet Map -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <!-- Leaflet Map (bundled locally for 100% offline Android APK & GitHub Pages) -->
+  <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
   <link rel="stylesheet" href="css/styles.css" />
@@ -558,6 +558,18 @@
               </div>
             </div>
 
+            <!-- Native Android App Status & Google Health Connect (visible only inside Android APK) -->
+            <div class="panel-card" id="androidNativeSettingsCard" style="display:none;border-color:var(--accent-pine)">
+              <div class="panel-card-title">📱 App Android nativa · Health Connect y GPS</div>
+              <p class="panel-card-desc" id="androidNativeStatusDesc" style="margin-bottom:8px">
+                Grabación GPS nativa en segundo plano activa. Concede permisos de Google Health Connect para leer pulsaciones, pasos y calorías de Mi Fitness / Xiaomi Band automáticamente.
+              </p>
+              <div class="form-row">
+                <button type="button" class="btn btn-primary btn-sm" id="btnSettingsHealthConnect">❤️ Permisos Health Connect</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSettingsOpenHealthApp">⚙ Abrir Health Connect</button>
+              </div>
+            </div>
+
             <!-- Mapas Offline Settings & Local Storage Manager -->
             <div class="panel-card">
               <div class="panel-card-title">🗺 Mapas Offline (guardados en local)</div>
@@ -1093,6 +1105,19 @@
         Ruta: <strong id="healthModalRouteName">—</strong>. Los navegadores web no pueden leer Android Health Connect directamente, pero puedes incorporar los datos de tu <strong>Xiaomi Band Pro / Mi Fitness</strong> de 2 formas (y se exportan en el <code>.gpx</code> con <code>&lt;gpxtpx:hr&gt;</code>):
       </p>
 
+      <!-- Native Google Health Connect (visible automatically inside Android APK) -->
+      <div id="healthConnectNativeBox" style="display:none;padding:9px 10px;border-radius:var(--radius-sm);background:var(--accent-pine-soft);border:1px solid var(--accent-pine);margin-bottom:10px">
+        <div style="font-size:12px;font-weight:700;color:var(--accent-pine);margin-bottom:4px">📱 Google Health Connect directo (Xiaomi Mi Fitness / Band)</div>
+        <div style="font-size:11px;color:var(--ink-secondary);margin-bottom:6px">
+          Lee directamente <strong>pulsaciones (serie completa)</strong>, <strong>pasos</strong>, <strong>calorías</strong> y <strong>SpO₂</strong> del intervalo horario de esta ruta.
+        </div>
+        <div class="form-row">
+          <button type="button" class="btn btn-primary btn-sm" id="btnReadHealthConnect">❤️ Leer de Health Connect</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnGrantHealthConnect">⚙ Permisos</button>
+        </div>
+        <div id="healthConnectStatus" style="font-size:11px;color:var(--accent-pine);margin-top:5px"></div>
+      </div>
+
       <div style="padding:9px 10px;border-radius:var(--radius-sm);background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:10px">
         <div style="font-size:12px;font-weight:700;margin-bottom:4px">1. Fusionar archivo exportado (Mi Fitness / Strava / Health Connect)</div>
         <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">
@@ -1143,11 +1168,11 @@
   <!-- Toast Notifications -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <!-- Libraries & Scripts (100% static CDN, zero backend) -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/piexifjs@1.0.6/piexif.min.js"></script>
+  <!-- Libraries & Scripts (bundled locally in vendor/ for 100% offline Android APK & GitHub Pages) -->
+  <script src="vendor/leaflet.js"></script>
+  <script src="vendor/jszip.min.js"></script>
+  <script src="vendor/exifr.umd.js"></script>
+  <script src="vendor/piexif.min.js"></script>
 
   <script src="js/gpx.js"></script>
   <script src="js/routes-sanlucar.js"></script>

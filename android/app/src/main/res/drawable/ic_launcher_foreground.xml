@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized compass/navigation arrow + trail dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,25 L75,77 L54,66 L33,77 Z" />
+    <path
+        android:fillColor="#EA7B52"
+        android:pathData="M54,25 L75,77 L54,66 Z" />
+</vector>

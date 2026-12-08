@@ -1,0 +1,52 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build Android APK (auto-syncs index.html, css/, js/, vendor/)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/geoData-gps-android.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoData-gps-android-apk
+          path: android/app/build/outputs/apk/release/geoData-gps-android.apk
+          retention-days: 30
+
+      - name: Update latest GitHub Release with fresh APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: geoData GPS · Android APK (Última versión)
+          body: |
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre el mismo código de geoData.
+
+            Incluye:
+            - 100 % offline (interfaz, 292 rutas y mapas descargados en local)
+            - Grabación GPS nativa en segundo plano (Foreground Service + modos Ahorro máx. 1/5/10 min)
+            - Lectura directa de **Google Health Connect** (pulsaciones, pasos, calorías y SpO₂ de Xiaomi Mi Fitness / Band Pro)
+          files: |
+            android/app/build/outputs/apk/release/geoData-gps-android.apk
+          make_latest: true
