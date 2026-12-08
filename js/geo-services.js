@@ -393,17 +393,103 @@ out geom 25;`;
       if (proxKm > safeRadiusKm + 0.5) continue;
 
       const name = tags.name || tags.ref || `Ruta OSM #${el.id}`;
+      const circular =
+        tags.roundtrip === 'yes' ||
+        global.GPXEngine.haversineMeters(
+          track[0].lat,
+          track[0].lon,
+          track[track.length - 1].lat,
+          track[track.length - 1].lon
+        ) < 350;
+
+      // Derive difficulty from OSM tags (sac_scale, mtb:scale, difficulty) or distance
+      const sacRaw = String(tags.sac_scale || tags['mtb:scale'] || tags.difficulty || '').toLowerCase();
+      let difficulty = 'Baja';
+      if (/alpine|demanding|difficult|hard|alta|3|4|5|6/.test(sacRaw) || (act === 'senderismo' && distKm > 20) || (act === 'bici' && distKm > 45)) {
+        difficulty = 'Alta';
+      } else if (/mountain|moderate|medium|media|t2|1|2/.test(sacRaw) || (act === 'senderismo' && distKm > 10) || (act === 'bici' && distKm > 22)) {
+        difficulty = 'Media';
+      }
+
+      const netLabels = {
+        iwn: 'Red Internacional (IWN)',
+        nwn: 'Red Nacional (NWN)',
+        rwn: 'Red Regional / GR (RWN)',
+        lwn: 'Red Local / PR-SL (LWN)',
+        icn: 'EuroVelo / Internacional (ICN)',
+        ncn: 'Red Ciclista Nacional (NCN)',
+        rcn: 'Red Ciclista Regional (RCN)',
+        lcn: 'Red Ciclista Local (LCN)'
+      };
+      const networkLabel = netLabels[String(tags.network || '').toLowerCase()] || tags.network || '';
+
+      const wikiTag = tags.wikipedia || '';
+      let wikiUrl = '';
+      if (wikiTag) {
+        const parts = wikiTag.split(':');
+        if (parts.length >= 2) {
+          wikiUrl = `https://${parts[0]}.wikipedia.org/wiki/${encodeURIComponent(parts.slice(1).join(':'))}`;
+        } else {
+          wikiUrl = `https://es.wikipedia.org/wiki/${encodeURIComponent(wikiTag)}`;
+        }
+      }
+
+      const comments = [];
+      if (tags.note) {
+        comments.push({ author: 'Nota OSM', date: 'OSM', text: tags.note });
+      }
+      if (tags.description && tags.description !== tags.note) {
+        comments.push({ author: 'Descripción oficial', date: 'OSM', text: tags.description });
+      }
+      const trailDetails = [];
+      if (tags.from && tags.to) trailDetails.push(`Recorrido: ${tags.from} → ${tags.to}`);
+      if (tags.via) trailDetails.push(`Paso por: ${tags.via}`);
+      if (tags.surface) trailDetails.push(`Firme: ${tags.surface}`);
+      if (tags.symbol || tags['osmc:symbol']) trailDetails.push(`Señalización: ${tags.symbol || tags['osmc:symbol']}`);
+      if (tags.duration) trailDetails.push(`Duración estimada: ${tags.duration}`);
+      if (tags.ascent) trailDetails.push(`Desnivel+: ${tags.ascent} m`);
+      if (tags.sac_scale) trailDetails.push(`Escala SAC: ${tags.sac_scale}`);
+      if (tags['mtb:scale']) trailDetails.push(`Escala MTB: ${tags['mtb:scale']}`);
+      if (tags.access && tags.access !== 'yes') trailDetails.push(`Acceso: ${tags.access}`);
+      if (trailDetails.length) {
+        comments.push({
+          author: tags.operator || 'OpenStreetMap',
+          date: 'Ficha técnica',
+          text: trailDetails.join(' · ')
+        });
+      }
+      if (comments.length === 0) {
+        comments.push({
+          author: tags.operator || 'OpenStreetMap / Waymarked Trails',
+          date: 'Catálogo público',
+          text: `Ruta pública ${circular ? 'circular' : 'lineal'} de ${distKm} km (${track.length} puntos en trazado OSM)${networkLabel ? ` · ${networkLabel}` : ''}.`
+        });
+      }
 
       items.push({
         osmId: el.id,
         name,
         ref: tags.ref || '',
         network: tags.network || '',
+        networkLabel,
         activity: act,
+        difficulty,
+        circular,
         distanceKm: distKm,
         proximityKm: proxKm,
-        description: tags.description || tags.note || `Ruta pública oficial catalogada en OpenStreetMap (${tags.route || 'trail'}).`,
+        trackPoints: track.length,
+        from: tags.from || '',
+        to: tags.to || '',
+        surface: tags.surface || '',
+        symbol: tags.symbol || tags['osmc:symbol'] || '',
+        duration: tags.duration || '',
+        ascent: tags.ascent || '',
+        website: tags.website || tags.url || '',
+        wikiUrl,
+        osmUrl: `https://www.openstreetmap.org/relation/${el.id}`,
+        description: tags.description || tags.note || `Ruta pública oficial catalogada en OpenStreetMap (${tags.route || 'trail'}${networkLabel ? `, ${networkLabel}` : ''}).`,
         operator: tags.operator || 'OpenStreetMap / Waymarked Trails',
+        comments,
         track
       });
     }

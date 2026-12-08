@@ -1,7 +1,7 @@
 {
   "name": "geoData GPS · Rutas, Mapas Offline y Telemetría",
   "short_name": "geoData GPS",
-  "description": "Rutas GPS de Cádiz, Huelva y Portugal, mapas offline locales, seguimiento con asistente de giro a 50 m, grabación GPS ahorro máximo, fotos EXIF y exportación GPX/KMZ.",
+  "description": "292 rutas HD (>=520 pts) de Cádiz, Huelva y Portugal, explorador interactivo de rutas públicas en el mapa, mapas offline locales, asistente de giro a 50 m, grabación GPS ahorro máximo, fotos EXIF y exportación GPX/KMZ.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

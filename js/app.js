@@ -307,6 +307,8 @@
   let overlayLayerGroup = null; // ref point, radius circle, A/B markers, batch photo pins
   let tourCandidateLayerGroup = null; // interactive sightseeing candidate pins before creating route
   let tourCandidateMarkers = [];
+  let publicRoutesLayerGroup = null; // interactive public OSM routes rendered directly on the map
+  let publicRouteMapRefs = [];
   let hoverMarker = null;
   let userGpsMarker = null;
   let recordingPolyline = null;
@@ -652,6 +654,7 @@
     poiLayerGroup = L.layerGroup().addTo(map);
     liveLayerGroup = L.layerGroup().addTo(map);
     overlayLayerGroup = L.layerGroup().addTo(map);
+    publicRoutesLayerGroup = L.layerGroup().addTo(map);
     tourCandidateLayerGroup = L.layerGroup().addTo(map);
 
     map.on('click', (e) => {
@@ -1540,6 +1543,386 @@
     });
   }
 
+  function getPublicRouteColor(idx) {
+    return MULTI_ROUTE_PALETTE[idx % MULTI_ROUTE_PALETTE.length];
+  }
+
+  function buildPublicRoutePinIcon(r, color) {
+    const iconTxt = r.selected ? '✓' : (r.activity === 'bici' ? '🚴' : '🥾');
+    return L.divIcon({
+      className: '',
+      html: `<div class="public-route-pin ${r.selected ? 'is-selected' : ''}" style="background:${r.selected ? '#10b981' : color}">${iconTxt}</div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14]
+    });
+  }
+
+  function buildPublicRoutePopupHtml(r, idx) {
+    const color = getPublicRouteColor(idx);
+    const actLabel = r.activity === 'bici' ? '🚴 Ciclismo / MTB' : '🥾 Senderismo';
+    const diffClass = r.difficulty === 'Alta' ? 'badge-hard' : r.difficulty === 'Media' ? 'badge-mod' : 'badge-easy';
+    const circLabel = r.circular ? '🔄 Circular' : '➡ Lineal';
+
+    const metaBits = [];
+    if (r.ref) metaBits.push(`Ref. ${escapeHtml(r.ref)}`);
+    if (r.networkLabel) metaBits.push(escapeHtml(r.networkLabel));
+    else if (r.operator) metaBits.push(escapeHtml(r.operator));
+
+    const extraFacts = [];
+    if (r.from && r.to) extraFacts.push(`🗺 ${escapeHtml(r.from)} → ${escapeHtml(r.to)}`);
+    if (r.surface) extraFacts.push(`🪨 Firme: ${escapeHtml(r.surface)}`);
+    if (r.symbol) extraFacts.push(`🚩 ${escapeHtml(r.symbol)}`);
+    if (r.duration) extraFacts.push(`⏱ ${escapeHtml(r.duration)}`);
+    if (r.ascent) extraFacts.push(`↗ +${escapeHtml(r.ascent)} m`);
+
+    const links = [];
+    if (r.website) links.push(`<a href="${escapeAttr(r.website)}" target="_blank" rel="noopener">Web ↗</a>`);
+    if (r.wikiUrl) links.push(`<a href="${escapeAttr(r.wikiUrl)}" target="_blank" rel="noopener">Wikipedia ↗</a>`);
+    if (r.osmUrl) links.push(`<a href="${escapeAttr(r.osmUrl)}" target="_blank" rel="noopener">OSM ↗</a>`);
+
+    const comments = Array.isArray(r.comments) ? r.comments.filter((cm) => cm && cm.text) : [];
+    const commentsHtml = comments.length
+      ? `<div class="popup-comments-box">
+          <div style="font-weight:700;margin-bottom:3px;color:var(--ink-primary)">💬 Comentarios e información (${comments.length}):</div>
+          ${comments
+            .map(
+              (cm) => `<div style="margin-bottom:4px"><strong>${escapeHtml(cm.author || 'OSM')}</strong>${cm.date ? ` (${escapeHtml(cm.date)})` : ''}: ${escapeHtml(cm.text)}</div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+    const selBtnClass = r.selected ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm';
+    const selBtnText = r.selected ? '✓ Seleccionada (Quitar)' : '➕ Seleccionar ruta';
+
+    return `
+      <div class="popup-card">
+        <div class="popup-cat" style="color:${color}">${actLabel}${metaBits.length ? ` · ${metaBits.join(' · ')}` : ''}</div>
+        <div class="popup-title">${escapeHtml(r.name)}</div>
+        <div class="popup-pill-row">
+          <span class="popup-pill mono">📏 ${r.distanceKm} km</span>
+          <span class="badge ${diffClass}" style="font-size:10.5px;padding:2px 7px">${escapeHtml(r.difficulty || 'Media')}</span>
+          <span class="popup-pill">${circLabel}</span>
+          <span class="popup-pill mono">📍 a ${r.proximityKm} km</span>
+          <span class="popup-pill mono">${r.trackPoints || (r.track ? r.track.length : 0)} pts</span>
+        </div>
+        <div class="popup-desc">${escapeHtml(r.description || 'Ruta pública de OpenStreetMap.')}</div>
+        ${extraFacts.length ? `<div class="popup-meta" style="color:var(--ink-primary)">${extraFacts.join(' · ')}</div>` : ''}
+        ${links.length ? `<div class="popup-meta">${links.join(' · ')}</div>` : ''}
+        ${commentsHtml}
+        <div style="display:flex;gap:5px;margin-top:6px">
+          <button type="button" class="${selBtnClass}" style="flex:1" onclick="window.__togglePublicRoute(${idx})">
+            ${selBtnText}
+          </button>
+          <button type="button" class="btn btn-ochre btn-sm" onclick="window.__assignSinglePublicRoute(${idx})" title="Guardar y asignar a categoría existente o crear nueva">
+            🏷 Categoría
+          </button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm btn-block" style="margin-top:4px;font-size:11px" onclick="window.__openPublicRouteDetail(${idx})">
+          👁 Guardar y abrir ficha con perfil altimétrico
+        </button>
+      </div>
+    `;
+  }
+
+  function updatePublicRoutesSummaryAndBar() {
+    const items = state.publicResults || [];
+    const selected = items.filter((r) => r.selected);
+    const bar = $('publicRoutesMapBar');
+
+    if (bar) {
+      if (items.length === 0) {
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+      } else {
+        bar.style.display = 'flex';
+        bar.innerHTML = `
+          <span class="public-map-bar-label">🌐 ${items.length} públicas${selected.length ? ` · <strong style="color:var(--accent-pine)">${selected.length} selec.</strong>` : ''}</span>
+          <button type="button" class="btn ${selected.length ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnMapAssignPubCats" style="padding:4px 9px;font-size:11px" ${selected.length ? '' : 'title="Pulsa una ruta en el mapa para seleccionarla o pulsa aquí para asignar todas"'}>
+            🏷 ${selected.length ? `Categorías (${selected.length})` : 'Guardar todas'}
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapClearPubRoutes" style="padding:3px 7px;font-size:11px" title="Quitar rutas públicas del mapa">✕</button>
+        `;
+        const assignBtn = $('btnMapAssignPubCats');
+        if (assignBtn) {
+          assignBtn.addEventListener('click', () => {
+            const target = selected.length > 0 ? selected : items;
+            openAssignCategoryModal({
+              title: selected.length > 0
+                ? `Asignar ${target.length} ruta(s) públicas seleccionadas a categoría(s)`
+                : `Guardar las ${target.length} rutas públicas encontradas en categoría(s)`,
+              publicItems: target
+            });
+          });
+        }
+        const clearBtn = $('btnMapClearPubRoutes');
+        if (clearBtn) {
+          clearBtn.addEventListener('click', () => clearPublicRoutesFromMap());
+        }
+      }
+    }
+
+    const summaryEl = $('publicSummaryHeader');
+    if (summaryEl) {
+      summaryEl.textContent = `✓ ${items.length} rutas públicas en el mapa · ${selected.length} seleccionadas:`;
+    }
+    const assignSelBtn = $('btnAssignSelectedPublicCats');
+    if (assignSelBtn) {
+      assignSelBtn.disabled = selected.length === 0;
+      assignSelBtn.textContent =
+        selected.length > 0
+          ? `🏷 Asignar ${selected.length} seleccionada(s) a categoría o crear nueva...`
+          : '🏷 Marca rutas en el mapa o en la lista para asignar a categoría';
+    }
+  }
+
+  function clearPublicRoutesFromMap() {
+    state.publicResults = [];
+    publicRouteMapRefs = [];
+    if (publicRoutesLayerGroup) publicRoutesLayerGroup.clearLayers();
+    const box = $('publicRoutesBox');
+    if (box) box.innerHTML = '';
+    updatePublicRoutesSummaryAndBar();
+  }
+
+  function renderPublicRoutesOnMap(fitBounds = false) {
+    if (!publicRoutesLayerGroup) return;
+    publicRoutesLayerGroup.clearLayers();
+    publicRouteMapRefs = [];
+
+    const items = state.publicResults || [];
+    if (items.length === 0) {
+      updatePublicRoutesSummaryAndBar();
+      return;
+    }
+
+    const boundsPts = [];
+
+    items.forEach((r, idx) => {
+      if (!Array.isArray(r.track) || r.track.length < 2) return;
+      const color = getPublicRouteColor(idx);
+      const latlngs = r.track.map((p) => [p.lat, p.lon]);
+      latlngs.forEach((ll, i) => {
+        if (i === 0 || i === latlngs.length - 1 || i % Math.max(1, Math.floor(latlngs.length / 20)) === 0) {
+          boundsPts.push(ll);
+        }
+      });
+
+      const casing = L.polyline(latlngs, {
+        color: '#ffffff',
+        weight: r.selected ? 9 : 6,
+        opacity: r.selected ? 0.92 : 0.45,
+        lineJoin: 'round',
+        interactive: false
+      }).addTo(publicRoutesLayerGroup);
+
+      const line = L.polyline(latlngs, {
+        color: r.selected ? '#10b981' : color,
+        weight: r.selected ? 5.5 : 3.8,
+        opacity: r.selected ? 0.98 : 0.82,
+        dashArray: r.selected ? null : '8 5',
+        lineJoin: 'round',
+        interactive: false
+      }).addTo(publicRoutesLayerGroup);
+
+      // Wide invisible touch-friendly hitbox so clicking anywhere along the trail opens its rich popup
+      const hitbox = L.polyline(latlngs, {
+        color: '#000000',
+        weight: 16,
+        opacity: 0.001,
+        interactive: true
+      })
+        .bindTooltip(`${r.selected ? '✓ ' : ''}${r.name} · ${r.distanceKm} km (${r.difficulty || 'Media'})`, { sticky: true })
+        .bindPopup(() => buildPublicRoutePopupHtml(r, idx), { maxWidth: 300 })
+        .addTo(publicRoutesLayerGroup);
+
+      // Clickable badge pin at the start/anchor of the route (like monument markers!)
+      const pinPt = r.track[0];
+      const pin = L.marker([pinPt.lat, pinPt.lon], {
+        icon: buildPublicRoutePinIcon(r, color),
+        zIndexOffset: r.selected ? 760 : 680
+      })
+        .bindTooltip(`${r.selected ? '✓ ' : ''}${r.name} · ${r.distanceKm} km`, { direction: 'top' })
+        .bindPopup(() => buildPublicRoutePopupHtml(r, idx), { maxWidth: 300 })
+        .addTo(publicRoutesLayerGroup);
+
+      publicRouteMapRefs[idx] = { casing, line, hitbox, pin, color };
+    });
+
+    if (fitBounds && boundsPts.length >= 2) {
+      map.fitBounds(L.latLngBounds(boundsPts), { padding: [36, 48], maxZoom: 14 });
+    }
+
+    updatePublicRoutesSummaryAndBar();
+  }
+
+  function togglePublicRouteSelection(idx, explicitChecked = null) {
+    const r = state.publicResults[idx];
+    if (!r) return;
+    r.selected = explicitChecked !== null ? Boolean(explicitChecked) : !r.selected;
+
+    // Update sidebar checkbox & card IN PLACE
+    const chk = document.querySelector(`input[data-pub-select="${idx}"]`);
+    if (chk) {
+      chk.checked = r.selected;
+      const card = chk.closest('.public-route-card');
+      if (card) card.classList.toggle('is-selected', r.selected);
+    }
+
+    // Update map polyline, casing, pin & open popup IN PLACE
+    const ref = publicRouteMapRefs[idx];
+    if (ref) {
+      ref.casing.setStyle({ weight: r.selected ? 9 : 6, opacity: r.selected ? 0.92 : 0.45 });
+      ref.line.setStyle({
+        color: r.selected ? '#10b981' : ref.color,
+        weight: r.selected ? 5.5 : 3.8,
+        opacity: r.selected ? 0.98 : 0.82,
+        dashArray: r.selected ? null : '8 5'
+      });
+      if (r.selected) {
+        ref.casing.bringToFront();
+        ref.line.bringToFront();
+        ref.hitbox.bringToFront();
+      }
+      ref.pin.setIcon(buildPublicRoutePinIcon(r, ref.color));
+      ref.pin.setZIndexOffset(r.selected ? 760 : 680);
+      ref.pin.setTooltipContent(`${r.selected ? '✓ ' : ''}${r.name} · ${r.distanceKm} km`);
+      ref.hitbox.setTooltipContent(`${r.selected ? '✓ ' : ''}${r.name} · ${r.distanceKm} km (${r.difficulty || 'Media'})`);
+
+      const freshHtml = buildPublicRoutePopupHtml(r, idx);
+      if (ref.pin.isPopupOpen()) ref.pin.setPopupContent(freshHtml);
+      if (ref.hitbox.isPopupOpen()) ref.hitbox.setPopupContent(freshHtml);
+    }
+
+    updatePublicRoutesSummaryAndBar();
+  }
+
+  function focusPublicRouteOnMap(idx) {
+    const r = state.publicResults[idx];
+    const ref = publicRouteMapRefs[idx];
+    if (!r || !ref) return;
+    const bounds = ref.line.getBounds();
+    if (bounds && bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [46, 56], maxZoom: 15 });
+    }
+    setTimeout(() => {
+      ref.pin.openPopup();
+    }, 180);
+    if (window.innerWidth <= 920) closeSidebarPanel();
+  }
+
+  window.__togglePublicRoute = (idx) => togglePublicRouteSelection(idx);
+  window.__assignSinglePublicRoute = (idx) => {
+    const r = state.publicResults[idx];
+    if (!r) return;
+    openAssignCategoryModal({
+      title: `Asignar «${r.name}» a categoría(s) o crear nueva`,
+      publicItems: [r]
+    });
+  };
+  window.__openPublicRouteDetail = async (idx) => {
+    const r = state.publicResults[idx];
+    if (!r) return;
+    map.closePopup();
+    await loadPublicRouteIntoLibrary(r, null, false);
+  };
+
+  function renderPublicRoutesSidebar(linksHtml) {
+    const box = $('publicRoutesBox');
+    const items = state.publicResults || [];
+    if (!box) return;
+    if (items.length === 0) {
+      box.innerHTML = '';
+      return;
+    }
+
+    const selected = items.filter((r) => r.selected);
+
+    box.innerHTML =
+      `<div style="margin-bottom:6px">
+        <div id="publicSummaryHeader" style="font-size:11.5px;font-weight:700;color:var(--accent-pine);margin-bottom:5px">
+          ✓ ${items.length} rutas públicas en el mapa · ${selected.length} seleccionadas:
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnPubSelectAll" style="padding:3px 7px;font-size:11px">Todas</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnPubSelectNone" style="padding:3px 7px;font-size:11px">Ninguna</button>
+          <button type="button" class="btn btn-ochre btn-sm" id="btnPubViewOnMap" style="padding:3px 7px;font-size:11px">🗺 Ver en mapa</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnPubClearMap" style="padding:3px 7px;font-size:11px" title="Quitar del mapa">✕ Quitar</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm btn-block" id="btnAssignSelectedPublicCats" ${selected.length === 0 ? 'disabled' : ''}>
+          ${selected.length > 0 ? `🏷 Asignar ${selected.length} seleccionada(s) a categoría o crear nueva...` : '🏷 Marca rutas en el mapa o en la lista para asignar a categoría'}
+        </button>
+      </div>` +
+      items
+        .map((r, idx) => {
+          const color = getPublicRouteColor(idx);
+          const snippet = r.description && r.description.length > 92 ? r.description.slice(0, 89) + '…' : (r.description || '');
+          return `
+          <div class="public-route-card ${r.selected ? 'is-selected' : ''}" style="--pub-color:${color}" data-focus-public="${idx}">
+            <div class="public-route-head">
+              <label style="display:flex;align-items:flex-start;gap:6px;flex:1;cursor:pointer" onclick="event.stopPropagation()">
+                <input type="checkbox" data-pub-select="${idx}" ${r.selected ? 'checked' : ''} style="margin-top:2px;accent-color:var(--accent-pine)" />
+                <span class="public-route-title">${r.activity === 'bici' ? '🚴' : '🥾'} ${escapeHtml(r.name)}</span>
+              </label>
+              <span class="prox-pill mono">${r.distanceKm} km</span>
+            </div>
+            <div class="public-route-meta mono">
+              ${escapeHtml(r.difficulty || 'Media')} · ${r.circular ? 'Circular' : 'Lineal'} · a ${r.proximityKm} km · ${r.trackPoints || r.track.length} pts${r.comments && r.comments.length ? ` · 💬 ${r.comments.length}` : ''}
+            </div>
+            ${snippet ? `<div style="font-size:11px;color:var(--ink-secondary);line-height:1.35;margin-bottom:4px">${escapeHtml(snippet)}</div>` : ''}
+          </div>`;
+        })
+        .join('') +
+      (linksHtml || '');
+
+    const btnAll = $('btnPubSelectAll');
+    if (btnAll) {
+      btnAll.addEventListener('click', () => {
+        state.publicResults.forEach((_, i) => togglePublicRouteSelection(i, true));
+      });
+    }
+    const btnNone = $('btnPubSelectNone');
+    if (btnNone) {
+      btnNone.addEventListener('click', () => {
+        state.publicResults.forEach((_, i) => togglePublicRouteSelection(i, false));
+      });
+    }
+    const btnViewMap = $('btnPubViewOnMap');
+    if (btnViewMap) {
+      btnViewMap.addEventListener('click', () => {
+        renderPublicRoutesOnMap(true);
+        if (window.innerWidth <= 920) closeSidebarPanel();
+      });
+    }
+    const btnClear = $('btnPubClearMap');
+    if (btnClear) {
+      btnClear.addEventListener('click', () => clearPublicRoutesFromMap());
+    }
+    const btnAssignSel = $('btnAssignSelectedPublicCats');
+    if (btnAssignSel) {
+      btnAssignSel.addEventListener('click', () => {
+        const sel = state.publicResults.filter((r) => r.selected);
+        if (sel.length === 0) return toast('Marca al menos una ruta en el mapa o en la lista.');
+        openAssignCategoryModal({
+          title: `Asignar ${sel.length} ruta(s) públicas seleccionadas a categoría(s) o crear nueva`,
+          publicItems: sel
+        });
+      });
+    }
+
+    box.querySelectorAll('input[data-pub-select]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        togglePublicRouteSelection(Number(chk.dataset.pubSelect), chk.checked);
+      });
+    });
+
+    box.querySelectorAll('.public-route-card[data-focus-public]').forEach((card) => {
+      card.addEventListener('click', () => {
+        focusPublicRouteOnMap(Number(card.dataset.focusPublic));
+      });
+    });
+  }
+
   async function handleSearchPublicRoutes() {
     const center = state.refPoint || { lat: map.getCenter().lat, lon: map.getCenter().lng, name: 'Centro del mapa' };
     const radiusKm = state.proxRadiusKm;
@@ -1569,9 +1952,10 @@
         activity,
         onStatus: setPubStatus
       });
-      state.publicResults = items;
+      state.publicResults = items.map((it) => ({ ...it, selected: false }));
 
       if (items.length === 0) {
+        renderPublicRoutesOnMap(false);
         box.innerHTML = `
           <div class="status-banner status-warn" style="margin-top:0">
             No se encontraron relaciones OSM entre ${minDistKm} y ${maxDistKm} km en un radio de ${radiusKm} km. Prueba ampliar el radio o explora estos portales:
@@ -1580,56 +1964,11 @@
         return;
       }
 
-      box.innerHTML =
-        `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-          <span style="font-size:11.5px;font-weight:700;color:var(--accent-pine)">✓ ${items.length} rutas públicas encontradas:</span>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnAssignAllPublicCats" style="padding:3px 7px;font-size:11px">🏷 Guardar todas en categoría...</button>
-        </div>` +
-        items
-          .map(
-            (r, idx) => `
-          <div class="public-route-card">
-            <div class="public-route-head">
-              <div class="public-route-title">${r.activity === 'bici' ? '🚴' : '🥾'} ${escapeHtml(r.name)}</div>
-              <span class="prox-pill mono">${r.distanceKm} km</span>
-            </div>
-            <div class="public-route-meta mono">A ${r.proximityKm} km del punto · ${escapeHtml(r.ref || r.network || 'OSM Route')}</div>
-            <div style="display:flex;gap:5px">
-              <button type="button" class="btn btn-primary btn-sm" style="flex:1" data-load-public="${idx}">
-                ⬇ Cargar al mapa
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" data-cat-public="${idx}" title="Guardar y asignar a categoría o crear nueva">
-                🏷 Categoría
-              </button>
-            </div>
-          </div>`
-          )
-          .join('') +
-        linksHtml;
-
-      const btnAllPub = $('btnAssignAllPublicCats');
-      if (btnAllPub) {
-        btnAllPub.addEventListener('click', () => {
-          openAssignCategoryModal({
-            title: `Guardar ${items.length} rutas públicas encontradas en categoría(s)`,
-            publicItems: items
-          });
-        });
-      }
-
-      box.querySelectorAll('button[data-load-public]').forEach((btn) => {
-        btn.addEventListener('click', () => loadPublicRouteIntoLibrary(items[Number(btn.dataset.loadPublic)], btn));
-      });
-      box.querySelectorAll('button[data-cat-public]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const item = items[Number(btn.dataset.catPublic)];
-          openAssignCategoryModal({
-            title: `Guardar «${item.name}» en categoría(s)`,
-            publicItems: [item]
-          });
-        });
-      });
+      renderPublicRoutesSidebar(linksHtml);
+      renderPublicRoutesOnMap(true);
+      toast(`🌐 ${items.length} rutas públicas mostradas en el mapa. Pulsa sobre cualquier trazado para ver su ficha y seleccionarlo.`);
     } catch (err) {
+      renderPublicRoutesOnMap(false);
       box.innerHTML = `
         <div class="status-banner status-err" style="margin-top:0;flex-direction:column;align-items:flex-start;gap:6px">
           <span>${escapeHtml(err.message)}</span>
@@ -1642,6 +1981,18 @@
   }
 
   async function loadPublicRouteIntoLibrary(pubItem, btnEl, silent = false) {
+    // Reuse already-imported OSM route if the same osmId was already saved in userRoutes
+    if (pubItem.osmId) {
+      const existing = state.userRoutes.find((r) => r.osmId === pubItem.osmId);
+      if (existing) {
+        if (!silent) {
+          selectRoute(existing.id, true);
+          switchTab('detail');
+        }
+        return existing;
+      }
+    }
+
     if (btnEl) {
       btnEl.disabled = true;
       btnEl.textContent = '⏳ Altitudes...';
@@ -1649,26 +2000,40 @@
     try {
       const enrichedTrack = await window.GeoServices.enrichTrackElevation(pubItem.track);
       const analyzed = window.GPXEngine.analyzeTrack(enrichedTrack, pubItem.activity);
+      const computedDifficulty =
+        pubItem.difficulty ||
+        (analyzed.stats.distanceKm > 20 || analyzed.stats.ascentM > 500
+          ? 'Alta'
+          : analyzed.stats.distanceKm > 12 || analyzed.stats.ascentM > 250
+            ? 'Media'
+            : 'Baja');
       const newRoute = {
         id: 'osm-pub-' + pubItem.osmId + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
+        osmId: pubItem.osmId,
         name: pubItem.name,
         zone: 'Mis Rutas',
         activity: pubItem.activity,
-        difficulty: analyzed.stats.distanceKm > 16 || analyzed.stats.ascentM > 300 ? 'Media' : 'Baja',
+        difficulty: computedDifficulty,
         circular:
-          window.GPXEngine.haversineMeters(
-            enrichedTrack[0].lat,
-            enrichedTrack[0].lon,
-            enrichedTrack[enrichedTrack.length - 1].lat,
-            enrichedTrack[enrichedTrack.length - 1].lon
-          ) < 350,
-        source: `OSM Público (${pubItem.operator})`,
+          typeof pubItem.circular === 'boolean'
+            ? pubItem.circular
+            : window.GPXEngine.haversineMeters(
+                enrichedTrack[0].lat,
+                enrichedTrack[0].lon,
+                enrichedTrack[enrichedTrack.length - 1].lat,
+                enrichedTrack[enrichedTrack.length - 1].lon
+              ) < 350,
+        source: `OSM Público (${pubItem.operator || 'OpenStreetMap'})`,
         description: pubItem.description,
-        tips: 'Ruta importada desde la biblioteca pública de OpenStreetMap con elevaciones enriquecidas (Open-Meteo DEM).',
+        tips: pubItem.symbol
+          ? `Señalización OSM: ${pubItem.symbol}. Elevaciones enriquecidas con modelo DEM Open-Meteo.`
+          : 'Ruta importada desde la biblioteca pública de OpenStreetMap con elevaciones enriquecidas (Open-Meteo DEM).',
         isUserRoute: true,
         track: enrichedTrack,
         pois: [],
-        comments: []
+        comments: Array.isArray(pubItem.comments)
+          ? pubItem.comments.map((c) => ({ author: c.author || 'OSM', date: c.date || 'OSM', text: c.text }))
+          : []
       };
       state.userRoutes.unshift(newRoute);
       savePersistedState();
@@ -4410,7 +4775,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261208-hd292', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261208-pubmap', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -6428,6 +6793,7 @@
     document.querySelectorAll('.layer-btn').forEach((btn) => btn.addEventListener('click', () => switchMapLayer(btn.dataset.layer)));
     $('btnFloatingClearMap').addEventListener('click', () => {
       clearAllRoutesSelection();
+      if (state.publicResults && state.publicResults.length) clearPublicRoutesFromMap();
       renderMapHud();
     });
     document.querySelectorAll('.chart-tab').forEach((btn) => {

@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json" />
+  <link rel="manifest" href="manifest.json?v=20261208-pubmap" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261208-hd292" />
+  <link rel="stylesheet" href="css/styles.css?v=20261208-pubmap" />
 </head>
 <body>
   <div class="app-shell">
@@ -788,6 +788,9 @@
           <!-- Floating On-Map Route Info Box (shown when clicking a non-active visual route) -->
           <div class="map-route-info-card" id="mapRouteInfoCard" style="display:none" role="region" aria-label="Información de la ruta pulsada"></div>
 
+          <!-- Floating On-Map Public Routes Selection Bar -->
+          <div class="public-map-bar" id="publicRoutesMapBar" style="display:none" role="region" aria-label="Rutas públicas encontradas en el mapa"></div>
+
           <!-- Compact Floating Controls when picking a point on the map (POI, Ref, A, B or Tour Start) -->
           <div class="map-pick-banner" id="mapPickBanner">
             <button class="btn btn-primary btn-sm" id="btnUseGpsForPoi">📍 Usar mi GPS</button>
@@ -1190,16 +1193,16 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261208-hd292"></script>
-  <script src="js/routes-sanlucar.js?v=20261208-hd292"></script>
-  <script src="js/routes-cadiz.js?v=20261208-hd292"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261208-hd292"></script>
-  <script src="js/photo-exif.js?v=20261208-hd292"></script>
-  <script src="js/kmz.js?v=20261208-hd292"></script>
-  <script src="js/geo-services.js?v=20261208-hd292"></script>
-  <script src="js/offline-tiles.js?v=20261208-hd292"></script>
-  <script src="js/health.js?v=20261208-hd292"></script>
-  <script src="js/charts.js?v=20261208-hd292"></script>
-  <script src="js/app.js?v=20261208-hd292"></script>
+  <script src="js/gpx.js?v=20261208-pubmap"></script>
+  <script src="js/routes-sanlucar.js?v=20261208-pubmap"></script>
+  <script src="js/routes-cadiz.js?v=20261208-pubmap"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261208-pubmap"></script>
+  <script src="js/photo-exif.js?v=20261208-pubmap"></script>
+  <script src="js/kmz.js?v=20261208-pubmap"></script>
+  <script src="js/geo-services.js?v=20261208-pubmap"></script>
+  <script src="js/offline-tiles.js?v=20261208-pubmap"></script>
+  <script src="js/health.js?v=20261208-pubmap"></script>
+  <script src="js/charts.js?v=20261208-pubmap"></script>
+  <script src="js/app.js?v=20261208-pubmap"></script>
 </body>
 </html>
