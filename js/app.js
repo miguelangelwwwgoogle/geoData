@@ -13,6 +13,7 @@
   'use strict';
 
   const STORAGE_KEY = 'geodata_sanlucar_state_v1';
+  const REC_DRAFT_KEY = 'geodata_active_rec_draft_v1';
   const CURRENT_CATALOG_VERSION = 3;
 
   const DEFAULT_CATEGORIES = [
@@ -217,6 +218,9 @@
       lowSpeedSince: null,
       isDemo: false,
       watchId: null,
+      sleepTimerId: null,
+      nextWakeAt: 0,
+      gpsSleeping: false,
       timerId: null,
       demoTimerId: null,
       startTime: null,
@@ -4092,6 +4096,7 @@
       const lastPt = analyzed.points[analyzed.points.length - 1];
       const heading = Number.isFinite(r.lastBearing) ? r.lastBearing : state.compass.headingDeg || 0;
       const spd = Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0);
+      const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
 
       if (r.paused || r.autoPaused) {
         card.classList.add('turn-right');
@@ -4099,6 +4104,15 @@
         distEl.textContent = r.autoPaused ? 'Auto-pausa' : 'En pausa';
         titleEl.textContent = r.autoPaused ? 'Velocidad < 0,5 km/h' : 'Grabación pausada';
         subEl.textContent = r.autoPaused ? 'Se reanuda sola al volver a caminar' : 'Pulsa Reanudar para seguir grabando';
+      } else if (sleepMs > 0 && r.gpsSleeping) {
+        const remS = Math.max(0, Math.ceil((r.nextWakeAt - Date.now()) / 1000));
+        const mm = String(Math.floor(remS / 60)).padStart(2, '0');
+        const ss = String(remS % 60).padStart(2, '0');
+        card.classList.add('turn-straight');
+        arrowEl.textContent = '🔋';
+        distEl.textContent = `GPS OFF · ${mm}:${ss}`;
+        titleEl.textContent = `Ahorro máximo (${r.points.length} pts)`;
+        subEl.textContent = 'Chip GPS desconectado hasta la próxima lectura';
       } else {
         card.classList.add('turn-straight');
         arrowEl.textContent = '🧭';
@@ -4476,18 +4490,191 @@
     recordingPoiMarkers.push(m);
   }
 
+  function getSleepIntervalMs(mode) {
+    if (mode === 'sleep1m') return 60 * 1000;
+    if (mode === 'sleep5m') return 5 * 60 * 1000;
+    if (mode === 'sleep10m') return 10 * 60 * 1000;
+    return 0;
+  }
+
+  function saveRecordingDraft() {
+    if (!state.record.active || state.record.isDemo || state.record.points.length < 1) return;
+    try {
+      localStorage.setItem(
+        REC_DRAFT_KEY,
+        JSON.stringify({
+          savedAt: Date.now(),
+          startTime: state.record.startTime,
+          elapsedMs: state.record.elapsedMs,
+          sampleMode: state.gpsSettings.sampleMode,
+          points: state.record.points,
+          pois: state.record.pois
+        })
+      );
+    } catch (_) {}
+  }
+
+  function clearRecordingDraft() {
+    try {
+      localStorage.removeItem(REC_DRAFT_KEY);
+    } catch (_) {}
+  }
+
+  function checkRecoverRecordingDraft() {
+    try {
+      const raw = localStorage.getItem(REC_DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft || !Array.isArray(draft.points) || draft.points.length < 2) {
+        clearRecordingDraft();
+        return;
+      }
+      const when = new Date(draft.savedAt || Date.now()).toLocaleString('es-ES');
+      if (confirm(`Se encontró una grabación GPS interrumpida del ${when} con ${draft.points.length} puntos. ¿Quieres recuperarla y guardarla en «⭐ Mis Rutas»?`)) {
+        const analyzed = window.GPXEngine.analyzeTrack(draft.points, 'senderismo');
+        const recovered = {
+          id: 'rec-' + Date.now().toString(36),
+          name: `Grabación recuperada ${new Date(draft.savedAt || Date.now()).toLocaleDateString('es-ES')}`,
+          zone: 'Mis Rutas',
+          activity: analyzed.stats.avgSpeedKmh > 11 ? 'bici' : 'senderismo',
+          difficulty: analyzed.stats.ascentM > 150 || analyzed.stats.distanceKm > 12 ? 'Media' : 'Baja',
+          circular: false,
+          source: 'Grabación GPS recuperada',
+          description: `Recorrido recuperado de borrador automático (${analyzed.stats.distanceKm.toFixed(2)} km, +${analyzed.stats.ascentM} m).`,
+          tips: 'Guardado automáticamente para proteger salidas largas en segundo plano.',
+          isUserRoute: true,
+          track: draft.points,
+          pois: Array.isArray(draft.pois) ? draft.pois : [],
+          comments: []
+        };
+        state.userRoutes.unshift(recovered);
+        savePersistedState();
+        clearRecordingDraft();
+        selectRoute(recovered.id, true);
+        toast(`✓ Grabación recuperada (${recovered.track.length} pts).`);
+      } else {
+        clearRecordingDraft();
+      }
+    } catch (_) {
+      clearRecordingDraft();
+    }
+  }
+
   function shouldAcceptRecordedPoint(distM, dtMs, speedKmh, headingDeltaDeg) {
     const mode = state.gpsSettings.sampleMode || 'adaptive';
     if (mode === '1s') return dtMs >= 1000 && distM >= 2;
     if (mode === '5s') return dtMs >= 5000 && distM >= 3;
     if (mode === '10s') return dtMs >= 10000 && distM >= 4;
     if (mode === '15m') return distM >= 15;
+    if (mode === '100m') return distM >= 100;
+    if (getSleepIntervalMs(mode) > 0) return distM >= 8;
 
-    // Adaptive mode: high frequency (1 s) on curves > 25° or fast speeds, relaxed (3–8 s) on straight slow sections
+    // Adaptive mode: high frequency (1 s) on curves > 25° or fast speeds, relaxed (3–7 s) on straight slow sections
     if (Math.abs(headingDeltaDeg) >= 25 && distM >= 3) return dtMs >= 1000;
     if (speedKmh >= 12) return dtMs >= 1500 && distM >= 4;
     if (speedKmh >= 4) return dtMs >= 3000 && distM >= 4;
     return dtMs >= 7000 && distM >= 5;
+  }
+
+  function stopRecordingSensors() {
+    if (state.record.watchId !== null) {
+      navigator.geolocation.clearWatch(state.record.watchId);
+      state.record.watchId = null;
+    }
+    if (state.record.sleepTimerId) {
+      clearInterval(state.record.sleepTimerId);
+      state.record.sleepTimerId = null;
+    }
+    state.record.gpsSleeping = false;
+    state.record.nextWakeAt = 0;
+  }
+
+  function captureSingleSleepGpsFix(intervalMs) {
+    if (!state.record.active || state.record.isDemo || state.record.paused) return;
+    state.record.gpsSleeping = false;
+    updateRecordUI();
+    renderLiveTelemetryDrawer();
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (!state.record.active) return;
+        const acc = pos.coords.accuracy;
+        if (!acc || acc <= 85) {
+          const pts = state.record.points;
+          const nowMs = pos.timestamp || Date.now();
+          let movedEnough = true;
+          if (pts.length > 0 && state.gpsSettings.autoPause) {
+            const last = pts[pts.length - 1];
+            const movedM = window.GPXEngine.haversineMeters(last.lat, last.lon, pos.coords.latitude, pos.coords.longitude);
+            const avgKmh = (movedM / Math.max(10, intervalMs / 1000)) * 3.6;
+            if (movedM < 12 && avgKmh < (state.gpsSettings.autoPauseThresholdKmh || 0.5)) {
+              state.record.autoPaused = true;
+              movedEnough = false;
+            } else {
+              state.record.autoPaused = false;
+            }
+          }
+          if (movedEnough) {
+            pushRecordedPoint(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              Number.isFinite(pos.coords.altitude) ? pos.coords.altitude : 5,
+              nowMs,
+              pos.coords.speed,
+              true
+            );
+          }
+        }
+        // Immediately power down GPS until next scheduled wake cycle
+        state.record.gpsSleeping = true;
+        state.record.nextWakeAt = Date.now() + intervalMs;
+        updateRecordUI();
+        renderLiveTelemetryDrawer();
+      },
+      () => {
+        if (!state.record.active) return;
+        state.record.gpsSleeping = true;
+        state.record.nextWakeAt = Date.now() + intervalMs;
+        updateRecordUI();
+        renderLiveTelemetryDrawer();
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 18000 }
+    );
+  }
+
+  function configureActiveRecordingCapture() {
+    if (!state.record.active || state.record.isDemo) return;
+    stopRecordingSensors();
+
+    const mode = state.gpsSettings.sampleMode || 'adaptive';
+    const sleepMs = getSleepIntervalMs(mode);
+
+    if (sleepMs > 0) {
+      // Ultra-low-power mode: no continuous watchPosition; single fix then GPS chip disconnects!
+      state.record.gpsSleeping = true;
+      state.record.nextWakeAt = Date.now() + sleepMs;
+      captureSingleSleepGpsFix(sleepMs);
+      state.record.sleepTimerId = setInterval(() => {
+        if (!state.record.active || state.record.paused) return;
+        captureSingleSleepGpsFix(sleepMs);
+      }, sleepMs);
+    } else {
+      state.record.watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (state.record.paused || (pos.coords.accuracy && pos.coords.accuracy > 55)) return;
+          pushRecordedPoint(
+            pos.coords.latitude,
+            pos.coords.longitude,
+            Number.isFinite(pos.coords.altitude) ? pos.coords.altitude : 5,
+            pos.timestamp || Date.now(),
+            pos.coords.speed,
+            false
+          );
+        },
+        (err) => toast('Error GPS al grabar: ' + err.message),
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+      );
+    }
   }
 
   function startRecording(isDemo = false) {
@@ -4504,6 +4691,8 @@
     state.record.lastRawCoord = null;
     state.record.lastBearing = null;
     state.record.lastSpeedKmh = 0;
+    state.record.gpsSleeping = false;
+    state.record.nextWakeAt = 0;
     state.record.points = [];
     state.record.pois = [];
     clearRecordingPoiMarkers();
@@ -4513,9 +4702,13 @@
 
     setTelemetryMode('live', true);
 
+    let lastTickAt = Date.now();
     state.record.timerId = setInterval(() => {
+      const now = Date.now();
+      const dt = Math.max(0, now - lastTickAt);
+      lastTickAt = now;
       if (!state.record.paused && !state.record.autoPaused) {
-        state.record.elapsedMs += 1000;
+        state.record.elapsedMs += dt;
       }
       updateRecordUI();
       renderLiveTelemetryDrawer();
@@ -4538,22 +4731,13 @@
       state.record.demoTimerId = setInterval(pushDemo, 1100);
       toast('Grabación demo iniciada en Bajo de Guía.');
     } else {
-      state.record.watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          if (state.record.paused || (pos.coords.accuracy && pos.coords.accuracy > 55)) return;
-          pushRecordedPoint(
-            pos.coords.latitude,
-            pos.coords.longitude,
-            Number.isFinite(pos.coords.altitude) ? pos.coords.altitude : 5,
-            pos.timestamp || Date.now(),
-            pos.coords.speed,
-            false
-          );
-        },
-        (err) => toast('Error GPS al grabar: ' + err.message),
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+      configureActiveRecordingCapture();
+      const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
+      toast(
+        sleepMs > 0
+          ? `🔋 Grabación Ahorro máximo iniciada (GPS se apaga entre lecturas cada ${Math.round(sleepMs / 60000)} min).`
+          : `Grabación GPS iniciada (muestreo: ${state.gpsSettings.sampleMode}${state.gpsSettings.autoPause ? ', auto-pausa < 0,5 km/h' : ''}).`
       );
-      toast(`Grabación GPS iniciada (muestreo: ${state.gpsSettings.sampleMode}${state.gpsSettings.autoPause ? ', auto-pausa < 0,5 km/h' : ''}).`);
     }
     updateRecordUI();
     renderLiveTelemetryDrawer();
@@ -4650,6 +4834,7 @@
       ...(liveBleHr ? { hr: liveBleHr } : {})
     });
     recordingPolyline.addLatLng([lat, lon]);
+    saveRecordingDraft();
 
     if (pts.length >= 2 && !state.follow.active) {
       const analyzed = window.GPXEngine.analyzeTrack(pts, 'senderismo');
@@ -4662,7 +4847,7 @@
 
   function stopAndSaveRecording() {
     if (!state.record.active) return;
-    if (state.record.watchId !== null) navigator.geolocation.clearWatch(state.record.watchId);
+    stopRecordingSensors();
     if (state.record.timerId) clearInterval(state.record.timerId);
     if (state.record.demoTimerId) clearInterval(state.record.demoTimerId);
 
@@ -4672,10 +4857,10 @@
     state.record.paused = false;
     state.record.autoPaused = false;
     state.record.lowSpeedSince = null;
-    state.record.watchId = null;
     state.record.timerId = null;
     state.record.demoTimerId = null;
     state.record.pois = [];
+    clearRecordingDraft();
 
     if (recordingPolyline) { liveLayerGroup.removeLayer(recordingPolyline); recordingPolyline = null; }
     clearRecordingPoiMarkers();
@@ -4727,7 +4912,6 @@
     toast(`¡Recorrido guardado${recordedPois.length ? ` con ${recordedPois.length} punto(s)` : ''}${bleHealth ? ` y FC media ${bleHealth.avgHr} lpm` : ''}!`);
     selectRoute(newRoute.id, true);
     switchTab('detail');
-    // Offer to merge/complete health data (Mi Fitness TCX/GPX/CSV or quick summary) right after finishing the recording
     setTimeout(() => openHealthModal(newRoute.id), 350);
   }
 
@@ -4737,7 +4921,17 @@
     $('recActiveBox').style.display = r.active ? 'block' : 'none';
     $('btnRecPause').textContent = r.paused ? '▶ Reanudar' : '⏸ Pausar';
     if ($('recStateLabel')) {
-      $('recStateLabel').textContent = r.paused ? 'Pausada' : r.autoPaused ? '⏸ Auto-pausa (<0,5 km/h)' : 'Grabando';
+      const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
+      if (r.paused) {
+        $('recStateLabel').textContent = 'Pausada';
+      } else if (r.autoPaused) {
+        $('recStateLabel').textContent = '⏸ Auto-pausa (<0,5 km/h)';
+      } else if (sleepMs > 0 && r.gpsSleeping) {
+        const remS = Math.max(0, Math.ceil((r.nextWakeAt - Date.now()) / 1000));
+        $('recStateLabel').textContent = `🔋 GPS OFF (${Math.floor(remS / 60)}:${String(remS % 60).padStart(2, '0')})`;
+      } else {
+        $('recStateLabel').textContent = 'Grabando';
+      }
     }
     if (!r.active) {
       if (!state.follow.active) $('mapHud').classList.remove('visible');
@@ -5198,7 +5392,7 @@
     $('btnToggleTelemetry').addEventListener('click', () => {
       const drawer = $('telemetryDrawer');
       drawer.classList.toggle('collapsed');
-      $('btnToggleTelemetry').textContent = drawer.classList.contains('collapsed') ? '▲ Gráficas' : '▼ Ocultar';
+      $('btnToggleTelemetry').textContent = drawer.classList.contains('collapsed') ? '▲ Ver' : '▼ Ocultar';
       setTimeout(() => { map.invalidateSize(); if (state.chartMode !== 'live') chart.render(); }, 220);
     });
 
@@ -5237,6 +5431,16 @@
       state.gpsSettings.sampleMode = val || 'adaptive';
       syncGpsSettingsUI();
       savePersistedState();
+      if (state.record.active && !state.record.isDemo && !state.record.paused) {
+        configureActiveRecordingCapture();
+        const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
+        toast(
+          sleepMs > 0
+            ? `🔋 Ahorro máx. activado: GPS se apaga entre lecturas cada ${Math.round(sleepMs / 60000)} min.`
+            : `🛰 Muestreo actualizado a ${state.gpsSettings.sampleMode}.`
+        );
+      }
+      updateRecordUI();
       renderLiveTelemetryDrawer();
     };
     const setAutoPause = (checked) => {
@@ -5254,6 +5458,16 @@
     if ($('settingsSampleModeSelect')) $('settingsSampleModeSelect').addEventListener('change', (e) => setSampleMode(e.target.value));
     if ($('chkRecAutoPause')) $('chkRecAutoPause').addEventListener('change', (e) => setAutoPause(e.target.checked));
     if ($('chkSettingsAutoPause')) $('chkSettingsAutoPause').addEventListener('change', (e) => setAutoPause(e.target.checked));
+
+    // Catch-up GPS wake when returning from background sleep in ultra-low-power mode
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!state.record.active || state.record.isDemo || state.record.paused) return;
+      const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
+      if (sleepMs > 0 && Date.now() >= (state.record.nextWakeAt || 0)) {
+        captureSingleSleepGpsFix(sleepMs);
+      }
+    });
 
     // Map Pick Banner buttons
     $('btnCancelPickPoi').addEventListener('click', () => setMapPickMode(null));
@@ -5501,7 +5715,17 @@
     $('btnRecPause').addEventListener('click', () => {
       if (!state.record.active) return;
       state.record.paused = !state.record.paused;
+      if (!state.record.isDemo) {
+        if (state.record.paused) {
+          stopRecordingSensors();
+          toast('⏸ Grabación pausada (GPS desconectado para ahorrar batería).', 2400);
+        } else {
+          configureActiveRecordingCapture();
+          toast('▶ Grabación reanudada.', 2000);
+        }
+      }
       updateRecordUI();
+      renderLiveTelemetryDrawer();
     });
     $('btnRecStopSave').addEventListener('click', stopAndSaveRecording);
 
@@ -5579,6 +5803,8 @@
       renderRoutesList();
       renderRouteDetail(null);
     }
+
+    setTimeout(checkRecoverRecordingDraft, 450);
   }
 
   document.addEventListener('DOMContentLoaded', init);

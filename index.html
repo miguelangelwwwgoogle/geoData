@@ -500,11 +500,15 @@
                 <div class="form-group" style="margin-bottom:6px">
                   <label class="form-label" for="recSampleModeSelect" style="font-size:11px">🛰 Frecuencia de muestreo GPS</label>
                   <select class="select" id="recSampleModeSelect" style="font-size:12px">
-                    <option value="adaptive">🔄 Adaptativa (1 s en giros / 3–8 s en recta)</option>
+                    <option value="adaptive">🔄 Adaptativa (1 s en giros / 3–7 s en recta)</option>
                     <option value="1s">⚡ Tramo técnico (cada 1 s / ≥ 2 m)</option>
                     <option value="5s">🥾 Travesía (cada 5 s)</option>
-                    <option value="10s">🔋 Travesía larga (cada 10 s)</option>
+                    <option value="10s">🥾 Travesía larga (cada 10 s)</option>
                     <option value="15m">📏 Por distancia (cada 15 m)</option>
+                    <option value="100m">📏 Gran travesía (cada 100 m)</option>
+                    <option value="sleep1m">🔋 Ahorro máx. · cada 1 min (apaga GPS)</option>
+                    <option value="sleep5m">🔋 Ahorro máx. · cada 5 min (apaga GPS)</option>
+                    <option value="sleep10m">🔋 Ahorro máx. · cada 10 min (apaga GPS)</option>
                   </select>
                 </div>
                 <label class="check-row" style="margin:0 0 6px;font-size:12px">
@@ -615,16 +619,20 @@
             <div class="panel-card">
               <div class="panel-card-title">🛰 Ajustes de grabación GPS y Auto-pausa</div>
               <p class="panel-card-desc">
-                Ajusta la frecuencia de muestreo para equilibrar precisión en tramos técnicos y batería en travesías largas.
+                El modo <strong>Ahorro máx.</strong> desconecta el chip GPS entre lecturas (1, 5 o 10 min) y guarda borrador automático para travesías de día completo. <em>En Android, desactiva el ahorro de batería del navegador para mejor ejecución en segundo plano.</em>
               </p>
               <div class="form-group" style="margin-bottom:6px">
                 <label class="form-label" for="settingsSampleModeSelect">Intervalo de muestreo por defecto</label>
                 <select class="select" id="settingsSampleModeSelect" style="font-size:12px">
-                  <option value="adaptive">🔄 Adaptativa (1 s en giros / 3–8 s en recta)</option>
+                  <option value="adaptive">🔄 Adaptativa (1 s en giros / 3–7 s en recta)</option>
                   <option value="1s">⚡ Tramo técnico (cada 1 s / ≥ 2 m)</option>
                   <option value="5s">🥾 Travesía (cada 5 s)</option>
-                  <option value="10s">🔋 Travesía larga (cada 10 s)</option>
+                  <option value="10s">🥾 Travesía larga (cada 10 s)</option>
                   <option value="15m">📏 Por distancia (cada 15 m)</option>
+                  <option value="100m">📏 Gran travesía (cada 100 m)</option>
+                  <option value="sleep1m">🔋 Ahorro máx. · cada 1 min (apaga GPS)</option>
+                  <option value="sleep5m">🔋 Ahorro máx. · cada 5 min (apaga GPS)</option>
+                  <option value="sleep10m">🔋 Ahorro máx. · cada 10 min (apaga GPS)</option>
                 </select>
               </div>
               <label class="check-row" style="margin:0">
@@ -759,13 +767,13 @@
           <div class="telemetry-bar">
             <div class="telemetry-kpis" id="telemetryKpis"></div>
             <div class="chart-mode-tabs">
-              <button class="chart-tab active" data-chart="both">Altura + Vel.</button>
-              <button class="chart-tab" data-chart="elevation">Altitud / Pend.</button>
+              <button class="chart-tab active" data-chart="both">Alt+Vel</button>
+              <button class="chart-tab" data-chart="elevation">Altura</button>
               <button class="chart-tab" data-chart="speed">Velocidad</button>
-              <button class="chart-tab" data-chart="hr" id="tabChartHr">❤️ Pulso</button>
-              <button class="chart-tab" data-chart="live" id="tabChartLive">🧭 GPS Vivo</button>
-              <button class="btn btn-ghost btn-sm" id="btnToggleTelemetry">▼ Ocultar</button>
+              <button class="chart-tab" data-chart="hr" id="tabChartHr" title="Gráfica de pulsaciones">❤️</button>
+              <button class="chart-tab" data-chart="live" id="tabChartLive" title="GPS en vivo y asistente de giro a 50 m">GPS</button>
             </div>
+            <button class="btn btn-ghost btn-sm" id="btnToggleTelemetry" title="Ocultar o mostrar panel inferior">▼ Ocultar</button>
           </div>
           <div class="telemetry-canvas-wrap">
             <canvas id="telemetryChart"></canvas>

@@ -1244,6 +1244,8 @@ a:hover {
 }
 
 .telemetry-kpis {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1471,12 +1473,38 @@ a:hover {
   }
 
   .telemetry-bar {
-    padding: 0 8px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  .telemetry-kpis {
+    display: none;
+  }
+
+  .chart-mode-tabs {
+    flex: 1;
+    min-width: 0;
+    gap: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .chart-mode-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .chart-tab {
+    padding: 4px 5px;
+    font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  #btnToggleTelemetry {
     padding: 4px 6px;
     font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .toast-stack {
