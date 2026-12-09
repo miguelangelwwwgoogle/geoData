@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-editor" />
+  <link rel="manifest" href="manifest.json?v=20261209-style" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-editor" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-style" />
 </head>
 <body>
   <div class="app-shell">
@@ -576,6 +576,37 @@
               <button class="btn btn-ochre btn-sm btn-block" id="btnPwaInstall" type="button" style="display:none;margin-top:8px">
                 📲 Instalar como App (sin navegador)
               </button>
+            </div>
+
+            <!-- Route Active Default Color & Distance Markers Settings -->
+            <div class="panel-card">
+              <div class="panel-card-title">🎨 Color de ruta activa y marcas de distancia</div>
+              <p class="panel-card-desc">
+                Define el color por defecto para las rutas activas que no tengan color propio y cada cuántos metros mostrar los pequeños puntos kilométricos en el mapa.
+              </p>
+              <div class="form-group" style="margin-bottom:8px">
+                <label class="form-label" for="settingsDefaultRouteColor">Color por defecto de la ruta activa</label>
+                <div class="color-swatch-row" id="settingsDefaultColorSwatches">
+                  <button type="button" class="color-swatch-btn" data-default-color="#dc2626" style="background:#dc2626" title="Rojo (clásico)"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#2563eb" style="background:#2563eb" title="Azul"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#16a34a" style="background:#16a34a" title="Verde"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#ea580c" style="background:#ea580c" title="Naranja"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#9333ea" style="background:#9333ea" title="Púrpura"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#0891b2" style="background:#0891b2" title="Cian"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#db2777" style="background:#db2777" title="Magenta"></button>
+                  <input type="color" class="color-picker-input" id="settingsDefaultRouteColor" value="#dc2626" title="Elegir color personalizado" />
+                </div>
+              </div>
+              <div class="form-group" style="margin-bottom:0">
+                <label class="form-label" for="settingsDistMarkerMeters">Punto kilométrico cada (metros)</label>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  <input class="input mono" id="settingsDistMarkerMeters" type="number" min="50" max="50000" step="50" value="1000" style="width:105px;font-size:12px" />
+                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="250" style="padding:3px 7px;font-size:11px">250 m</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="500" style="padding:3px 7px;font-size:11px">500 m</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="1000" style="padding:3px 7px;font-size:11px">1 km</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="2000" style="padding:3px 7px;font-size:11px">2 km</button>
+                </div>
+              </div>
             </div>
 
             <!-- Native Android App Status & Google Health Connect (visible only inside Android APK) -->
@@ -1298,16 +1329,16 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-editor"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-editor"></script>
-  <script src="js/routes-cadiz.js?v=20261209-editor"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-editor"></script>
-  <script src="js/photo-exif.js?v=20261209-editor"></script>
-  <script src="js/kmz.js?v=20261209-editor"></script>
-  <script src="js/geo-services.js?v=20261209-editor"></script>
-  <script src="js/offline-tiles.js?v=20261209-editor"></script>
-  <script src="js/health.js?v=20261209-editor"></script>
-  <script src="js/charts.js?v=20261209-editor"></script>
-  <script src="js/app.js?v=20261209-editor"></script>
+  <script src="js/gpx.js?v=20261209-style"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-style"></script>
+  <script src="js/routes-cadiz.js?v=20261209-style"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-style"></script>
+  <script src="js/photo-exif.js?v=20261209-style"></script>
+  <script src="js/kmz.js?v=20261209-style"></script>
+  <script src="js/geo-services.js?v=20261209-style"></script>
+  <script src="js/offline-tiles.js?v=20261209-style"></script>
+  <script src="js/health.js?v=20261209-style"></script>
+  <script src="js/charts.js?v=20261209-style"></script>
+  <script src="js/app.js?v=20261209-style"></script>
 </body>
 </html>

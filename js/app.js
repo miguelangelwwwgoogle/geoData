@@ -279,9 +279,20 @@
     pendingHealthRouteId: null,
     pendingHealthParsed: null,
 
-    // Multi-route map exploration (visual-only thin colored tracks alongside bold red active route)
+    // Multi-route map exploration (visual-only thin colored tracks alongside bold active route)
     selectedMapRouteIds: new Set(),
     routeColorMap: new Map(),
+
+    // Active route styling, per-route colors, distance markers & DEM elevation cache
+    routeColorsByRoute: {},   // { [routeId]: '#hex' }
+    mapSettings: {
+      defaultActiveRouteColor: '#dc2626',
+      routeColorMode: 'solid', // 'solid' | 'grade' | 'speed'
+      showDistanceMarkers: false,
+      distanceMarkerMeters: 1000
+    },
+    routeDemCache: {},        // { [routeId]: { elevations: number[], fetchedAt: number } }
+    demInFlightIds: new Set(),
 
     // Interactive Route Creator / Editor (always edits an isolated working copy!)
     editor: {
@@ -440,6 +451,23 @@
           bufferMeters: Number(parsed.offlineSettings.bufferMeters) || 600
         };
       }
+      if (parsed.routeColorsByRoute && typeof parsed.routeColorsByRoute === 'object') {
+        state.routeColorsByRoute = parsed.routeColorsByRoute;
+      }
+      if (parsed.mapSettings && typeof parsed.mapSettings === 'object') {
+        const mode = parsed.mapSettings.routeColorMode;
+        state.mapSettings = {
+          defaultActiveRouteColor: /^#[0-9a-f]{6}$/i.test(parsed.mapSettings.defaultActiveRouteColor || '')
+            ? parsed.mapSettings.defaultActiveRouteColor
+            : '#dc2626',
+          routeColorMode: mode === 'grade' || mode === 'speed' ? mode : 'solid',
+          showDistanceMarkers: Boolean(parsed.mapSettings.showDistanceMarkers),
+          distanceMarkerMeters: Math.max(50, Math.min(50000, Number(parsed.mapSettings.distanceMarkerMeters) || 1000))
+        };
+      }
+      if (parsed.routeDemCache && typeof parsed.routeDemCache === 'object') {
+        state.routeDemCache = parsed.routeDemCache;
+      }
       if (parsed.theme === 'light') {
         document.documentElement.setAttribute('data-theme', 'light');
       } else {
@@ -463,6 +491,9 @@
         deletedPoiIds: state.deletedPoiIds,
         routeExecutionsByRoute: state.routeExecutionsByRoute,
         userRouteHealth: state.userRouteHealth,
+        routeColorsByRoute: state.routeColorsByRoute,
+        mapSettings: state.mapSettings,
+        routeDemCache: state.routeDemCache,
         categories: state.categories,
         deletedRouteIds: state.deletedRouteIds,
         googleApiKey: state.googleApiKey || '',
@@ -564,9 +595,16 @@
 
     const mergedComments = [...extraComments, ...(raw.comments || [])];
     const healthOverride = state.userRouteHealth[raw.id] || null;
+    const demEntry = state.routeDemCache && state.routeDemCache[raw.id];
     let trackToAnalyze = raw.track;
-    if (healthOverride && Array.isArray(healthOverride.hrSeries) && healthOverride.hrSeries.length === raw.track.length) {
+    if (demEntry && Array.isArray(demEntry.elevations) && demEntry.elevations.length === raw.track.length) {
       trackToAnalyze = raw.track.map((pt, i) => ({
+        ...pt,
+        ele: Number.isFinite(Number(demEntry.elevations[i])) ? Number(demEntry.elevations[i]) : pt.ele
+      }));
+    }
+    if (healthOverride && Array.isArray(healthOverride.hrSeries) && healthOverride.hrSeries.length === trackToAnalyze.length) {
+      trackToAnalyze = trackToAnalyze.map((pt, i) => ({
         ...pt,
         ...(Number.isFinite(healthOverride.hrSeries[i]) ? { hr: healthOverride.hrSeries[i] } : {})
       }));
@@ -580,6 +618,7 @@
 
     return {
       ...raw,
+      demFetched: Boolean(raw.demFetched || demEntry),
       track: trackToAnalyze,
       pois: mergedPois,
       comments: mergedComments,
@@ -590,6 +629,90 @@
 
   function getActiveRoute() {
     return getRouteById(state.activeRouteId);
+  }
+
+  function getActiveRouteColor(route) {
+    if (route && route.id && state.routeColorsByRoute && state.routeColorsByRoute[route.id]) {
+      return state.routeColorsByRoute[route.id];
+    }
+    return (state.mapSettings && state.mapSettings.defaultActiveRouteColor) || '#dc2626';
+  }
+
+  function routeNeedsDem(route) {
+    if (!route || !Array.isArray(route.track) || route.track.length < 2) return false;
+    if (route.demFetched || (state.routeDemCache && state.routeDemCache[route.id])) return false;
+    let minE = Infinity;
+    let maxE = -Infinity;
+    let validCount = 0;
+    for (let i = 0; i < route.track.length; i++) {
+      const e = Number(route.track[i].ele);
+      if (Number.isFinite(e)) {
+        validCount++;
+        if (e < minE) minE = e;
+        if (e > maxE) maxE = e;
+      }
+    }
+    if (validCount < Math.ceil(route.track.length * 0.5)) return true;
+    // Flat/constant placeholder altitude (e.g. 0 m or 15 m on hand-drawn / flat GPX routes)
+    if (maxE - minE < 0.8) return true;
+    return false;
+  }
+
+  async function ensureActiveRouteDem(route, force = false) {
+    if (!route || !route.id || !Array.isArray(route.track) || route.track.length < 2) return false;
+    if (!window.GeoServices || !window.GeoServices.enrichTrackElevation) return false;
+    if (!force && !routeNeedsDem(route)) return false;
+    if (state.demInFlightIds.has(route.id)) return false;
+
+    state.demInFlightIds.add(route.id);
+    const badge = $('detailDemStatus');
+    if (badge) badge.textContent = '⏳ Descargando altitud DEM...';
+
+    try {
+      const enriched = await window.GeoServices.enrichTrackElevation(route.track);
+      if (!Array.isArray(enriched) || enriched.length !== route.track.length) return false;
+
+      const elevations = enriched.map((p) => Number((Number(p.ele) || 0).toFixed(1)));
+      // Persist directly on user route if user-owned, and always cache in routeDemCache
+      const rawUser = state.userRoutes.find((r) => r.id === route.id);
+      if (rawUser && Array.isArray(rawUser.track) && rawUser.track.length === elevations.length) {
+        rawUser.track = rawUser.track.map((p, i) => ({ ...p, ele: elevations[i] }));
+        rawUser.demFetched = true;
+      }
+      state.routeDemCache[route.id] = {
+        elevations,
+        fetchedAt: Date.now()
+      };
+      // Keep DEM cache compact (max 40 cached routes in localStorage)
+      const cacheKeys = Object.keys(state.routeDemCache);
+      if (cacheKeys.length > 40) {
+        cacheKeys
+          .sort((a, b) => (state.routeDemCache[a].fetchedAt || 0) - (state.routeDemCache[b].fetchedAt || 0))
+          .slice(0, cacheKeys.length - 40)
+          .forEach((k) => delete state.routeDemCache[k]);
+      }
+
+      savePersistedState();
+
+      if (state.activeRouteId === route.id && !(state.editor && state.editor.active)) {
+        const refreshed = getActiveRoute();
+        if (refreshed) {
+          renderRouteOnMap(refreshed, false);
+          renderTelemetryBar(refreshed, null);
+          if (chart && !state.activeExecutionId) {
+            chart.setData(refreshed.analyzed, refreshed.pois, state.follow.progress ? state.follow.progress.index : null);
+          }
+          renderRouteDetail(refreshed);
+          toast(`🏔 Altitudes DEM descargadas para «${refreshed.name}» (+${refreshed.analyzed.stats.ascentM} m).`, 2800);
+        }
+      }
+      return true;
+    } catch (err) {
+      if (force) toast('No se pudo descargar el mapa de altitud DEM (¿sin conexión?).');
+      return false;
+    } finally {
+      state.demInFlightIds.delete(route.id);
+    }
   }
 
   function buildGoogleMapsDirectionsUrl(origin, destination, waypoints = [], travelmode = 'walking') {
@@ -694,34 +817,15 @@
     editorLayerGroup = L.layerGroup().addTo(map);
 
     map.on('click', (e) => {
-      const mode = state.mapPickMode;
-      if (!mode) {
-        if (state.editor.active) {
-          handleEditorMapClick(e.latlng.lat, e.latlng.lng);
-          return;
-        }
-        hideMapRouteInfoCard();
+      if (state.mapPickMode) {
+        handleMapCoordinatePick(e.latlng.lat, e.latlng.lng);
         return;
       }
-      const lat = e.latlng.lat;
-      const lon = e.latlng.lng;
-      setMapPickMode(null);
-
-      if (mode === 'poi') {
-        openPoiModal(lat, lon);
-      } else if (mode === 'ref') {
-        setReferencePoint(lat, lon, `Punto mapa (${lat.toFixed(4)}, ${lon.toFixed(4)})`, false);
-        openAccordion('accProximity');
-      } else if (mode === 'pointA') {
-        setPointA(lat, lon, `Punto A (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
-        openAccordion('accTwoPoints');
-      } else if (mode === 'pointB') {
-        setPointB(lat, lon, `Punto B (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
-        openAccordion('accTwoPoints');
-      } else if (mode === 'tourStart') {
-        setTourStart(lat, lon, `Punto elegido (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
-        openAccordion('accSightseeingTour');
+      if (state.editor.active) {
+        handleEditorMapClick(e.latlng.lat, e.latlng.lng);
+        return;
       }
+      hideMapRouteInfoCard();
     });
 
     // Single-finger slide drawing in editor 'slide' tool (2+ fingers ALWAYS pan & pinch-zoom natively!)
@@ -767,6 +871,28 @@
     };
     mapContainer.addEventListener('pointerup', endSlideDraw);
     mapContainer.addEventListener('pointercancel', endSlideDraw);
+  }
+
+  function handleMapCoordinatePick(lat, lon) {
+    const mode = state.mapPickMode;
+    if (!mode) return false;
+    setMapPickMode(null);
+    if (mode === 'poi') {
+      openPoiModal(lat, lon);
+    } else if (mode === 'ref') {
+      setReferencePoint(lat, lon, `Punto mapa (${lat.toFixed(4)}, ${lon.toFixed(4)})`, false);
+      openAccordion('accProximity');
+    } else if (mode === 'pointA') {
+      setPointA(lat, lon, `Punto A (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+      openAccordion('accTwoPoints');
+    } else if (mode === 'pointB') {
+      setPointB(lat, lon, `Punto B (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+      openAccordion('accTwoPoints');
+    } else if (mode === 'tourStart') {
+      setTourStart(lat, lon, `Punto elegido (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+      openAccordion('accSightseeingTour');
+    }
+    return true;
   }
 
   function switchMapLayer(key) {
@@ -1040,14 +1166,19 @@
           </div>`
         : '';
 
+    const editorAddBtnHtml =
+      state.editor && state.editor.active
+        ? `<button type="button" class="btn btn-primary btn-sm btn-block" style="margin-bottom:6px" onclick="window.__addRoutePoiToEditor('${escapeAttr(route.id)}','${escapeAttr(poi.id)}')">➕ Añadir a ruta</button>`
+        : '';
+
     const actionsHtml = isActiveRoute
-      ? `<div style="display:flex;gap:4px">
+      ? `${editorAddBtnHtml}<div style="display:flex;gap:4px">
           <button class="btn btn-primary btn-sm" style="flex:1" onclick="window.__openPoiComment('${escapeAttr(poi.id)}')">Comentar</button>
           <button class="btn btn-secondary btn-sm" onclick="window.__openPoiEdit('${escapeAttr(poi.id)}')" title="Editar punto y foto">✏️</button>
           <button class="btn btn-secondary btn-sm" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')" title="Cambiar o quitar foto">📷</button>
           <button class="btn btn-danger btn-sm" onclick="window.__deletePoi('${escapeAttr(poi.id)}')" title="Eliminar punto">🗑</button>
         </div>`
-      : `<div style="display:flex;gap:5px;margin-top:4px">
+      : `${editorAddBtnHtml}<div style="display:flex;gap:5px;margin-top:4px">
           <button class="btn btn-danger btn-sm" style="flex:1;background:#dc2626" onclick="window.__activateRouteFromPopup('${escapeAttr(route.id)}')">★ Activar ruta</button>
         </div>`;
 
@@ -1294,6 +1425,14 @@
       });
       hitLine.on('click', (ev) => {
         L.DomEvent.stopPropagation(ev);
+        if (state.mapPickMode) {
+          handleMapCoordinatePick(ev.latlng.lat, ev.latlng.lng);
+          return;
+        }
+        if (state.editor && state.editor.active) {
+          handleEditorMapClick(ev.latlng.lat, ev.latlng.lng);
+          return;
+        }
         showMapRouteInfoCard(route, color, false);
       });
 
@@ -1618,6 +1757,170 @@
     renderPhotoBatchPanel(route);
     updateSharePreview(route);
     updateMapSelectionBar();
+
+    // Always auto-download DEM altitude profile if missing/flat on the active route
+    if (routeNeedsDem(route)) {
+      ensureActiveRouteDem(route, false);
+    }
+  }
+
+  function getGradeColor(gradePct) {
+    const g = Number(gradePct) || 0;
+    if (g <= -8) return '#0284c7'; // Bajada fuerte
+    if (g <= -3) return '#38bdf8'; // Bajada moderada
+    if (g < 3) return '#16a34a';   // Llano
+    if (g < 7) return '#eab308';   // Subida suave
+    if (g < 12) return '#f97316';  // Subida fuerte
+    return '#dc2626';              // Rampa dura (>12%)
+  }
+
+  function getSpeedColor(speedKmh, minSpd, maxSpd) {
+    const v = Number(speedKmh) || 0;
+    const span = Math.max(0.8, maxSpd - minSpd);
+    const t = Math.max(0, Math.min(1, (v - minSpd) / span));
+    if (t < 0.17) return '#2563eb';
+    if (t < 0.34) return '#06b6d4';
+    if (t < 0.52) return '#16a34a';
+    if (t < 0.70) return '#eab308';
+    if (t < 0.86) return '#f97316';
+    return '#dc2626';
+  }
+
+  function drawColoredPolylineSegments(pts, mode, route, layerGroup) {
+    if (!pts || pts.length < 2) return;
+    let minSpd = Infinity;
+    let maxSpd = -Infinity;
+    if (mode === 'speed') {
+      for (let i = 0; i < pts.length; i++) {
+        const s = Number(pts[i].speedKmh) || 0;
+        if (s < minSpd) minSpd = s;
+        if (s > maxSpd) maxSpd = s;
+      }
+      if (!Number.isFinite(minSpd) || maxSpd - minSpd < 0.5) {
+        minSpd = route.activity === 'bici' ? 8 : 2.5;
+        maxSpd = route.activity === 'bici' ? 28 : 6.5;
+      }
+    }
+
+    const segColorAt = (i) =>
+      mode === 'grade'
+        ? getGradeColor(pts[i].grade)
+        : getSpeedColor(pts[i].speedKmh, minSpd, maxSpd);
+
+    let runColor = segColorAt(1);
+    let runCoords = [[pts[0].lat, pts[0].lon], [pts[1].lat, pts[1].lon]];
+
+    for (let i = 2; i < pts.length; i++) {
+      const c = segColorAt(i);
+      if (c === runColor) {
+        runCoords.push([pts[i].lat, pts[i].lon]);
+      } else {
+        L.polyline(runCoords, {
+          color: runColor,
+          weight: 5.5,
+          opacity: 0.98,
+          interactive: false,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(layerGroup);
+        runColor = c;
+        runCoords = [[pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]];
+      }
+    }
+    if (runCoords.length >= 2) {
+      L.polyline(runCoords, {
+        color: runColor,
+        weight: 5.5,
+        opacity: 0.98,
+        interactive: false,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(layerGroup);
+    }
+  }
+
+  function interpolatePointAtKm(pts, targetKm) {
+    if (!pts || pts.length < 2) return null;
+    for (let i = 1; i < pts.length; i++) {
+      const d0 = pts[i - 1].distKm || 0;
+      const d1 = pts[i].distKm || 0;
+      if (d1 >= targetKm) {
+        const span = Math.max(1e-6, d1 - d0);
+        const t = Math.max(0, Math.min(1, (targetKm - d0) / span));
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        return {
+          lat: p0.lat + (p1.lat - p0.lat) * t,
+          lon: p0.lon + (p1.lon - p0.lon) * t,
+          ele: (p0.ele || 0) + ((p1.ele || 0) - (p0.ele || 0)) * t,
+          pPrev: p0,
+          pNext: p1,
+          idx: i
+        };
+      }
+    }
+    return null;
+  }
+
+  function addRouteDirectionArrows(pts, layerGroup, accentColor) {
+    if (!pts || pts.length < 2) return;
+    const totalKm = pts[pts.length - 1].distKm || 0;
+    if (totalKm < 0.08) return;
+
+    // Place ~8..18 evenly spaced crisp '>' direction markers so loops/branches are always clear
+    const count = Math.max(6, Math.min(18, Math.round(totalKm / 0.55)));
+    const stepKm = totalKm / (count + 1);
+
+    for (let k = 1; k <= count; k++) {
+      const hit = interpolatePointAtKm(pts, k * stepKm);
+      if (!hit) continue;
+      // Compute tangent bearing over a slightly wider local window so GPS micro-jitter doesn't spin arrows
+      const iA = Math.max(0, hit.idx - 2);
+      const iB = Math.min(pts.length - 1, hit.idx + 2);
+      const pA = pts[iA];
+      const pB = pts[iB];
+      const dLat = pB.lat - pA.lat;
+      const dLon = (pB.lon - pA.lon) * Math.cos((hit.lat * Math.PI) / 180);
+      if (Math.abs(dLat) < 1e-8 && Math.abs(dLon) < 1e-8) continue;
+      // '>' points East (right = 0 deg CSS rotation); atan2(-dLat, dLon) maps East=0, South=90, North=-90
+      const cssDeg = Math.round((Math.atan2(-dLat, dLon) * 180) / Math.PI);
+
+      const arrowIcon = L.divIcon({
+        className: '',
+        html: `<div class="route-dir-arrow" style="background:${accentColor};transform:rotate(${cssDeg}deg)">❯</div>`,
+        iconSize: [16, 16],
+        iconAnchor: [8, 8]
+      });
+      L.marker([hit.lat, hit.lon], { icon: arrowIcon, interactive: false, zIndexOffset: 620 }).addTo(layerGroup);
+    }
+  }
+
+  function addRouteDistanceMarkers(pts, layerGroup, intervalMeters, borderColor) {
+    if (!pts || pts.length < 2) return;
+    const totalKm = pts[pts.length - 1].distKm || 0;
+    const stepKm = Math.max(0.05, (Number(intervalMeters) || 1000) / 1000);
+    if (totalKm < stepKm) return;
+
+    const maxMarkers = 120;
+    const effectiveStepKm = totalKm / stepKm > maxMarkers ? totalKm / maxMarkers : stepKm;
+
+    for (let dKm = effectiveStepKm; dKm <= totalKm - effectiveStepKm * 0.12; dKm += effectiveStepKm) {
+      const hit = interpolatePointAtKm(pts, dKm);
+      if (!hit) continue;
+      const label =
+        dKm < 1
+          ? `${Math.round(dKm * 1000)}m`
+          : Math.abs(dKm - Math.round(dKm)) < 0.05
+            ? `${Math.round(dKm)}k`
+            : `${dKm.toFixed(1)}k`;
+      const pinIcon = L.divIcon({
+        className: '',
+        html: `<div class="route-dist-dot" style="border-color:${borderColor}">${label}</div>`,
+        iconSize: [24, 16],
+        iconAnchor: [12, 8]
+      });
+      L.marker([hit.lat, hit.lon], { icon: pinIcon, interactive: false, zIndexOffset: 630 }).addTo(layerGroup);
+    }
   }
 
   function renderRouteOnMap(route, fitBounds = true) {
@@ -1627,8 +1930,10 @@
 
     const pts = route.analyzed.points;
     const latlngs = pts.map((p) => [p.lat, p.lon]);
+    const activeColor = getActiveRouteColor(route);
+    const colorMode = (state.mapSettings && state.mapSettings.routeColorMode) || 'solid';
 
-    // Bold white halo + vibrant red foreground so the active route stands out unmistakably
+    // Bold white halo so the active route stands out on OSM, Topo and Satellite
     L.polyline(latlngs, {
       color: '#ffffff',
       weight: 9,
@@ -1641,36 +1946,63 @@
     if (state.follow.active && state.follow.progress) {
       const idx = state.follow.progress.index;
       const doneCoords = latlngs.slice(0, idx + 1);
-      const remCoords = latlngs.slice(idx);
+      const remPts = pts.slice(idx);
 
       if (doneCoords.length > 1) {
         L.polyline(doneCoords, { color: '#64748b', weight: 4.5, opacity: 0.85, dashArray: '6, 6', interactive: false }).addTo(routeLayerGroup);
       }
-      if (remCoords.length > 1) {
-        L.polyline(remCoords, { color: '#dc2626', weight: 5.5, opacity: 0.98, interactive: false }).addTo(routeLayerGroup);
+      if (remPts.length > 1) {
+        if (colorMode === 'grade' || colorMode === 'speed') {
+          drawColoredPolylineSegments(remPts, colorMode, route, routeLayerGroup);
+        } else {
+          L.polyline(remPts.map((p) => [p.lat, p.lon]), { color: activeColor, weight: 5.5, opacity: 0.98, interactive: false }).addTo(routeLayerGroup);
+        }
       }
+    } else if (colorMode === 'grade' || colorMode === 'speed') {
+      drawColoredPolylineSegments(pts, colorMode, route, routeLayerGroup);
     } else {
-      L.polyline(latlngs, { color: '#dc2626', weight: 5.5, opacity: 0.98, interactive: false }).addTo(routeLayerGroup);
+      L.polyline(latlngs, { color: activeColor, weight: 5.5, opacity: 0.98, interactive: false }).addTo(routeLayerGroup);
     }
 
-    // Wide interactive hitbox on the active polyline: clicking opens complete info + "Quitar de ruta activa"
+    // Crisp direction arrows (❯) along the active route so loops & crossings show exact direction
+    addRouteDirectionArrows(pts, routeLayerGroup, colorMode === 'solid' ? activeColor : '#0f172a');
+
+    // Optional small distance markers every X meters (default 1000 m, configurable in Ajustes)
+    if (state.mapSettings && state.mapSettings.showDistanceMarkers) {
+      addRouteDistanceMarkers(
+        pts,
+        routeLayerGroup,
+        state.mapSettings.distanceMarkerMeters || 1000,
+        colorMode === 'solid' ? activeColor : '#0f172a'
+      );
+    }
+
+    // Wide interactive hitbox on the active polyline (passes through in POI pick mode & route editor!)
     const activeHit = L.polyline(latlngs, {
-      color: '#dc2626',
+      color: activeColor,
       weight: 18,
       opacity: 0.001,
       interactive: true
     })
-      .bindTooltip(`🔴 ${route.name} (Activa) · Pulsa para info o quitar de activa`, { sticky: true })
+      .bindTooltip(`${route.name} (Activa) · Pulsa para info o quitar de activa`, { sticky: true })
       .addTo(routeLayerGroup);
 
     activeHit.on('click', (ev) => {
       L.DomEvent.stopPropagation(ev);
-      showMapRouteInfoCard(route, '#dc2626', true);
+      if (state.mapPickMode) {
+        handleMapCoordinatePick(ev.latlng.lat, ev.latlng.lng);
+        return;
+      }
+      if (state.editor && state.editor.active) {
+        handleEditorMapClick(ev.latlng.lat, ev.latlng.lng);
+        return;
+      }
+      showMapRouteInfoCard(route, activeColor, true);
     });
 
     const startIcon = L.divIcon({
       className: '',
-      html: '<div class="endpoint-badge" style="background:#dc2626">S</div>',
+      html: `<div class="endpoint-badge" style="background:${activeColor}">S</div>`,
       iconSize: [24, 24],
       iconAnchor: [12, 12]
     });
@@ -1679,14 +2011,14 @@
     if (!route.circular) {
       const endIcon = L.divIcon({
         className: '',
-        html: '<div class="endpoint-badge" style="background:#991b1b">M</div>',
+        html: `<div class="endpoint-badge" style="background:#0f172a;border-color:${activeColor}">M</div>`,
         iconSize: [24, 24],
         iconAnchor: [12, 12]
       });
       L.marker(latlngs[latlngs.length - 1], { icon: endIcon, zIndexOffset: 650 }).bindTooltip('Meta (Activa): ' + route.name, { direction: 'top' }).addTo(routeLayerGroup);
     }
 
-    // POI Markers (with embedded Photo + EXIF summary in Popup!)
+    // POI Markers (dynamic popup so "➕ Añadir a ruta" appears immediately when Route Creator is active!)
     const cats = window.SanlucarLibrary.POI_CATEGORIES;
     route.pois.forEach((poi) => {
       const cat = cats[poi.category] || cats.naturaleza;
@@ -1698,9 +2030,11 @@
         popupAnchor: [0, -28]
       });
 
-      const popupHtml = buildPoiPopupHtml(route, poi, pts, true);
-      const marker = L.marker([poi.lat, poi.lon], { icon }).bindPopup(popupHtml, { maxWidth: 280 });
-      marker.on('click', () => highlightPoiInList(poi.id));
+      const marker = L.marker([poi.lat, poi.lon], { icon }).bindPopup(() => buildPoiPopupHtml(route, poi, pts, true), { maxWidth: 280 });
+      marker.on('click', () => {
+        if (state.mapPickMode) return;
+        highlightPoiInList(poi.id);
+      });
       marker.addTo(poiLayerGroup);
     });
 
@@ -2045,8 +2379,23 @@
         interactive: true
       })
         .bindTooltip(`${r.selected ? '✓ ' : ''}${r.name} · ${r.distanceKm} km (${r.difficulty || 'Media'})`, { sticky: true })
-        .bindPopup(() => buildPublicRoutePopupHtml(r, idx), { maxWidth: 300 })
         .addTo(publicRoutesLayerGroup);
+
+      hitbox.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        if (state.mapPickMode) {
+          handleMapCoordinatePick(ev.latlng.lat, ev.latlng.lng);
+          return;
+        }
+        if (state.editor && state.editor.active) {
+          handleEditorMapClick(ev.latlng.lat, ev.latlng.lng);
+          return;
+        }
+        L.popup({ maxWidth: 300 })
+          .setLatLng(ev.latlng)
+          .setContent(buildPublicRoutePopupHtml(r, idx))
+          .openOn(map);
+      });
 
       // Clickable badge pin at the start/anchor of the route (like monument markers!)
       const pinPt = r.track[0];
@@ -2784,8 +3133,16 @@
         </div>`
       : '';
 
+    const isEditing = Boolean(state.editor && state.editor.active);
     const btnClass = c.selected ? 'btn btn-secondary btn-sm btn-block' : 'btn btn-primary btn-sm btn-block';
     const btnText = c.selected ? '✓ Seleccionado en la ruta (Quitar)' : '➕ Seleccionar para la ruta';
+    const actionBtnHtml = isEditing
+      ? `<button type="button" class="btn btn-primary btn-sm btn-block" onclick="window.__useTourCandidateInEditor(${idx})">
+          ➕ Utilizar para ruta (añadir tramo)
+        </button>`
+      : `<button type="button" class="${btnClass}" onclick="window.__toggleTourCandidate(${idx})">
+          ${btnText}
+        </button>`;
 
     return `
       <div class="popup-card">
@@ -2799,9 +3156,7 @@
         ${practical.length ? `<div class="popup-meta" style="color:var(--ink-primary)">${practical.join(' · ')}</div>` : ''}
         ${links.length ? `<div class="popup-meta">${links.join(' · ')}</div>` : ''}
         ${commentsHtml}
-        <button type="button" class="${btnClass}" onclick="window.__toggleTourCandidate(${idx})">
-          ${btnText}
-        </button>
+        ${actionBtnHtml}
       </div>
     `;
   }
@@ -2828,7 +3183,7 @@
         zIndexOffset: c.selected ? 780 : 730
       })
         .bindTooltip(`${c.selected ? '✓ ' : ''}${c.name}`, { direction: 'top' })
-        .bindPopup(buildTourCandidatePopupHtml(c, idx), { maxWidth: 290 })
+        .bindPopup(() => buildTourCandidatePopupHtml(state.tourCandidates[idx] || c, idx), { maxWidth: 290 })
         .addTo(tourCandidateLayerGroup);
       tourCandidateMarkers[idx] = marker;
     });
@@ -2988,7 +3343,10 @@
             <div style="min-width:0;flex:1">
               <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:4px">
                 <div class="public-route-title" style="font-size:12px;cursor:pointer" data-tour-fly="${i}">${escapeHtml(c.name)}</div>
-                <button type="button" class="btn btn-ghost btn-sm" data-tour-fly="${i}" title="Ver en el mapa y comentarios" style="padding:1px 5px;font-size:11px;flex-shrink:0">📍</button>
+                <div style="display:flex;gap:3px;flex-shrink:0">
+                  ${state.editor && state.editor.active ? `<button type="button" class="btn btn-primary btn-sm" data-tour-add-ed="${i}" title="Utilizar para ruta (añadir como próximo tramo)" style="padding:1px 6px;font-size:10.5px">➕ Tramo</button>` : ''}
+                  <button type="button" class="btn btn-ghost btn-sm" data-tour-fly="${i}" title="Ver en el mapa y comentarios" style="padding:1px 5px;font-size:11px">📍</button>
+                </div>
               </div>
               <div class="public-route-meta mono" style="margin:2px 0">
                 <span style="color:${meta.color};font-weight:700">${meta.icon} ${escapeHtml(meta.label)}</span> · a ${c.distFromStartKm} km${c.openingHours ? ` · 🕒 ${escapeHtml(c.openingHours)}` : ''}${cmtCount ? ` · 💬 ${cmtCount}` : ''}
@@ -3004,6 +3362,13 @@
           })
           .join('')}
       </div>
+      ${
+        state.editor && state.editor.active
+          ? `<button type="button" class="btn btn-ochre btn-sm btn-block" id="btnTourAddSelectedManual" style="margin-top:8px">
+              ➕ Añadir los ${selectedCount} puntos marcados a la ruta en creación
+            </button>`
+          : ''
+      }
       <button type="button" class="btn btn-primary btn-sm btn-block" id="btnTourConfirmBuild" style="margin-top:8px">
         🚶 Generar ruta peatonal corta con estos ${selectedCount} puntos
       </button>
@@ -3026,6 +3391,30 @@
         focusTourCandidateOnMap(Number(el.dataset.tourFly));
       });
     });
+
+    box.querySelectorAll('[data-tour-add-ed]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        window.__useTourCandidateInEditor(Number(btn.dataset.tourAddEd));
+      });
+    });
+
+    const addManualBtn = $('btnTourAddSelectedManual');
+    if (addManualBtn) {
+      addManualBtn.addEventListener('click', () => {
+        const picked = (state.tourCandidates || []).filter((c) => c.selected);
+        if (picked.length === 0) return toast('Marca al menos un punto de interés.');
+        let added = 0;
+        picked.forEach((c) => {
+          if (appendPoiToEditorRoute(c, true)) added++;
+        });
+        if (added > 0) {
+          renderEditorLayer();
+          renderRouteDetail(getEditorWorkingRoute());
+          toast(`➕ ${added} punto(s) añadidos como tramos a la ruta en creación.`);
+          if (window.innerWidth <= 920) closeSidebarPanel();
+        }
+      });
+    }
 
     const confirmBtn = $('btnTourConfirmBuild');
     if (confirmBtn) confirmBtn.addEventListener('click', () => handleTourBuildShort(true));
@@ -4258,6 +4647,73 @@
           </div>
         </div>`;
 
+    const activeColor = getActiveRouteColor(route);
+    const hasCustomColor = Boolean(state.routeColorsByRoute && state.routeColorsByRoute[route.id]);
+    const colorMode = (state.mapSettings && state.mapSettings.routeColorMode) || 'solid';
+    const distIntervalM = (state.mapSettings && state.mapSettings.distanceMarkerMeters) || 1000;
+    const showDistMk = Boolean(state.mapSettings && state.mapSettings.showDistanceMarkers);
+    const presetColors = ['#dc2626', '#2563eb', '#16a34a', '#ea580c', '#9333ea', '#0891b2', '#db2777'];
+    const gradeLegendHtml =
+      colorMode === 'grade'
+        ? `<div class="route-legend-bar">
+            <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#0284c7"></span>&lt;-8%</span>
+            <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#38bdf8"></span>-3%</span>
+            <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#16a34a"></span>Llano</span>
+            <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#eab308"></span>+3–7%</span>
+            <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#f97316"></span>+7–12%</span>
+            <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#dc2626"></span>&gt;12%</span>
+          </div>`
+        : colorMode === 'speed'
+          ? `<div class="route-legend-bar">
+              <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#2563eb"></span>Lento</span>
+              <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#06b6d4"></span>Suave</span>
+              <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#16a34a"></span>Medio</span>
+              <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#eab308"></span>Ágil</span>
+              <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#f97316"></span>Rápido</span>
+              <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#dc2626"></span>Máx</span>
+            </div>`
+          : '';
+    const demIsLoading = state.demInFlightIds && state.demInFlightIds.has(route.id);
+    const demHasProfile = !routeNeedsDem(route);
+    const demStatusTxt = demIsLoading
+      ? '⏳ Descargando altitud DEM...'
+      : route.demFetched
+        ? '🏔 Altitud DEM descargada'
+        : demHasProfile
+          ? '🏔 Altitud disponible'
+          : '⛰ Sin altitud DEM';
+
+    const routeStyleBoxHtml = isEditing
+      ? ''
+      : `
+        <div class="route-style-box">
+          <div style="font-size:11px;font-weight:700;color:var(--ink-primary);margin-bottom:5px">🎨 Estilo de línea y marcas en mapa</div>
+          <div class="color-mode-pills" role="group" aria-label="Modo de color del trazado">
+            <button type="button" class="color-mode-pill ${colorMode === 'solid' ? 'active' : ''}" data-route-color-mode="solid">🎨 Color</button>
+            <button type="button" class="color-mode-pill ${colorMode === 'grade' ? 'active' : ''}" data-route-color-mode="grade">📈 Pendiente</button>
+            <button type="button" class="color-mode-pill ${colorMode === 'speed' ? 'active' : ''}" data-route-color-mode="speed">⚡ Velocidad</button>
+          </div>
+          ${gradeLegendHtml}
+          <div class="color-swatch-row" style="margin-bottom:6px">
+            ${presetColors
+              .map(
+                (col) =>
+                  `<button type="button" class="color-swatch-btn ${activeColor.toLowerCase() === col ? 'active' : ''}" data-route-color="${col}" style="background:${col}" title="Color ${col}"></button>`
+              )
+              .join('')}
+            <input type="color" class="color-picker-input" id="detailRouteColorPicker" value="${escapeAttr(activeColor)}" title="Color personalizado para esta ruta" />
+            ${hasCustomColor ? `<button type="button" class="btn btn-ghost btn-sm" id="btnDetailResetColor" style="padding:2px 6px;font-size:10.5px" title="Usar el color por defecto de Ajustes">↺ Defecto</button>` : ''}
+          </div>
+          <label class="check-row" style="margin:4px 0 6px;font-size:11.5px">
+            <input type="checkbox" id="chkDetailDistMarkers" ${showDistMk ? 'checked' : ''} />
+            <span>📍 Mostrar punto cada <strong class="mono">${distIntervalM >= 1000 && distIntervalM % 1000 === 0 ? `${distIntervalM / 1000} km` : `${distIntervalM} m`}</strong></span>
+          </label>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:5px;border-top:1px solid var(--border-subtle)">
+            <span id="detailDemStatus" class="mono" style="font-size:10.5px;color:var(--ink-muted)">${demStatusTxt}</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDetailFetchDem" style="padding:2px 7px;font-size:10.5px" title="Descargar o actualizar perfil de altitudes DEM para esta ruta">🏔 Actualizar DEM</button>
+          </div>
+        </div>`;
+
     el.innerHTML = `
       ${editorSectionHtml}
       <div class="detail-header">
@@ -4286,6 +4742,7 @@
           <button class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx">⬇ GPX</button>
           <button class="btn btn-secondary btn-sm" id="btnDetailGoPhotos">📷 GeoTag</button>
         </div>
+        ${routeStyleBoxHtml}
         <div class="offline-route-box" id="detailOfflineBox"></div>
         <div class="health-route-card" id="detailHealthBox"></div>
         <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">
@@ -4383,6 +4840,54 @@
     if ($('btnDetailDownloadGpx')) $('btnDetailDownloadGpx').addEventListener('click', () => downloadRouteGPX(route));
     if ($('btnDetailGoPhotos')) $('btnDetailGoPhotos').addEventListener('click', () => switchTab('photos'));
     if (!isEditing) {
+      el.querySelectorAll('[data-route-color-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.routeColorMode;
+          state.mapSettings.routeColorMode = mode === 'grade' || mode === 'speed' ? mode : 'solid';
+          savePersistedState();
+          renderRouteOnMap(route, false);
+          renderRouteDetail(route);
+        });
+      });
+
+      const applyPerRouteColor = (hex) => {
+        if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
+        state.routeColorsByRoute[route.id] = hex;
+        state.mapSettings.routeColorMode = 'solid';
+        savePersistedState();
+        renderRouteOnMap(route, false);
+        renderRouteDetail(route);
+      };
+      el.querySelectorAll('[data-route-color]').forEach((btn) => {
+        btn.addEventListener('click', () => applyPerRouteColor(btn.dataset.routeColor));
+      });
+      const colorPicker = $('detailRouteColorPicker');
+      if (colorPicker) {
+        colorPicker.addEventListener('change', (ev) => applyPerRouteColor(ev.target.value));
+      }
+      const resetColBtn = $('btnDetailResetColor');
+      if (resetColBtn) {
+        resetColBtn.addEventListener('click', () => {
+          delete state.routeColorsByRoute[route.id];
+          savePersistedState();
+          renderRouteOnMap(route, false);
+          renderRouteDetail(route);
+          toast('Color restaurado al color por defecto de Ajustes.');
+        });
+      }
+      const distMkChk = $('chkDetailDistMarkers');
+      if (distMkChk) {
+        distMkChk.addEventListener('change', (ev) => {
+          state.mapSettings.showDistanceMarkers = Boolean(ev.target.checked);
+          savePersistedState();
+          renderRouteOnMap(route, false);
+        });
+      }
+      const fetchDemBtn = $('btnDetailFetchDem');
+      if (fetchDemBtn) {
+        fetchDemBtn.addEventListener('click', () => ensureActiveRouteDem(route, true));
+      }
+
       refreshDetailOfflineBox(route);
       renderDetailHealthBox(route);
     }
@@ -5183,9 +5688,11 @@
       ed.workingZone = 'Mis Rutas';
     }
 
-    // Hide base active route layer so editor layer owns interaction cleanly
-    if (routeLayerGroup) routeLayerGroup.clearLayers();
-    if (poiLayerGroup) poiLayerGroup.clearLayers();
+    // In 'edit' mode hide the original route being edited; in 'create' mode keep active & visualized routes + POIs visible so user can tap their POIs to add segments!
+    if (ed.mode === 'edit') {
+      if (routeLayerGroup) routeLayerGroup.clearLayers();
+      if (poiLayerGroup) poiLayerGroup.clearLayers();
+    }
     if (executionLayerGroup) executionLayerGroup.clearLayers();
 
     if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'flex';
@@ -5204,9 +5711,10 @@
 
     renderEditorLayer();
     renderRouteDetail(getEditorWorkingRoute());
+    if (state.tourCandidates && state.tourCandidates.length > 0) renderTourCandidates();
     toast(
       ed.mode === 'create'
-        ? '✏️ Modo creación: pulsa en el mapa para trazar (2 dedos para mover/zoom). Toca el inicio para cerrar circular.'
+        ? '✏️ Modo creación: pulsa en el mapa o en cualquier punto de interés (propio, de otra ruta o buscado) para ir añadiendo tramos.'
         : '✏️ Editando copia: pulsa 2 puntos de la polilínea para borrar un tramo, o usa ➕ Añadir / 〰️ Deslizar.',
       4200
     );
@@ -5231,6 +5739,7 @@
     if (editorLayerGroup) editorLayerGroup.clearLayers();
     if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'none';
     if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
+    if (state.tourCandidates && state.tourCandidates.length > 0) renderTourCandidates();
 
     if (!silent) {
       const active = getActiveRoute();
@@ -5873,9 +6382,9 @@
     const oldSourceId = ed.sourceRouteId;
     const oldWasBuiltIn = ed.sourceIsBuiltIn;
 
-    // Preserve custom category memberships when editing an existing route
-    if (oldSourceId && Array.isArray(state.customCategories)) {
-      state.customCategories.forEach((cat) => {
+    // Preserve category memberships and custom color when editing an existing route
+    if (oldSourceId && Array.isArray(state.categories)) {
+      state.categories.forEach((cat) => {
         if (Array.isArray(cat.routeIds) && cat.routeIds.includes(oldSourceId)) {
           if (!cat.routeIds.includes(newRouteId)) cat.routeIds.push(newRouteId);
           if (replaceOriginal) {
@@ -5883,6 +6392,10 @@
           }
         }
       });
+    }
+    if (oldSourceId && state.routeColorsByRoute && state.routeColorsByRoute[oldSourceId]) {
+      state.routeColorsByRoute[newRouteId] = state.routeColorsByRoute[oldSourceId];
+      if (replaceOriginal) delete state.routeColorsByRoute[oldSourceId];
     }
 
     if (replaceOriginal && oldSourceId) {
@@ -5914,6 +6427,7 @@
     if (editorLayerGroup) editorLayerGroup.clearLayers();
     if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'none';
     if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
+    if (state.tourCandidates && state.tourCandidates.length > 0) renderTourCandidates();
 
     savePersistedState();
     updateHiddenOriginInfo();
@@ -5927,6 +6441,131 @@
       3500
     );
   }
+
+  function appendPoiToEditorRoute(poiData, silent = false) {
+    const ed = state.editor;
+    if (!ed.active || !poiData) return false;
+    const lat = Number(poiData.lat);
+    const lon = Number(poiData.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+
+    if (ed.circular && ed.segments.length === 1) {
+      if (!silent) toast('La ruta en edición está cerrada (circular). Abre primero un tramo con ➖ Tramo.');
+      return false;
+    }
+
+    pushEditorUndo();
+
+    let closedNow = false;
+    let bridgedNow = false;
+    if (ed.segments.length === 0) {
+      ed.segments.push([{ lat, lon, ele: Number(poiData.ele) || 15 }]);
+    } else if (ed.segments.length === 1) {
+      const seg = ed.segments[0];
+      const dStartM = window.GPXEngine.haversineMeters(lat, lon, seg[0].lat, seg[0].lon);
+      if (seg.length >= 3 && dStartM <= 30) {
+        ed.circular = true;
+        closedNow = true;
+      } else {
+        const lastEle = seg.length > 0 ? (seg[seg.length - 1].ele || 15) : 15;
+        seg.push({ lat, lon, ele: Number(poiData.ele) || lastEle });
+      }
+    } else {
+      const nextStart = ed.segments[1][0];
+      const dNextM = nextStart ? window.GPXEngine.haversineMeters(lat, lon, nextStart.lat, nextStart.lon) : Infinity;
+      if (dNextM <= 30) {
+        ed.segments[0] = ed.segments[0].concat(ed.segments[1]);
+        ed.segments.splice(1, 1);
+        bridgedNow = true;
+      } else {
+        const seg = ed.segments[0];
+        const lastEle = seg.length > 0 ? (seg[seg.length - 1].ele || 15) : 15;
+        seg.push({ lat, lon, ele: Number(poiData.ele) || lastEle });
+      }
+    }
+
+    // Copy POI metadata into workingPois if not already present at the same place
+    const normName = normText(poiData.name || '');
+    const alreadyExists = (ed.workingPois || []).some((p) => {
+      const dM = window.GPXEngine.haversineMeters(lat, lon, p.lat, p.lon);
+      return dM < 18 && normText(p.name || '') === normName;
+    });
+    if (!alreadyExists) {
+      const catMap = {
+        especial: 'historia',
+        monumentos: 'historia',
+        museos: 'historia',
+        mirador: 'mirador',
+        naturaleza: 'naturaleza'
+      };
+      const resolvedCat =
+        (poiData.category && window.SanlucarLibrary.POI_CATEGORIES[poiData.category] && poiData.category) ||
+        catMap[poiData.group] ||
+        'historia';
+      const extraCmts = Array.isArray(poiData.extraComments)
+        ? poiData.extraComments.filter((c) => c && c.text).map((c) => ({
+            author: c.author || poiData.source || 'Nota',
+            text: c.text,
+            date: c.date || new Date().toLocaleDateString('es-ES')
+          }))
+        : [];
+      const baseCmts = Array.isArray(poiData.comments) ? deepCloneEditorData(poiData.comments) : [];
+      ed.workingPois.push({
+        id: 'ed-ref-poi-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
+        name: String(poiData.name || 'Punto de interés').trim(),
+        category: resolvedCat,
+        lat,
+        lon,
+        description: poiData.description || '',
+        photo: poiData.photo || null,
+        exif: poiData.exif ? deepCloneEditorData(poiData.exif) : null,
+        openingHours: poiData.openingHours || null,
+        fee: poiData.fee || null,
+        wheelchair: poiData.wheelchair || null,
+        website: poiData.website || null,
+        wikiUrl: poiData.wikiUrl || null,
+        comments: [...baseCmts, ...extraCmts],
+        isUserPoi: true
+      });
+    }
+
+    // Keep editor in 'add' tool so the user can keep adding segments seamlessly
+    if (ed.tool !== 'add') {
+      ed.tool = 'add';
+      if (map && !map.dragging.enabled()) map.dragging.enable();
+      if ($('btnEdAdd')) $('btnEdAdd').classList.add('active');
+      if ($('btnEdSlide')) $('btnEdSlide').classList.remove('active');
+      if ($('btnEdCutMode')) $('btnEdCutMode').classList.remove('active');
+    }
+
+    if (!silent) {
+      if (map) map.closePopup();
+      renderEditorLayer();
+      renderRouteDetail(getEditorWorkingRoute());
+      if (closedNow) toast(`🔄 Ruta cerrada circular en «${poiData.name}».`);
+      else if (bridgedNow) toast(`🔗 Tramos unidos en «${poiData.name}».`);
+      else toast(`➕ Tramo y punto «${poiData.name}» añadidos a la ruta.`);
+    }
+    return true;
+  }
+
+  window.__addRoutePoiToEditor = (routeId, poiId) => {
+    if (!state.editor || !state.editor.active) return;
+    const srcRoute = getRouteById(routeId);
+    const poi = srcRoute && (srcRoute.pois || []).find((p) => p.id === poiId);
+    if (!poi) return toast('No se encontró ese punto de interés.');
+    appendPoiToEditorRoute(poi, false);
+  };
+
+  window.__useTourCandidateInEditor = (idx) => {
+    if (!state.editor || !state.editor.active) return;
+    const c = (state.tourCandidates || [])[idx];
+    if (!c) return;
+    if (!c.selected) {
+      toggleTourCandidate(idx, true);
+    }
+    appendPoiToEditorRoute(c, false);
+  };
 
   /* ========================================================================
      TAB 3: Batch Photo Geotagger (Route GPS EXIF + Auto POIs & Comments)
@@ -6779,7 +7418,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-editor', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-style', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -9468,6 +10107,54 @@
       });
     }
     if ($('editorSaveForm')) $('editorSaveForm').addEventListener('submit', confirmEditorSave);
+
+    // Ajustes: Default active route color & distance marker interval (meters)
+    const applyDefaultRouteColor = (hex) => {
+      if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
+      state.mapSettings.defaultActiveRouteColor = hex;
+      savePersistedState();
+      syncMapSettingsUI();
+      const active = getActiveRoute();
+      if (active && !(state.editor && state.editor.active)) {
+        renderRouteOnMap(active, false);
+        renderRouteDetail(active);
+      }
+      toast(`Color por defecto de ruta activa guardado (${hex}).`, 2000);
+    };
+    document.querySelectorAll('[data-default-color]').forEach((btn) => {
+      btn.addEventListener('click', () => applyDefaultRouteColor(btn.dataset.defaultColor));
+    });
+    if ($('settingsDefaultRouteColor')) {
+      $('settingsDefaultRouteColor').addEventListener('change', (e) => applyDefaultRouteColor(e.target.value));
+    }
+
+    const applyDistMarkerInterval = (metersVal) => {
+      const m = Math.max(50, Math.min(50000, Math.round(Number(metersVal) || 1000)));
+      state.mapSettings.distanceMarkerMeters = m;
+      savePersistedState();
+      syncMapSettingsUI();
+      const active = getActiveRoute();
+      if (active && !(state.editor && state.editor.active)) {
+        renderRouteOnMap(active, false);
+        renderRouteDetail(active);
+      }
+    };
+    if ($('settingsDistMarkerMeters')) {
+      $('settingsDistMarkerMeters').addEventListener('change', (e) => applyDistMarkerInterval(e.target.value));
+    }
+    document.querySelectorAll('[data-dist-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => applyDistMarkerInterval(btn.dataset.distPreset));
+    });
+  }
+
+  function syncMapSettingsUI() {
+    const defColor = (state.mapSettings && state.mapSettings.defaultActiveRouteColor) || '#dc2626';
+    const distM = (state.mapSettings && state.mapSettings.distanceMarkerMeters) || 1000;
+    if ($('settingsDefaultRouteColor')) $('settingsDefaultRouteColor').value = defColor;
+    document.querySelectorAll('[data-default-color]').forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.defaultColor || '').toLowerCase() === defColor.toLowerCase());
+    });
+    if ($('settingsDistMarkerMeters')) $('settingsDistMarkerMeters').value = String(distM);
   }
 
   /* ========================================================================
@@ -9498,6 +10185,7 @@
     syncTopbarTabHighlight();
     updateThemeToggleLabel();
     syncGpsSettingsUI();
+    syncMapSettingsUI();
     renderOfflineSettingsPanel();
     updateHiddenOriginInfo();
     renderLiveTelemetryDrawer();
