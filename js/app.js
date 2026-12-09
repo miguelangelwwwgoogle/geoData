@@ -281,7 +281,32 @@
 
     // Multi-route map exploration (visual-only thin colored tracks alongside bold red active route)
     selectedMapRouteIds: new Set(),
-    routeColorMap: new Map()
+    routeColorMap: new Map(),
+
+    // Interactive Route Creator / Editor (always edits an isolated working copy!)
+    editor: {
+      active: false,
+      mode: 'create',         // 'create' | 'edit'
+      tool: 'add',            // 'add' | 'slide' | 'delete'
+      sourceRouteId: null,
+      sourceIsBuiltIn: false,
+      sourceName: '',
+      segments: [],           // Array<Array<{ lat, lon, ele }>>
+      circular: false,
+      cutPickA: null,         // { segIdx, ptIdx }
+      cutPickB: null,         // { segIdx, ptIdx }
+      cutLongArc: false,
+      undoStack: [],
+      workingPois: [],
+      workingComments: [],
+      workingActivity: 'senderismo',
+      workingDifficulty: 'Media',
+      workingDescription: '',
+      workingTips: '',
+      workingZone: 'Mis Rutas',
+      isSliding: false,
+      activePointers: new Set()
+    }
   };
 
   const MULTI_ROUTE_COLORS = [
@@ -313,6 +338,7 @@
   let publicRoutesLayerGroup = null; // interactive public OSM routes rendered directly on the map
   let publicRouteMapRefs = [];
   let executionLayerGroup = null; // highlighted followed/imported execution track on map
+  let editorLayerGroup = null; // interactive route creator / editor layer
   let hoverMarker = null;
   let userGpsMarker = null;
   let recordingPolyline = null;
@@ -665,10 +691,15 @@
     publicRoutesLayerGroup = L.layerGroup().addTo(map);
     tourCandidateLayerGroup = L.layerGroup().addTo(map);
     executionLayerGroup = L.layerGroup().addTo(map);
+    editorLayerGroup = L.layerGroup().addTo(map);
 
     map.on('click', (e) => {
       const mode = state.mapPickMode;
       if (!mode) {
+        if (state.editor.active) {
+          handleEditorMapClick(e.latlng.lat, e.latlng.lng);
+          return;
+        }
         hideMapRouteInfoCard();
         return;
       }
@@ -692,6 +723,50 @@
         openAccordion('accSightseeingTour');
       }
     });
+
+    // Single-finger slide drawing in editor 'slide' tool (2+ fingers ALWAYS pan & pinch-zoom natively!)
+    const mapContainer = map.getContainer();
+    mapContainer.addEventListener('pointerdown', (ev) => {
+      if (!state.editor.active || state.editor.tool !== 'slide' || state.mapPickMode) return;
+      state.editor.activePointers.add(ev.pointerId);
+      if (state.editor.activePointers.size >= 2) {
+        // Multi-touch detected: abort slide draw and let Leaflet pan/pinch-zoom cleanly
+        state.editor.isSliding = false;
+        if (map && !map.dragging.enabled()) map.dragging.enable();
+        return;
+      }
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      const ll = map.mouseEventToLatLng(ev);
+      if (!ll) return;
+      state.editor.isSliding = true;
+      pushEditorUndo();
+      appendEditorSlidePoint(ll.lat, ll.lng, true);
+    });
+    mapContainer.addEventListener('pointermove', (ev) => {
+      if (!state.editor.active || state.editor.tool !== 'slide' || !state.editor.isSliding) return;
+      if (state.editor.activePointers.size >= 2) {
+        state.editor.isSliding = false;
+        if (map && !map.dragging.enabled()) map.dragging.enable();
+        return;
+      }
+      const ll = map.mouseEventToLatLng(ev);
+      if (!ll) return;
+      appendEditorSlidePoint(ll.lat, ll.lng, false);
+    });
+    const endSlideDraw = (ev) => {
+      state.editor.activePointers.delete(ev.pointerId);
+      if (state.editor.activePointers.size === 0) {
+        if (state.editor.isSliding) {
+          state.editor.isSliding = false;
+          renderEditorLayer();
+        }
+        if (state.editor.active && state.editor.tool === 'slide' && map && map.dragging.enabled()) {
+          map.dragging.disable();
+        }
+      }
+    };
+    mapContainer.addEventListener('pointerup', endSlideDraw);
+    mapContainer.addEventListener('pointercancel', endSlideDraw);
   }
 
   function switchMapLayer(key) {
@@ -1523,6 +1598,7 @@
   }
 
   function selectRoute(routeId, fitBounds = true) {
+    if (state.editor && state.editor.active) cancelRouteEditor(true);
     if (state.follow.active) stopFollow();
     state.activeRouteId = routeId;
     state.activeExecutionId = null;
@@ -3817,6 +3893,11 @@
   }
 
   function refreshActiveRouteViews() {
+    if (state.editor && state.editor.active) {
+      renderEditorLayer();
+      renderRouteDetail(getEditorWorkingRoute());
+      return;
+    }
     const updated = getActiveRoute();
     if (!updated) return;
     renderRoutesList();
@@ -3829,6 +3910,17 @@
   }
 
   function deletePoi(poiId) {
+    if (state.editor && state.editor.active) {
+      const poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
+      if (!poi) return;
+      if (!confirm(`¿Eliminar el punto "${poi.name}" de esta copia en edición?`)) return;
+      pushEditorUndo();
+      state.editor.workingPois = state.editor.workingPois.filter((p) => p.id !== poiId);
+      map.closePopup();
+      toast(`Punto «${poi.name}» eliminado de la copia en edición.`);
+      refreshActiveRouteViews();
+      return;
+    }
     const route = getActiveRoute();
     if (!route) return;
     const poi = route.pois.find((p) => p.id === poiId);
@@ -3862,6 +3954,18 @@
   }
 
   function removeRoutePoiPhoto(poiId) {
+    if (state.editor && state.editor.active) {
+      const poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
+      if (!poi || !poi.photo) return;
+      if (!confirm(`¿Quitar la foto del punto "${poi.name}" en esta copia en edición?`)) return;
+      pushEditorUndo();
+      poi.photo = null;
+      poi.exif = null;
+      map.closePopup();
+      toast(`Foto eliminada del punto «${poi.name}» en la copia.`);
+      refreshActiveRouteViews();
+      return;
+    }
     const route = getActiveRoute();
     if (!route) return;
     const poi = route.pois.find((p) => p.id === poiId);
@@ -3932,9 +4036,22 @@
 
   function renderRouteDetail(route) {
     const el = $('detailContent');
+    if (state.editor && state.editor.active) {
+      route = getEditorWorkingRoute();
+    }
+    const isEditing = Boolean(state.editor && state.editor.active);
     if (!route) {
+      const createCardHtml = `
+        <div class="panel-card" style="border-color:var(--accent-pine)">
+          <div class="panel-card-title">✏️ Crear o editar ruta</div>
+          <p class="panel-card-desc">
+            Dibuja una ruta nueva desde cero en el mapa tocando puntos o deslizando el dedo (cierra al tocar el inicio), o selecciona una ruta en Biblioteca para editar sus tramos, puntos y comentarios sobre una copia.
+          </p>
+          <button class="btn btn-primary btn-sm btn-block" id="btnStartCreateRoute" type="button">✏️ Crear ruta desde cero en el mapa</button>
+        </div>`;
       if (state.record.active) {
         el.innerHTML = `
+          ${createCardHtml}
           <div class="panel-card">
             <div class="panel-card-title">🔴 Grabación GPS en curso (sin ruta activa)</div>
             <p class="panel-card-desc">
@@ -3945,6 +4062,7 @@
               <button class="btn btn-secondary btn-sm" id="btnEmptyGoGps">📡 Ir a GPS</button>
             </div>
           </div>`;
+        if ($('btnStartCreateRoute')) $('btnStartCreateRoute').addEventListener('click', () => startRouteEditor('create', null));
         if ($('btnEmptyRecAddPoi')) {
           $('btnEmptyRecAddPoi').addEventListener('click', () => {
             setMapPickMode('poi');
@@ -3954,7 +4072,10 @@
         if ($('btnEmptyGoGps')) $('btnEmptyGoGps').addEventListener('click', () => switchTab('follow'));
         return;
       }
-      el.innerHTML = '<p style="color:var(--ink-muted)">Selecciona una ruta de la biblioteca o inicia una grabación libre en la pestaña GPS.</p>';
+      el.innerHTML = `
+        ${createCardHtml}
+        <p style="color:var(--ink-muted);font-size:12.5px">Selecciona una ruta de la biblioteca para ver su detalle y editarla, o inicia una grabación libre en la pestaña GPS.</p>`;
+      if ($('btnStartCreateRoute')) $('btnStartCreateRoute').addEventListener('click', () => startRouteEditor('create', null));
       return;
     }
 
@@ -4113,7 +4234,32 @@
           .join('')
       : '<p style="font-size:11.5px;color:var(--ink-muted);margin-bottom:10px">Aún no hay recorridos seguidos guardados en esta ruta. Al guardar un seguimiento GPS se archiva aquí por defecto, o puedes cargar un archivo <strong>GPX rico / TCX</strong> (Mi Fitness, Garmin, Strava...) para ver gráficas de altura, velocidad y pulsaciones.</p>';
 
+    const editorSectionHtml = isEditing
+      ? `
+        <div class="panel-card" style="border-color:var(--accent-ochre);background:var(--bg-surface-alt)">
+          <div class="panel-card-title">✏️ ${state.editor.mode === 'create' ? 'Creando nueva ruta' : 'Editando copia de ruta'}</div>
+          <p class="panel-card-desc" style="margin-bottom:8px">
+            Los cambios de trazado, <strong>puntos de interés y comentarios</strong> se aplican sobre una copia temporal. La ruta original permanece intacta hasta que pulses <strong>Terminar</strong>.
+          </p>
+          <div class="form-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnDetailFinishEdit">✓ Terminar y guardar</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnDetailCancelEdit">✕ Cancelar</button>
+          </div>
+        </div>`
+      : `
+        <div class="panel-card" style="border-color:var(--accent-pine)">
+          <div class="panel-card-title">✏️ Crear o editar ruta</div>
+          <p class="panel-card-desc" style="margin-bottom:8px">
+            Crea una ruta nueva desde cero en el mapa o edita los tramos, sentido, puntos y comentarios de esta ruta sobre una copia (<code>_1</code>, <code>_2</code>…).
+          </p>
+          <div class="form-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute">✏️ Editar esta ruta</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute">➕ Crear desde cero</button>
+          </div>
+        </div>`;
+
     el.innerHTML = `
+      ${editorSectionHtml}
       <div class="detail-header">
         <h2 class="detail-title">${escapeHtml(route.name)}</h2>
         <div class="detail-meta">
@@ -4123,9 +4269,13 @@
           <span>·</span>
           <span>${escapeHtml(route.source)}</span>
         </div>
-        ${detailCatsHtml}
+        ${isEditing ? '' : detailCatsHtml}
         <p class="detail-desc">${escapeHtml(route.description)}</p>
         ${route.tips ? `<div class="tip-box"><strong>💡 Consejo local:</strong> ${escapeHtml(route.tips)}</div>` : ''}
+        ${
+          isEditing
+            ? ''
+            : `
         <div class="detail-actions">
           <button class="btn btn-ochre btn-sm" id="btnDetailFollow">📡 Seguir ruta (GPS)</button>
           <button class="btn btn-secondary btn-sm" id="btnDetailDeactivate" title="Quitar como ruta activa manteniéndola visible en el mapa">➖ Quitar de activa</button>
@@ -4140,23 +4290,29 @@
         <div class="health-route-card" id="detailHealthBox"></div>
         <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">
           ${route.isUserRoute ? '🗑 Eliminar esta ruta propia' : '🗑 Ocultar / eliminar esta ruta original'}
-        </button>
+        </button>`
+        }
       </div>
 
+      ${
+        isEditing
+          ? ''
+          : `
       <div class="section-head">
         <span class="section-title">🏃 Recorridos seguidos (${executions.length})</span>
         <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" title="Cargar GPX rico o TCX (Mi Fitness, Garmin, Strava...) como ejecución seguida de esta ruta">⬆ Cargar GPX / TCX</button>
         <input type="file" id="routeExecFileInput" accept=".gpx,.tcx,.xml" hidden />
-      </div>
+      </div>`
+      }
       ${
-        activeExec
+        !isEditing && activeExec
           ? `<div class="status-banner status-ok" style="margin:0 0 8px;justify-content:space-between;gap:6px">
               <span style="font-size:11.5px">🔵 Viendo ejecución: <strong>${escapeHtml(activeExec.name)}</strong></span>
               <button type="button" class="btn btn-ghost btn-sm" id="btnExitExecView" style="padding:2px 7px;font-size:11px">↩ Ruta base</button>
             </div>`
           : ''
       }
-      <div class="exec-list">${executionsHtml}</div>
+      ${isEditing ? '' : `<div class="exec-list">${executionsHtml}</div>`}
 
       <div class="section-head">
         <span class="section-title">Puntos de interés (${route.pois.length})</span>
@@ -4198,6 +4354,11 @@
       </form>
     `;
 
+    if ($('btnStartEditRoute')) $('btnStartEditRoute').addEventListener('click', () => startRouteEditor('edit', route));
+    if ($('btnStartCreateRoute')) $('btnStartCreateRoute').addEventListener('click', () => startRouteEditor('create', null));
+    if ($('btnDetailFinishEdit')) $('btnDetailFinishEdit').addEventListener('click', () => openEditorFinishModal());
+    if ($('btnDetailCancelEdit')) $('btnDetailCancelEdit').addEventListener('click', () => cancelRouteEditor(false));
+
     const assignCatBtn = $('btnDetailAssignCats');
     if (assignCatBtn) {
       assignCatBtn.addEventListener('click', () => {
@@ -4208,19 +4369,23 @@
       });
     }
 
-    $('btnDetailFollow').addEventListener('click', () => {
-      switchTab('follow');
-      startRealGpsFollow();
-    });
+    if ($('btnDetailFollow')) {
+      $('btnDetailFollow').addEventListener('click', () => {
+        switchTab('follow');
+        startRealGpsFollow();
+      });
+    }
     const deactBtn = $('btnDetailDeactivate');
     if (deactBtn) {
       deactBtn.addEventListener('click', () => deactivateActiveRoute(true));
     }
-    $('btnDetailKmz').addEventListener('click', () => downloadRouteKMZ(route));
-    $('btnDetailDownloadGpx').addEventListener('click', () => downloadRouteGPX(route));
-    $('btnDetailGoPhotos').addEventListener('click', () => switchTab('photos'));
-    refreshDetailOfflineBox(route);
-    renderDetailHealthBox(route);
+    if ($('btnDetailKmz')) $('btnDetailKmz').addEventListener('click', () => downloadRouteKMZ(route));
+    if ($('btnDetailDownloadGpx')) $('btnDetailDownloadGpx').addEventListener('click', () => downloadRouteGPX(route));
+    if ($('btnDetailGoPhotos')) $('btnDetailGoPhotos').addEventListener('click', () => switchTab('photos'));
+    if (!isEditing) {
+      refreshDetailOfflineBox(route);
+      renderDetailHealthBox(route);
+    }
 
     const importExecBtn = $('btnImportRouteExecution');
     const execFileInput = $('routeExecFileInput');
@@ -4315,8 +4480,7 @@
         }
       }
 
-      if (!state.userCommentsByRoute[route.id]) state.userCommentsByRoute[route.id] = [];
-      state.userCommentsByRoute[route.id].unshift({
+      const newCmt = {
         id: 'u-cmt-' + Date.now().toString(36),
         author,
         tag,
@@ -4325,7 +4489,16 @@
         exif,
         date: new Date().toLocaleDateString('es-ES'),
         isUserComment: true
-      });
+      };
+      if (state.editor && state.editor.active) {
+        pushEditorUndo();
+        state.editor.workingComments.unshift(newCmt);
+        toast('Comentario añadido a la copia en edición.');
+        renderRouteDetail(getEditorWorkingRoute());
+        return;
+      }
+      if (!state.userCommentsByRoute[route.id]) state.userCommentsByRoute[route.id] = [];
+      state.userCommentsByRoute[route.id].unshift(newCmt);
       savePersistedState();
       toast('Comentario guardado en la ruta.');
       const updated = getActiveRoute();
@@ -4422,6 +4595,12 @@
   }
 
   function openPoiEditModal(poiId) {
+    if (state.editor && state.editor.active) {
+      const poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
+      if (!poi) return;
+      populatePoiModalForEdit(poi, { scope: 'editor', poiId });
+      return;
+    }
     const route = getActiveRoute();
     const poi = route && route.pois.find((p) => p.id === poiId);
     if (!poi) return;
@@ -4442,8 +4621,13 @@
   }
 
   function openPoiCommentModal(poiId) {
-    const route = getActiveRoute();
-    const poi = route && route.pois.find((p) => p.id === poiId);
+    let poi = null;
+    if (state.editor && state.editor.active) {
+      poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
+    } else {
+      const route = getActiveRoute();
+      poi = route && route.pois.find((p) => p.id === poiId);
+    }
     if (!poi) return;
     $('poiCmtTargetId').value = poiId;
     $('poiCmtModalTitle').textContent = 'Comentar: ' + poi.name;
@@ -4456,6 +4640,8 @@
     let poi = null;
     if (scope === 'recording') {
       poi = (state.record.pois || []).find((p) => p.id === poiId);
+    } else if (state.editor && state.editor.active) {
+      poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
     } else {
       const route = getActiveRoute();
       poi = route && route.pois.find((p) => p.id === poiId);
@@ -4500,8 +4686,14 @@
     if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
   };
   window.__openPoiLightbox = (poiId, routeId = null) => {
-    const targetRoute = routeId ? getRouteById(routeId) : getActiveRoute();
-    let poi = targetRoute && targetRoute.pois.find((p) => p.id === poiId);
+    let poi = null;
+    if (!routeId && state.editor && state.editor.active) {
+      poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
+    }
+    if (!poi) {
+      const targetRoute = routeId ? getRouteById(routeId) : getActiveRoute();
+      poi = targetRoute && targetRoute.pois.find((p) => p.id === poiId);
+    }
     if (!poi) {
       for (const r of getAllRoutes()) {
         const hit = (r.pois || []).find((p) => p.id === poiId);
@@ -4511,7 +4703,7 @@
     if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
   };
   window.__openCommentLightbox = (idx) => {
-    const route = getActiveRoute();
+    const route = state.editor && state.editor.active ? getEditorWorkingRoute() : getActiveRoute();
     const c = route && route.comments[idx];
     if (c && c.photo) openLightbox(`Comentario de ${c.author}`, c.photo, c.exif);
   };
@@ -4799,6 +4991,944 @@
   }
 
   /* ========================================================================
+     Interactive Route Creator & Editor (Working Copy · Add / Slide / Cut / Reverse)
+     ======================================================================== */
+
+  function deepCloneEditorData(obj) {
+    try {
+      return JSON.parse(JSON.stringify(obj));
+    } catch {
+      return obj;
+    }
+  }
+
+  function computeNextCopyName(baseName, allowBareFirst = false) {
+    const raw = String(baseName || 'Nueva ruta').trim() || 'Nueva ruta';
+    const existing = new Set();
+    (window.SanlucarLibrary.ROUTES || []).forEach((r) => existing.add(String(r.name || '').trim().toLowerCase()));
+    (state.userRoutes || []).forEach((r) => existing.add(String(r.name || '').trim().toLowerCase()));
+
+    if (allowBareFirst && !existing.has(raw.toLowerCase())) {
+      return raw;
+    }
+    const stem = raw.replace(/_\d+$/, '').trim() || raw;
+    let n = 1;
+    while (existing.has(`${stem}_${n}`.toLowerCase())) {
+      n += 1;
+    }
+    return `${stem}_${n}`;
+  }
+
+  function flattenEditorSegments() {
+    const ed = state.editor;
+    const flat = [];
+    (ed.segments || []).forEach((seg) => {
+      if (!Array.isArray(seg) || seg.length === 0) return;
+      seg.forEach((p) => {
+        if (!p || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lon))) return;
+        const pt = {
+          lat: Number(Number(p.lat).toFixed(6)),
+          lon: Number(Number(p.lon).toFixed(6)),
+          ele: Number((Number(p.ele) || 15).toFixed(1))
+        };
+        if (flat.length > 0) {
+          const prev = flat[flat.length - 1];
+          if (Math.abs(prev.lat - pt.lat) < 1e-7 && Math.abs(prev.lon - pt.lon) < 1e-7) return;
+        }
+        flat.push(pt);
+      });
+    });
+
+    if (ed.circular && flat.length >= 3) {
+      const first = flat[0];
+      const last = flat[flat.length - 1];
+      const gapM = window.GPXEngine.haversineMeters(first.lat, first.lon, last.lat, last.lon);
+      if (gapM > 5) {
+        flat.push({ ...first });
+      }
+    }
+    return flat;
+  }
+
+  function getEditorWorkingRoute() {
+    const ed = state.editor;
+    const flat = flattenEditorSegments();
+    const activity = ed.workingActivity || 'senderismo';
+    let analyzed;
+    if (flat.length >= 2) {
+      analyzed = window.GPXEngine.analyzeTrack(flat, activity);
+    } else {
+      const pts = flat.map((p) => ({ ...p, distKm: 0, speedKmh: 0, gradePct: 0 }));
+      analyzed = {
+        points: pts,
+        stats: {
+          distanceKm: 0,
+          ascentM: 0,
+          descentM: 0,
+          minEle: flat[0] ? flat[0].ele : 0,
+          maxEle: flat[0] ? flat[0].ele : 0,
+          avgSpeedKmh: 0,
+          maxSpeedKmh: 0,
+          durationMin: 0,
+          hasHr: false
+        }
+      };
+    }
+    const displayName =
+      ed.mode === 'create'
+        ? 'Nueva ruta (en creación)'
+        : `${ed.sourceName || 'Ruta'} (copia en edición)`;
+
+    return {
+      id: '__editor_working__',
+      name: displayName,
+      activity,
+      difficulty: ed.workingDifficulty || 'Media',
+      zone: ed.workingZone || 'Mis Rutas',
+      circular: Boolean(ed.circular),
+      description: ed.workingDescription || (ed.mode === 'create' ? 'Ruta en creación sobre el mapa.' : ''),
+      tips: ed.workingTips || '',
+      source: ed.mode === 'create' ? 'Creación en mapa' : 'Copia en edición',
+      isUserRoute: true,
+      track: flat,
+      pois: ed.workingPois || [],
+      comments: ed.workingComments || [],
+      analyzed
+    };
+  }
+
+  function pushEditorUndo() {
+    const ed = state.editor;
+    ed.undoStack.push({
+      segments: deepCloneEditorData(ed.segments),
+      circular: Boolean(ed.circular),
+      workingPois: deepCloneEditorData(ed.workingPois),
+      workingComments: deepCloneEditorData(ed.workingComments)
+    });
+    if (ed.undoStack.length > 40) ed.undoStack.shift();
+    if ($('btnEdUndo')) $('btnEdUndo').disabled = ed.undoStack.length === 0;
+  }
+
+  function undoEditorAction() {
+    const ed = state.editor;
+    if (!ed.active || ed.undoStack.length === 0) return;
+    const prev = ed.undoStack.pop();
+    ed.segments = prev.segments || [];
+    ed.circular = Boolean(prev.circular);
+    ed.workingPois = prev.workingPois || [];
+    ed.workingComments = prev.workingComments || [];
+    ed.cutPickA = null;
+    ed.cutPickB = null;
+    ed.cutLongArc = false;
+    renderEditorLayer();
+    renderRouteDetail(getEditorWorkingRoute());
+    toast('↩ Último cambio deshecho.');
+  }
+
+  function startRouteEditor(mode, sourceRoute = null) {
+    if (state.follow.active) stopFollow();
+    if (state.mapPickMode) setMapPickMode(null);
+    hideMapRouteInfoCard();
+
+    const ed = state.editor;
+    ed.active = true;
+    ed.mode = mode === 'edit' && sourceRoute ? 'edit' : 'create';
+    ed.sourceRouteId = ed.mode === 'edit' ? sourceRoute.id : null;
+    ed.sourceIsBuiltIn = ed.mode === 'edit' ? !sourceRoute.isUserRoute : false;
+    ed.sourceName = ed.mode === 'edit' ? sourceRoute.name : '';
+    ed.cutPickA = null;
+    ed.cutPickB = null;
+    ed.cutLongArc = false;
+    ed.undoStack = [];
+    ed.isSliding = false;
+    ed.activePointers.clear();
+
+    if (ed.mode === 'edit' && sourceRoute) {
+      const clonedTrack = deepCloneEditorData(sourceRoute.track || []).map((p) => ({
+        lat: Number(p.lat),
+        lon: Number(p.lon),
+        ele: Number(p.ele) || 15
+      }));
+      let isCirc = Boolean(sourceRoute.circular);
+      if (clonedTrack.length >= 4) {
+        const endGapM = window.GPXEngine.haversineMeters(
+          clonedTrack[0].lat,
+          clonedTrack[0].lon,
+          clonedTrack[clonedTrack.length - 1].lat,
+          clonedTrack[clonedTrack.length - 1].lon
+        );
+        if (endGapM < 120) isCirc = true;
+        if (isCirc && endGapM < 35) {
+          clonedTrack.pop();
+        }
+      }
+      ed.segments = clonedTrack.length > 0 ? [clonedTrack] : [];
+      ed.circular = isCirc && clonedTrack.length >= 3;
+      ed.workingPois = deepCloneEditorData(sourceRoute.pois || []);
+      ed.workingComments = deepCloneEditorData(sourceRoute.comments || []);
+      ed.workingActivity = sourceRoute.activity || 'senderismo';
+      ed.workingDifficulty = sourceRoute.difficulty || 'Media';
+      ed.workingDescription = sourceRoute.description || '';
+      ed.workingTips = sourceRoute.tips || '';
+      ed.workingZone = sourceRoute.zone || 'Mis Rutas';
+    } else {
+      ed.segments = [];
+      ed.circular = false;
+      ed.workingPois = [];
+      ed.workingComments = [];
+      ed.workingActivity = 'senderismo';
+      ed.workingDifficulty = 'Media';
+      ed.workingDescription = '';
+      ed.workingTips = '';
+      ed.workingZone = 'Mis Rutas';
+    }
+
+    // Hide base active route layer so editor layer owns interaction cleanly
+    if (routeLayerGroup) routeLayerGroup.clearLayers();
+    if (poiLayerGroup) poiLayerGroup.clearLayers();
+    if (executionLayerGroup) executionLayerGroup.clearLayers();
+
+    if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'flex';
+
+    // Default tool: 'add' when creating from scratch, 'delete' (select span) when editing an existing route
+    const initialTool = ed.mode === 'edit' && ed.segments.length > 0 ? 'delete' : 'add';
+    setEditorTool(initialTool);
+
+    // Close sidebar drawer so user can work directly on the map
+    closeSidebarPanel();
+
+    if (ed.mode === 'edit' && ed.segments.length > 0 && ed.segments[0].length >= 2) {
+      const bounds = L.latLngBounds(ed.segments[0].map((p) => [p.lat, p.lon]));
+      map.fitBounds(bounds, { padding: [48, 48], maxZoom: 16 });
+    }
+
+    renderEditorLayer();
+    renderRouteDetail(getEditorWorkingRoute());
+    toast(
+      ed.mode === 'create'
+        ? '✏️ Modo creación: pulsa en el mapa para trazar (2 dedos para mover/zoom). Toca el inicio para cerrar circular.'
+        : '✏️ Editando copia: pulsa 2 puntos de la polilínea para borrar un tramo, o usa ➕ Añadir / 〰️ Deslizar.',
+      4200
+    );
+  }
+
+  function cancelRouteEditor(silent = false) {
+    const ed = state.editor;
+    if (!ed.active) return;
+    if (!silent) {
+      const hasChanges = ed.undoStack.length > 0 || (ed.mode === 'create' && ed.segments.length > 0);
+      if (hasChanges && !confirm('¿Salir del modo edición sin guardar los cambios?')) return;
+    }
+
+    ed.active = false;
+    ed.isSliding = false;
+    ed.activePointers.clear();
+    ed.cutPickA = null;
+    ed.cutPickB = null;
+    ed.cutLongArc = false;
+    ed.undoStack = [];
+    if (map && !map.dragging.enabled()) map.dragging.enable();
+    if (editorLayerGroup) editorLayerGroup.clearLayers();
+    if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'none';
+    if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
+
+    if (!silent) {
+      const active = getActiveRoute();
+      if (active) {
+        renderRouteOnMap(active, false);
+        renderRouteDetail(active);
+        renderTelemetryBar(active, null);
+        chart.setData(active.analyzed, active.pois, null);
+      } else {
+        renderRouteDetail(null);
+      }
+      toast('Edición cancelada. La ruta original no ha sido modificada.');
+    }
+  }
+
+  function setEditorTool(tool) {
+    const ed = state.editor;
+    if (!ed.active) return;
+    ed.tool = tool;
+    ed.isSliding = false;
+    if (tool !== 'delete') {
+      ed.cutPickA = null;
+      ed.cutPickB = null;
+      ed.cutLongArc = false;
+    }
+    if (map) {
+      if (tool === 'slide') map.dragging.disable();
+      else map.dragging.enable();
+    }
+    if ($('btnEdAdd')) $('btnEdAdd').classList.toggle('active', tool === 'add');
+    if ($('btnEdSlide')) $('btnEdSlide').classList.toggle('active', tool === 'slide');
+    if ($('btnEdCutMode')) $('btnEdCutMode').classList.toggle('active', tool === 'delete');
+    renderEditorLayer();
+  }
+
+  function findClosestEditorVertex(lat, lon, maxPx = 30) {
+    if (!map) return null;
+    const clickPt = map.latLngToContainerPoint([lat, lon]);
+    let best = null;
+    let bestDistPx = maxPx;
+    (state.editor.segments || []).forEach((seg, segIdx) => {
+      seg.forEach((p, ptIdx) => {
+        const pt = map.latLngToContainerPoint([p.lat, p.lon]);
+        const d = Math.hypot(pt.x - clickPt.x, pt.y - clickPt.y);
+        if (d < bestDistPx) {
+          bestDistPx = d;
+          best = { segIdx, ptIdx, distPx: d };
+        }
+      });
+    });
+    return best;
+  }
+
+  function computeSelectedCutRange() {
+    const ed = state.editor;
+    if (!ed.cutPickA || !ed.cutPickB) return null;
+    if (ed.cutPickA.segIdx !== ed.cutPickB.segIdx) return null;
+    const seg = ed.segments[ed.cutPickA.segIdx];
+    if (!seg || seg.length < 2) return null;
+    const a = Math.min(ed.cutPickA.ptIdx, ed.cutPickB.ptIdx);
+    const b = Math.max(ed.cutPickA.ptIdx, ed.cutPickB.ptIdx);
+    if (a === b) return null;
+
+    const isCirc = ed.circular && ed.segments.length === 1;
+    let deleteWrap = false;
+    if (isCirc) {
+      const lenIn = b - a;
+      const lenWrap = seg.length - lenIn;
+      const shortIsInterior = lenIn <= lenWrap;
+      deleteWrap = ed.cutLongArc ? shortIsInterior : !shortIsInterior;
+    }
+    return { segIdx: ed.cutPickA.segIdx, a, b, isCirc, deleteWrap };
+  }
+
+  function handleEditorPolylinePick(segIdx, ptIdx) {
+    const ed = state.editor;
+    if (!ed.active) return;
+    if (ed.tool !== 'delete') {
+      ed.tool = 'delete';
+      if (map && !map.dragging.enabled()) map.dragging.enable();
+      if ($('btnEdAdd')) $('btnEdAdd').classList.remove('active');
+      if ($('btnEdSlide')) $('btnEdSlide').classList.remove('active');
+      if ($('btnEdCutMode')) $('btnEdCutMode').classList.add('active');
+    }
+
+    if (!ed.cutPickA || ed.cutPickA.segIdx !== segIdx || (ed.cutPickA && ed.cutPickB)) {
+      ed.cutPickA = { segIdx, ptIdx };
+      ed.cutPickB = null;
+      ed.cutLongArc = false;
+      toast('Inicio de tramo marcado (A). Pulsa otro punto de la línea para marcar el final (B).', 2400);
+    } else if (ptIdx === ed.cutPickA.ptIdx) {
+      toast('Pulsa un punto distinto en la polilínea para marcar el final del tramo.', 2200);
+      return;
+    } else {
+      ed.cutPickB = { segIdx, ptIdx };
+      ed.cutLongArc = false;
+      toast('Tramo seleccionado (A → B). Pulsa «🗑 Borrar» para eliminarlo.', 2600);
+    }
+    renderEditorLayer();
+  }
+
+  function handleEditorMapClick(lat, lon) {
+    const ed = state.editor;
+    if (!ed.active || state.mapPickMode) return;
+
+    if (ed.tool === 'delete') {
+      const hit = findClosestEditorVertex(lat, lon, 34);
+      if (hit) {
+        handleEditorPolylinePick(hit.segIdx, hit.ptIdx);
+      } else {
+        toast('Pulsa directamente sobre la polilínea para marcar inicio y fin del tramo a borrar.', 2200);
+      }
+      return;
+    }
+
+    if (ed.tool === 'slide') return;
+
+    // tool === 'add'
+    if (ed.circular && ed.segments.length === 1) {
+      const hit = findClosestEditorVertex(lat, lon, 28);
+      if (hit) {
+        handleEditorPolylinePick(hit.segIdx, hit.ptIdx);
+      } else {
+        toast('La ruta está cerrada (circular). Pulsa 2 puntos de la polilínea con ➖ Tramo para abrir y borrar un tramo.', 2800);
+      }
+      return;
+    }
+
+    const clickPt = map.latLngToContainerPoint([lat, lon]);
+    if (ed.segments.length === 1 && ed.segments[0].length >= 3) {
+      const startP = ed.segments[0][0];
+      const startPx = map.latLngToContainerPoint([startP.lat, startP.lon]);
+      if (Math.hypot(clickPt.x - startPx.x, clickPt.y - startPx.y) <= 28) {
+        pushEditorUndo();
+        ed.circular = true;
+        renderEditorLayer();
+        renderRouteDetail(getEditorWorkingRoute());
+        toast('🔄 Ruta cerrada (circular).');
+        return;
+      }
+    }
+
+    if (ed.segments.length >= 2 && ed.segments[1].length >= 1) {
+      const nextStart = ed.segments[1][0];
+      const nextPx = map.latLngToContainerPoint([nextStart.lat, nextStart.lon]);
+      if (Math.hypot(clickPt.x - nextPx.x, clickPt.y - nextPx.y) <= 28) {
+        pushEditorUndo();
+        ed.segments[0] = ed.segments[0].concat(ed.segments[1]);
+        ed.segments.splice(1, 1);
+        renderEditorLayer();
+        renderRouteDetail(getEditorWorkingRoute());
+        toast('🔗 Tramos unidos en una sola polilínea.');
+        return;
+      }
+    }
+
+    pushEditorUndo();
+    if (ed.segments.length === 0) {
+      ed.segments.push([{ lat, lon, ele: 15 }]);
+    } else {
+      const seg = ed.segments[0];
+      const lastEle = seg.length > 0 ? (seg[seg.length - 1].ele || 15) : 15;
+      seg.push({ lat, lon, ele: lastEle });
+    }
+    renderEditorLayer();
+    renderRouteDetail(getEditorWorkingRoute());
+  }
+
+  function appendEditorSlidePoint(lat, lon, isNewStroke = false) {
+    const ed = state.editor;
+    if (!ed.active) return;
+    if (ed.circular) {
+      if (isNewStroke) toast('Ruta circular cerrada. Abre primero un tramo con ➖ Tramo.', 2400);
+      ed.isSliding = false;
+      return;
+    }
+
+    if (ed.segments.length === 0) {
+      ed.segments.push([{ lat, lon, ele: 15 }]);
+      renderEditorLayer();
+      return;
+    }
+
+    const seg = ed.segments[0];
+    const last = seg[seg.length - 1];
+    if (last && map) {
+      const p1 = map.latLngToContainerPoint([last.lat, last.lon]);
+      const p2 = map.latLngToContainerPoint([lat, lon]);
+      const dPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (!isNewStroke && dPx < 9) return;
+    }
+
+    // Snap-bridge to second open segment if sliding near its start
+    if (ed.segments.length >= 2 && ed.segments[1].length > 0 && map) {
+      const pCur = map.latLngToContainerPoint([lat, lon]);
+      const pNext = map.latLngToContainerPoint([ed.segments[1][0].lat, ed.segments[1][0].lon]);
+      if (Math.hypot(pCur.x - pNext.x, pCur.y - pNext.y) <= 22) {
+        ed.segments[0] = ed.segments[0].concat(ed.segments[1]);
+        ed.segments.splice(1, 1);
+        ed.isSliding = false;
+        renderEditorLayer();
+        renderRouteDetail(getEditorWorkingRoute());
+        toast('🔗 Tramos unidos.');
+        return;
+      }
+    }
+
+    // Snap-close circular loop if sliding back to start after ≥ 6 points
+    if (ed.segments.length === 1 && seg.length >= 6 && !isNewStroke && map) {
+      const pCur = map.latLngToContainerPoint([lat, lon]);
+      const pStart = map.latLngToContainerPoint([seg[0].lat, seg[0].lon]);
+      if (Math.hypot(pCur.x - pStart.x, pCur.y - pStart.y) <= 22) {
+        ed.circular = true;
+        ed.isSliding = false;
+        renderEditorLayer();
+        renderRouteDetail(getEditorWorkingRoute());
+        toast('🔄 Ruta cerrada (circular).');
+        return;
+      }
+    }
+
+    seg.push({ lat, lon, ele: last ? (last.ele || 15) : 15 });
+    renderEditorLayer();
+  }
+
+  function executeDeleteSelectedSpan() {
+    const ed = state.editor;
+    const range = computeSelectedCutRange();
+    if (!range) return;
+
+    pushEditorUndo();
+    const seg = ed.segments[range.segIdx];
+    const { a, b, isCirc, deleteWrap } = range;
+
+    if (isCirc) {
+      // Deleting a span on a circular route opens it into ONE continuous open segment [b..a] (or [a..b])
+      const remaining = deleteWrap
+        ? seg.slice(a, b + 1)
+        : [...seg.slice(b), ...seg.slice(0, a + 1)];
+      ed.segments = remaining.length >= 2 ? [remaining] : [];
+      ed.circular = false;
+      toast('🗑 Tramo borrado: la ruta pasa a ser abierta. Al terminar, estos extremos serán salida y meta.');
+    } else {
+      const left = seg.slice(0, a + 1);
+      const right = seg.slice(b);
+      const pieces = [];
+      if (left.length >= 2) pieces.push(left);
+      if (right.length >= 2) pieces.push(right);
+      if (pieces.length === 0) {
+        if (left.length === 1) pieces.push(left);
+        else if (right.length === 1) pieces.push(right);
+      }
+      ed.segments.splice(range.segIdx, 1, ...pieces);
+      toast(
+        pieces.length >= 2
+          ? '🗑 Tramo borrado. Puedes seguir borrando con ➖ o añadir nuevos tramos con ➕.'
+          : '🗑 Tramo seleccionado borrado.'
+      );
+    }
+
+    ed.cutPickA = null;
+    ed.cutPickB = null;
+    ed.cutLongArc = false;
+    renderEditorLayer();
+    renderRouteDetail(getEditorWorkingRoute());
+  }
+
+  function swapEditorCutArc() {
+    const ed = state.editor;
+    if (!ed.active || !ed.circular || !ed.cutPickA || !ed.cutPickB) return;
+    ed.cutLongArc = !ed.cutLongArc;
+    renderEditorLayer();
+  }
+
+  function reverseEditorRoute() {
+    const ed = state.editor;
+    if (!ed.active) return;
+    const totalPts = (ed.segments || []).reduce((acc, s) => acc + s.length, 0);
+    if (totalPts < 2) return;
+    pushEditorUndo();
+    ed.segments = ed.segments.slice().reverse().map((s) => s.slice().reverse());
+    ed.cutPickA = null;
+    ed.cutPickB = null;
+    ed.cutLongArc = false;
+    renderEditorLayer();
+    renderRouteDetail(getEditorWorkingRoute());
+    toast('⇄ Sentido de la ruta invertido (salida ↔ meta).');
+  }
+
+  function renderEditorLayer() {
+    if (!editorLayerGroup) return;
+    editorLayerGroup.clearLayers();
+    const ed = state.editor;
+    if (!ed.active) return;
+
+    const totalPts = (ed.segments || []).reduce((acc, s) => acc + s.length, 0);
+    const working = getEditorWorkingRoute();
+    const distKm = working.analyzed.stats.distanceKm || 0;
+
+    // Draw each segment
+    (ed.segments || []).forEach((seg, segIdx) => {
+      if (seg.length === 0) return;
+
+      const coords = seg.map((p) => [p.lat, p.lon]);
+      if (ed.circular && ed.segments.length === 1 && seg.length >= 3) {
+        coords.push([seg[0].lat, seg[0].lon]);
+      }
+
+      if (coords.length >= 2) {
+        L.polyline(coords, {
+          color: '#ffffff',
+          weight: 9,
+          opacity: 0.92,
+          interactive: false,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(editorLayerGroup);
+
+        L.polyline(coords, {
+          color: '#ea580c',
+          weight: 5,
+          opacity: 0.98,
+          interactive: false,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(editorLayerGroup);
+
+        // Direction chevron indicators along the polyline so user sees current direction before reversing
+        const step = Math.max(1, Math.floor(seg.length / 4));
+        for (let i = step; i < seg.length - 1; i += step) {
+          const pA = seg[i];
+          const pB = seg[Math.min(seg.length - 1, i + 1)];
+          const angle = Math.atan2(pB.lon - pA.lon, pB.lat - pA.lat) * (180 / Math.PI);
+          const arrowIcon = L.divIcon({
+            className: '',
+            html: `<div style="transform:rotate(${Math.round(angle)}deg);color:#ffffff;text-shadow:0 0 3px #9a3412;font-size:12px;font-weight:900;line-height:14px;text-align:center">▲</div>`,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7]
+          });
+          L.marker([pA.lat, pA.lon], { icon: arrowIcon, interactive: false, zIndexOffset: 740 }).addTo(editorLayerGroup);
+        }
+
+        // Wide interactive hitbox on polyline to select cut start/end points cleanly
+        const hitLine = L.polyline(coords, {
+          color: '#ea580c',
+          weight: 22,
+          opacity: 0.001,
+          interactive: true
+        }).addTo(editorLayerGroup);
+
+        hitLine.on('click', (ev) => {
+          if (state.mapPickMode) return;
+          if (ed.tool === 'delete' || (ed.tool === 'add' && ed.circular)) {
+            L.DomEvent.stopPropagation(ev);
+            const idx = window.GPXEngine.findNearestTrackIndex(seg, ev.latlng.lat, ev.latlng.lng);
+            handleEditorPolylinePick(segIdx, idx);
+          }
+        });
+      }
+
+      // Open endpoints (subtle indicators while editing — final S/M assigned only on Terminar)
+      if (!ed.circular) {
+        const first = seg[0];
+        const last = seg[seg.length - 1];
+        const isClosableStart = segIdx === 0 && ed.segments.length === 1 && seg.length >= 3 && ed.tool === 'add';
+        const isBridgeTarget = segIdx === 1 && ed.tool === 'add';
+
+        const startPin = L.divIcon({
+          className: '',
+          html: `<div class="editor-open-end-pin" style="background:${isClosableStart ? '#16a34a' : isBridgeTarget ? '#2563eb' : '#0f766e'}">${isClosableStart ? '↻' : isBridgeTarget ? '🔗' : '●'}</div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11]
+        });
+        const startMarker = L.marker([first.lat, first.lon], { icon: startPin, zIndexOffset: 760 })
+          .bindTooltip(
+            isClosableStart
+              ? 'Pulsa aquí para cerrar como ruta circular'
+              : isBridgeTarget
+                ? 'Pulsa aquí para unir el tramo abierto'
+                : 'Extremo abierto (provisional)',
+            { direction: 'top' }
+          )
+          .addTo(editorLayerGroup);
+
+        startMarker.on('click', (ev) => {
+          if (state.mapPickMode) return;
+          if (isClosableStart) {
+            L.DomEvent.stopPropagation(ev);
+            pushEditorUndo();
+            ed.circular = true;
+            renderEditorLayer();
+            renderRouteDetail(getEditorWorkingRoute());
+            toast('🔄 Ruta cerrada (circular).');
+          } else if (isBridgeTarget) {
+            L.DomEvent.stopPropagation(ev);
+            pushEditorUndo();
+            ed.segments[0] = ed.segments[0].concat(ed.segments[1]);
+            ed.segments.splice(1, 1);
+            renderEditorLayer();
+            renderRouteDetail(getEditorWorkingRoute());
+            toast('🔗 Tramos unidos en una sola polilínea.');
+          }
+        });
+
+        if (seg.length >= 2) {
+          const endPin = L.divIcon({
+            className: '',
+            html: `<div class="editor-open-end-pin" style="background:${segIdx === 0 ? '#ea580c' : '#64748b'}">○</div>`,
+            iconSize: [20, 20],
+            iconAnchor: [10, 10]
+          });
+          L.marker([last.lat, last.lon], { icon: endPin, interactive: false, zIndexOffset: 755 })
+            .addTo(editorLayerGroup);
+        }
+      }
+    });
+
+    // Highlight selected cut span & A/B pins
+    const cutRange = computeSelectedCutRange();
+    if (cutRange) {
+      const seg = ed.segments[cutRange.segIdx];
+      let spanPts = [];
+      if (cutRange.isCirc && cutRange.deleteWrap) {
+        spanPts = [...seg.slice(cutRange.b), ...seg.slice(0, cutRange.a + 1)];
+      } else {
+        spanPts = seg.slice(cutRange.a, cutRange.b + 1);
+      }
+      if (spanPts.length >= 2) {
+        L.polyline(
+          spanPts.map((p) => [p.lat, p.lon]),
+          {
+            color: '#ef4444',
+            weight: 8,
+            opacity: 0.95,
+            dashArray: '8, 7',
+            interactive: false,
+            lineCap: 'round'
+          }
+        ).addTo(editorLayerGroup);
+      }
+    }
+
+    if (ed.cutPickA && ed.segments[ed.cutPickA.segIdx] && ed.segments[ed.cutPickA.segIdx][ed.cutPickA.ptIdx]) {
+      const pA = ed.segments[ed.cutPickA.segIdx][ed.cutPickA.ptIdx];
+      L.marker([pA.lat, pA.lon], {
+        icon: L.divIcon({ className: '', html: '<div class="editor-cut-pin">A</div>', iconSize: [24, 24], iconAnchor: [12, 12] }),
+        interactive: false,
+        zIndexOffset: 820
+      }).addTo(editorLayerGroup);
+    }
+    if (ed.cutPickB && ed.segments[ed.cutPickB.segIdx] && ed.segments[ed.cutPickB.segIdx][ed.cutPickB.ptIdx]) {
+      const pB = ed.segments[ed.cutPickB.segIdx][ed.cutPickB.ptIdx];
+      L.marker([pB.lat, pB.lon], {
+        icon: L.divIcon({ className: '', html: '<div class="editor-cut-pin">B</div>', iconSize: [24, 24], iconAnchor: [12, 12] }),
+        interactive: false,
+        zIndexOffset: 820
+      }).addTo(editorLayerGroup);
+    }
+
+    // Draw working-copy POIs on map with full edit/photo/delete popup actions
+    const cats = window.SanlucarLibrary.POI_CATEGORIES;
+    (ed.workingPois || []).forEach((poi) => {
+      if (!Number.isFinite(poi.lat) || !Number.isFinite(poi.lon)) return;
+      const cat = cats[poi.category] || cats.naturaleza;
+      const pin = L.divIcon({
+        className: '',
+        html: `<div class="poi-marker-pin" style="background:${cat.color}"><span>${poi.photo ? '📷' : cat.icon}</span></div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 30],
+        popupAnchor: [0, -28]
+      });
+      const photoHtml = poi.photo
+        ? `<img class="popup-photo-img" src="${poi.photo}" alt="${escapeAttr(poi.name)}" onclick="window.__openPoiLightbox('${escapeAttr(poi.id)}')" />`
+        : '';
+      L.marker([poi.lat, poi.lon], { icon: pin, zIndexOffset: 780 })
+        .bindPopup(
+          `<div class="popup-card">
+            <div class="popup-cat" style="color:${cat.color}">${cat.icon} ${escapeHtml(cat.label)} (copia en edición)</div>
+            ${photoHtml}
+            <div class="popup-title">${escapeHtml(poi.name)}</div>
+            <div class="popup-desc">${escapeHtml(poi.description || '')}</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button class="btn btn-secondary btn-sm" style="font-size:11px;padding:3px 7px" onclick="window.__openPoiEdit('${escapeAttr(poi.id)}')">✏️ Editar</button>
+              <button class="btn btn-secondary btn-sm" style="font-size:11px;padding:3px 7px" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')">📷 Foto</button>
+              ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 7px;color:var(--accent-danger)" onclick="window.__removePoiPhoto('${escapeAttr(poi.id)}')">🖼 Quitar</button>` : ''}
+              <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 7px;color:var(--accent-danger)" onclick="window.__deletePoi('${escapeAttr(poi.id)}')">🗑</button>
+            </div>
+          </div>`,
+          { maxWidth: 270 }
+        )
+        .addTo(editorLayerGroup);
+    });
+
+    // Update toolbar controls & status text
+    const hasCutPair = Boolean(cutRange);
+    if ($('btnEdDeleteSpan')) $('btnEdDeleteSpan').disabled = !hasCutPair;
+    if ($('btnEdSwapArc')) $('btnEdSwapArc').style.display = hasCutPair && ed.circular ? 'inline-flex' : 'none';
+    if ($('btnEdUndo')) $('btnEdUndo').disabled = ed.undoStack.length === 0;
+    if ($('btnEdReverse')) $('btnEdReverse').disabled = totalPts < 2;
+    if ($('btnEdFinish')) $('btnEdFinish').disabled = totalPts < 2;
+
+    const statusEl = $('routeEditorStatus');
+    if (statusEl) {
+      const shapeTag = ed.circular ? '🔄 Circular' : ed.segments.length > 1 ? `✂️ ${ed.segments.length} tramos` : '📍 Abierta';
+      const summary = totalPts > 0 ? `${distKm.toFixed(2)} km · ${totalPts} pts · ${shapeTag}` : 'Sin puntos aún';
+      let hint = '';
+      if (ed.tool === 'add') {
+        hint =
+          totalPts === 0
+            ? 'Pulsa en el mapa para iniciar el trazado'
+            : ed.circular
+              ? 'Circular cerrada · Usa ➖ Tramo para abrir'
+              : ed.segments.length >= 2
+                ? 'Pulsa para alargar o toca 🔗 para unir'
+                : totalPts >= 3
+                  ? 'Pulsa para añadir o toca ↻ inicio para cerrar'
+                  : 'Sigue pulsando para añadir tramos';
+      } else if (ed.tool === 'slide') {
+        hint = 'Desliza 1 dedo para dibujar · 2 dedos mover/zoom';
+      } else {
+        hint = hasCutPair
+          ? 'Tramo A→B listo · Pulsa 🗑 Borrar'
+          : ed.cutPickA
+            ? 'Punto A marcado · Pulsa el final (B) en la línea'
+            : 'Pulsa 2 puntos de la polilínea para borrar tramo';
+      }
+      statusEl.textContent = `${hint} · ${summary}`;
+    }
+
+    // Live chart preview while editing
+    if (chart && working.analyzed.points.length >= 2) {
+      chart.setData(working.analyzed, working.pois, null);
+      renderTelemetryBar(working, null);
+    }
+  }
+
+  function openEditorFinishModal() {
+    const ed = state.editor;
+    if (!ed.active) return;
+    const flat = flattenEditorSegments();
+    if (flat.length < 2) {
+      toast('Añade al menos 2 puntos en el mapa antes de terminar la edición.');
+      return;
+    }
+
+    const working = getEditorWorkingRoute();
+    const st = working.analyzed.stats;
+    if ($('editorSaveTitle')) {
+      $('editorSaveTitle').textContent = ed.mode === 'create' ? '💾 Guardar nueva ruta' : '💾 Terminar edición y guardar ruta';
+    }
+    if ($('editorSaveSummary')) {
+      $('editorSaveSummary').textContent =
+        `${st.distanceKm.toFixed(2)} km · +${Math.round(st.ascentM)} m · ${flat.length} pts · ${ed.circular ? 'Circular' : 'Abierta (salida → meta)'} · ${ed.workingPois.length} POIs · ${ed.workingComments.length} comentarios`;
+    }
+
+    const defaultCopyName =
+      ed.mode === 'edit'
+        ? computeNextCopyName(ed.sourceName || 'Ruta editada', false)
+        : computeNextCopyName('Nueva ruta', true);
+
+    if ($('edSaveName')) {
+      $('edSaveName').value = defaultCopyName;
+      $('edSaveName').dataset.copyDefault = defaultCopyName;
+      $('edSaveName').dataset.origName = ed.sourceName || defaultCopyName;
+    }
+    if ($('edSaveActivity')) $('edSaveActivity').value = ed.workingActivity || 'senderismo';
+    if ($('edSaveDifficulty')) $('edSaveDifficulty').value = ed.workingDifficulty || 'Media';
+    if ($('edSaveDesc')) $('edSaveDesc').value = ed.workingDescription || '';
+
+    const modeBox = $('edSaveModeBox');
+    if (modeBox) {
+      if (ed.mode === 'edit' && ed.sourceRouteId) {
+        modeBox.style.display = 'block';
+        if ($('edRadioCopy')) $('edRadioCopy').checked = true;
+        if ($('edRadioReplace')) $('edRadioReplace').checked = false;
+        if ($('edReplaceLabel')) {
+          $('edReplaceLabel').textContent = ed.sourceIsBuiltIn
+            ? 'Sustituir original (oculta la ruta predefinida)'
+            : 'Sustituir original (elimina la ruta propia anterior)';
+        }
+        if ($('edReplaceHelp')) {
+          $('edReplaceHelp').textContent = ed.sourceIsBuiltIn
+            ? 'Guarda la ruta editada y oculta la original del catálogo (siempre podrás restaurarla en Ajustes).'
+            : 'Elimina tu ruta propia anterior y guarda esta versión en su lugar conservando sus categorías.';
+        }
+      } else {
+        modeBox.style.display = 'none';
+      }
+    }
+
+    if ($('editorSaveModal')) $('editorSaveModal').classList.add('open');
+  }
+
+  function confirmEditorSave(e) {
+    if (e) e.preventDefault();
+    const ed = state.editor;
+    if (!ed.active) return;
+
+    const flat = flattenEditorSegments();
+    if (flat.length < 2) {
+      toast('La ruta necesita al menos 2 puntos.');
+      return;
+    }
+
+    const name = ($('edSaveName') ? $('edSaveName').value : '').trim() || computeNextCopyName(ed.sourceName || 'Nueva ruta', ed.mode === 'create');
+    const activity = $('edSaveActivity') ? $('edSaveActivity').value : ed.workingActivity || 'senderismo';
+    const difficulty = $('edSaveDifficulty') ? $('edSaveDifficulty').value : ed.workingDifficulty || 'Media';
+    const description = ($('edSaveDesc') ? $('edSaveDesc').value : '').trim() || (ed.mode === 'create' ? 'Ruta creada manualmente en el mapa.' : ed.workingDescription || '');
+    const replaceOriginal =
+      ed.mode === 'edit' &&
+      Boolean(ed.sourceRouteId) &&
+      Boolean($('edRadioReplace') && $('edRadioReplace').checked);
+
+    const newRouteId = 'ed-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5);
+    const clonedPois = deepCloneEditorData(ed.workingPois || []).map((p, idx) => ({
+      ...p,
+      id: `ed-poi-${Date.now().toString(36)}-${idx}`
+    }));
+    const clonedComments = deepCloneEditorData(ed.workingComments || []).map((c, idx) => ({
+      ...c,
+      id: `ed-cmt-${Date.now().toString(36)}-${idx}`
+    }));
+
+    const newRoute = {
+      id: newRouteId,
+      name,
+      zone: ed.workingZone || 'Mis Rutas',
+      activity,
+      difficulty,
+      circular: Boolean(ed.circular),
+      source: ed.mode === 'create' ? 'Creada en mapa' : `Editada de ${ed.sourceName || 'ruta'}`,
+      description,
+      tips: ed.workingTips || '',
+      isUserRoute: true,
+      track: flat,
+      pois: clonedPois,
+      comments: clonedComments
+    };
+
+    const oldSourceId = ed.sourceRouteId;
+    const oldWasBuiltIn = ed.sourceIsBuiltIn;
+
+    // Preserve custom category memberships when editing an existing route
+    if (oldSourceId && Array.isArray(state.customCategories)) {
+      state.customCategories.forEach((cat) => {
+        if (Array.isArray(cat.routeIds) && cat.routeIds.includes(oldSourceId)) {
+          if (!cat.routeIds.includes(newRouteId)) cat.routeIds.push(newRouteId);
+          if (replaceOriginal) {
+            cat.routeIds = cat.routeIds.filter((id) => id !== oldSourceId);
+          }
+        }
+      });
+    }
+
+    if (replaceOriginal && oldSourceId) {
+      if (oldWasBuiltIn) {
+        const delSet = new Set(state.deletedRouteIds || []);
+        delSet.add(oldSourceId);
+        state.deletedRouteIds = Array.from(delSet);
+        state.selectedMapRouteIds.delete(oldSourceId);
+      } else {
+        state.userRoutes = state.userRoutes.filter((r) => r.id !== oldSourceId);
+        state.selectedMapRouteIds.delete(oldSourceId);
+        delete state.userPoisByRoute[oldSourceId];
+        delete state.userCommentsByRoute[oldSourceId];
+        delete state.userRouteHealth[oldSourceId];
+      }
+    }
+
+    state.userRoutes.unshift(newRoute);
+
+    // Cleanly close editor BEFORE selecting the newly saved route
+    ed.active = false;
+    ed.isSliding = false;
+    ed.activePointers.clear();
+    ed.cutPickA = null;
+    ed.cutPickB = null;
+    ed.cutLongArc = false;
+    ed.undoStack = [];
+    if (map && !map.dragging.enabled()) map.dragging.enable();
+    if (editorLayerGroup) editorLayerGroup.clearLayers();
+    if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'none';
+    if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
+
+    savePersistedState();
+    updateHiddenOriginInfo();
+    selectRoute(newRoute.id, true);
+    toast(
+      replaceOriginal
+        ? oldWasBuiltIn
+          ? `✓ Ruta «${newRoute.name}» guardada y original predefinida ocultada.`
+          : `✓ Ruta «${newRoute.name}» actualizada (original sustituida).`
+        : `✓ Ruta «${newRoute.name}» guardada en tu biblioteca.`,
+      3500
+    );
+  }
+
+  /* ========================================================================
      TAB 3: Batch Photo Geotagger (Route GPS EXIF + Auto POIs & Comments)
      ======================================================================== */
 
@@ -5082,6 +6212,7 @@
       return;
     }
 
+    if (!box.isConnected) return;
     if (existing) {
       const mb = (existing.bytes / (1024 * 1024)).toFixed(2);
       box.innerHTML = `
@@ -5095,13 +6226,17 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btnDetailOfflineDelete" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)">🗑</button>
           </div>
         </div>`;
-      $('btnDetailOfflineDownload').addEventListener('click', () => startOfflineDownloadForRoute(route));
-      $('btnDetailOfflineDelete').addEventListener('click', async () => {
-        await eng.deletePackage(existing.key);
-        toast(`Mapa offline de «${route.name}» eliminado.`);
-        refreshDetailOfflineBox(route);
-        renderOfflineSettingsPanel();
-      });
+      const dlBtn = $('btnDetailOfflineDownload');
+      const delBtn = $('btnDetailOfflineDelete');
+      if (dlBtn) dlBtn.addEventListener('click', () => startOfflineDownloadForRoute(route));
+      if (delBtn) {
+        delBtn.addEventListener('click', async () => {
+          await eng.deletePackage(existing.key);
+          toast(`Mapa offline de «${route.name}» eliminado.`);
+          refreshDetailOfflineBox(route);
+          renderOfflineSettingsPanel();
+        });
+      }
     } else {
       box.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
@@ -5111,7 +6246,8 @@
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btnDetailOfflineDownload" style="padding:4px 9px;font-size:11px">📥 Bajar offline</button>
         </div>`;
-      $('btnDetailOfflineDownload').addEventListener('click', () => startOfflineDownloadForRoute(route));
+      const dlBtn = $('btnDetailOfflineDownload');
+      if (dlBtn) dlBtn.addEventListener('click', () => startOfflineDownloadForRoute(route));
     }
   }
 
@@ -5643,7 +6779,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-runs', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-editor', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -7916,6 +9052,30 @@
           return;
         }
 
+        if (target.scope === 'editor' || (state.editor && state.editor.active)) {
+          const poi = (state.editor.workingPois || []).find((p) => p.id === target.poiId);
+          if (poi) {
+            pushEditorUndo();
+            poi.name = name;
+            poi.category = category;
+            poi.lat = lat;
+            poi.lon = lon;
+            poi.description = description || poi.description;
+            poi.author = author;
+            if (state.pendingPoiPhoto) {
+              poi.photo = state.pendingPoiPhoto.thumbDataUrl;
+              poi.exif = state.pendingPoiPhoto.exif;
+            } else if (state.pendingPoiPhotoRemoved) {
+              poi.photo = null;
+              poi.exif = null;
+            }
+          }
+          closePoiModal();
+          refreshActiveRouteViews();
+          toast(`Punto «${name}» actualizado en la copia en edición.`);
+          return;
+        }
+
         // Route POI edit (works for both built-in catalog POIs and user POIs)
         const poiId = target.poiId;
         const routeId = target.routeId;
@@ -7967,6 +9127,15 @@
         isUserPoi: true,
         comments: []
       };
+
+      if (state.editor && state.editor.active) {
+        pushEditorUndo();
+        state.editor.workingPois.push({ ...basePoi });
+        closePoiModal();
+        refreshActiveRouteViews();
+        toast(`Punto «${name}» añadido a la copia en edición.`);
+        return;
+      }
 
       const isRecording = state.record.active;
       const alsoActiveRoute = isRecording ? $('chkPoiAlsoActiveRoute').checked : true;
@@ -8058,6 +9227,19 @@
         toast('Foto y metadatos EXIF guardados en el punto de la grabación.');
         return;
       }
+      if (state.editor && state.editor.active) {
+        const poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
+        if (poi) {
+          pushEditorUndo();
+          poi.photo = state.pendingAttachPhoto.thumbDataUrl;
+          poi.exif = state.pendingAttachPhoto.exif;
+        }
+        $('poiAttachPhotoModal').classList.remove('open');
+        state.pendingAttachPhoto = null;
+        toast('Foto y metadatos EXIF guardados en el punto de la copia.');
+        refreshActiveRouteViews();
+        return;
+      }
       state.userPoiPhotos[poiId] = {
         photo: state.pendingAttachPhoto.thumbDataUrl,
         exif: state.pendingAttachPhoto.exif
@@ -8077,6 +9259,18 @@
       const author = $('poiCmtAuthor').value.trim();
       const text = $('poiCmtText').value.trim();
       if (!poiId || !author || !text) return;
+      if (state.editor && state.editor.active) {
+        const poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
+        if (poi) {
+          pushEditorUndo();
+          if (!Array.isArray(poi.comments)) poi.comments = [];
+          poi.comments.push({ author, text, date: new Date().toLocaleDateString('es-ES') });
+        }
+        $('poiCommentModal').classList.remove('open');
+        toast('Comentario añadido al punto de la copia en edición.');
+        refreshActiveRouteViews();
+        return;
+      }
       if (!state.userPoiComments[poiId]) state.userPoiComments[poiId] = [];
       state.userPoiComments[poiId].push({ author, text, date: new Date().toLocaleDateString('es-ES') });
       savePersistedState();
@@ -8231,6 +9425,49 @@
     $('btnImportJson').addEventListener('click', () => $('jsonFileInput').click());
     $('btnRestoreOriginRoutes').addEventListener('click', restoreOriginCatalog);
     $('jsonFileInput').addEventListener('change', (e) => { if (e.target.files[0]) importJsonBackup(e.target.files[0]); e.target.value = ''; });
+
+    // Interactive Route Creator / Editor toolbar & save modal
+    if ($('btnEdAdd')) $('btnEdAdd').addEventListener('click', () => setEditorTool('add'));
+    if ($('btnEdSlide')) $('btnEdSlide').addEventListener('click', () => setEditorTool('slide'));
+    if ($('btnEdCutMode')) $('btnEdCutMode').addEventListener('click', () => setEditorTool('delete'));
+    if ($('btnEdDeleteSpan')) $('btnEdDeleteSpan').addEventListener('click', executeDeleteSelectedSpan);
+    if ($('btnEdSwapArc')) $('btnEdSwapArc').addEventListener('click', swapEditorCutArc);
+    if ($('btnEdReverse')) $('btnEdReverse').addEventListener('click', reverseEditorRoute);
+    if ($('btnEdUndo')) $('btnEdUndo').addEventListener('click', undoEditorAction);
+    if ($('btnEdFinish')) $('btnEdFinish').addEventListener('click', openEditorFinishModal);
+    if ($('btnEdCancel')) $('btnEdCancel').addEventListener('click', () => cancelRouteEditor(false));
+
+    const closeEdSaveModal = () => {
+      if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
+    };
+    if ($('btnCloseEditorSaveModal')) $('btnCloseEditorSaveModal').addEventListener('click', closeEdSaveModal);
+    if ($('btnBackToEditor')) $('btnBackToEditor').addEventListener('click', closeEdSaveModal);
+    if ($('editorSaveModal')) {
+      $('editorSaveModal').addEventListener('click', (e) => {
+        if (e.target === $('editorSaveModal')) closeEdSaveModal();
+      });
+    }
+    if ($('edRadioCopy')) {
+      $('edRadioCopy').addEventListener('change', () => {
+        const inp = $('edSaveName');
+        if (inp && $('edRadioCopy').checked && inp.dataset.copyDefault) {
+          if (inp.value.trim() === (inp.dataset.origName || '').trim()) {
+            inp.value = inp.dataset.copyDefault;
+          }
+        }
+      });
+    }
+    if ($('edRadioReplace')) {
+      $('edRadioReplace').addEventListener('change', () => {
+        const inp = $('edSaveName');
+        if (inp && $('edRadioReplace').checked && inp.dataset.origName) {
+          if (inp.value.trim() === (inp.dataset.copyDefault || '').trim()) {
+            inp.value = inp.dataset.origName;
+          }
+        }
+      });
+    }
+    if ($('editorSaveForm')) $('editorSaveForm').addEventListener('submit', confirmEditorSave);
   }
 
   /* ========================================================================

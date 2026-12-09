@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-runs" />
+  <link rel="manifest" href="manifest.json?v=20261209-editor" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-runs" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-editor" />
 </head>
 <body>
   <div class="app-shell">
@@ -808,6 +808,40 @@
             <button class="btn btn-primary btn-sm" id="btnUseGpsForPoi">📍 Usar mi GPS</button>
             <button class="btn btn-secondary btn-sm" id="btnCancelPickPoi">✕ Cancelar</button>
           </div>
+
+          <!-- Floating On-Map Route Creator / Editor Toolbar -->
+          <div class="route-editor-bar" id="routeEditorToolbar" style="display:none" role="toolbar" aria-label="Editor de trazado de ruta">
+            <div class="route-editor-status" id="routeEditorStatus">✏️ Modo edición · Pulsa en el mapa</div>
+            <div class="route-editor-btns">
+              <button type="button" class="ed-tool-btn active" id="btnEdAdd" title="Añadir / crear tramos pulsando en el mapa (cierra al tocar el inicio)">
+                <span class="ed-ico">➕</span><span class="ed-lbl">Añadir</span>
+              </button>
+              <button type="button" class="ed-tool-btn" id="btnEdSlide" title="Deslizar con 1 dedo para trazar a mano alzada (2 dedos para mover/zoom)">
+                <span class="ed-ico">〰️</span><span class="ed-lbl">Deslizar</span>
+              </button>
+              <button type="button" class="ed-tool-btn" id="btnEdCutMode" title="Seleccionar 2 puntos de la polilínea para borrar el tramo intermedio">
+                <span class="ed-ico">➖</span><span class="ed-lbl">Tramo</span>
+              </button>
+              <button type="button" class="ed-tool-btn ed-danger" id="btnEdDeleteSpan" disabled title="Borrar el tramo seleccionado entre los dos toques">
+                <span class="ed-ico">🗑</span><span class="ed-lbl">Borrar</span>
+              </button>
+              <button type="button" class="ed-tool-btn" id="btnEdSwapArc" style="display:none" title="Cambiar al otro arco en ruta circular">
+                <span class="ed-ico">◐</span><span class="ed-lbl">Otro</span>
+              </button>
+              <button type="button" class="ed-tool-btn" id="btnEdReverse" title="Invertir el sentido de la ruta (salida ↔ meta)">
+                <span class="ed-ico">⇄</span><span class="ed-lbl">Sentido</span>
+              </button>
+              <button type="button" class="ed-tool-btn" id="btnEdUndo" disabled title="Deshacer último cambio">
+                <span class="ed-ico">↩</span>
+              </button>
+              <button type="button" class="ed-tool-btn ed-finish" id="btnEdFinish" title="Terminar edición y guardar ruta">
+                <span class="ed-ico">✓</span><span class="ed-lbl">Terminar</span>
+              </button>
+              <button type="button" class="ed-tool-btn" id="btnEdCancel" title="Cancelar edición sin guardar">
+                <span class="ed-ico">✕</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- Bottom Collapsible Telemetry & Charts Drawer -->
@@ -1196,6 +1230,65 @@
     </div>
   </div>
 
+  <!-- Modal: Save Created / Edited Route (Copy _1/_2 by default or Replace Original) -->
+  <div class="modal-backdrop" id="editorSaveModal" role="dialog" aria-modal="true" aria-labelledby="editorSaveTitle">
+    <div class="modal" style="max-width:460px">
+      <div class="modal-head">
+        <span class="modal-title" id="editorSaveTitle">💾 Guardar ruta editada</span>
+        <button class="btn btn-ghost btn-sm" type="button" id="btnCloseEditorSaveModal">✕</button>
+      </div>
+      <form id="editorSaveForm">
+        <div id="editorSaveSummary" class="mono" style="font-size:11.5px;color:var(--accent-pine);margin-bottom:8px"></div>
+        <div class="form-group">
+          <label class="form-label" for="edSaveName">Nombre de la ruta</label>
+          <input class="input" id="edSaveName" type="text" required maxlength="100" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="edSaveActivity">Actividad</label>
+            <select class="select" id="edSaveActivity">
+              <option value="senderismo">🥾 Senderismo</option>
+              <option value="bici">🚴 Ciclismo / BTT</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="edSaveDifficulty">Dificultad</label>
+            <select class="select" id="edSaveDifficulty">
+              <option value="Baja">Baja</option>
+              <option value="Media">Media</option>
+              <option value="Alta">Alta</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edSaveDesc">Descripción</label>
+          <textarea class="textarea" id="edSaveDesc" rows="2" maxlength="600" placeholder="Notas sobre el recorrido, terreno o puntos destacados..."></textarea>
+        </div>
+        <div id="edSaveModeBox" style="display:none;margin-bottom:10px">
+          <label class="form-label">¿Qué hacer con la ruta original?</label>
+          <label class="editor-save-radio">
+            <input type="radio" name="edSaveMode" id="edRadioCopy" value="copy" checked />
+            <div>
+              <strong>Crear copia nueva (por defecto)</strong>
+              <div style="font-size:11px;color:var(--ink-muted)">Guarda una copia independiente (<code>_1</code>, <code>_2</code>…) con todos los cambios, puntos y comentarios; la original queda intacta.</div>
+            </div>
+          </label>
+          <label class="editor-save-radio">
+            <input type="radio" name="edSaveMode" id="edRadioReplace" value="replace" />
+            <div>
+              <strong id="edReplaceLabel">Sustituir ruta original</strong>
+              <div id="edReplaceHelp" style="font-size:11px;color:var(--ink-muted)"></div>
+            </div>
+          </label>
+        </div>
+        <div class="form-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBackToEditor">← Seguir editando</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="btnConfirmEditorSave">💾 Guardar ruta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast Notifications -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
@@ -1205,16 +1298,16 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-runs"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-runs"></script>
-  <script src="js/routes-cadiz.js?v=20261209-runs"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-runs"></script>
-  <script src="js/photo-exif.js?v=20261209-runs"></script>
-  <script src="js/kmz.js?v=20261209-runs"></script>
-  <script src="js/geo-services.js?v=20261209-runs"></script>
-  <script src="js/offline-tiles.js?v=20261209-runs"></script>
-  <script src="js/health.js?v=20261209-runs"></script>
-  <script src="js/charts.js?v=20261209-runs"></script>
-  <script src="js/app.js?v=20261209-runs"></script>
+  <script src="js/gpx.js?v=20261209-editor"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-editor"></script>
+  <script src="js/routes-cadiz.js?v=20261209-editor"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-editor"></script>
+  <script src="js/photo-exif.js?v=20261209-editor"></script>
+  <script src="js/kmz.js?v=20261209-editor"></script>
+  <script src="js/geo-services.js?v=20261209-editor"></script>
+  <script src="js/offline-tiles.js?v=20261209-editor"></script>
+  <script src="js/health.js?v=20261209-editor"></script>
+  <script src="js/charts.js?v=20261209-editor"></script>
+  <script src="js/app.js?v=20261209-editor"></script>
 </body>
 </html>

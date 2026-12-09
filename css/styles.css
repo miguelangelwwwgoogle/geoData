@@ -1247,6 +1247,152 @@ a:hover {
   margin-top: 6px;
 }
 
+/* Floating Route Creator / Editor Toolbar & Markers */
+.route-editor-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 640;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 14px);
+  padding: 7px 9px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid var(--accent-pine);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38);
+}
+
+.route-editor-status {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  text-align: center;
+  line-height: 1.25;
+  padding: 0 4px;
+}
+
+.route-editor-btns {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ed-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.ed-tool-btn:hover:not(:disabled) {
+  border-color: var(--accent-pine);
+  color: var(--accent-pine);
+}
+
+.ed-tool-btn.active {
+  background: var(--accent-pine);
+  border-color: var(--accent-pine);
+  color: #ffffff;
+}
+
+.ed-tool-btn.ed-danger:not(:disabled) {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.ed-tool-btn.ed-finish {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.ed-tool-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.ed-ico {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.editor-cut-pin {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  background: #f59e0b;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+}
+
+.editor-open-end-pin {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  background: #0ea5e9;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.editor-save-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  margin-bottom: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.editor-save-radio input {
+  margin-top: 2px;
+  accent-color: var(--accent-pine);
+}
+
+@media (max-width: 600px) {
+  .route-editor-bar {
+    bottom: 6px;
+    padding: 6px 7px;
+  }
+  .ed-tool-btn {
+    height: 28px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+}
+
 .map-hud {
   position: absolute;
   top: 50px;
