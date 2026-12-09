@@ -680,17 +680,20 @@
           const cacheKey = `${cand._host}:${cand.id}`;
           let detail = waymarkedDetailCache.get(cacheKey);
           if (!detail) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 9500);
             try {
-              const res = await fetchWithTimeout(
-                `https://${cand._host}/api/v1/details/relation/${cand.id}`,
-                { headers: { Accept: 'application/json' } },
-                9000
-              );
+              const res = await fetch(`https://${cand._host}/api/v1/details/relation/${cand.id}`, {
+                headers: { Accept: 'application/json' },
+                signal: ctrl.signal
+              });
               if (!res.ok) return null;
               detail = await res.json();
               waymarkedDetailCache.set(cacheKey, detail);
             } catch (_) {
               return null;
+            } finally {
+              clearTimeout(timer);
             }
           }
           if (!detail || !detail.route) return null;

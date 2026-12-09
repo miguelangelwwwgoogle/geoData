@@ -1544,7 +1544,7 @@
   }
 
   function getPublicRouteColor(idx) {
-    return MULTI_ROUTE_PALETTE[idx % MULTI_ROUTE_PALETTE.length];
+    return MULTI_ROUTE_COLORS[idx % MULTI_ROUTE_COLORS.length];
   }
 
   function buildPublicRoutePinIcon(r, color) {
@@ -1968,7 +1968,8 @@
       renderPublicRoutesOnMap(true);
       toast(`🌐 ${items.length} rutas públicas mostradas en el mapa. Pulsa sobre cualquier trazado para ver su ficha y seleccionarlo.`);
     } catch (err) {
-      renderPublicRoutesOnMap(false);
+      state.publicResults = [];
+      try { renderPublicRoutesOnMap(false); } catch (_) {}
       box.innerHTML = `
         <div class="status-banner status-err" style="margin-top:0;flex-direction:column;align-items:flex-start;gap:6px">
           <span>${escapeHtml(err.message)}</span>
@@ -4775,7 +4776,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261208-pubfast', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261208-pubok', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
