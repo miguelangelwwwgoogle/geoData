@@ -174,7 +174,18 @@ class MainActivity : AppCompatActivity() {
                     pendingFileChooserCallback?.onReceiveValue(null)
                     pendingFileChooserCallback = filePathCallback
                     return try {
+                        val accept = fileChooserParams.acceptTypes ?: emptyArray()
+                        val needsAnyType = accept.any {
+                            it.contains("gpx", ignoreCase = true) ||
+                                it.contains("tcx", ignoreCase = true) ||
+                                it.contains("kmz", ignoreCase = true) ||
+                                it.contains("xml", ignoreCase = true) ||
+                                it.contains("json", ignoreCase = true)
+                        }
                         val intent = fileChooserParams.createIntent().apply {
+                            if (needsAnyType) {
+                                type = "*/*"
+                            }
                             if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
                                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                             }

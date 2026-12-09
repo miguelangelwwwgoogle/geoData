@@ -8480,7 +8480,19 @@
   };
 
   window.__handleAndroidBack = () => {
-    const modals = ['lightboxModal', 'poiModal', 'poiCommentModal', 'poiAttachPhotoModal', 'healthModal', 'categoryModal', 'deleteCategoryModal', 'assignCategoryModal'];
+    const modals = [
+      'routeAnalyticsModal',
+      'routeStatsModal',
+      'editorSaveModal',
+      'lightboxModal',
+      'poiModal',
+      'poiCommentModal',
+      'poiAttachPhotoModal',
+      'healthModal',
+      'categoryModal',
+      'deleteCategoryModal',
+      'assignCategoryModal'
+    ];
     for (const id of modals) {
       const m = $(id);
       if (m && m.classList.contains('open')) {
