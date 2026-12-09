@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-analytics" />
+  <link rel="manifest" href="manifest.json?v=20261209-polish" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,35 +25,31 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-analytics" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-polish" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Unified Top Navigation Bar (5 Tabs + Compact Return-to-Map Icon) -->
+    <!-- Unified Top Navigation Bar (4 Compact Tabs + Return-to-Map Icon) -->
     <header class="topbar">
       <nav class="topbar-tabs" role="tablist" aria-label="Secciones principales">
-        <button class="tab-btn active" data-tab="library" role="tab" aria-selected="true" title="Biblioteca de rutas y buscador">
+        <button class="tab-btn active" data-tab="library" role="tab" aria-selected="true" data-help="Biblioteca local y pública de rutas, buscador de lugares, cercanía, A→B y filtros avanzados.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           <span>Biblioteca</span>
         </button>
-        <button class="tab-btn" data-tab="detail" role="tab" aria-selected="false" title="Ruta activa y puntos de interés">
+        <button class="tab-btn" data-tab="detail" role="tab" aria-selected="false" data-help="Detalle de la ruta activa, recorridos seguidos, geoetiquetado de fotos, editor de trazado, POIs y comentarios.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
           <span>Ruta activa</span>
         </button>
-        <button class="tab-btn" data-tab="photos" role="tab" aria-selected="false" title="Geoetiquetado de fotos EXIF">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.2"/><path d="M8 5l1.5-2h5L16 5"/></svg>
-          <span>Fotos</span>
+        <button class="tab-btn" data-tab="activities" role="tab" aria-selected="false" data-help="Historial deportivo de rutas y recorridos con GPS y fecha, progreso por 10 días/semanas/meses y análisis comparativo.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span>Actividades</span>
         </button>
-        <button class="tab-btn" data-tab="follow" role="tab" aria-selected="false" title="Seguir ruta y grabar GPS">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
-          <span>GPS</span>
-        </button>
-        <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" title="Ajustes, mapas offline, compartir y ayuda">
+        <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" data-help="Perfil biométrico, ajustes GPS y sensores BLE, mapas offline, importar/exportar, compartir y ayuda.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Ajustes</span>
         </button>
       </nav>
-      <button type="button" class="topbar-map-btn" id="btnReturnToMap" title="Volver al mapa (ocultar panel)" aria-label="Volver al mapa">
+      <button type="button" class="topbar-map-btn" id="btnReturnToMap" data-help="Volver al mapa ocultando el panel lateral." aria-label="Volver al mapa">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
       </button>
     </header>
@@ -64,252 +60,278 @@
       <aside class="sidebar" id="sidebar" aria-label="Panel de rutas y herramientas geoData">
         <div class="sidebar-body">
           <!-- ============================================================
-               TAB 1: Biblioteca + Buscador de Lugares + Cercanía + A→B
+               TAB 1: Biblioteca + Buscadores + Filtros Avanzados
                ============================================================ -->
           <section class="tab-panel active" id="panel-library">
-            <!-- Map Place Search (e.g. "restaurante el bigote, Sanlúcar") -->
-            <div class="accordion-card open" id="accPlaceSearch">
-              <button class="accordion-head" type="button" data-acc="accPlaceSearch">
-                <span>🔍 Buscar lugar en el mapa (Google Maps / OSM)</span>
+            <!-- Place Search -->
+            <div class="accordion-card" id="accPlaceSearch">
+              <button class="accordion-head" type="button" data-acc="accPlaceSearch" data-help="Busca cualquier lugar, dirección o enlace de Google Maps / OpenStreetMap y céntralo en el mapa.">
+                <span>🔍 Buscar lugar</span>
                 <span>▾</span>
               </button>
               <div class="accordion-body">
                 <form id="placeSearchForm" class="search-row" style="margin-bottom:6px">
-                  <input class="input" id="placeSearchInput" type="search" placeholder='Ej. "Restaurante El Bigote, Sanlúcar" o enlace Maps' aria-label="Buscar lugar en el mapa" />
+                  <input class="input" id="placeSearchInput" type="search" placeholder="Lugar o enlace Maps" aria-label="Buscar lugar" data-help="Escribe un nombre de lugar, monumento o pega un enlace de Google Maps." />
                   <button class="btn btn-primary btn-sm" type="submit" id="btnPlaceSearch">Ir</button>
                 </form>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <a class="ext-link-pill" id="btnOpenGoogleMapsTerm" href="https://www.google.com/maps/search/?api=1&query=Sanl%C3%BAcar+de+Barrameda" target="_blank" rel="noopener">
-                    🗺 Abrir término en Google Maps ↗
+                  <a class="ext-link-pill" id="btnOpenGoogleMapsTerm" href="https://www.google.com/maps/search/?api=1&query=Sanl%C3%BAcar+de+Barrameda" target="_blank" rel="noopener" data-help="Abre el término buscado directamente en Google Maps.">
+                    🗺 Google Maps ↗
                   </a>
                 </div>
                 <div class="place-results" id="placeSearchResults"></div>
               </div>
             </div>
 
-            <!-- Proximity & Public Route Libraries Filter -->
+            <!-- Proximity & Public Route Libraries -->
             <div class="accordion-card" id="accProximity">
-              <button class="accordion-head" type="button" data-acc="accProximity">
-                <span>📡 Rutas cercanas a un punto y bibliotecas públicas</span>
+              <button class="accordion-head" type="button" data-acc="accProximity" data-help="Busca rutas públicas (OSM/Waymarked) o de tu biblioteca alrededor de un punto en el mapa o tu GPS.">
+                <span>📡 Cercanas / Públicas</span>
                 <span>▾</span>
               </button>
               <div class="accordion-body">
-                <div class="form-row" style="margin-bottom:8px">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnPickRefPoint">📍 Elegir en mapa</button>
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnRefFromGps">🛰 Usar mi GPS</button>
+                <div class="form-row" style="margin-bottom:6px">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnPickRefPoint" data-help="Pulsa en el mapa para fijar el punto central de búsqueda.">📍 Mapa</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnRefFromGps" data-help="Usa tu posición GPS actual como punto de referencia.">🛰 GPS</button>
                 </div>
-                <div id="refPointStatus" class="status-banner status-ok" style="display:none;margin-top:0;margin-bottom:8px;justify-content:space-between">
+                <div id="refPointStatus" class="status-banner status-ok" style="display:none;margin-top:0;margin-bottom:6px;justify-content:space-between">
                   <span id="refPointLabel" class="mono" style="font-size:11px"></span>
                   <button class="btn btn-ghost btn-sm" type="button" id="btnClearRefPoint" style="padding:2px 5px">✕</button>
                 </div>
 
-                <div class="form-group">
-                  <label class="form-label" for="proxRadiusRange">
-                    Radio desde el punto: <strong class="mono" id="proxRadiusVal">10 km</strong>
+                <div class="form-group" style="margin-bottom:6px">
+                  <label class="form-label" for="proxRadiusRange" data-help="Radio máximo desde el punto elegido para buscar rutas.">
+                    Radio: <strong class="mono" id="proxRadiusVal">10 km</strong>
                   </label>
                   <input class="range-slider" id="proxRadiusRange" type="range" min="1" max="40" step="1" value="10" />
                 </div>
 
                 <div class="form-row">
-                  <div class="form-group">
-                    <label class="form-label" for="distMinInput">Dist. ruta mín (km)</label>
+                  <div class="form-group" style="margin-bottom:6px">
+                    <label class="form-label" for="distMinInput" data-help="Distancia mínima de la ruta en kilómetros.">Mín (km)</label>
                     <input class="input mono" id="distMinInput" type="number" min="0" max="200" step="1" value="0" />
                   </div>
-                  <div class="form-group">
-                    <label class="form-label" for="distMaxInput">Dist. ruta máx (km)</label>
+                  <div class="form-group" style="margin-bottom:6px">
+                    <label class="form-label" for="distMaxInput" data-help="Distancia máxima de la ruta en kilómetros.">Máx (km)</label>
                     <input class="input mono" id="distMaxInput" type="number" min="1" max="300" step="1" value="50" />
                   </div>
                 </div>
 
-                <div class="form-row" style="margin-top:2px;margin-bottom:5px">
-                  <select class="select" id="publicActSelect" style="flex:1">
-                    <option value="all">Todas (pie y bici)</option>
-                    <option value="senderismo">Solo Senderismo</option>
-                    <option value="bici">Solo Bici / MTB</option>
+                <div class="form-row" style="margin-top:0;margin-bottom:5px">
+                  <select class="select" id="publicActSelect" style="flex:1" data-help="Tipo de actividad al buscar rutas públicas.">
+                    <option value="all">Todas</option>
+                    <option value="senderismo">Senderismo</option>
+                    <option value="bici">Bici / MTB</option>
                   </select>
                 </div>
                 <div class="form-row" style="margin-top:0">
-                  <button class="btn btn-primary btn-sm" type="button" id="btnSearchPublicRoutes" style="flex:1">
-                    🌐 Buscar públicas
+                  <button class="btn btn-primary btn-sm" type="button" id="btnSearchPublicRoutes" style="flex:1" data-help="Consulta rutas públicas de OpenStreetMap alrededor del punto y las dibuja en el mapa.">
+                    🌐 Públicas
                   </button>
-                  <button class="btn btn-ochre btn-sm" type="button" id="btnSearchLibraryNearby" style="flex:1" title="Oculta rutas públicas y busca rutas de tu biblioteca alrededor de este punto">
-                    📚 En biblioteca
+                  <button class="btn btn-ochre btn-sm" type="button" id="btnSearchLibraryNearby" style="flex:1" data-help="Oculta rutas públicas y busca rutas de tu biblioteca alrededor de este punto.">
+                    📚 Biblioteca
                   </button>
                 </div>
 
-                <div id="publicRoutesBox" style="margin-top:8px"></div>
+                <div id="publicRoutesBox" style="margin-top:6px"></div>
               </div>
             </div>
 
-            <!-- Two-Point A -> B Route Finder & OSM Pedestrian Builder -->
+            <!-- Two-Point A -> B -->
             <div class="accordion-card" id="accTwoPoints">
-              <button class="accordion-head" type="button" data-acc="accTwoPoints">
-                <span>🔀 Ruta entre dos puntos (A → B) y caminos OSM</span>
+              <button class="accordion-head" type="button" data-acc="accTwoPoints" data-help="Busca rutas existentes o calcula una ruta peatonal/ciclista por caminos OSM entre dos puntos A y B.">
+                <span>🔀 Ruta A → B</span>
                 <span>▾</span>
               </button>
               <div class="accordion-body">
                 <div class="ab-point-box">
                   <div class="ab-point-head">
-                    <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700">
+                    <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700">
                       <span class="ab-badge a">A</span> Origen
                     </span>
-                    <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointA" style="padding:3px 7px;font-size:11px">📍 Mapa</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointA" style="padding:2px 7px;font-size:11px" data-help="Elige el origen tocando el mapa.">📍 Mapa</button>
                   </div>
                   <div class="search-row" style="margin-bottom:0">
-                    <input class="input" id="inputPointA" type="text" placeholder="Ej. Bajo de Guía, Sanlúcar" />
-                    <button class="btn btn-secondary btn-sm" type="button" id="btnGeoA">Buscar</button>
+                    <input class="input" id="inputPointA" type="text" placeholder="Origen" />
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnGeoA">Ir</button>
                   </div>
-                  <div id="labelPointA" class="mono" style="font-size:10.5px;color:var(--ink-muted);margin-top:4px">Sin origen seleccionado</div>
+                  <div id="labelPointA" class="mono" style="font-size:10px;color:var(--ink-muted);margin-top:3px">Sin origen</div>
                 </div>
 
                 <div class="ab-point-box">
                   <div class="ab-point-head">
-                    <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700">
+                    <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700">
                       <span class="ab-badge b">B</span> Destino
                     </span>
-                    <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointB" style="padding:3px 7px;font-size:11px">📍 Mapa</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointB" style="padding:2px 7px;font-size:11px" data-help="Elige el destino tocando el mapa.">📍 Mapa</button>
                   </div>
                   <div class="search-row" style="margin-bottom:0">
-                    <input class="input" id="inputPointB" type="text" placeholder="Ej. Laguna de Tarelo, Sanlúcar" />
-                    <button class="btn btn-secondary btn-sm" type="button" id="btnGeoB">Buscar</button>
+                    <input class="input" id="inputPointB" type="text" placeholder="Destino" />
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnGeoB">Ir</button>
                   </div>
-                  <div id="labelPointB" class="mono" style="font-size:10.5px;color:var(--ink-muted);margin-top:4px">Sin destino seleccionado</div>
+                  <div id="labelPointB" class="mono" style="font-size:10px;color:var(--ink-muted);margin-top:3px">Sin destino</div>
                 </div>
 
-                <div class="form-row" style="margin-bottom:6px">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnFindBetweenLocalWeb">🔎 Local + Web</button>
-                  <button class="btn btn-primary btn-sm" type="button" id="btnBuildFootRoute">🚶 Peatonal OSM</button>
+                <div class="form-row" style="margin-bottom:5px">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnFindBetweenLocalWeb" data-help="Busca rutas locales y públicas que conecten A y B.">🔎 Buscar</button>
+                  <button class="btn btn-primary btn-sm" type="button" id="btnBuildFootRoute" data-help="Genera ruta a pie por senderos OSM entre A y B.">🚶 A pie</button>
                 </div>
-                <button class="btn btn-ochre btn-sm btn-block" type="button" id="btnBuildBikeRoute">
-                  🚴 Crear ruta ciclista por caminos OSM
+                <button class="btn btn-ochre btn-sm btn-block" type="button" id="btnBuildBikeRoute" data-help="Genera ruta ciclista por caminos OSM entre A y B.">
+                  🚴 En bici
                 </button>
 
-                <div id="abResultsBox" style="margin-top:8px"></div>
+                <div id="abResultsBox" style="margin-top:6px"></div>
               </div>
             </div>
 
-            <!-- Smart Nearby Sightseeing & Shortest Pedestrian Tour (TSP 2-Opt) -->
+            <!-- Sightseeing & Shortest Pedestrian Tour -->
             <div class="accordion-card" id="accSightseeingTour">
-              <button class="accordion-head" type="button" data-acc="accSightseeingTour">
-                <span>🏛 Ruta peatonal por monumentos, ruinas y vistas</span>
+              <button class="accordion-head" type="button" data-acc="accSightseeingTour" data-help="Combina OpenStreetMap, Wikipedia, Wikidata, Wikimedia Commons y biblioteca local (+ Google Maps opcional) para localizar monumentos y trazar la ruta peatonal más corta.">
+                <span>🏛 Monumentos</span>
                 <span>▾</span>
               </button>
               <div class="accordion-body">
-                <p style="font-size:11.5px;color:var(--ink-secondary);margin-bottom:8px;line-height:1.4">
-                  Combina <strong>OpenStreetMap, Wikipedia, Wikidata, Wikimedia Commons</strong> y la biblioteca local (+ Google Maps opcional) para mostrar todos los puntos cercanos en el mapa y trazar la ruta peatonal en el <strong>orden más corto</strong>.
-                </p>
-
-                <div class="form-row" style="margin-bottom:6px">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartGps">🛰 Mi GPS</button>
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartMap">📍 Elegir en mapa</button>
+                <div class="form-row" style="margin-bottom:5px">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartGps" data-help="Fija tu posición GPS como punto de salida.">🛰 GPS</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartMap" data-help="Elige la salida tocando el mapa.">📍 Mapa</button>
                 </div>
-                <div id="tourStartStatus" class="mono" style="font-size:11px;color:var(--accent-pine);margin-bottom:8px">
-                  Salida: punto de referencia o centro del mapa
+                <div id="tourStartStatus" class="mono" style="font-size:10.5px;color:var(--accent-pine);margin-bottom:6px">
+                  Salida: centro mapa
                 </div>
 
                 <div class="form-row">
-                  <div class="form-group">
-                    <label class="form-label" for="tourRadiusRange">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
+                  <div class="form-group" style="margin-bottom:6px">
+                    <label class="form-label" for="tourRadiusRange" data-help="Radio de búsqueda de monumentos y vistas.">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
                     <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="10" step="0.5" value="2.5" />
                   </div>
-                  <div class="form-group">
-                    <label class="form-label" for="tourMaxStops">Paradas por defecto</label>
+                  <div class="form-group" style="margin-bottom:6px">
+                    <label class="form-label" for="tourMaxStops" data-help="Número máximo de paradas preseleccionadas al buscar.">Paradas</label>
                     <input class="input mono" id="tourMaxStops" type="number" min="2" max="25" value="8" />
                   </div>
                 </div>
 
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin-bottom:6px">
-                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 6px;margin-bottom:4px">
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
                     <input type="checkbox" id="chkTourEspecial" checked />
                     <span>⭐ Singular</span>
                   </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
                     <input type="checkbox" id="chkTourMonumentos" checked />
                     <span>🏛 Histórico</span>
                   </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
                     <input type="checkbox" id="chkTourMuseos" checked />
                     <span>🏺 Museos</span>
                   </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
                     <input type="checkbox" id="chkTourMirador" checked />
                     <span>🔭 Miradores</span>
                   </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11.5px">
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
                     <input type="checkbox" id="chkTourNaturaleza" checked />
                     <span>🌿 Naturaleza</span>
                   </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11px" data-help="Volver al punto de salida cerrando un circuito circular.">
+                    <input type="checkbox" id="chkTourCircular" checked />
+                    <span>🔁 Circular</span>
+                  </label>
                 </div>
 
-                <label class="check-row" style="margin:4px 0 8px;font-size:12px">
-                  <input type="checkbox" id="chkTourCircular" checked />
-                  <span>🔁 Circuito circular (volver al punto de salida)</span>
-                </label>
-
-                <details style="margin:0 0 8px;font-size:11.5px;color:var(--ink-secondary);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 8px">
-                  <summary style="cursor:pointer;font-weight:600;color:var(--ink-primary)">🗺 Añadir fuente Google Maps Places (opcional)</summary>
-                  <p style="margin:6px 0;line-height:1.35">
-                    Sin clave ya consulta gratis 5 fuentes abiertas. Si tienes una <strong>Google Maps Places API (New) Key</strong>, pégala aquí para sumar fotos, horarios y reseñas de Google Maps (se guarda solo en tu navegador):
-                  </p>
-                  <input class="input mono" id="tourGoogleApiKey" type="password" autocomplete="off" placeholder="AIza... (opcional)" style="font-size:11.5px" />
+                <details style="margin:4px 0 6px;font-size:11px;color:var(--ink-secondary);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 7px">
+                  <summary style="cursor:pointer;font-weight:600;color:var(--ink-primary)" data-help="Opcional: añade tu clave de Google Maps Places API (New) para sumar fotos y horarios (se guarda solo en tu navegador).">🗺 API Google Maps</summary>
+                  <input class="input mono" id="tourGoogleApiKey" type="password" autocomplete="off" placeholder="AIza..." style="font-size:11px;margin-top:5px" />
                 </details>
 
                 <div class="form-row">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover">🔍 Buscar puntos</button>
-                  <button class="btn btn-primary btn-sm" type="button" id="btnTourBuildShort">🚶 Crear ruta corta</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover" data-help="Muestra todos los puntos de interés encontrados sobre el mapa.">🔍 Puntos</button>
+                  <button class="btn btn-primary btn-sm" type="button" id="btnTourBuildShort" data-help="Genera la ruta peatonal más corta por los puntos seleccionados.">🚶 Ruta corta</button>
                 </div>
 
-                <div id="tourResultsBox" style="margin-top:8px"></div>
+                <div id="tourResultsBox" style="margin-top:6px"></div>
               </div>
             </div>
 
-            <!-- Local Library Filter & Dynamic Multi-Category System (Cádiz, Huelva y Portugal: 292 rutas) -->
-            <div class="search-row">
-              <input class="input" id="routeSearch" type="search" placeholder="Filtrar rutas (Grazalema, Aracena, Andévalo, Tavira, Alcoutim...)" aria-label="Filtrar rutas locales" />
+            <!-- Local Library Search + Advanced Rule Filter Toggle -->
+            <div class="search-row" style="gap:5px;margin-bottom:6px">
+              <input class="input" id="routeSearch" type="search" placeholder="Buscar rutas..." aria-label="Filtrar rutas" data-help="Filtra rutas por nombre, localidad, zona o comentarios." />
+              <button type="button" class="btn btn-secondary btn-sm" id="btnToggleAdvFilters" data-help="Abre el panel de filtros por características (distancia mayor/menor, circular sí/no, desnivel, POIs, tracks, pulso, dificultad).">
+                🎛 Filtros <span id="advFilterCountBadge" class="adv-count-pill" style="display:none">0</span>
+              </button>
             </div>
 
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap">
-              <span style="font-size:11px;font-weight:700;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.03em">Categorías (multietiqueta)</span>
+            <!-- Collapsible Rule-Based Library Filter Panel -->
+            <div class="adv-filter-panel" id="advFilterPanel" style="display:none">
+              <div class="adv-filter-builder">
+                <select class="select" id="advFilterField" aria-label="Característica" data-help="Elige la característica de la ruta a filtrar.">
+                  <option value="distance">Distancia (km)</option>
+                  <option value="ascent">Desnivel + (m)</option>
+                  <option value="duration">Duración (min)</option>
+                  <option value="circular">Circular</option>
+                  <option value="tracks">Recorridos</option>
+                  <option value="pois">POIs</option>
+                  <option value="hasHr">Con pulso</option>
+                  <option value="activity">Tipo</option>
+                  <option value="difficulty">Dificultad</option>
+                </select>
+                <select class="select" id="advFilterOp" aria-label="Condición" data-help="Operador de comparación (mayor, menor, igual...).">
+                  <option value="gt">&gt;</option>
+                  <option value="gte">≥</option>
+                  <option value="lt">&lt;</option>
+                  <option value="lte">≤</option>
+                  <option value="eq">=</option>
+                </select>
+                <input class="input mono" id="advFilterValNum" type="number" step="1" placeholder="Valor" aria-label="Valor numérico" style="width:74px" />
+                <select class="select" id="advFilterValSelect" aria-label="Valor" style="display:none;width:90px"></select>
+              </div>
+              <div style="display:flex;gap:5px;margin-top:5px">
+                <button type="button" class="btn btn-primary btn-sm" id="btnAddAdvFilter" style="flex:1" data-help="Añade esta condición al filtro activo (todas las reglas se combinan).">+ Añadir</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnClearAdvFilters" data-help="Borra todas las reglas de filtro avanzadas.">↺ Reset</button>
+              </div>
+              <div class="adv-filter-chips" id="advFilterChips"></div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:5px;flex-wrap:wrap">
+              <span style="font-size:10.5px;font-weight:800;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.03em" data-help="Categorías multietiqueta. Las rutas con recorridos aparecen automáticamente en la categoría Tracks.">Categorías</span>
               <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
-                <button type="button" class="btn btn-reset-lib btn-sm" id="btnLibraryResetFilters" title="Resetear filtros, puntos A/B, punto de referencia y listas de búsqueda">↺ Resetear</button>
-                <button type="button" class="btn btn-clear-map-lib btn-sm" id="btnLibraryClearMap" title="Quitar todas las rutas, trazados y puntos visibles del mapa">🧹 Limpiar mapa</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnNewCategory" style="padding:3px 8px;font-size:11px">+ Categoría</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" title="Editar categoría seleccionada">✎</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" title="Eliminar categoría seleccionada">🗑</button>
+                <button type="button" class="btn btn-reset-lib btn-sm" id="btnLibraryResetFilters" data-help="Reinicia todos los filtros, búsquedas y rutas seleccionadas en el mapa. Mantiene la ruta activa.">↺ Resetear</button>
+                <button type="button" class="btn btn-clear-map-lib btn-sm" id="btnLibraryClearMap" data-help="Quita todas las rutas y trazados visibles del mapa.">🧹 Limpiar</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnNewCategory" style="padding:3px 7px;font-size:11px" data-help="Crea una nueva categoría personalizada.">+ Cat.</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" data-help="Editar categoría seleccionada.">✎</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" data-help="Eliminar categoría seleccionada.">🗑</button>
               </div>
             </div>
 
             <!-- 4 Category Group Tabs: General, Cádiz, Huelva, Portugal -->
-            <div class="cat-group-tabs" id="categoryGroupTabs" role="tablist" aria-label="Agrupaciones de categorías">
+            <div class="cat-group-tabs" id="categoryGroupTabs" role="tablist" aria-label="Agrupaciones">
               <button type="button" class="cat-group-tab active" data-cat-group="general" role="tab" aria-selected="true">🌐 General</button>
               <button type="button" class="cat-group-tab" data-cat-group="cadiz" role="tab" aria-selected="false">🌊 Cádiz</button>
               <button type="button" class="cat-group-tab" data-cat-group="huelva" role="tab" aria-selected="false">🌲 Huelva</button>
               <button type="button" class="cat-group-tab" data-cat-group="portugal" role="tab" aria-selected="false">🇵🇹 Portugal</button>
             </div>
 
-            <div class="filter-chips" id="categoryChipsBar" role="group" aria-label="Filtrar por categoría"></div>
+            <div class="filter-chips" id="categoryChipsBar" role="group" aria-label="Categorías"></div>
 
-            <div id="proxAssignBar" style="display:none;margin-bottom:8px"></div>
-            <div id="mapSelectionBar" style="display:none;margin-bottom:8px"></div>
+            <div id="proxAssignBar" style="display:none;margin-bottom:6px"></div>
+            <div id="mapSelectionBar" style="display:none;margin-bottom:6px"></div>
 
-            <!-- Select All / Deselect All + Sort Controls for Active Category -->
+            <!-- Select All / Sort -->
             <div class="cat-list-toolbar" id="categoryListToolbar">
-              <label class="cat-select-all" title="Seleccionar o deseleccionar todas las rutas de esta categoría en el mapa">
+              <label class="cat-select-all" data-help="Marca o desmarca todas las rutas filtradas para visualizarlas juntas en el mapa.">
                 <input type="checkbox" id="chkSelectAllCategory" />
                 <span id="lblSelectAllCategory">Todas (0)</span>
               </label>
               <div class="cat-sort-controls">
-                <select class="select cat-sort-select" id="routeSortBy" aria-label="Ordenar rutas de esta categoría">
-                  <option value="default">Orden: Defecto</option>
-                  <option value="length">Longitud (km)</option>
-                  <option value="ascent">Desnivel (+m)</option>
-                  <option value="circular">Circular / Lineal</option>
+                <select class="select cat-sort-select" id="routeSortBy" aria-label="Ordenar" data-help="Criterio de ordenación de la lista.">
+                  <option value="default">Defecto</option>
+                  <option value="length">Distancia</option>
+                  <option value="ascent">Desnivel</option>
+                  <option value="circular">Circular</option>
                   <option value="difficulty">Dificultad</option>
-                  <option value="name">Nombre (A–Z)</option>
-                  <option value="pois">Nº de POIs</option>
-                  <option value="activity">Pie / Bici</option>
+                  <option value="name">Nombre</option>
+                  <option value="pois">POIs</option>
+                  <option value="activity">Tipo</option>
                 </select>
-                <button type="button" class="btn btn-secondary btn-sm cat-sort-dir-btn" id="btnRouteSortDir" title="Cambiar sentido (ascendente / descendente)" aria-label="Cambiar sentido de ordenación">↑</button>
+                <button type="button" class="btn btn-secondary btn-sm cat-sort-dir-btn" id="btnRouteSortDir" data-help="Cambiar orden ascendente o descendente." aria-label="Sentido orden">↑</button>
               </div>
             </div>
 
@@ -317,319 +339,233 @@
           </section>
 
           <!-- ============================================================
-               TAB 2: Detalle, POIs con Fotos/EXIF y Comentarios
+               TAB 2: Ruta activa (con GeoTag desplegable compacto integrado)
                ============================================================ -->
           <section class="tab-panel" id="panel-detail">
             <div id="detailContent"></div>
           </section>
 
           <!-- ============================================================
-               TAB 3: Nueva Pestaña — Lote de Fotos: GeoTag EXIF + Auto-Notas
+               TAB 3: Actividades Deportivas (Progreso 10 tramos + Comparador)
                ============================================================ -->
-          <section class="tab-panel" id="panel-photos">
-            <div class="panel-card">
-              <div class="panel-card-title">
-                <span>📷 Geoetiquetar fotos según la ruta activa</span>
-              </div>
-              <p class="panel-card-desc">
-                Ruta activa: <strong id="geotagRouteName">—</strong>. Sube un conjunto de fotos para asignarles latitud, longitud y altitud desde el trazado actual, descargar los JPEG con metadatos GPS EXIF escritos y crear automáticamente puntos y comentarios con foto en la ruta.
-              </p>
-
-              <div class="dropzone" id="photoBatchDropzone" role="button" tabindex="0">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent-pine)" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M8 5l1.5-2h5L16 5"/></svg>
-                <div class="dropzone-title">Arrastra aquí varias fotos (.JPG / .PNG / .WebP)</div>
-                <div class="dropzone-sub">Extraemos fecha EXIF, cámara, focal, ISO y calculamos su posición GPS en la ruta</div>
-                <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
-              </div>
-
-              <div class="form-row">
-                <div class="form-group">
-                  <label class="form-label" for="geotagModeSelect">Método de ubicación</label>
-                  <select class="select" id="geotagModeSelect">
-                    <option value="time">Por hora EXIF ↔ ruta</option>
-                    <option value="spread">Repartir a lo largo de la ruta</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="geotagOffsetMin">Desfase cámara ↔ móvil (min, +/-)</label>
-                  <input class="input mono" id="geotagOffsetMin" type="number" value="0" placeholder="0" step="1" title="Minutos de diferencia positivos o negativos entre el reloj de la cámara y el teléfono" />
-                  <span style="font-size:10.5px;color:var(--ink-muted)">0 por defecto · usa + o − min si difieren las horas</span>
+          <section class="tab-panel" id="panel-activities">
+            <!-- Top Sports Progress Summary (Last 10 Days / Weeks / Months) -->
+            <div class="panel-card act-progress-card">
+              <div class="panel-card-title" style="margin-bottom:6px">
+                <span data-help="Resumen automático de tu evolución deportiva en los últimos 10 días, semanas o meses con cálculo biométrico de calorías y carga TRIMP.">📈 Progreso (10 tramos)</span>
+                <div class="act-seg-pills" id="actPeriodPills" role="group" aria-label="Periodo">
+                  <button type="button" class="act-pill" data-act-period="days">Días</button>
+                  <button type="button" class="act-pill active" data-act-period="weeks">Sem.</button>
+                  <button type="button" class="act-pill" data-act-period="months">Meses</button>
                 </div>
               </div>
-
-              <div class="form-group">
-                <label class="form-label" for="geotagStartTime">Hora inicio estimada de la ruta (opcional si no hay timestamps GPX)</label>
-                <input class="input mono" id="geotagStartTime" type="datetime-local" />
+              <div class="act-metric-pills" id="actMetricPills" role="group" aria-label="Métrica gráfica">
+                <button type="button" class="act-mpill active" data-act-metric="km">km</button>
+                <button type="button" class="act-mpill" data-act-metric="time">Tiempo</button>
+                <button type="button" class="act-mpill" data-act-metric="kcal">Kcal</button>
+                <button type="button" class="act-mpill" data-act-metric="trimp" data-help="Carga de entrenamiento Banister TRIMP basada en pulso/duración y perfil biométrico.">Carga</button>
               </div>
-
-              <div class="form-row">
-                <button class="btn btn-secondary btn-sm" type="button" id="btnRecalcGeotags">🔄 Recalcular GPS</button>
-                <button class="btn btn-ghost btn-sm" type="button" id="btnClearPhotoBatch">Limpiar lote</button>
-              </div>
+              <div class="act-summary-kpis" id="actSummaryKpis"></div>
+              <canvas id="actProgressChart"></canvas>
             </div>
 
-            <div id="photoBatchActionsCard" class="panel-card" style="display:none">
-              <div class="panel-card-title">
-                <span>⚡ Acciones sobre el lote (<span id="photoBatchCount">0</span> fotos)</span>
-              </div>
-              <label class="check-row">
-                <input type="checkbox" id="chkAutoCreatePois" checked />
-                <span>Crear puntos de interés (POIs) en el mapa con foto y EXIF</span>
-              </label>
-              <label class="check-row">
-                <input type="checkbox" id="chkAutoCreateComments" checked />
-                <span>Crear comentarios automáticos con miniatura en la ruta</span>
-              </label>
-              <div class="form-group" style="margin-top:6px">
-                <label class="form-label" for="geotagAuthorInput">Autor para los puntos/comentarios</label>
-                <input class="input" id="geotagAuthorInput" type="text" placeholder="Ej. Miguel Ángel" maxlength="40" />
-              </div>
-              <div class="form-row">
-                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute">✨ Añadir a la ruta</button>
-                <button class="btn btn-ochre btn-sm" type="button" id="btnDownloadGeotaggedZip">⬇ ZIP con GPS EXIF</button>
-              </div>
-            </div>
-
-            <div class="geotag-list" id="geotagList"></div>
-          </section>
-
-          <!-- ============================================================
-               TAB 4: Seguir Ruta & Grabar GPS (idéntico a GPSapp)
-               ============================================================ -->
-          <section class="tab-panel" id="panel-follow">
-            <div class="panel-card">
-              <div class="panel-card-title">
-                <span>🧭 Seguir ruta y alturas restantes</span>
-                <button class="btn btn-danger btn-sm" id="btnStopFollow" style="display:none">Detener</button>
-              </div>
-              <p class="panel-card-desc">
-                Ruta activa: <strong id="followRouteName">—</strong>. Activa tu GPS o usa el simulador para ver por dónde vas, las subidas que quedan y el próximo punto de interés.
-              </p>
-
-              <div class="form-row">
-                <button class="btn btn-primary btn-sm" id="btnStartRealFollow">📡 Seguir con GPS</button>
-                <button class="btn btn-ochre btn-sm" id="btnStartSimFollow">▶ Simular recorrido</button>
-              </div>
-              <label class="check-row" style="margin-top:8px">
-                <input type="checkbox" id="chkFollowAudioAlert" checked />
-                <span>🔔 Avisos sonoros: punto cercano (&lt; 30 m) y desvío (&gt; 50 m)</span>
-              </label>
-
-              <div id="followActiveBox" style="display:none;margin-top:10px">
-                <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700">
-                  <span>Progreso del recorrido</span>
-                  <span class="mono" id="flProgressText">0%</span>
-                </div>
-                <div class="progress-track">
-                  <div class="progress-fill" id="flProgressFill" style="width:0%"></div>
-                </div>
-
-                <div class="live-grid">
-                  <div class="live-box">
-                    <div class="live-box-lbl">Recorrido</div>
-                    <div class="live-box-val mono" id="flCompleted">0.00 km</div>
-                  </div>
-                  <div class="live-box highlight">
-                    <div class="live-box-lbl">Distancia queda</div>
-                    <div class="live-box-val mono" id="flRemaining">0.00 km</div>
-                  </div>
-                  <div class="live-box highlight">
-                    <div class="live-box-lbl">Subida que queda</div>
-                    <div class="live-box-val mono" id="flRemAscent">+0 m</div>
-                  </div>
-                  <div class="live-box">
-                    <div class="live-box-lbl">Bajada que queda</div>
-                    <div class="live-box-val mono" id="flRemDescent">-0 m</div>
-                  </div>
-                  <div class="live-box good">
-                    <div class="live-box-lbl">Altitud actual</div>
-                    <div class="live-box-val mono" id="flCurrentEle">0 m</div>
-                  </div>
-                  <div class="live-box">
-                    <div class="live-box-lbl">Cota máx. delante</div>
-                    <div class="live-box-val mono" id="flRemMaxEle">0 m</div>
-                  </div>
-                </div>
-
-                <div class="status-banner status-ok" id="flNextPoi">Calculando próximo punto...</div>
-                <div class="status-banner status-err" id="flOffTrack" style="display:none"></div>
-
-                <div class="sim-controls" id="simControlsBox" style="display:none">
-                  <div class="sim-row">
-                    <button class="btn btn-secondary btn-sm" id="btnSimToggle">⏸ Pausar</button>
-                    <select class="select" id="simSpeedSelect" style="width:auto;padding:4px 8px;font-size:12px">
-                      <option value="2">Vel. 2x</option>
-                      <option value="5" selected>Vel. 5x</option>
-                      <option value="12">Vel. 12x</option>
-                      <option value="25">Vel. 25x</option>
-                    </select>
-                    <span style="font-size:11px;color:var(--ink-muted)">Deslizador:</span>
-                  </div>
-                  <input class="range-slider" id="simSlider" type="range" min="0" max="100" value="0" aria-label="Posición simulada en la ruta" />
-                </div>
-              </div>
-            </div>
-
-            <div class="panel-card">
-              <div class="panel-card-title"><span>🔴 Grabar nuevo recorrido GPS</span></div>
-              <p class="panel-card-desc">
-                Graba tu propia ruta en tiempo real con gráficas de velocidad y altitud, guárdala en tu biblioteca local, expórtala en GPX/KMZ o compártela con un enlace.
-              </p>
-
-              <!-- Frecuencia de muestreo GPS adaptativa + Auto-pausa (< 0,5 km/h) -->
-              <div style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px">
-                <div class="form-group" style="margin-bottom:6px">
-                  <label class="form-label" for="recSampleModeSelect" style="font-size:11px">🛰 Frecuencia de muestreo GPS</label>
-                  <select class="select" id="recSampleModeSelect" style="font-size:12px">
-                    <option value="adaptive">🔄 Adaptativa (1 s en giros / 3–7 s en recta)</option>
-                    <option value="1s">⚡ Tramo técnico (cada 1 s / ≥ 2 m)</option>
-                    <option value="5s">🥾 Travesía (cada 5 s)</option>
-                    <option value="10s">🥾 Travesía larga (cada 10 s)</option>
-                    <option value="15m">📏 Por distancia (cada 15 m)</option>
-                    <option value="100m">📏 Gran travesía (cada 100 m)</option>
-                    <option value="sleep1m">🔋 Ahorro máx. · cada 1 min (apaga GPS)</option>
-                    <option value="sleep5m">🔋 Ahorro máx. · cada 5 min (apaga GPS)</option>
-                    <option value="sleep10m">🔋 Ahorro máx. · cada 10 min (apaga GPS)</option>
-                  </select>
-                </div>
-                <label class="check-row" style="margin:0 0 6px;font-size:12px">
-                  <input type="checkbox" id="chkRecAutoPause" checked />
-                  <span>⏸ Auto-pausa automática (&lt; 0,5 km/h)</span>
+            <!-- Compact Sports Activity Filters -->
+            <div class="panel-card" style="padding:8px 10px">
+              <div class="act-filter-grid">
+                <select class="select" id="actFilterType" aria-label="Tipo" data-help="Filtra por deporte (senderismo, bici, correr).">
+                  <option value="all">Tipo: Todos</option>
+                  <option value="senderismo">🥾 Senderismo</option>
+                  <option value="bici">🚴 Bici / MTB</option>
+                  <option value="correr">🏃 Correr</option>
+                </select>
+                <select class="select" id="actFilterDur" aria-label="Duración" data-help="Filtra por duración de la actividad.">
+                  <option value="all">Duración</option>
+                  <option value="lt30">&lt; 30 min</option>
+                  <option value="30to60">30–60 min</option>
+                  <option value="60to120">1–2 h</option>
+                  <option value="gt120">&gt; 2 h</option>
+                </select>
+                <input class="input" id="actFilterSearch" type="search" placeholder="Buscar..." aria-label="Buscar actividad" />
+                <label class="check-row" style="margin:0;font-size:11px;justify-content:center" data-help="Mostrar únicamente actividades con datos de frecuencia cardíaca.">
+                  <input type="checkbox" id="actFilterHrOnly" />
+                  <span>❤️ Pulso</span>
                 </label>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border-subtle)">
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnConnectBleHr" style="font-size:11px;padding:4px 8px">❤️ Conectar Band / Sensor BLE</button>
-                  <span class="ble-hr-pill mono" id="bleHrLivePill" style="display:none">❤️ -- lpm</span>
-                </div>
               </div>
-
-              <div id="recIdleControls" class="form-row">
-                <button class="btn btn-danger btn-sm" id="btnStartRealRec">● Grabar con GPS</button>
-                <button class="btn btn-secondary btn-sm" id="btnStartDemoRec">🧪 Simular grabación</button>
-              </div>
-
-              <div id="recActiveBox" style="display:none">
-                <div class="status-banner status-err" id="recStatusBanner" style="margin-top:0;margin-bottom:8px">
-                  <span class="rec-dot"></span>
-                  <span><span id="recStateLabel">Grabando</span> · <span class="mono" id="recPtsCount">0 pts</span> · <span class="mono" id="recPoisCount">0 POIs</span></span>
-                </div>
-
-                <div class="live-grid">
-                  <div class="live-box">
-                    <div class="live-box-lbl">Tiempo</div>
-                    <div class="live-box-val mono" id="recTime">00:00:00</div>
-                  </div>
-                  <div class="live-box good">
-                    <div class="live-box-lbl">Distancia</div>
-                    <div class="live-box-val mono" id="recDist">0.00 km</div>
-                  </div>
-                  <div class="live-box">
-                    <div class="live-box-lbl">Velocidad</div>
-                    <div class="live-box-val mono" id="recSpeed">0.0 km/h</div>
-                  </div>
-                  <div class="live-box">
-                    <div class="live-box-lbl">Desnivel +</div>
-                    <div class="live-box-val mono" id="recAscent">+0 m</div>
-                  </div>
-                </div>
-
-                <div class="form-row" style="margin-bottom:6px">
-                  <button class="btn btn-ochre btn-sm" id="btnRecAddPoi" type="button" title="Añadir punto en tu posición GPS actual">
-                    📍 + Punto aquí
-                  </button>
-                  <button class="btn btn-secondary btn-sm" id="btnRecPickPoiMap" type="button" title="Tocar cualquier lugar del mapa para añadir punto a la grabación">
-                    🗺 + En el mapa
-                  </button>
-                </div>
-                <div class="form-row">
-                  <button class="btn btn-secondary btn-sm" id="btnRecPause">⏸ Pausar</button>
-                  <button class="btn btn-primary btn-sm" id="btnRecStopSave">■ Terminar y guardar</button>
-                </div>
-
-                <div id="recPoisSection" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border-subtle)">
-                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-                    <span style="font-size:11.5px;font-weight:700;color:var(--ink-primary)">📍 Puntos de esta grabación (<span class="mono" id="recPoisListCount">0</span>)</span>
-                  </div>
-                  <div id="recPoisList" class="poi-list"></div>
+              <div id="actCompareBar" class="act-compare-bar" style="display:none">
+                <span id="actCompareLabel" style="font-size:11px;font-weight:700">0 sel.</span>
+                <div style="display:flex;gap:5px">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCompareSelectedActs" data-help="Compara rendimiento deportivo, pulsaciones, eficiencia, deriva, carga TRIMP y calorías entre las actividades marcadas.">📊 Comparar</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnClearSelectedActs">✕</button>
                 </div>
               </div>
             </div>
+
+            <div class="act-list" id="activitiesList"></div>
           </section>
 
           <!-- ============================================================
-               TAB 5: Ajustes (Ayuda, Compartir, Mapas Offline, GPS, GPX/KMZ y Backup)
+               TAB 4: Ajustes (Perfil biométrico, GPS/BLE, Mapas, Import/Export)
                ============================================================ -->
           <section class="tab-panel" id="panel-share">
-            <!-- Quick Access: Ayuda, Compartir y Tema -->
+            <!-- Quick Access -->
             <div class="panel-card">
-              <div class="panel-card-title">⚡ Ayuda, Compartir y Apariencia</div>
+              <div class="panel-card-title" data-help="Acceso rápido a guía de ayuda, compartir enlace y tema visual.">⚡ Accesos</div>
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
-                <a class="btn btn-secondary btn-sm" href="ayuda.html" target="_blank" rel="noopener" id="btnSettingsHelp" style="justify-content:center" title="Guía de ayuda con pantallas y ejemplos de uso">
+                <a class="btn btn-secondary btn-sm" href="ayuda.html" target="_blank" rel="noopener" id="btnSettingsHelp" style="justify-content:center" data-help="Abre la guía ilustrada de uso.">
                   ❓ Ayuda
                 </a>
-                <button class="btn btn-primary btn-sm" id="btnSettingsShare" type="button" style="justify-content:center" title="Compartir enlace de la ruta activa">
+                <button class="btn btn-primary btn-sm" id="btnSettingsShare" type="button" style="justify-content:center" data-help="Comparte el enlace de la ruta activa.">
                   🔗 Compartir
                 </button>
-                <button class="btn btn-secondary btn-sm" id="btnThemeToggle" type="button" style="justify-content:center" title="Cambiar tema claro/oscuro">
+                <button class="btn btn-secondary btn-sm" id="btnThemeToggle" type="button" style="justify-content:center" data-help="Alterna entre modo oscuro y claro.">
                   🌙 Tema
                 </button>
               </div>
-              <button class="btn btn-ochre btn-sm btn-block" id="btnPwaInstall" type="button" style="display:none;margin-top:8px">
-                📲 Instalar como App (sin navegador)
+              <button class="btn btn-ochre btn-sm btn-block" id="btnPwaInstall" type="button" style="display:none;margin-top:6px" data-help="Instala geoData como aplicación independiente en tu dispositivo.">
+                📲 Instalar App
               </button>
             </div>
 
-            <!-- Route Active Default Color & Distance Markers Settings -->
+            <!-- Biometric User Profile (Weight, Age, Gender, Height) -->
             <div class="panel-card">
-              <div class="panel-card-title">🎨 Color de ruta activa y marcas de distancia</div>
-              <p class="panel-card-desc">
-                Define el color por defecto para las rutas activas que no tengan color propio y cada cuántos metros mostrar los pequeños puntos kilométricos en el mapa.
-              </p>
-              <div class="form-group" style="margin-bottom:8px">
-                <label class="form-label" for="settingsDefaultRouteColor">Color por defecto de la ruta activa</label>
+              <div class="panel-card-title">
+                <span data-help="Datos fisiológicos usados para calcular calorías reales (Keytel/METs), zonas cardíacas personalizadas (Tanaka FCmáx) y carga deportiva TRIMP en Actividades y Análisis.">👤 Perfil deportivo</span>
+                <span class="mono" id="profileComputedBadge" style="font-size:10.5px;color:var(--accent-pine)">FCmáx 180</span>
+              </div>
+              <div class="profile-grid">
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="userWeightInput" data-help="Tu peso corporal en kilogramos.">Peso (kg)</label>
+                  <input class="input mono" id="userWeightInput" type="number" min="30" max="220" step="0.5" value="75" />
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="userAgeInput" data-help="Tu edad en años (calcula FCmáx Tanaka y calorías).">Edad</label>
+                  <input class="input mono" id="userAgeInput" type="number" min="12" max="95" step="1" value="40" />
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="userGenderSelect" data-help="Género fisiológico para las fórmulas Keytel y TRIMP.">Género</label>
+                  <select class="select" id="userGenderSelect">
+                    <option value="M">Hombre</option>
+                    <option value="F">Mujer</option>
+                    <option value="O">Otro</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="userHeightInput" data-help="Tu estatura en centímetros (IMC y metabolismo basal).">Altura (cm)</label>
+                  <input class="input mono" id="userHeightInput" type="number" min="120" max="230" step="1" value="175" />
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="userRestHrInput" data-help="Pulsaciones en reposo (mejora el cálculo de reserva cardíaca y TRIMP).">FC rep.</label>
+                  <input class="input mono" id="userRestHrInput" type="number" min="38" max="110" step="1" value="60" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Unified GPS, Simulation & BLE Sensors Settings Panel -->
+            <div class="panel-card">
+              <div class="panel-card-title">
+                <span data-help="Configuración del chip GPS, ahorro máximo de batería, avisos sonoros, simuladores y selección de sensores Bluetooth BLE.">🛰 GPS y BLE</span>
+                <span class="ble-hr-pill mono" id="bleHrLivePill" style="display:none">❤️ -- lpm</span>
+              </div>
+              <div class="form-group" style="margin-bottom:6px">
+                <label class="form-label" for="settingsSampleModeSelect" data-help="Frecuencia de grabación GPS. El modo Ahorro máx. apaga el chip GPS entre lecturas (1/5/10 min) para durar todo el día.">Muestreo</label>
+                <select class="select" id="settingsSampleModeSelect" style="font-size:12px">
+                  <option value="adaptive">🔄 Adaptativa (1–7 s)</option>
+                  <option value="1s">⚡ Técnico (1 s)</option>
+                  <option value="5s">🥾 Travesía (5 s)</option>
+                  <option value="10s">🥾 Larga (10 s)</option>
+                  <option value="15m">📏 Cada 15 m</option>
+                  <option value="100m">📏 Cada 100 m</option>
+                  <option value="sleep1m">🔋 Ahorro · 1 min</option>
+                  <option value="sleep5m">🔋 Ahorro · 5 min</option>
+                  <option value="sleep10m">🔋 Ahorro · 10 min</option>
+                </select>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-bottom:7px">
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Pausa la grabación automáticamente cuando la velocidad baja de 0,5 km/h.">
+                  <input type="checkbox" id="chkSettingsAutoPause" checked />
+                  <span>⏸ Auto-pausa</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Avisos sonoros al acercarse a un punto (< 30 m) o desviarse de la ruta (> 50 m).">
+                  <input type="checkbox" id="chkFollowAudioAlert" checked />
+                  <span>🔔 Avisos</span>
+                </label>
+              </div>
+
+              <!-- BLE Connection & Device Picker -->
+              <div style="padding-top:6px;border-top:1px solid var(--border-subtle);margin-bottom:7px">
+                <div class="form-row" style="margin-bottom:5px">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnConnectBleHr" data-help="Conecta automáticamente con sensores de pulso Bluetooth estándar (0x180D).">❤️ Auto BLE</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnScanAllBle" data-help="Muestra todos los dispositivos BLE disponibles alrededor para elegir manualmente si no conecta en automático.">🔍 Elegir BLE</button>
+                </div>
+                <div id="bleDevicesList" class="ble-devices-list"></div>
+              </div>
+
+              <!-- Simulators (compact, inside GPS Settings) -->
+              <div style="padding-top:6px;border-top:1px solid var(--border-subtle)">
+                <div class="form-row">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnStartSimFollow" data-help="Simula seguir la ruta activa sin moverte.">▶ Sim. ruta</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnStartDemoRec" data-help="Simula una grabación GPS de prueba.">🧪 Sim. GPS</button>
+                </div>
+                <div class="sim-controls" id="simControlsBox" style="display:none;margin-top:6px">
+                  <div class="sim-row">
+                    <button class="btn btn-secondary btn-sm" type="button" id="btnSimToggle">⏸ Pausar</button>
+                    <button class="btn btn-danger btn-sm" type="button" id="btnStopFollow">■ Parar</button>
+                    <select class="select" id="simSpeedSelect" style="width:auto;padding:3px 6px;font-size:11.5px">
+                      <option value="2">2x</option>
+                      <option value="5" selected>5x</option>
+                      <option value="12">12x</option>
+                      <option value="25">25x</option>
+                    </select>
+                  </div>
+                  <input class="range-slider" id="simSlider" type="range" min="0" max="100" value="0" aria-label="Posición simulada" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Route Active Default Color & Distance Markers -->
+            <div class="panel-card">
+              <div class="panel-card-title" data-help="Color por defecto para rutas activas sin color propio y separación de marcas kilométricas en el mapa.">🎨 Color y marcas</div>
+              <div class="form-group" style="margin-bottom:6px">
+                <label class="form-label" for="settingsDefaultRouteColor" data-help="Color por defecto de la ruta activa.">Color ruta</label>
                 <div class="color-swatch-row" id="settingsDefaultColorSwatches">
-                  <button type="button" class="color-swatch-btn" data-default-color="#dc2626" style="background:#dc2626" title="Rojo (clásico)"></button>
-                  <button type="button" class="color-swatch-btn" data-default-color="#2563eb" style="background:#2563eb" title="Azul"></button>
-                  <button type="button" class="color-swatch-btn" data-default-color="#16a34a" style="background:#16a34a" title="Verde"></button>
-                  <button type="button" class="color-swatch-btn" data-default-color="#ea580c" style="background:#ea580c" title="Naranja"></button>
-                  <button type="button" class="color-swatch-btn" data-default-color="#9333ea" style="background:#9333ea" title="Púrpura"></button>
-                  <button type="button" class="color-swatch-btn" data-default-color="#0891b2" style="background:#0891b2" title="Cian"></button>
-                  <button type="button" class="color-swatch-btn" data-default-color="#db2777" style="background:#db2777" title="Magenta"></button>
-                  <input type="color" class="color-picker-input" id="settingsDefaultRouteColor" value="#dc2626" title="Elegir color personalizado" />
+                  <button type="button" class="color-swatch-btn" data-default-color="#dc2626" style="background:#dc2626"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#2563eb" style="background:#2563eb"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#16a34a" style="background:#16a34a"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#ea580c" style="background:#ea580c"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#9333ea" style="background:#9333ea"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#0891b2" style="background:#0891b2"></button>
+                  <button type="button" class="color-swatch-btn" data-default-color="#db2777" style="background:#db2777"></button>
+                  <input type="color" class="color-picker-input" id="settingsDefaultRouteColor" value="#dc2626" />
                 </div>
               </div>
               <div class="form-group" style="margin-bottom:0">
-                <label class="form-label" for="settingsDistMarkerMeters">Punto kilométrico cada (metros)</label>
-                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                  <input class="input mono" id="settingsDistMarkerMeters" type="number" min="50" max="50000" step="50" value="1000" style="width:105px;font-size:12px" />
-                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="250" style="padding:3px 7px;font-size:11px">250 m</button>
-                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="500" style="padding:3px 7px;font-size:11px">500 m</button>
-                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="1000" style="padding:3px 7px;font-size:11px">1 km</button>
-                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="2000" style="padding:3px 7px;font-size:11px">2 km</button>
+                <label class="form-label" for="settingsDistMarkerMeters" data-help="Intervalo en metros entre puntos de distancia sobre la ruta activa.">Marcas (m)</label>
+                <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+                  <input class="input mono" id="settingsDistMarkerMeters" type="number" min="50" max="50000" step="50" value="1000" style="width:92px;font-size:12px" />
+                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="250" style="padding:3px 6px;font-size:11px">250m</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="500" style="padding:3px 6px;font-size:11px">500m</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="1000" style="padding:3px 6px;font-size:11px">1km</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="2000" style="padding:3px 6px;font-size:11px">2km</button>
                 </div>
               </div>
             </div>
 
-            <!-- Native Android App Status & Google Health Connect (visible only inside Android APK) -->
+            <!-- Native Android Health Connect (only inside APK) -->
             <div class="panel-card" id="androidNativeSettingsCard" style="display:none;border-color:var(--accent-pine)">
-              <div class="panel-card-title">📱 App Android nativa · Health Connect y GPS</div>
-              <p class="panel-card-desc" id="androidNativeStatusDesc" style="margin-bottom:8px">
-                Grabación GPS nativa en segundo plano activa. Concede permisos de Google Health Connect para leer pulsaciones, pasos y calorías de Mi Fitness / Xiaomi Band automáticamente.
-              </p>
+              <div class="panel-card-title" data-help="Concede permisos de Google Health Connect para leer automáticamente pulsaciones, pasos y calorías de Mi Fitness / Xiaomi Band.">📱 Health Connect</div>
+              <div id="androidNativeStatusDesc" style="display:none"></div>
               <div class="form-row">
-                <button type="button" class="btn btn-primary btn-sm" id="btnSettingsHealthConnect">❤️ Permisos Health Connect</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnSettingsOpenHealthApp">⚙ Abrir Health Connect</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnSettingsHealthConnect">❤️ Permisos</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSettingsOpenHealthApp">⚙ Abrir App</button>
               </div>
             </div>
 
-            <!-- Mapas Offline Settings & Local Storage Manager -->
+            <!-- Mapas Offline -->
             <div class="panel-card">
-              <div class="panel-card-title">🗺 Mapas Offline (guardados en local)</div>
-              <p class="panel-card-desc">
-                Define el espacio máximo local para descargar el mapa activo de cada ruta y navegar sin cobertura. Descarga el mapa desde la pestaña <strong>Ruta activa</strong>.
-              </p>
-              <div class="form-row" style="margin-bottom:6px">
+              <div class="panel-card-title" data-help="Configura espacio máximo, zoom y corredor para descargar mapas offline desde Ruta activa.">🗺 Mapas Offline</div>
+              <div class="form-row" style="margin-bottom:5px">
                 <div class="form-group" style="margin-bottom:0">
-                  <label class="form-label" for="offlineMaxMbSelect">Tamaño máx. local</label>
+                  <label class="form-label" for="offlineMaxMbSelect" data-help="Límite de almacenamiento local para teselas de mapa.">Máx. MB</label>
                   <select class="select" id="offlineMaxMbSelect" style="font-size:12px">
                     <option value="25">25 MB</option>
                     <option value="50">50 MB</option>
@@ -639,124 +575,76 @@
                   </select>
                 </div>
                 <div class="form-group" style="margin-bottom:0">
-                  <label class="form-label" for="offlineZoomPresetSelect">Detalle (Zoom)</label>
+                  <label class="form-label" for="offlineZoomPresetSelect" data-help="Nivel de detalle de mapa offline (más zoom ocupa más espacio).">Zoom</label>
                   <select class="select" id="offlineZoomPresetSelect" style="font-size:12px">
-                    <option value="12-15" selected>Estándar (z12–15)</option>
-                    <option value="12-16">Alto (z12–16)</option>
-                    <option value="13-17">Máximo (z13–17)</option>
+                    <option value="12-15" selected>z12–15</option>
+                    <option value="12-16">z12–16</option>
+                    <option value="13-17">z13–17</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="offlineBufferSelect" data-help="Ancho descargado alrededor del trazado.">Margen</label>
+                  <select class="select" id="offlineBufferSelect" style="font-size:12px">
+                    <option value="350">350 m</option>
+                    <option value="600" selected>600 m</option>
+                    <option value="1000">1 km</option>
                   </select>
                 </div>
               </div>
-              <div class="form-group" style="margin-bottom:8px">
-                <label class="form-label" for="offlineBufferSelect">Ancho del corredor alrededor de la ruta</label>
-                <select class="select" id="offlineBufferSelect" style="font-size:12px">
-                  <option value="350">Ajustado (350 m a cada lado)</option>
-                  <option value="600" selected>Normal (600 m a cada lado)</option>
-                  <option value="1000">Amplio (1 km a cada lado)</option>
-                </select>
-              </div>
               <div class="offline-usage-box">
-                <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;margin-bottom:4px">
-                  <span>Espacio local ocupado</span>
+                <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:3px">
+                  <span>Uso local</span>
                   <span class="mono" id="offlineStorageUsageText">0.0 MB / 100 MB</span>
                 </div>
                 <div class="offline-progress-track">
                   <div class="offline-progress-fill" id="offlineStorageBarFill" style="width:0%"></div>
                 </div>
               </div>
-              <div id="offlinePackagesList" style="display:flex;flex-direction:column;gap:5px;margin-top:8px"></div>
-              <button class="btn btn-ghost btn-sm btn-block" id="btnClearAllOffline" type="button" style="margin-top:6px;color:var(--accent-danger)">
-                🗑 Vaciar todos los mapas offline
+              <div id="offlinePackagesList" style="display:flex;flex-direction:column;gap:4px;margin-top:6px"></div>
+              <button class="btn btn-ghost btn-sm btn-block" id="btnClearAllOffline" type="button" style="margin-top:5px;color:var(--accent-danger)" data-help="Elimina todos los mapas descargados en local.">
+                🗑 Vaciar mapas
               </button>
             </div>
 
-            <!-- GPS Sampling & Auto-Pause Settings -->
+            <!-- Import / Export -->
             <div class="panel-card">
-              <div class="panel-card-title">🛰 Ajustes de grabación GPS y Auto-pausa</div>
-              <p class="panel-card-desc">
-                El modo <strong>Ahorro máx.</strong> desconecta el chip GPS entre lecturas (1, 5 o 10 min) y guarda borrador automático para travesías de día completo. <em>En Android, desactiva el ahorro de batería del navegador para mejor ejecución en segundo plano.</em>
-              </p>
-              <div class="form-group" style="margin-bottom:6px">
-                <label class="form-label" for="settingsSampleModeSelect">Intervalo de muestreo por defecto</label>
-                <select class="select" id="settingsSampleModeSelect" style="font-size:12px">
-                  <option value="adaptive">🔄 Adaptativa (1 s en giros / 3–7 s en recta)</option>
-                  <option value="1s">⚡ Tramo técnico (cada 1 s / ≥ 2 m)</option>
-                  <option value="5s">🥾 Travesía (cada 5 s)</option>
-                  <option value="10s">🥾 Travesía larga (cada 10 s)</option>
-                  <option value="15m">📏 Por distancia (cada 15 m)</option>
-                  <option value="100m">📏 Gran travesía (cada 100 m)</option>
-                  <option value="sleep1m">🔋 Ahorro máx. · cada 1 min (apaga GPS)</option>
-                  <option value="sleep5m">🔋 Ahorro máx. · cada 5 min (apaga GPS)</option>
-                  <option value="sleep10m">🔋 Ahorro máx. · cada 10 min (apaga GPS)</option>
-                </select>
+              <div class="panel-card-title" data-help="Importa archivos GPX (con pulso), TCX (Mi Fitness/Garmin/Strava), KMZ (con fotos) o KML, o exporta la ruta activa.">📂 Importar / Exportar</div>
+              <button class="btn btn-primary btn-sm btn-block" id="gpxDropzone" type="button" style="margin-bottom:7px" data-help="Abre el selector de archivos para cargar una ruta .GPX, .TCX, .KMZ o .KML.">
+                📂 Elegir archivo GPX / TCX / KMZ / KML
+              </button>
+              <input type="file" id="gpxFileInput" accept=".gpx,.tcx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px">
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir miniaturas de fotos al exportar KMZ.">
+                  <input type="checkbox" id="chkKmzPhotos" checked />
+                  <span>Fotos KMZ</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir comentarios y metadatos EXIF al exportar KMZ.">
+                  <input type="checkbox" id="chkKmzComments" checked />
+                  <span>Notas KMZ</span>
+                </label>
               </div>
-              <label class="check-row" style="margin:0">
-                <input type="checkbox" id="chkSettingsAutoPause" checked />
-                <span>⏸ Pausar automáticamente cuando velocidad &lt; 0,5 km/h</span>
-              </label>
-            </div>
-
-            <div class="panel-card">
-              <div class="panel-card-title">📂 Importar ruta GPX, KMZ, KML o TCX (con pulso)</div>
-              <p class="panel-card-desc">
-                Soporta <code>.gpx</code> (con <code>gpxtpx:hr</code>), <code>.tcx</code> (Mi Fitness / Strava / Garmin con pulsaciones y calorías), <code>.kmz</code> (con fotos) y <code>.kml</code>.
-              </p>
-              <div class="dropzone" id="gpxDropzone" role="button" tabindex="0">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent-pine)" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <div class="dropzone-title">Arrastra tu archivo .GPX, .TCX, .KMZ o .KML</div>
-                <div class="dropzone-sub">o pulsa para elegirlo desde tu móvil u ordenador</div>
-                <input type="file" id="gpxFileInput" accept=".gpx,.tcx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
-              </div>
-            </div>
-
-            <div class="panel-card">
-              <div class="panel-card-title">📦 Exportar ruta activa a KMZ o GPX</div>
-              <p class="panel-card-desc">
-                El formato <strong>.KMZ</strong> empaqueta el trazado y todos los puntos de interés para abrirlos directamente en Google Earth, Organic Maps o OsmAnd.
-              </p>
-              <label class="check-row">
-                <input type="checkbox" id="chkKmzPhotos" checked />
-                <span>Incluir miniaturas con fotos de los puntos y comentarios</span>
-              </label>
-              <label class="check-row">
-                <input type="checkbox" id="chkKmzComments" checked />
-                <span>Incluir comentarios de la ruta, puntos y metadatos EXIF</span>
-              </label>
-              <div class="form-row" style="margin-top:8px">
-                <button class="btn btn-primary btn-sm" id="btnExportCurrentKmz">⬇ Descargar .KMZ</button>
-                <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx">⬇ Descargar .GPX</button>
-              </div>
-            </div>
-
-            <div class="panel-card">
-              <div class="panel-card-title">🔗 Compartir por enlace (GitHub Pages)</div>
-              <p class="panel-card-desc">
-                Codifica la ruta activa, puntos y comentarios en una URL que funciona sin servidor sobre GitHub Pages.
-              </p>
-              <div class="share-link-box">
-                <input class="input mono" id="shareUrlInput" type="text" readonly aria-label="Enlace compartible de la ruta" />
-                <button class="btn btn-primary btn-sm" id="btnCopyShareUrl">Copiar</button>
-              </div>
-            </div>
-
-            <div class="panel-card">
-              <div class="panel-card-title">💾 Copia de seguridad y grupos locales (JSON)</div>
-              <p class="panel-card-desc">
-                Guarda o importa todas tus rutas locales, puntos con fotos/EXIF y comentarios en un único archivo JSON.
-              </p>
               <div class="form-row">
-                <button class="btn btn-secondary btn-sm" id="btnExportJson">⬇ Exportar JSON</button>
-                <button class="btn btn-secondary btn-sm" id="btnImportJson">⬆ Importar JSON</button>
+                <button class="btn btn-secondary btn-sm" id="btnExportCurrentKmz" data-help="Descarga la ruta activa empaquetada en KMZ.">⬇ KMZ</button>
+                <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx" data-help="Descarga la ruta activa en formato GPX.">⬇ GPX</button>
               </div>
-              <button class="btn btn-ghost btn-sm btn-block" id="btnRestoreOriginRoutes" type="button" style="margin-top:6px;white-space:normal;text-align:center">
-                ↺ Restaurar rutas originales
-              </button>
-              <div id="hiddenOriginInfo" style="font-size:11px;color:var(--ink-muted);margin-top:4px;text-align:center">
-                Recupera rutas originales ocultas sin borrar tus rutas propias.
+            </div>
+
+            <!-- Share Link & Backup -->
+            <div class="panel-card">
+              <div class="panel-card-title" data-help="Copia el enlace de la ruta activa o gestiona copias de seguridad JSON y catálogo.">💾 Enlace y copia</div>
+              <div class="share-link-box" style="margin-bottom:7px">
+                <input class="input mono" id="shareUrlInput" type="text" readonly aria-label="Enlace ruta" />
+                <button class="btn btn-primary btn-sm" id="btnCopyShareUrl" data-help="Copia el enlace compartible de la ruta activa.">Copiar</button>
               </div>
-              <button class="btn btn-secondary btn-sm btn-block" id="btnForceRefreshCache" type="button" style="margin-top:8px;white-space:normal;text-align:center">
-                🔄 Limpiar caché y recargar catálogo HD
-              </button>
+              <div class="form-row" style="margin-bottom:5px">
+                <button class="btn btn-secondary btn-sm" id="btnExportJson" data-help="Exporta todas tus rutas propias, recorridos, POIs, fotos y categorías a un archivo JSON.">⬇ Backup</button>
+                <button class="btn btn-secondary btn-sm" id="btnImportJson" data-help="Restaura una copia de seguridad JSON.">⬆ Restaurar</button>
+              </div>
+              <div class="form-row">
+                <button class="btn btn-ghost btn-sm" id="btnRestoreOriginRoutes" type="button" data-help="Recupera rutas originales ocultas sin borrar tus rutas propias.">↺ Originales</button>
+                <button class="btn btn-secondary btn-sm" id="btnForceRefreshCache" type="button" data-help="Borra la caché local del navegador y recarga la última versión HD.">🔄 Caché HD</button>
+              </div>
+              <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
             </div>
           </section>
@@ -774,11 +662,11 @@
           <!-- Floating Horizontal Zoom Controls (+ / -) & Show Visible-Area Routes Button -->
           <div class="map-floating-left">
             <div class="map-zoom-pill" role="group" aria-label="Zoom del mapa">
-              <button type="button" class="map-zoom-btn" id="btnMapZoomIn" title="Acercar mapa" aria-label="Acercar">+</button>
-              <button type="button" class="map-zoom-btn" id="btnMapZoomOut" title="Alejar mapa" aria-label="Alejar">−</button>
+              <button type="button" class="map-zoom-btn" id="btnMapZoomIn" data-help="Acercar mapa." aria-label="Acercar">+</button>
+              <button type="button" class="map-zoom-btn" id="btnMapZoomOut" data-help="Alejar mapa." aria-label="Alejar">−</button>
             </div>
-            <button type="button" class="map-zone-btn" id="btnShowVisibleAreaRoutes" title="Dibujar todas las rutas presentes en la zona visible del mapa" aria-label="Ver rutas de la zona visible del mapa">
-              👁 <span class="map-zone-lbl">Ver zona</span>
+            <button type="button" class="map-zone-btn" id="btnShowVisibleAreaRoutes" data-help="Dibuja todas las rutas presentes en la zona visible del mapa." aria-label="Ver zona">
+              👁 <span class="map-zone-lbl">Zona</span>
             </button>
           </div>
 
@@ -793,18 +681,18 @@
               <span class="hud-val mono" id="hudDistRem">0.00 km</span>
             </div>
             <div class="hud-metric">
-              <span class="hud-lbl" id="hudAvgSpeedLbl">Vel. media</span>
+              <span class="hud-lbl" id="hudAvgSpeedLbl">Vel. med</span>
               <span class="hud-val mono" id="hudAvgSpeed">0.0 km/h</span>
             </div>
             <div class="hud-metric">
-              <span class="hud-lbl" id="hudClimbDistLbl">Dist. subida</span>
+              <span class="hud-lbl" id="hudClimbDistLbl">Subida</span>
               <span class="hud-val accent mono" id="hudClimbDist">Llano</span>
             </div>
-            <button type="button" class="hud-mode-btn" id="btnToggleHudMode" title="Alternar entre datos de ruta (ETA/Restante) y datos GPS (Ritmo/Pendiente)" style="display:none">
+            <button type="button" class="hud-mode-btn" id="btnToggleHudMode" data-help="Alterna entre métricas de ruta (ETA/Restante) y ritmo GPS (Ritmo/Pendiente)." style="display:none">
               Ruta ⇄
             </button>
             <div class="badge badge-hard mono" id="hudOffTrackBadge" style="display:none;font-size:11px;padding:4px 8px">
-              ⚠ FUERA DE RUTA
+              ⚠ DESVÍO
             </div>
           </div>
 
@@ -815,7 +703,7 @@
               <button class="layer-btn" data-layer="topo">Topo</button>
               <button class="layer-btn" data-layer="sat">Sat.</button>
             </div>
-            <button type="button" class="map-compass-btn" id="btnMapCompass" title="Alternar orientación del mapa: Norte arriba / Rumbo arriba" aria-label="Orientación del mapa: Norte arriba o Rumbo arriba">
+            <button type="button" class="map-compass-btn" id="btnMapCompass" data-help="Alterna la orientación del mapa entre Norte arriba y Rumbo arriba." aria-label="Orientación">
               <svg class="compass-needle-svg" id="compassNeedleSvg" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6" opacity="0.35"/>
                 <polygon points="12,3 15,12 12,10.5 9,12" fill="#dc2626"/>
@@ -823,21 +711,40 @@
               </svg>
               <span id="compassLabel">Norte</span>
             </button>
-            <button type="button" class="map-clear-btn" id="btnFloatingClearMap" title="Quitar todas las rutas visibles y la ruta activa" style="display:none">
+            <button type="button" class="map-clear-btn" id="btnFloatingClearMap" data-help="Quita todas las rutas visibles y la ruta activa." style="display:none">
               🧹 <span class="hide-xs">Limpiar</span>
             </button>
           </div>
 
-          <!-- Floating On-Map Route Info Box (shown when clicking a non-active visual route) -->
-          <div class="map-route-info-card" id="mapRouteInfoCard" style="display:none" role="region" aria-label="Información de la ruta pulsada"></div>
+          <!-- Always-Visible On-Map Floating GPS Action Dock (Seguir · Grabar GPS · +Punto) -->
+          <div class="map-gps-dock" id="mapGpsDock" role="toolbar" aria-label="Controles GPS rápidos">
+            <button type="button" class="gps-dock-btn gps-dock-follow" id="btnMapFollowToggle" data-help="Inicia o detiene el seguimiento con GPS sobre la ruta activa.">
+              🧭 <span>Seguir</span>
+            </button>
+            <button type="button" class="gps-dock-btn gps-dock-rec" id="btnMapRecToggle" data-help="Inicia la grabación de un nuevo recorrido GPS en tiempo real.">
+              ● <span>GPS</span>
+            </button>
+            <button type="button" class="gps-dock-btn gps-dock-pause" id="btnMapRecPause" style="display:none" data-help="Pausa o reanuda la grabación GPS actual.">
+              ⏸
+            </button>
+            <button type="button" class="gps-dock-btn gps-dock-save" id="btnMapRecSave" style="display:none" data-help="Termina y guarda el recorrido GPS grabado.">
+              ■ <span>Guardar</span>
+            </button>
+            <button type="button" class="gps-dock-btn gps-dock-poi" id="btnMapQuickAddPoi" data-help="Añade un punto de interés en tu posición GPS actual o eligiendo un lugar en el mapa.">
+              📍 <span>+Punto</span>
+            </button>
+          </div>
+
+          <!-- Floating On-Map Route Info Box -->
+          <div class="map-route-info-card" id="mapRouteInfoCard" style="display:none" role="region" aria-label="Info ruta"></div>
 
           <!-- Floating On-Map Public Routes Selection Bar -->
-          <div class="public-map-bar" id="publicRoutesMapBar" style="display:none" role="region" aria-label="Rutas públicas encontradas en el mapa"></div>
+          <div class="public-map-bar" id="publicRoutesMapBar" style="display:none" role="region" aria-label="Rutas públicas"></div>
 
           <!-- Compact Floating Controls when picking a point on the map (POI, Ref, A, B or Tour Start) -->
           <div class="map-pick-banner" id="mapPickBanner">
-            <button class="btn btn-primary btn-sm" id="btnUseGpsForPoi">📍 Usar mi GPS</button>
-            <button class="btn btn-secondary btn-sm" id="btnCancelPickPoi">✕ Cancelar</button>
+            <button class="btn btn-primary btn-sm" id="btnUseGpsForPoi" data-help="Crea el punto en tu posición GPS actual.">📍 En GPS</button>
+            <button class="btn btn-secondary btn-sm" id="btnCancelPickPoi" data-help="Cancela la selección de punto.">✕ Cancelar</button>
           </div>
 
           <!-- Floating On-Map Route Creator / Editor Toolbar -->
@@ -1393,18 +1300,16 @@
       <section class="analytics-panel active" id="anPanel-temporal">
         <div class="analytics-table-wrap" id="analyticsGlobalTable"></div>
         <div class="analytics-chart-card">
-          <div class="analytics-chart-title">
-            <span>A. Tiempo total y tiempo en movimiento por actividad</span>
+          <div class="analytics-chart-title" data-help="Compara la duración total frente al tiempo efectivo en movimiento (excluyendo paradas < 0,5 km/h).">
+            <span>A. Tiempo total / movimiento</span>
           </div>
-          <div class="analytics-chart-desc">Compara la duración total frente al tiempo efectivo en movimiento (excluyendo paradas &lt; 0,5 km/h).</div>
           <canvas id="anChartTime"></canvas>
         </div>
         <div class="analytics-chart-card">
-          <div class="analytics-chart-title">
-            <span>C. Velocidad por tramo a lo largo del recorrido</span>
+          <div class="analytics-chart-title" data-help="Velocidad por tramos: detecta zonas rápidas, pérdidas de ritmo, tramos duros y progresión entre sesiones.">
+            <span>C. Velocidad por tramo</span>
             <span class="mono" style="font-size:10.5px;color:#94a3b8" id="anSegSpeedLabel">500 m</span>
           </div>
-          <div class="analytics-chart-desc">Detecta zonas más rápidas, pérdidas de ritmo, tramos con dificultad y evolución entre sesiones.</div>
           <canvas id="anChartSegSpeed"></canvas>
         </div>
       </section>
@@ -1413,23 +1318,21 @@
       <section class="analytics-panel" id="anPanel-cardio">
         <div class="analytics-kpi-grid" id="analyticsCardioKpis"></div>
         <div class="analytics-chart-card">
-          <div class="analytics-chart-title">
-            <span>B. Pulsaciones medias y máximas por sesión</span>
+          <div class="analytics-chart-title" data-help="Esfuerzo cardiovascular medio frente a intensidad pico alcanzada en cada recorrido.">
+            <span>B. Pulso medio y máximo</span>
           </div>
-          <div class="analytics-chart-desc">Esfuerzo cardiovascular medio frente a intensidad pico alcanzada en cada recorrido.</div>
           <canvas id="anChartHrSummary"></canvas>
         </div>
         <div class="analytics-chart-card">
-          <div class="analytics-chart-title">
-            <span>D. Evolución de las pulsaciones por distancia</span>
+          <div class="analytics-chart-title" data-help="Evolución de las pulsaciones kilómetro a kilómetro sobre el recorrido.">
+            <span>D. Pulso por distancia</span>
             <span class="mono" style="font-size:10.5px;color:#94a3b8" id="anSegHrLabel">500 m</span>
           </div>
-          <div class="analytics-chart-desc">Respuesta del organismo kilómetro a kilómetro sobre el mismo recorrido.</div>
           <canvas id="anChartSegHr"></canvas>
         </div>
         <div class="analytics-chart-card">
-          <div class="analytics-chart-title">
-            <span>Zonas de frecuencia cardíaca (Z1 – Z5)</span>
+          <div class="analytics-chart-title" data-help="Distribución porcentual en zonas Z1–Z5 calibradas a tu FCmáx (Tanaka según tu edad en Ajustes).">
+            <span>Zonas Z1–Z5</span>
           </div>
           <div id="analyticsZonesCompare"></div>
         </div>
@@ -1437,15 +1340,15 @@
 
       <!-- TAB 3: Análisis geográfico -->
       <section class="analytics-panel" id="anPanel-geo">
-        <div class="analytics-geo-controls">
-          <select id="anSelectSessA" aria-label="Sesión base A"></select>
+        <div class="analytics-geo-controls" id="analyticsGeoControlsBar">
+          <select id="anSelectSessA" aria-label="Sesión A"></select>
           <span style="font-size:11px;font-weight:800;color:#94a3b8">vs</span>
-          <select id="anSelectSessB" aria-label="Sesión comparada B"></select>
-          <div class="analytics-geo-toggle" role="group" aria-label="Métrica del mapa de diferencias">
-            <button type="button" id="anGeoModeSpeed" class="active">⚡ Δ Velocidad</button>
+          <select id="anSelectSessB" aria-label="Sesión B"></select>
+          <div class="analytics-geo-toggle" role="group" aria-label="Métrica mapa">
+            <button type="button" id="anGeoModeSpeed" class="active">⚡ Δ Vel.</button>
             <button type="button" id="anGeoModeHr">❤️ Δ Pulso</button>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnAnShowOnMainMap" title="Pintar las diferencias espaciales en el mapa principal">🗺 Ver en mapa principal</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAnShowOnMainMap" data-help="Proyecta las diferencias espaciales directamente sobre el mapa principal.">🗺 Mapa</button>
         </div>
         <div id="analyticsDeltaMap"></div>
         <div class="analytics-legend-bar" id="analyticsGeoLegend"></div>
@@ -1456,20 +1359,22 @@
       <section class="analytics-panel" id="anPanel-perf">
         <div class="analytics-kpi-grid" id="analyticsPerfCards"></div>
         <div class="analytics-chart-card">
-          <div class="analytics-chart-title">
-            <span>E. Dispersión: Velocidad frente a Pulsaciones</span>
+          <div class="analytics-chart-title" data-help="Dispersión de velocidad vs pulsaciones por tramo. Más abajo y a la derecha = mayor eficiencia cardiovascular (línea discontinua = tendencia).">
+            <span>E. Velocidad vs Pulsaciones</span>
           </div>
-          <div class="analytics-chart-desc">Cada punto representa un tramo. Puntos más abajo a la derecha indican mayor velocidad con menor esfuerzo cardiovascular (línea discontinua = tendencia).</div>
           <canvas id="anChartScatter"></canvas>
         </div>
         <div class="analytics-table-wrap" id="analyticsPerfTable"></div>
       </section>
 
       <div class="form-row" style="margin-top:8px">
-        <button type="button" class="btn btn-primary btn-sm btn-block" id="btnCloseAnalyticsFooter">Cerrar análisis</button>
+        <button type="button" class="btn btn-primary btn-sm btn-block" id="btnCloseAnalyticsFooter">Cerrar</button>
       </div>
     </div>
   </div>
+
+  <!-- Long-Press Floating Help Speech Bubble (Bocadillo explicativo) -->
+  <div id="helpPopoverBubble" class="help-popover-bubble" role="tooltip" aria-hidden="true"></div>
 
   <!-- Toast Notifications -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
@@ -1480,17 +1385,17 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-analytics"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-analytics"></script>
-  <script src="js/routes-cadiz.js?v=20261209-analytics"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-analytics"></script>
-  <script src="js/photo-exif.js?v=20261209-analytics"></script>
-  <script src="js/kmz.js?v=20261209-analytics"></script>
-  <script src="js/geo-services.js?v=20261209-analytics"></script>
-  <script src="js/offline-tiles.js?v=20261209-analytics"></script>
-  <script src="js/health.js?v=20261209-analytics"></script>
-  <script src="js/charts.js?v=20261209-analytics"></script>
-  <script src="js/analytics.js?v=20261209-analytics"></script>
-  <script src="js/app.js?v=20261209-analytics"></script>
+  <script src="js/gpx.js?v=20261209-polish"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-polish"></script>
+  <script src="js/routes-cadiz.js?v=20261209-polish"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-polish"></script>
+  <script src="js/photo-exif.js?v=20261209-polish"></script>
+  <script src="js/kmz.js?v=20261209-polish"></script>
+  <script src="js/geo-services.js?v=20261209-polish"></script>
+  <script src="js/offline-tiles.js?v=20261209-polish"></script>
+  <script src="js/health.js?v=20261209-polish"></script>
+  <script src="js/charts.js?v=20261209-polish"></script>
+  <script src="js/analytics.js?v=20261209-polish"></script>
+  <script src="js/app.js?v=20261209-polish"></script>
 </body>
 </html>

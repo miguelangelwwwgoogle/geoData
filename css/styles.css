@@ -3206,22 +3206,25 @@ a:hover {
 /* Bottom Telemetry Drawer: Execution Name Badge + Right Up/Down Switcher */
 .telemetry-exec-badge {
   position: absolute;
-  top: 4px;
-  right: 48px;
+  bottom: 2px;
+  top: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
   z-index: 12;
-  max-width: min(62vw, 310px);
-  padding: 2px 9px;
+  max-width: min(68vw, 320px);
+  padding: 1px 9px;
   border-radius: 99px;
-  background: rgba(15, 23, 42, 0.84);
+  background: rgba(15, 23, 42, 0.86);
   color: #f8fafc;
   border: 1px solid rgba(56, 189, 248, 0.45);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
 }
 
 .telemetry-exec-nav {
@@ -3787,6 +3790,485 @@ a:hover {
   }
   #analyticsDeltaMap {
     height: 220px;
+  }
+}
+
+/* ==========================================================================
+   Long-Press Floating Help Speech Bubble (Bocadillo explicativo)
+   ========================================================================== */
+.help-popover-bubble {
+  position: fixed;
+  z-index: 99999;
+  max-width: min(86vw, 300px);
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.38;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -6px) scale(0.96);
+  transition: opacity 110ms ease, transform 110ms ease;
+  visibility: hidden;
+}
+
+.help-popover-bubble.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.help-popover-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%) rotate(45deg);
+  width: 10px;
+  height: 10px;
+  background: rgba(15, 23, 42, 0.96);
+  border-right: 1px solid rgba(56, 189, 248, 0.55);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.55);
+}
+
+.help-popover-bubble.is-below::after {
+  bottom: auto;
+  top: -6px;
+  border-right: none;
+  border-bottom: none;
+  border-left: 1px solid rgba(56, 189, 248, 0.55);
+  border-top: 1px solid rgba(56, 189, 248, 0.55);
+}
+
+/* ==========================================================================
+   Always-Visible On-Map GPS Action Dock (Seguir · Grabar GPS · +Punto)
+   ========================================================================== */
+.map-gps-dock {
+  position: absolute;
+  left: 10px;
+  bottom: 12px;
+  z-index: 620;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-glass);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+}
+
+.gps-dock-btn {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  transition: transform 110ms ease, filter 110ms ease, background 140ms ease;
+}
+
+.gps-dock-btn:active {
+  transform: scale(0.95);
+}
+
+.gps-dock-follow {
+  background: #0d9488;
+  color: #ffffff;
+}
+
+.gps-dock-follow.is-active {
+  background: #0f766e;
+  border-color: #5eead4;
+  box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.35);
+}
+
+.gps-dock-rec {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.gps-dock-rec.is-active {
+  background: #991b1b;
+  border-color: #fca5a5;
+}
+
+.gps-dock-pause {
+  background: #d97706;
+  color: #ffffff;
+  padding: 7px 9px;
+}
+
+.gps-dock-save {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.gps-dock-poi {
+  background: var(--bg-surface-alt);
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+/* ==========================================================================
+   Library Advanced Rule Filter Panel
+   ========================================================================== */
+.adv-count-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--accent-pine);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.adv-filter-panel {
+  padding: 8px 9px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--accent-pine);
+  box-shadow: var(--shadow-sm);
+}
+
+.adv-filter-builder {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.adv-filter-builder .select,
+.adv-filter-builder .input {
+  font-size: 11.5px;
+  padding: 5px 6px;
+  min-width: 0;
+}
+
+.adv-filter-builder #advFilterField {
+  flex: 1.4;
+}
+
+.adv-filter-builder #advFilterOp {
+  width: 56px;
+  flex-shrink: 0;
+}
+
+.adv-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.adv-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(13, 148, 136, 0.16);
+  border: 1px solid rgba(20, 184, 166, 0.5);
+  color: var(--ink-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.adv-filter-chip button {
+  border: none;
+  background: transparent;
+  color: var(--accent-danger);
+  font-weight: 900;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 11px;
+}
+
+/* Route List Track Count Badge & Ficha Button */
+.route-tracks-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #38bdf8;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.route-card-foot-btn {
+  padding: 2px 7px !important;
+  font-size: 10.5px !important;
+  line-height: 1.3 !important;
+}
+
+/* Compact Collapsible GeoTag Panel inside Ruta activa */
+.detail-geotag-box {
+  margin: 8px 0 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.detail-geotag-box > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-surface-alt);
+}
+
+.detail-geotag-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+.detail-geotag-body {
+  padding: 8px 10px;
+}
+
+/* Biometric Profile Grid & BLE Device Picker in Ajustes */
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.profile-grid .input,
+.profile-grid .select {
+  font-size: 12px;
+  padding: 5px 7px;
+}
+
+.ble-devices-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ble-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+}
+
+/* ==========================================================================
+   NEW Tab: Actividades Deportivas (#panel-activities)
+   ========================================================================== */
+.act-progress-card {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.92), rgba(20, 27, 36, 0.92));
+  border-color: rgba(56, 189, 248, 0.25) !important;
+}
+
+.act-seg-pills {
+  display: inline-flex;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+}
+
+.act-pill {
+  border: none;
+  background: var(--bg-surface-alt);
+  color: var(--ink-secondary);
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.act-pill.active {
+  background: var(--accent-pine);
+  color: #ffffff;
+}
+
+.act-metric-pills {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 7px;
+}
+
+.act-mpill {
+  flex: 1;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-surface-alt);
+  color: var(--ink-secondary);
+  padding: 3px 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.act-mpill.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.act-summary-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 7px;
+}
+
+.act-kpi-mini {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 5px 6px;
+  text-align: center;
+}
+
+.act-kpi-mini-val {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.act-kpi-mini-lbl {
+  font-size: 9px;
+  font-weight: 700;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+
+.act-filter-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.act-filter-grid .select,
+.act-filter-grid .input {
+  font-size: 11.5px;
+  padding: 5px 7px;
+}
+
+.act-compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 7px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+}
+
+.act-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.act-card {
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.act-card.is-selected {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.act-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.act-card-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  line-height: 1.25;
+}
+
+.act-card-meta {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.act-card-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.act-stat-box {
+  background: var(--bg-surface-alt);
+  border-radius: 6px;
+  padding: 4px 5px;
+  text-align: center;
+}
+
+.act-stat-val {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.act-stat-lbl {
+  font-size: 9px;
+  color: var(--ink-muted);
+}
+
+.act-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+@media (max-width: 600px) {
+  .map-gps-dock {
+    left: 8px;
+    bottom: 8px;
+    gap: 4px;
+    padding: 3px;
+  }
+  .gps-dock-btn {
+    padding: 6px 8px;
+    font-size: 11.5px;
   }
 }
 

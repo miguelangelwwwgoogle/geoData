@@ -34,28 +34,55 @@
     return dataView.getUint8(1);
   }
 
-  async function connectHeartRateMonitor(onBpm, onDisconnect) {
+  async function getAvailableBleDevices() {
+    if (typeof navigator === 'undefined' || !navigator.bluetooth || !navigator.bluetooth.getDevices) {
+      return [];
+    }
+    try {
+      const list = await navigator.bluetooth.getDevices();
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function connectHeartRateMonitor(onBpm, onDisconnect, options = {}) {
     if (!isBleSupported()) {
       throw new Error('Este navegador no soporta Web Bluetooth (usa Chrome o Samsung Internet en Android).');
     }
     await disconnectHeartRateMonitor();
 
-    const device = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [HR_SERVICE_UUID] }],
-      optionalServices: [HR_SERVICE_UUID]
-    });
+    let device = options.existingDevice || null;
+    if (!device) {
+      if (options.acceptAll) {
+        device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [HR_SERVICE_UUID, 0x1816, 0x1814, 0x180f, 0x1826]
+        });
+      } else {
+        device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [HR_SERVICE_UUID] }],
+          optionalServices: [HR_SERVICE_UUID, 0x180f]
+        });
+      }
+    }
 
     bleDevice = device;
     if (onDisconnect) {
       device.addEventListener('gattserverdisconnected', () => {
         bleChar = null;
         bleListener = null;
-        onDisconnect(device.name || 'Sensor FC');
+        onDisconnect(device.name || 'Sensor BLE');
       });
     }
 
     const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(HR_SERVICE_UUID);
+    let service = null;
+    try {
+      service = await server.getPrimaryService(HR_SERVICE_UUID);
+    } catch (_) {
+      throw new Error(`«${device.name || 'Dispositivo BLE'}» conectado, pero no emite el servicio estándar de FC (0x180D). Activa «Compartir FC» en tu pulsera.`);
+    }
     const characteristic = await service.getCharacteristic(HR_MEASUREMENT_UUID);
 
     bleChar = characteristic;
@@ -68,7 +95,7 @@
     characteristic.addEventListener('characteristicvaluechanged', bleListener);
     await characteristic.startNotifications();
 
-    return { name: device.name || 'Pulsera / Sensor BLE' };
+    return { name: device.name || 'Pulsera / Sensor BLE', id: device.id || '' };
   }
 
   async function disconnectHeartRateMonitor() {
@@ -331,9 +358,93 @@
   }
 
   /**
-   * Compute Heart Rate stats & Z1-Z5 zones (based on maxHr or default 190 bpm).
+   * User Biometrics & Sports Physiology Helpers (Tanaka FCmax, Keytel Calories, Banister TRIMP, BMI/BMR)
    */
-  function computeHealthStats(track, existingHealth = null) {
+  function normalizeUserProfile(profile) {
+    const p = profile && typeof profile === 'object' ? profile : {};
+    const weightKg = Math.max(30, Math.min(220, Number(p.weightKg) || 75));
+    const age = Math.max(12, Math.min(95, Number(p.age) || 40));
+    const heightCm = Math.max(120, Math.min(230, Number(p.heightCm) || 175));
+    const gender = p.gender === 'F' || p.gender === 'O' ? p.gender : 'M';
+    const restHr = Math.max(38, Math.min(110, Number(p.restHr) || 60));
+    return { weightKg, age, heightCm, gender, restHr };
+  }
+
+  function getUserMaxHr(profile) {
+    const p = normalizeUserProfile(profile);
+    // Tanaka (2001) formula: more accurate than 220-age across adult ages
+    return Math.round(208 - 0.7 * p.age);
+  }
+
+  function computeProfileSummary(profile) {
+    const p = normalizeUserProfile(profile);
+    const maxHr = getUserMaxHr(p);
+    const hM = p.heightCm / 100;
+    const bmi = Number((p.weightKg / (hM * hM)).toFixed(1));
+    // Mifflin-St Jeor BMR
+    const bmr = Math.round(
+      10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age + (p.gender === 'F' ? -161 : p.gender === 'O' ? -78 : 5)
+    );
+    return { ...p, maxHr, bmi, bmr };
+  }
+
+  function computeBiometricActivityMetrics(profile, opts = {}) {
+    const p = normalizeUserProfile(profile);
+    const userMaxHr = getUserMaxHr(p);
+    const durMin = Math.max(0.5, (Number(opts.durationSec) || 0) / 60);
+    const distKm = Math.max(0, Number(opts.distanceKm) || 0);
+    const ascentM = Math.max(0, Number(opts.ascentM) || 0);
+    const spd = Math.max(0, Number(opts.avgSpeedKmh) || 0);
+    const avgHr = Number.isFinite(Number(opts.avgHr)) && Number(opts.avgHr) > 35 ? Number(opts.avgHr) : null;
+    const act = String(opts.activity || 'senderismo').toLowerCase();
+
+    // 1. Physiological Calories: Keytel (2005) HR-based equation when HR exists, else METs + elevation
+    let calories = 0;
+    if (avgHr) {
+      let kcalPerMin;
+      if (p.gender === 'F') {
+        kcalPerMin = (-20.4022 + 0.4472 * avgHr - 0.1263 * p.weightKg + 0.074 * p.age) / 4.184;
+      } else {
+        kcalPerMin = (-55.0969 + 0.6309 * avgHr + 0.1988 * p.weightKg + 0.2017 * p.age) / 4.184;
+      }
+      calories = Math.max(Math.round(durMin * 2.5), Math.round(Math.max(1.5, kcalPerMin) * durMin));
+    } else {
+      let met = 4.5;
+      if (act === 'bici' || act === 'ciclismo') {
+        met = spd >= 24 ? 10.0 : spd >= 19 ? 8.0 : spd >= 14 ? 6.2 : 4.8;
+      } else if (act === 'correr' || spd >= 7.5) {
+        met = spd >= 12 ? 11.5 : spd >= 9.5 ? 9.8 : 8.2;
+      } else {
+        met = spd >= 5.5 ? 6.0 : spd >= 4.2 ? 4.8 : 3.6;
+      }
+      // Elevation gain adds ~0.008 kcal per kg per meter climbed (mechanical efficiency ~25%)
+      const climbKcal = ascentM * p.weightKg * 0.0095;
+      calories = Math.round(((met * 3.5 * p.weightKg) / 200) * durMin + climbKcal);
+    }
+
+    // 2. Banister TRIMP (Training Impulse) when HR available, else session-effort estimate
+    let trimp = null;
+    let pctMaxHr = null;
+    if (avgHr) {
+      const hrMaxEff = Math.max(userMaxHr, Number(opts.maxHr) || 0);
+      pctMaxHr = Math.round((avgHr / hrMaxEff) * 100);
+      const hrr = Math.max(0.05, Math.min(1.05, (avgHr - p.restHr) / Math.max(40, hrMaxEff - p.restHr)));
+      const kExp = p.gender === 'F' ? 1.67 : 1.92;
+      const yFactor = p.gender === 'F' ? 0.86 : 0.64;
+      trimp = Math.round(durMin * hrr * yFactor * Math.exp(kExp * hrr));
+    } else {
+      const intensityFactor =
+        act === 'bici' ? Math.min(1.5, 0.55 + spd / 35) : Math.min(1.6, 0.5 + spd / 12 + ascentM / Math.max(1000, distKm * 1000) * 3);
+      trimp = Math.round(durMin * intensityFactor * 0.85);
+    }
+
+    return { calories, trimp, pctMaxHr, userMaxHr };
+  }
+
+  /**
+   * Compute Heart Rate stats & personalized Z1-Z5 zones (Tanaka FCmax from userProfile or observed maxHr).
+   */
+  function computeHealthStats(track, existingHealth = null, userProfile = null) {
     const hrVals = [];
     const cadVals = [];
     for (const pt of track || []) {
@@ -349,8 +460,8 @@
       base.minHr = Math.min(...hrVals);
       base.hrSampleCount = hrVals.length;
 
-      // Estimate 5 HR zones relative to reference max (at least 180 or observed maxHr)
-      const refMax = Math.max(180, base.maxHr);
+      const userMax = userProfile ? getUserMaxHr(userProfile) : 185;
+      const refMax = Math.max(userMax, base.maxHr);
       const zones = [0, 0, 0, 0, 0];
       for (const hr of hrVals) {
         const pct = hr / refMax;
@@ -463,10 +574,15 @@
 
   global.HealthEngine = {
     isBleSupported,
+    getAvailableBleDevices,
     connectHeartRateMonitor,
     disconnectHeartRateMonitor,
     isBleConnected,
     getBleDeviceName,
+    normalizeUserProfile,
+    getUserMaxHr,
+    computeProfileSummary,
+    computeBiometricActivityMetrics,
     parseTCX,
     parseGpxHealthSamples,
     parseHealthCSV,

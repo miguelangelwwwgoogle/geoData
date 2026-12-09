@@ -64,7 +64,7 @@
     });
   }
 
-  function analyzeExecutionMetrics(exec, activity = 'senderismo', segmentMeters = 500, colorIndex = 0) {
+  function analyzeExecutionMetrics(exec, activity = 'senderismo', segmentMeters = 500, colorIndex = 0, userProfile = null) {
     const track = prepareExecutionTrack(exec);
     const analyzed = global.GPXEngine.analyzeTrack(track, activity || 'senderismo');
     const pts = analyzed.points || [];
@@ -123,7 +123,7 @@
 
     const health =
       global.HealthEngine && global.HealthEngine.computeHealthStats
-        ? global.HealthEngine.computeHealthStats(pts, exec.health || null)
+        ? global.HealthEngine.computeHealthStats(pts, exec.health || null, userProfile)
         : exec.health || null;
 
     const avgHr = (health && health.avgHr) || (exec.stats && exec.stats.avgHr) || st.avgHr || null;
@@ -131,14 +131,32 @@
     const minHr = (health && health.minHr) || (exec.stats && exec.stats.minHr) || st.minHr || null;
     const avgCadence = cadCount > 0 ? Math.round(cadSum / cadCount) : (health && health.avgCadence) || null;
 
-    // Estimated calories: use recorded calories if present, otherwise physiological estimate
+    const bio =
+      global.HealthEngine && global.HealthEngine.computeBiometricActivityMetrics
+        ? global.HealthEngine.computeBiometricActivityMetrics(userProfile, {
+            activity,
+            durationSec: movingSec || totalSec,
+            distanceKm: totalDistKm,
+            ascentM: st.ascentM || 0,
+            avgSpeedKmh: avgMovingSpeedKmh,
+            avgHr,
+            maxHr
+          })
+        : null;
+
+    // Estimated calories: recorded calories -> Keytel/METs biometric estimate -> fallback
     const estCalories =
       (health && health.calories) ||
+      (bio && bio.calories) ||
       Math.round(
         totalDistKm * (activity === 'bici' ? 32 : 58) +
           (st.ascentM || 0) * 0.45 +
           (avgHr ? Math.max(0, (avgHr - 100) * (totalSec / 60) * 0.08) : 0)
       );
+    const trimp = bio ? bio.trimp : null;
+    const pctMaxHr = bio ? bio.pctMaxHr : null;
+    const userMaxHr = bio ? bio.userMaxHr : 185;
+    const kcalPerKm = totalDistKm > 0.1 && estCalories ? Math.round(estCalories / totalDistKm) : null;
 
     // Divide track into distance segments (default 500 m)
     const segKm = Math.max(0.1, (Number(segmentMeters) || 500) / 1000);
@@ -313,6 +331,12 @@
       zonesPct: (health && health.zonesPct) || null,
       avgCadence,
       calories: estCalories,
+      trimp,
+      pctMaxHr,
+      userMaxHr,
+      kcalPerKm,
+      activity: activity || 'senderismo',
+      zone: exec.zone || '',
       segments,
       efficiency: {
         speedPer100Hr,
@@ -821,6 +845,95 @@
     ctx.restore();
   }
 
+  // Chart F: 10-Period Sports Progress Chart (Days / Weeks / Months)
+  function drawActivityProgressChart(canvas, buckets, metric = 'km') {
+    const c = prepCanvas(canvas, 148);
+    if (!c) return;
+    const { ctx, w, h } = c;
+    const list = Array.isArray(buckets) ? buckets : [];
+    if (list.length === 0) {
+      drawEmptyMsg(ctx, w, h, 'Sin actividades en este periodo.');
+      ctx.restore();
+      return;
+    }
+
+    const metricMeta = {
+      km: { key: 'km', unit: 'km', color: '#38bdf8', dec: 1 },
+      time: { key: 'min', unit: 'min', color: '#34d399', dec: 0 },
+      kcal: { key: 'kcal', unit: 'kcal', color: '#fb923c', dec: 0 },
+      trimp: { key: 'trimp', unit: 'TRIMP', color: '#f43f5e', dec: 0 }
+    };
+    const meta = metricMeta[metric] || metricMeta.km;
+    const vals = list.map((b) => Number(b[meta.key]) || 0);
+    const maxVal = Math.max(meta.key === 'km' ? 2 : 10, Math.max(...vals) * 1.18);
+    const avgVal = vals.reduce((a, b) => a + b, 0) / vals.length;
+
+    const pad = { top: 18, right: 12, bottom: 26, left: 38 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = h - pad.top - pad.bottom;
+
+    // Gridlines
+    ctx.font = '500 9.5px "JetBrains Mono", monospace';
+    for (let i = 0; i <= 3; i++) {
+      const f = i / 3;
+      const y = pad.top + plotH - f * plotH;
+      ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((f * maxVal).toFixed(meta.dec), pad.left - 5, y);
+    }
+
+    // Average dashed reference line
+    if (avgVal > 0) {
+      const avgY = pad.top + plotH - (avgVal / maxVal) * plotH;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.7)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, avgY);
+      ctx.lineTo(pad.left + plotW, avgY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const slotW = plotW / list.length;
+    const barW = Math.min(24, Math.max(8, slotW * 0.56));
+    list.forEach((b, i) => {
+      const v = vals[i];
+      const cx = pad.left + slotW * i + slotW / 2;
+      const bh = (v / maxVal) * plotH;
+      const bx = cx - barW / 2;
+      const by = pad.top + plotH - bh;
+
+      ctx.fillStyle = v > 0 ? meta.color : 'rgba(255,255,255,0.08)';
+      ctx.globalAlpha = v > 0 ? 0.88 : 0.4;
+      ctx.fillRect(bx, by, barW, Math.max(2, bh));
+      ctx.globalAlpha = 1;
+
+      if (v > 0) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 8.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(v.toFixed(meta.dec), cx, Math.max(pad.top + 8, by - 2));
+      }
+
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '600 8.5px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(b.label, cx, pad.top + plotH + 6);
+    });
+
+    ctx.restore();
+  }
+
   global.SportsAnalytics = {
     SESSION_PALETTE,
     fmtNum,
@@ -836,6 +949,7 @@
       drawSegmentSeriesChart(canvas, sessions, 'speedKmh', `km/h · tramos de ${segM} m`, 'Sin datos de velocidad por tramos.'),
     drawSegmentHrChart: (canvas, sessions, segM) =>
       drawSegmentSeriesChart(canvas, sessions, 'avgHr', `lpm · tramos de ${segM} m`, 'Sin datos de pulsaciones por tramos.'),
-    drawSpeedVsHrScatterChart
+    drawSpeedVsHrScatterChart,
+    drawActivityProgressChart
   };
 })(window);

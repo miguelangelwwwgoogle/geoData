@@ -311,14 +311,28 @@
     const offsetTag = offsetMin !== 0 ? ` (${offsetMin > 0 ? '+' : ''}${offsetMin} min)` : '';
 
     const n = sorted.length;
-    return sorted.map((item, idx) => {
-      let targetKm = 0;
-      let matchMethod = 'Distribución proporcional';
+    const positioned = sorted.map((item, idx) => {
+      if (item.exif && item.exif.hasGps && Number.isFinite(item.exif.lat) && Number.isFinite(item.exif.lon)) {
+        const nearIdx = global.GPXEngine && global.GPXEngine.findNearestTrackIndex
+          ? global.GPXEngine.findNearestTrackIndex(pts, item.exif.lat, item.exif.lon)
+          : 0;
+        const nearPt = pts[nearIdx] || pts[0] || { distKm: 0, ele: 0 };
+        return {
+          ...item,
+          assignedLat: Number(item.exif.lat.toFixed(6)),
+          assignedLon: Number(item.exif.lon.toFixed(6)),
+          assignedEle: Number((item.exif.altitude ?? nearPt.ele ?? 0).toFixed(1)),
+          assignedDistKm: Number((nearPt.distKm || 0).toFixed(2)),
+          matchMethod: 'GPS EXIF original'
+        };
+      }
 
-      if (mode === 'time' && item.exif.dateIso && routeStartMs !== null && routeEndMs > routeStartMs) {
+      let targetKm = 0;
+      let matchMethod = 'Posición en ruta';
+
+      if (item.exif.dateIso && routeStartMs !== null && routeEndMs > routeStartMs) {
         const photoMs = new Date(item.exif.dateIso).getTime() + offsetMs;
         if (analyzed.stats.hasTimestamps) {
-          // Exact timestamp interpolation against track points
           if (photoMs <= pts[0].time) {
             targetKm = 0;
           } else if (photoMs >= pts[pts.length - 1].time) {
@@ -333,14 +347,13 @@
               }
             }
           }
-          matchMethod = `Hora EXIF${offsetTag} ↔ GPX real`;
+          matchMethod = `Hora EXIF${offsetTag} ↔ GPX`;
         } else {
           const frac = Math.max(0, Math.min(1, (photoMs - routeStartMs) / (routeEndMs - routeStartMs)));
           targetKm = frac * totalKm;
-          matchMethod = `Hora EXIF${offsetTag} ↔ duración ruta`;
+          matchMethod = `Hora EXIF${offsetTag}`;
         }
       } else {
-        // Spread evenly from 5% to 95% along the track
         const frac = n === 1 ? 0.5 : 0.05 + (idx / (n - 1)) * 0.9;
         targetKm = frac * totalKm;
       }
@@ -355,6 +368,47 @@
         matchMethod
       };
     });
+
+    // Auto-separate photos that land on the exact same spot (< 6 m apart) into a small spiral (~10 m spacing)
+    const distMeters = (lat1, lon1, lat2, lon2) => {
+      if (global.GPXEngine && global.GPXEngine.haversineMeters) {
+        return global.GPXEngine.haversineMeters(lat1, lon1, lat2, lon2);
+      }
+      const dLat = (lat2 - lat1) * 111320;
+      const dLon = (lon2 - lon1) * 111320 * Math.cos((lat1 * Math.PI) / 180);
+      return Math.hypot(dLat, dLon);
+    };
+
+    const placed = [];
+    for (let i = 0; i < positioned.length; i++) {
+      const it = positioned[i];
+      let lat = it.assignedLat;
+      let lon = it.assignedLon;
+      let collisionCount = 0;
+
+      while (
+        placed.some((p) => distMeters(lat, lon, p.lat, p.lon) < 7) &&
+        collisionCount < 32
+      ) {
+        collisionCount++;
+        const angle = collisionCount * 2.3999632; // golden angle spiral
+        const radiusM = 9 + Math.floor((collisionCount - 1) / 6) * 6;
+        const dLatDeg = (radiusM * Math.cos(angle)) / 111320;
+        const cosLat = Math.max(0.2, Math.cos((it.assignedLat * Math.PI) / 180));
+        const dLonDeg = (radiusM * Math.sin(angle)) / (111320 * cosLat);
+        lat = Number((it.assignedLat + dLatDeg).toFixed(6));
+        lon = Number((it.assignedLon + dLonDeg).toFixed(6));
+      }
+
+      if (collisionCount > 0) {
+        it.assignedLat = lat;
+        it.assignedLon = lon;
+        it.matchMethod = `${it.matchMethod} · sep. +${Math.round(9 + Math.floor((collisionCount - 1) / 6) * 6)}m`;
+      }
+      placed.push({ lat, lon });
+    }
+
+    return positioned;
   }
 
   /**

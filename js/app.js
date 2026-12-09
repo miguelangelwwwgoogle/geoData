@@ -248,6 +248,29 @@
       autoPauseThresholdKmh: 0.5
     },
 
+    // Rule-based Library Advanced Filters
+    advFilters: [], // [{ id, field, op, value, label }]
+
+    // User Biometric Profile (for Keytel calories, Tanaka FCmax zones & TRIMP)
+    userProfile: {
+      weightKg: 75,
+      age: 40,
+      gender: 'M',
+      heightCm: 175,
+      restHr: 60
+    },
+
+    // Sports Activities Tab State
+    activitiesUi: {
+      period: 'weeks', // 'days' | 'weeks' | 'months'
+      metric: 'km',    // 'km' | 'time' | 'kcal' | 'trimp'
+      type: 'all',
+      dur: 'all',
+      hrOnly: false,
+      search: '',
+      selectedIds: new Set()
+    },
+
     // Offline Map Tiles Settings (configured in Ajustes tab)
     offlineSettings: {
       maxMB: 100,
@@ -468,6 +491,15 @@
       if (parsed.routeDemCache && typeof parsed.routeDemCache === 'object') {
         state.routeDemCache = parsed.routeDemCache;
       }
+      if (parsed.userProfile && typeof parsed.userProfile === 'object') {
+        state.userProfile = {
+          weightKg: Math.max(30, Math.min(220, Number(parsed.userProfile.weightKg) || 75)),
+          age: Math.max(12, Math.min(95, Number(parsed.userProfile.age) || 40)),
+          gender: parsed.userProfile.gender === 'F' || parsed.userProfile.gender === 'O' ? parsed.userProfile.gender : 'M',
+          heightCm: Math.max(120, Math.min(230, Number(parsed.userProfile.heightCm) || 175)),
+          restHr: Math.max(38, Math.min(110, Number(parsed.userProfile.restHr) || 60))
+        };
+      }
       if (parsed.theme === 'light') {
         document.documentElement.setAttribute('data-theme', 'light');
       } else {
@@ -494,6 +526,7 @@
         routeColorsByRoute: state.routeColorsByRoute,
         mapSettings: state.mapSettings,
         routeDemCache: state.routeDemCache,
+        userProfile: state.userProfile,
         categories: state.categories,
         deletedRouteIds: state.deletedRouteIds,
         googleApiKey: state.googleApiKey || '',
@@ -2828,13 +2861,18 @@
     if ($('tourResultsBox')) $('tourResultsBox').innerHTML = '';
     if ($('tourStartStatus')) $('tourStartStatus').textContent = 'Salida: punto de referencia o centro del mapa';
 
+    // 4b. Clear advanced rule filters and selected multi-routes (active route stays active)
+    state.advFilters = [];
+    renderAdvFilterChips();
+    state.selectedMapRouteIds.clear();
+
     // 5. Re-render overlays, category chips & library list
     renderMapOverlays();
     renderMultiRoutesOnMap();
     renderCategoryChips();
     renderRoutesList();
     updateMapSelectionBar();
-    toast('↺ Filtros, puntos A/B, punto de referencia y listas de búsqueda reseteados.');
+    toast('↺ Filtros y rutas seleccionadas reseteados (la ruta activa se mantiene).');
   }
 
   async function handleSearchPublicRoutes() {
@@ -3570,6 +3608,7 @@
     if (!bar) return;
     const all = getAllRoutes();
     const userCount = all.filter((r) => r.isUserRoute).length;
+    const tracksCount = all.filter((r) => Array.isArray(state.routeExecutionsByRoute[r.id]) && state.routeExecutionsByRoute[r.id].length > 0).length;
 
     // Sync active visual state on the 4 group tabs
     const tabsWrap = $('categoryGroupTabs');
@@ -3591,6 +3630,7 @@
     if (
       state.activeFilter !== 'Todas' &&
       state.activeFilter !== 'Mis Rutas' &&
+      state.activeFilter !== '__tracks' &&
       !isGroupSummaryFilter &&
       !state.categories.some((c) => c.id === state.activeFilter)
     ) {
@@ -3603,6 +3643,7 @@
     if (grp === 'general') {
       chips = [
         { id: 'Todas', label: `Todas (${all.length})` },
+        { id: '__tracks', label: `🏃 Tracks (${tracksCount})` },
         { id: 'Mis Rutas', label: `⭐ Mis Rutas (${userCount})` },
         ...groupCats.map((cat) => ({
           id: cat.id,
@@ -3639,6 +3680,7 @@
     const isEditableCat =
       state.activeFilter !== 'Todas' &&
       state.activeFilter !== 'Mis Rutas' &&
+      state.activeFilter !== '__tracks' &&
       !state.activeFilter.startsWith('__group_');
     if ($('btnEditActiveCat')) $('btnEditActiveCat').style.display = isEditableCat ? 'inline-flex' : 'none';
     if ($('btnDeleteActiveCat')) $('btnDeleteActiveCat').style.display = isEditableCat ? 'inline-flex' : 'none';
@@ -4096,6 +4138,172 @@
     return items;
   }
 
+  /* ========================================================================
+     Rule-Based Library Advanced Filters (Numeric / Boolean / Enum)
+     ======================================================================== */
+  const ADV_FILTER_FIELDS = {
+    distance: { label: 'Distancia', unit: 'km', type: 'number', placeholder: '30' },
+    ascent: { label: 'Desnivel +', unit: 'm', type: 'number', placeholder: '400' },
+    duration: { label: 'Duración', unit: 'min', type: 'number', placeholder: '90' },
+    circular: { label: 'Circular', type: 'bool' },
+    tracks: { label: 'Recorridos', unit: '', type: 'number', placeholder: '1' },
+    pois: { label: 'POIs', unit: '', type: 'number', placeholder: '3' },
+    hasHr: { label: 'Con pulso', type: 'bool' },
+    activity: {
+      label: 'Tipo',
+      type: 'enum',
+      options: [
+        { v: 'senderismo', l: 'Senderismo' },
+        { v: 'bici', l: 'Bici / MTB' }
+      ]
+    },
+    difficulty: {
+      label: 'Dificultad',
+      type: 'enum',
+      options: [
+        { v: 'Baja', l: 'Baja' },
+        { v: 'Media', l: 'Media' },
+        { v: 'Alta', l: 'Alta' }
+      ]
+    }
+  };
+
+  function syncAdvFilterInputs() {
+    const fieldSel = $('advFilterField');
+    const opSel = $('advFilterOp');
+    const numInp = $('advFilterValNum');
+    const valSel = $('advFilterValSelect');
+    if (!fieldSel || !opSel || !numInp || !valSel) return;
+    const meta = ADV_FILTER_FIELDS[fieldSel.value] || ADV_FILTER_FIELDS.distance;
+    if (meta.type === 'number') {
+      opSel.innerHTML = `
+        <option value="gt">&gt;</option>
+        <option value="gte">≥</option>
+        <option value="lt">&lt;</option>
+        <option value="lte">≤</option>
+        <option value="eq">=</option>`;
+      numInp.style.display = 'inline-block';
+      numInp.placeholder = meta.placeholder || 'Valor';
+      valSel.style.display = 'none';
+    } else if (meta.type === 'bool') {
+      opSel.innerHTML = `<option value="eq">Es</option>`;
+      numInp.style.display = 'none';
+      valSel.style.display = 'inline-block';
+      valSel.innerHTML = `<option value="true">Sí</option><option value="false">No</option>`;
+    } else {
+      opSel.innerHTML = `<option value="eq">Es</option><option value="neq">No es</option>`;
+      numInp.style.display = 'none';
+      valSel.style.display = 'inline-block';
+      valSel.innerHTML = (meta.options || [])
+        .map((o) => `<option value="${escapeAttr(o.v)}">${escapeHtml(o.l)}</option>`)
+        .join('');
+    }
+  }
+
+  function renderAdvFilterChips() {
+    const wrap = $('advFilterChips');
+    const badge = $('advFilterCountBadge');
+    if (badge) {
+      badge.textContent = String(state.advFilters.length);
+      badge.style.display = state.advFilters.length > 0 ? 'inline-grid' : 'none';
+    }
+    if (!wrap) return;
+    if (state.advFilters.length === 0) {
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.innerHTML = state.advFilters
+      .map(
+        (f) => `
+        <span class="adv-filter-chip">
+          <span>${escapeHtml(f.label)}</span>
+          <button type="button" data-rm-adv-filter="${escapeAttr(f.id)}" aria-label="Quitar filtro">✕</button>
+        </span>`
+      )
+      .join('');
+    wrap.querySelectorAll('button[data-rm-adv-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.advFilters = state.advFilters.filter((x) => x.id !== btn.dataset.rmAdvFilter);
+        renderAdvFilterChips();
+        renderRoutesList();
+      });
+    });
+  }
+
+  function addAdvFilterRule() {
+    const fieldSel = $('advFilterField');
+    const opSel = $('advFilterOp');
+    const numInp = $('advFilterValNum');
+    const valSel = $('advFilterValSelect');
+    if (!fieldSel || !opSel) return;
+    const field = fieldSel.value;
+    const op = opSel.value;
+    const meta = ADV_FILTER_FIELDS[field];
+    if (!meta) return;
+
+    let value;
+    let label;
+    const opLabels = { gt: '>', gte: '≥', lt: '<', lte: '≤', eq: '=', neq: '≠' };
+
+    if (meta.type === 'number') {
+      const n = parseFloat(numInp.value);
+      if (!Number.isFinite(n)) {
+        toast('Introduce un valor numérico para el filtro.', 2200);
+        numInp.focus();
+        return;
+      }
+      value = n;
+      label = `${meta.label} ${opLabels[op] || op} ${n}${meta.unit ? ' ' + meta.unit : ''}`;
+      numInp.value = '';
+    } else if (meta.type === 'bool') {
+      value = valSel.value === 'true';
+      label = `${meta.label}: ${value ? 'Sí' : 'No'}`;
+    } else {
+      value = valSel.value;
+      const opt = (meta.options || []).find((o) => o.v === value);
+      label = `${meta.label} ${opLabels[op] || '='} ${opt ? opt.l : value}`;
+    }
+
+    state.advFilters.push({
+      id: 'af-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
+      field,
+      op,
+      value,
+      label
+    });
+    renderAdvFilterChips();
+    renderRoutesList();
+  }
+
+  function matchesAdvFilters(r) {
+    if (!state.advFilters || state.advFilters.length === 0) return true;
+    const s = r.analyzed && r.analyzed.stats ? r.analyzed.stats : {};
+    const execs = Array.isArray(state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id] : [];
+    const hasHr = Boolean(s.hasHr || (r.health && r.health.avgHr) || execs.some((ex) => executionHasHr(ex)));
+
+    for (const f of state.advFilters) {
+      let actual;
+      if (f.field === 'distance') actual = Number(s.distanceKm) || 0;
+      else if (f.field === 'ascent') actual = Number(s.ascentM) || 0;
+      else if (f.field === 'duration') actual = Number(s.durationMin) || 0;
+      else if (f.field === 'circular') actual = Boolean(r.circular);
+      else if (f.field === 'tracks') actual = execs.length;
+      else if (f.field === 'pois') actual = (r.pois || []).length;
+      else if (f.field === 'hasHr') actual = hasHr;
+      else if (f.field === 'activity') actual = r.activity === 'bici' ? 'bici' : 'senderismo';
+      else if (f.field === 'difficulty') actual = r.difficulty || 'Media';
+      else continue;
+
+      if (f.op === 'gt' && !(actual > f.value)) return false;
+      if (f.op === 'gte' && !(actual >= f.value)) return false;
+      if (f.op === 'lt' && !(actual < f.value)) return false;
+      if (f.op === 'lte' && !(actual <= f.value)) return false;
+      if (f.op === 'eq' && actual !== f.value) return false;
+      if (f.op === 'neq' && actual === f.value) return false;
+    }
+    return true;
+  }
+
   function renderRoutesList() {
     const container = $('routesList');
     const proxBar = $('proxAssignBar');
@@ -4104,7 +4312,10 @@
     const isGroupFilter = typeof state.activeFilter === 'string' && state.activeFilter.startsWith('__group_');
     const groupFilterKey = isGroupFilter ? state.activeFilter.replace('__group_', '') : null;
     const activeCat =
-      state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas' && !isGroupFilter
+      state.activeFilter !== 'Todas' &&
+      state.activeFilter !== 'Mis Rutas' &&
+      state.activeFilter !== '__tracks' &&
+      !isGroupFilter
         ? state.categories.find((c) => c.id === state.activeFilter)
         : null;
 
@@ -4117,6 +4328,10 @@
 
     filtered = filtered.filter(({ route: r, proxKm }) => {
       if (state.activeFilter === 'Mis Rutas' && !r.isUserRoute) return false;
+      if (state.activeFilter === '__tracks') {
+        const execs = state.routeExecutionsByRoute[r.id];
+        if (!Array.isArray(execs) || execs.length === 0) return false;
+      }
       if (groupFilterKey && !isRouteInRegionGroup(r, groupFilterKey)) return false;
       if (activeCat && !isRouteInCategory(r, activeCat)) return false;
       if (state.refPoint && proxKm !== null && proxKm > state.proxRadiusKm) {
@@ -4129,6 +4344,9 @@
       if (q && !getRouteSearchHaystack(r).includes(q)) {
         return false;
       }
+      if (!matchesAdvFilters(r)) {
+        return false;
+      }
       return true;
     });
 
@@ -4139,21 +4357,21 @@
 
     // Show quick "Assign found routes to category / new category" bar when searching by point or query
     if (proxBar) {
-      if ((state.refPoint || q) && filtered.length > 0) {
+      if ((state.refPoint || q || state.advFilters.length > 0) && filtered.length > 0) {
         const desc = state.refPoint
-          ? `${filtered.length} ruta(s) en ${state.proxRadiusKm} km de ${state.refPoint.name.split(',')[0]}`
-          : `${filtered.length} ruta(s) encontradas para «${state.searchQuery.trim()}»`;
+          ? `${filtered.length} en ${state.proxRadiusKm} km`
+          : `${filtered.length} ruta(s)`;
         proxBar.style.display = 'block';
         proxBar.innerHTML = `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:var(--radius-sm);background:var(--accent-pine-soft);border:1px solid var(--accent-pine)">
             <span style="font-size:11px;font-weight:700;color:var(--accent-pine)">${escapeHtml(desc)}</span>
-            <button type="button" class="btn btn-primary btn-sm" id="btnAssignFilteredToCat" style="padding:3px 8px;font-size:11px;flex-shrink:0">🏷 Asignar a categoría</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnAssignFilteredToCat" style="padding:3px 8px;font-size:11px;flex-shrink:0">🏷 Categoría</button>
           </div>`;
         const assignBtn = $('btnAssignFilteredToCat');
         if (assignBtn) {
           assignBtn.addEventListener('click', () => {
             openAssignCategoryModal({
-              title: `Asignar estas ${filtered.length} rutas (${desc}) a categorías o crear una nueva:`,
+              title: `Asignar estas ${filtered.length} rutas a categorías:`,
               routeIds: state.lastFilteredRouteIds
             });
           });
@@ -4167,7 +4385,7 @@
     if (filtered.length === 0) {
       container.innerHTML = `
         <div class="panel-card" style="text-align:center;color:var(--ink-muted)">
-          No hay rutas locales con estos filtros${state.refPoint ? ` (radio ${state.proxRadiusKm} km, ${state.minDistKm}–${state.maxDistKm} km)` : ''}. Prueba ampliar el radio o pulsar <strong>🌐 Buscar públicas</strong>.
+          Sin resultados con estos filtros.
         </div>`;
       return;
     }
@@ -4180,40 +4398,48 @@
         const multiCol = isActive ? '#dc2626' : isMultiVis ? getMultiRouteColor(r.id) : '';
         const cardStyle = !isActive && isMultiVis ? `style="--route-multi-color:${multiCol}"` : '';
         const diffCls = r.difficulty === 'Alta' ? 'badge-hard' : r.difficulty === 'Media' ? 'badge-mod' : 'badge-easy';
-        const actIcon = r.activity === 'bici' ? '🚴 Bici' : '🥾 Senderismo';
+        const actIcon = r.activity === 'bici' ? '🚴' : '🥾';
         const typePill = r.circular ? '<span class="route-type-pill">🔁 Circular</span>' : '<span class="route-type-pill">↔ Lineal</span>';
         const photoCount = r.pois.filter((p) => p.photo).length;
+        const execCount = Array.isArray(state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id].length : 0;
+        const tracksBadgeHtml =
+          execCount > 0
+            ? `<span class="route-tracks-pill mono" data-help="Esta ruta tiene ${execCount} recorrido(s) guardado(s) y pertenece automáticamente a la categoría Tracks.">🏃 ${execCount}</span>`
+            : '';
         const routeCats = getCategoriesForRoute(r);
-        const catPillsHtml = routeCats.length
-          ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px">${routeCats
+        const allPills = [
+          ...(execCount > 0 ? [{ name: 'Tracks' }] : []),
+          ...routeCats
+        ];
+        const catPillsHtml = allPills.length
+          ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px">${allPills
               .slice(0, 4)
               .map(
                 (c) =>
                   `<span style="font-size:10px;padding:1px 6px;border-radius:99px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);color:var(--ink-secondary)">${escapeHtml(c.name)}</span>`
               )
-              .join('')}${routeCats.length > 4 ? `<span style="font-size:10px;color:var(--ink-muted)">+${routeCats.length - 4}</span>` : ''}</div>`
+              .join('')}${allPills.length > 4 ? `<span style="font-size:10px;color:var(--ink-muted)">+${allPills.length - 4}</span>` : ''}</div>`
           : '';
         return `
           <article class="route-card ${isActive ? 'active' : ''} ${isMultiVis ? 'is-multi-visible' : ''}" ${cardStyle} data-route-id="${escapeAttr(r.id)}">
             <div class="route-card-top">
               <div style="display:flex;align-items:flex-start;gap:4px;min-width:0;flex:1">
-                <label class="route-vis-wrap" data-vis-wrap="1" title="Marcar para visualizar en el mapa (sin cambiar la ruta activa)">
+                <label class="route-vis-wrap" data-vis-wrap="1" data-help="Marcar para visualizar en el mapa sin cambiar la ruta activa.">
                   <input type="checkbox" data-map-vis="${escapeAttr(r.id)}" ${isMultiVis ? 'checked' : ''} />
                   <span class="route-color-dot" style="background:${multiCol || '#2563eb'};display:${isActive || isMultiVis ? 'inline-block' : 'none'}"></span>
                 </label>
                 <h3 class="route-card-title">${escapeHtml(r.name)}</h3>
               </div>
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-                ${isActive ? '<span class="badge badge-active-red">★ Activa</span>' : `<span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Mi ruta' : escapeHtml(r.difficulty)}</span>`}
-                <button type="button" class="btn btn-ghost btn-sm" data-cat-route-card="${escapeAttr(r.id)}" title="Asignar categorías" style="padding:2px 4px;font-size:11px">🏷</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-del-route="${escapeAttr(r.id)}" title="${r.isUserRoute ? 'Eliminar ruta propia' : 'Ocultar / eliminar ruta original (restaurable en Ajustes)'}" style="padding:2px 5px;color:var(--accent-danger)">🗑</button>
+                ${tracksBadgeHtml}
+                ${isActive ? '<span class="badge badge-active-red">★ Activa</span>' : `<span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Propia' : escapeHtml(r.difficulty)}</span>`}
+                <button type="button" class="btn btn-ghost btn-sm" data-cat-route-card="${escapeAttr(r.id)}" data-help="Asignar categorías." style="padding:2px 4px;font-size:11px">🏷</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-del-route="${escapeAttr(r.id)}" data-help="${r.isUserRoute ? 'Eliminar ruta propia.' : 'Ocultar ruta original (restaurable en Ajustes).'}" style="padding:2px 5px;color:var(--accent-danger)">🗑</button>
               </div>
             </div>
             <div class="route-card-zone">
               <span>${actIcon}</span>
-              <span>·</span>
               ${typePill}
-              <span>·</span>
               <span>${escapeHtml(r.zone)}</span>
               ${proxKm !== null ? `<span class="prox-pill mono">a ${proxKm} km</span>` : ''}
             </div>
@@ -4221,20 +4447,20 @@
             <div class="route-card-stats">
               <div class="mini-stat">
                 <span class="mini-stat-val mono">${s.distanceKm.toFixed(1)} km</span>
-                <span class="mini-stat-lbl">Distancia</span>
+                <span class="mini-stat-lbl">Dist.</span>
               </div>
               <div class="mini-stat">
                 <span class="mini-stat-val mono">+${s.ascentM} m</span>
-                <span class="mini-stat-lbl">Desnivel</span>
+                <span class="mini-stat-lbl">Subida</span>
               </div>
               <div class="mini-stat">
                 <span class="mini-stat-val mono">${s.avgSpeedKmh} km/h</span>
-                <span class="mini-stat-lbl">Vel. media</span>
+                <span class="mini-stat-lbl">Vel.</span>
               </div>
             </div>
             <div class="route-card-foot">
               <span>📍 ${r.pois.length} · 📷 ${photoCount} · 💬 ${r.comments.length}</span>
-              <span>${escapeHtml(r.source.split('·')[0].trim())}</span>
+              <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-stats-route-card="${escapeAttr(r.id)}" data-help="Abre el panel completo de estadísticas de esta ruta.">📋 Ficha</button>
             </div>
           </article>`;
       })
@@ -4248,6 +4474,13 @@
       chk.addEventListener('change', (ev) => {
         ev.stopPropagation();
         toggleMapRouteVisibility(chk.dataset.mapVis, chk.checked);
+      });
+    });
+
+    container.querySelectorAll('button[data-stats-route-card]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openRouteStatsModal(btn.dataset.statsRouteCard, null);
       });
     });
 
@@ -4476,38 +4709,32 @@
     if (!route) {
       const createCardHtml = `
         <div class="panel-card" style="border-color:var(--accent-pine)">
-          <div class="panel-card-title">✏️ Crear o editar ruta</div>
-          <p class="panel-card-desc">
-            Dibuja una ruta nueva desde cero en el mapa tocando puntos o deslizando el dedo (cierra al tocar el inicio), o selecciona una ruta en Biblioteca para editar sus tramos, puntos y comentarios sobre una copia.
-          </p>
-          <button class="btn btn-primary btn-sm btn-block" id="btnStartCreateRoute" type="button">✏️ Crear ruta desde cero en el mapa</button>
+          <div class="panel-card-title" data-help="Dibuja una ruta nueva desde cero tocando puntos o deslizando el dedo en el mapa.">✏️ Crear ruta</div>
+          <button class="btn btn-primary btn-sm btn-block" id="btnStartCreateRoute" type="button">✏️ Crear en mapa</button>
         </div>`;
       if (state.record.active) {
         el.innerHTML = `
           ${createCardHtml}
           <div class="panel-card">
-            <div class="panel-card-title">🔴 Grabación GPS en curso (sin ruta activa)</div>
-            <p class="panel-card-desc">
-              Estás grabando un track libre con <strong>${state.record.points.length}</strong> puntos y <strong>${state.record.pois.length}</strong> POIs. Puedes gestionar los puntos desde la pestaña <strong>GPS</strong> o añadir uno en el mapa aquí mismo.
-            </p>
+            <div class="panel-card-title">🔴 Grabando (${state.record.points.length} pts · ${state.record.pois.length} POIs)</div>
             <div class="form-row">
-              <button class="btn btn-ochre btn-sm" id="btnEmptyRecAddPoi">📍 + Añadir punto en mapa</button>
-              <button class="btn btn-secondary btn-sm" id="btnEmptyGoGps">📡 Ir a GPS</button>
+              <button class="btn btn-ochre btn-sm" id="btnEmptyRecAddPoi">📍 +Punto</button>
+              <button class="btn btn-primary btn-sm" id="btnEmptyGoGps">■ Guardar GPS</button>
             </div>
           </div>`;
         if ($('btnStartCreateRoute')) $('btnStartCreateRoute').addEventListener('click', () => startRouteEditor('create', null));
         if ($('btnEmptyRecAddPoi')) {
           $('btnEmptyRecAddPoi').addEventListener('click', () => {
             setMapPickMode('poi');
-            if (window.innerWidth <= 920) closeMobileSidebar();
+            if (window.innerWidth <= 920) closeSidebarPanel();
           });
         }
-        if ($('btnEmptyGoGps')) $('btnEmptyGoGps').addEventListener('click', () => switchTab('follow'));
+        if ($('btnEmptyGoGps')) $('btnEmptyGoGps').addEventListener('click', () => stopAndSaveRecording());
         return;
       }
       el.innerHTML = `
         ${createCardHtml}
-        <p style="color:var(--ink-muted);font-size:12.5px">Selecciona una ruta de la biblioteca para ver su detalle y editarla, o inicia una grabación libre en la pestaña GPS.</p>`;
+        <div class="panel-card" style="text-align:center;color:var(--ink-muted);font-size:12px">Elige una ruta en Biblioteca o pulsa <strong>● GPS</strong> en el mapa.</div>`;
       if ($('btnStartCreateRoute')) $('btnStartCreateRoute').addEventListener('click', () => startRouteEditor('create', null));
       return;
     }
@@ -4791,21 +5018,63 @@
             ? ''
             : `
         <div class="detail-actions">
-          <button class="btn btn-ochre btn-sm" id="btnDetailFollow">📡 Seguir</button>
-          <button class="btn btn-primary btn-sm" id="btnDetailOpenStats" title="Abrir panel completo de estadísticas">📋 Ficha</button>
-          <button class="btn btn-secondary btn-sm" id="btnDetailDeactivate" title="Quitar como ruta activa manteniéndola visible en el mapa">➖ Quitar</button>
+          <button class="btn btn-ochre btn-sm" id="btnDetailFollow" data-help="Inicia el seguimiento GPS en tiempo real sobre esta ruta.">📡 Seguir</button>
+          <button class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
+          <button class="btn btn-secondary btn-sm" id="btnDetailDeactivate" data-help="Quita como ruta activa manteniéndola visible en el mapa.">➖ Quitar</button>
         </div>
         <div class="detail-actions" style="margin-top:6px">
-          ${gmapsUrl ? `<a class="btn btn-primary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center">🗺 Google Maps ↗</a>` : ''}
-          <button class="btn btn-secondary btn-sm" id="btnDetailKmz">⬇ KMZ</button>
-          <button class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx">⬇ GPX</button>
-          <button class="btn btn-secondary btn-sm" id="btnDetailGoPhotos">📷 GeoTag</button>
+          ${gmapsUrl ? `<a class="btn btn-primary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : ''}
+          <button class="btn btn-secondary btn-sm" id="btnDetailKmz" data-help="Exportar ruta con fotos y POIs a formato KMZ.">⬇ KMZ</button>
+          <button class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx" data-help="Exportar trazado GPX.">⬇ GPX</button>
+          <button class="btn btn-secondary btn-sm" id="btnDetailGoPhotos" data-help="Despliega el panel compacto de geoetiquetado de fotos sobre esta ruta.">📷 GeoTag</button>
         </div>
+        <details class="detail-geotag-box" id="detailGeotagDetails" ${state.photoBatch.length > 0 ? 'open' : ''}>
+          <summary data-help="Selecciona fotos del dispositivo para situarlas en la ruta (separa automáticamente fotos en el mismo punto), crear POIs y descargar JPEG con GPS EXIF.">
+            <span>📷 GeoTag fotos (<span id="detailGeotagCount">${state.photoBatch.length}</span>)</span>
+            <span>▾</span>
+          </summary>
+          <div class="detail-geotag-body">
+            <button type="button" class="btn btn-primary btn-sm btn-block" id="btnChooseBatchPhotos" style="margin-bottom:6px" data-help="Abre el directorio de tu móvil u ordenador para elegir una o varias fotos.">📂 Elegir fotos</button>
+            <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
+            <div class="form-row" style="margin-bottom:5px">
+              <div class="form-group" style="margin-bottom:0">
+                <label class="form-label" for="geotagOffsetMin" data-help="Desfase en minutos (+ o −) entre el reloj de tu cámara y el móvil.">Desfase (m)</label>
+                <input class="input mono" id="geotagOffsetMin" type="number" value="0" step="1" style="font-size:11.5px;padding:4px 6px" />
+              </div>
+              <div class="form-group" style="margin-bottom:0">
+                <label class="form-label" for="geotagStartTime" data-help="Hora de inicio estimada si el GPX no incluye timestamps.">Inicio</label>
+                <input class="input mono" id="geotagStartTime" type="datetime-local" style="font-size:11px;padding:4px 6px" />
+              </div>
+            </div>
+            <div class="form-row" style="margin-bottom:5px">
+              <button class="btn btn-secondary btn-sm" type="button" id="btnRecalcGeotags" data-help="Recalcula la posición GPS y separa fotos coincidentes.">🔄 Recalcular</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="btnClearPhotoBatch" data-help="Vacía el lote actual de fotos.">Limpiar</button>
+            </div>
+            <div id="photoBatchActionsCard" style="display:none;padding-top:6px;border-top:1px solid var(--border-subtle);margin-top:4px">
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:5px">
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Crear puntos de interés (POIs) en el mapa con foto y EXIF.">
+                  <input type="checkbox" id="chkAutoCreatePois" checked />
+                  <span>POIs (<span id="photoBatchCount">0</span>)</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Crear comentarios con miniatura en la ruta.">
+                  <input type="checkbox" id="chkAutoCreateComments" checked />
+                  <span>Comentarios</span>
+                </label>
+              </div>
+              <input class="input" id="geotagAuthorInput" type="text" placeholder="Autor" maxlength="40" style="font-size:11.5px;padding:4px 7px;margin-bottom:5px" />
+              <div class="form-row">
+                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute" data-help="Añade las fotos geoetiquetadas como puntos/comentarios de la ruta.">✨ Añadir</button>
+                <button class="btn btn-ochre btn-sm" type="button" id="btnDownloadGeotaggedZip" data-help="Descarga un archivo ZIP con las fotos JPEG y coordenadas GPS escritas en EXIF.">⬇ ZIP EXIF</button>
+              </div>
+            </div>
+            <div class="geotag-list" id="geotagList"></div>
+          </div>
+        </details>
         ${routeStyleBoxHtml}
         <div class="offline-route-box" id="detailOfflineBox"></div>
         <div class="health-route-card" id="detailHealthBox"></div>
-        <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%">
-          ${route.isUserRoute ? '🗑 Eliminar esta ruta propia' : '🗑 Ocultar / eliminar esta ruta original'}
+        <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%" data-help="${route.isUserRoute ? 'Borra definitivamente esta ruta propia.' : 'Oculta esta ruta original (puedes restaurarla en Ajustes).'}">
+          ${route.isUserRoute ? '🗑 Eliminar ruta' : '🗑 Ocultar ruta'}
         </button>`
         }
       </div>
@@ -4815,10 +5084,10 @@
           ? ''
           : `
       <div class="section-head">
-        <span class="section-title">🏃 Recorridos seguidos (${executions.length})</span>
+        <span class="section-title" data-help="Recorridos seguidos con GPS o importados (GPX/TCX) sobre esta ruta.">🏃 Recorridos (${executions.length})</span>
         <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
-          ${executions.length >= 2 ? `<button type="button" class="btn btn-ochre btn-sm" id="btnDetailOpenAnalytics" title="Comparar rendimiento temporal, cardíaco y geográfico entre recorridos">📊 Análisis</button>` : ''}
-          <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" title="Cargar GPX rico o TCX (Mi Fitness, Garmin, Strava...) como ejecución seguida de esta ruta">⬆ Cargar GPX / TCX</button>
+          ${executions.length >= 2 ? `<button type="button" class="btn btn-ochre btn-sm" id="btnDetailOpenAnalytics" data-help="Abre el dashboard de análisis deportivo comparativo entre los recorridos de esta ruta.">📊 Análisis</button>` : ''}
+          <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" data-help="Importa un archivo GPX rico o TCX (Mi Fitness, Garmin, Strava) como recorrido seguido.">⬆ GPX / TCX</button>
         </div>
         <input type="file" id="routeExecFileInput" accept=".gpx,.tcx,.xml" hidden />
       </div>`
@@ -4826,50 +5095,50 @@
       ${
         !isEditing && activeExec
           ? `<div class="status-banner status-ok" style="margin:0 0 8px;justify-content:space-between;gap:6px">
-              <span style="font-size:11.5px">🔵 Viendo ejecución: <strong>${escapeHtml(activeExec.name)}</strong></span>
-              <button type="button" class="btn btn-ghost btn-sm" id="btnExitExecView" style="padding:2px 7px;font-size:11px">↩ Ruta base</button>
+              <span style="font-size:11.5px">🔵 <strong>${escapeHtml(activeExec.name)}</strong></span>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnExitExecView" style="padding:2px 7px;font-size:11px">↩ Base</button>
             </div>`
           : ''
       }
       ${isEditing ? '' : `<div class="exec-list">${executionsHtml}</div>`}
 
       <div class="section-head">
-        <span class="section-title">Puntos de interés (${route.pois.length})</span>
-        <button class="btn btn-primary btn-sm" id="btnAddPoi">+ Añadir punto</button>
+        <span class="section-title">Puntos (${route.pois.length})</span>
+        <button class="btn btn-primary btn-sm" id="btnAddPoi" data-help="Añade un punto de interés en tu GPS o tocando el mapa.">+ Punto</button>
       </div>
       <div class="poi-list">${poisHtml}</div>
 
       <div class="section-head">
-        <span class="section-title">Comentarios de la ruta (${route.comments.length})</span>
+        <span class="section-title">Comentarios (${route.comments.length})</span>
       </div>
       <div class="comments-list">${commentsHtml}</div>
 
       <form class="comment-form" id="routeCommentForm">
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label" for="cmtAuthor">Tu nombre</label>
-            <input class="input" id="cmtAuthor" type="text" placeholder="Ej. Ana S." required maxlength="40" />
+            <label class="form-label" for="cmtAuthor">Nombre</label>
+            <input class="input" id="cmtAuthor" type="text" placeholder="Nombre" required maxlength="40" />
           </div>
           <div class="form-group">
             <label class="form-label" for="cmtTag">Etiqueta</label>
             <select class="select" id="cmtTag">
-              <option value="Estado del camino">Estado del camino</option>
-              <option value="Aves vistas">Aves vistas</option>
-              <option value="Foto en ruta">Foto en ruta</option>
+              <option value="Estado del camino">Camino</option>
+              <option value="Aves vistas">Aves</option>
+              <option value="Foto en ruta">Foto</option>
               <option value="Consejo">Consejo</option>
               <option value="Gastronomía">Gastronomía</option>
             </select>
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="cmtText">Comentario</label>
-          <textarea class="textarea" id="cmtText" placeholder="Comparte estado del firme, aves vistas o recomendaciones..." required maxlength="500"></textarea>
+          <label class="form-label" for="cmtText">Nota</label>
+          <textarea class="textarea" id="cmtText" placeholder="Escribe comentario..." required maxlength="500"></textarea>
         </div>
         <div class="form-group">
-          <label class="form-label" for="cmtPhotoInput">📷 Adjuntar foto opcional (extrae EXIF)</label>
+          <label class="form-label" for="cmtPhotoInput" data-help="Adjunta una foto opcional al comentario (extrae EXIF automáticamente).">📷 Foto</label>
           <input class="input" id="cmtPhotoInput" type="file" accept="image/*" />
         </div>
-        <button class="btn btn-primary btn-sm btn-block" type="submit">Publicar comentario</button>
+        <button class="btn btn-primary btn-sm btn-block" type="submit">Publicar</button>
       </form>
     `;
 
@@ -4890,8 +5159,8 @@
 
     if ($('btnDetailFollow')) {
       $('btnDetailFollow').addEventListener('click', () => {
-        switchTab('follow');
         startRealGpsFollow();
+        if (window.innerWidth <= 920) closeSidebarPanel();
       });
     }
     if ($('btnDetailOpenStats')) {
@@ -4905,7 +5174,54 @@
     }
     if ($('btnDetailKmz')) $('btnDetailKmz').addEventListener('click', () => downloadRouteKMZ(route));
     if ($('btnDetailDownloadGpx')) $('btnDetailDownloadGpx').addEventListener('click', () => downloadRouteGPX(route));
-    if ($('btnDetailGoPhotos')) $('btnDetailGoPhotos').addEventListener('click', () => switchTab('photos'));
+    if ($('btnDetailGoPhotos')) {
+      $('btnDetailGoPhotos').addEventListener('click', () => {
+        const det = $('detailGeotagDetails');
+        if (det) {
+          det.open = !det.open;
+          if (det.open) det.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
+
+    // Bind compact collapsible GeoTag controls inside Ruta activa
+    const btnChoosePhotos = $('btnChooseBatchPhotos');
+    const pbInput = $('photoBatchInput');
+    if (btnChoosePhotos && pbInput) {
+      btnChoosePhotos.addEventListener('click', () => pbInput.click());
+      pbInput.addEventListener('change', (e) => {
+        handlePhotoBatchFiles(e.target.files);
+        pbInput.value = '';
+      });
+    }
+    if ($('geotagOffsetMin')) {
+      $('geotagOffsetMin').addEventListener('input', recalcPhotoBatchGeotags);
+      $('geotagOffsetMin').addEventListener('change', recalcPhotoBatchGeotags);
+    }
+    if ($('geotagStartTime')) $('geotagStartTime').addEventListener('change', recalcPhotoBatchGeotags);
+    if ($('btnRecalcGeotags')) $('btnRecalcGeotags').addEventListener('click', recalcPhotoBatchGeotags);
+    if ($('btnClearPhotoBatch')) {
+      $('btnClearPhotoBatch').addEventListener('click', () => {
+        state.photoBatch = [];
+        renderPhotoBatchCards();
+        renderMapOverlays();
+      });
+    }
+    if ($('btnApplyPhotosToRoute')) $('btnApplyPhotosToRoute').addEventListener('click', applyPhotoBatchToActiveRoute);
+    if ($('btnDownloadGeotaggedZip')) {
+      $('btnDownloadGeotaggedZip').addEventListener('click', async () => {
+        const cur = getActiveRoute();
+        if (!cur || state.photoBatch.length === 0) return;
+        try {
+          toast('Escribiendo metadatos GPS EXIF y creando ZIP...');
+          await window.PhotoExifEngine.downloadGeotaggedZip(state.photoBatch, cur.name);
+          toast('ZIP con fotos geoetiquetadas descargado.');
+        } catch (err) {
+          toast('Error generando ZIP: ' + err.message);
+        }
+      });
+    }
+    renderPhotoBatchCards();
     if (!isEditing) {
       el.querySelectorAll('[data-route-color-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -6020,7 +6336,9 @@
   let analyticsMiniMap = null;
   let analyticsDeltaLayer = null;
   const analyticsState = {
+    mode: 'route', // 'route' | 'activities'
     routeId: null,
+    customItems: [], // [{ id, name, date, activity, zone, track, health, stats }]
     tab: 'temporal',
     segMeters: 500,
     sessAId: null,
@@ -6032,11 +6350,23 @@
   function recomputeAnalyticsSessions() {
     const SA = window.SportsAnalytics;
     if (!SA) return [];
+    if (analyticsState.mode === 'activities') {
+      analyticsState.sessions = (analyticsState.customItems || []).map((item, i) =>
+        SA.analyzeExecutionMetrics(
+          item,
+          item.activity || 'senderismo',
+          analyticsState.segMeters,
+          i,
+          state.userProfile
+        )
+      );
+      return analyticsState.sessions;
+    }
     const route = getRouteById(analyticsState.routeId);
     if (!route) return [];
     const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
     analyticsState.sessions = executions.map((ex, i) =>
-      SA.analyzeExecutionMetrics(ex, route.activity || 'senderismo', analyticsState.segMeters, i)
+      SA.analyzeExecutionMetrics(ex, route.activity || 'senderismo', analyticsState.segMeters, i, state.userProfile)
     );
     return analyticsState.sessions;
   }
@@ -6074,11 +6404,12 @@
             <td class="mono">${SA.fmtNum(s.avgSpeedKmh, 1)} km/h</td>
             <td class="mono">${SA.fmtNum(s.maxSpeedKmh, 1)} km/h</td>
             <td class="mono">${SA.fmtNum(s.totalDistKm, 2)} km</td>
-            <td class="mono">${s.avgHr ? `${s.avgHr} lpm` : '—'}</td>
+            <td class="mono">${s.avgHr ? `${s.avgHr}${s.pctMaxHr ? ` (${s.pctMaxHr}%)` : ''}` : '—'}</td>
             <td class="mono">${s.maxHr ? `${s.maxHr} lpm` : '—'}</td>
             <td class="mono">+${s.ascentM} m</td>
-            <td class="mono">${s.avgCadence ? `${s.avgCadence} ppm` : '—'}</td>
+            <td class="mono">${s.avgCadence ? `${s.avgCadence}` : '—'}</td>
             <td class="mono">${s.calories ? `${s.calories} kcal` : '—'}</td>
+            <td class="mono">${s.trimp !== null && s.trimp !== undefined ? `${s.trimp}` : '—'}</td>
           </tr>`
         )
         .join('');
@@ -6088,16 +6419,17 @@
           <thead>
             <tr>
               <th>Sesión</th>
-              <th>Tiempo total</th>
-              <th>En mov.</th>
-              <th>Vel. media</th>
-              <th>Vel. máx.</th>
-              <th>Distancia</th>
-              <th>Pulso med.</th>
-              <th>Pulso máx.</th>
-              <th>Desnivel +</th>
-              <th>Cadencia</th>
-              <th>Calorías</th>
+              <th>Total</th>
+              <th>Mov.</th>
+              <th>Vel. med</th>
+              <th>Vel. máx</th>
+              <th>Dist.</th>
+              <th>Pulso (%máx)</th>
+              <th>Máx.</th>
+              <th>Subida</th>
+              <th>Cad.</th>
+              <th>Kcal</th>
+              <th data-help="Carga deportiva Banister TRIMP calculada con tu peso, edad, género y FC.">TRIMP</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -6220,6 +6552,76 @@
   function renderAnalyticsGeoTab() {
     const SA = window.SportsAnalytics;
     const sessions = analyticsState.sessions;
+    const ctrlBar = $('analyticsGeoControlsBar');
+
+    if (analyticsState.mode === 'activities') {
+      if (ctrlBar) ctrlBar.style.display = 'none';
+      const mini = ensureAnalyticsMiniMap();
+      if (mini && analyticsDeltaLayer) {
+        analyticsDeltaLayer.clearLayers();
+        const allCoords = [];
+        sessions.forEach((s) => {
+          const coords = (s.track || []).map((p) => [p.lat, p.lon]);
+          if (coords.length < 2) return;
+          coords.forEach((c) => allCoords.push(c));
+          L.polyline(coords, { color: s.color, weight: 4.5, opacity: 0.9 })
+            .bindTooltip(
+              `<div style="font-size:11px"><strong>${escapeHtml(s.name)}</strong><br/>${s.totalDistKm} km · ${s.avgSpeedKmh} km/h${s.avgHr ? ` · ❤️ ${s.avgHr} lpm` : ''}</div>`,
+              { sticky: true }
+            )
+            .addTo(analyticsDeltaLayer);
+        });
+        setTimeout(() => {
+          if (!analyticsMiniMap) return;
+          analyticsMiniMap.invalidateSize();
+          if (allCoords.length >= 2) {
+            analyticsMiniMap.fitBounds(L.latLngBounds(allCoords), { padding: [18, 18] });
+          }
+        }, 130);
+      }
+      const legEl = $('analyticsGeoLegend');
+      if (legEl) {
+        legEl.innerHTML = `<span><strong>Mapa multi-actividad:</strong> ${sessions.length} recorridos comparados por deporte y esfuerzo.</span>`;
+      }
+      const tblWrap = $('analyticsGeoTable');
+      if (tblWrap) {
+        tblWrap.innerHTML = `
+          <table class="analytics-table">
+            <thead>
+              <tr>
+                <th>Actividad</th>
+                <th>Lugar</th>
+                <th>Dist.</th>
+                <th>Vel. med</th>
+                <th>Subida</th>
+                <th>Pulso</th>
+                <th>Kcal/km</th>
+                <th>TRIMP</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${sessions
+                .map(
+                  (s) => `
+                  <tr>
+                    <td><span class="session-dot" style="background:${s.color};margin-right:5px"></span><strong>${escapeHtml(s.shortLabel)}</strong></td>
+                    <td>${escapeHtml(s.zone || '—')}</td>
+                    <td class="mono">${SA.fmtNum(s.totalDistKm, 2)} km</td>
+                    <td class="mono">${SA.fmtNum(s.avgSpeedKmh, 1)} km/h</td>
+                    <td class="mono">+${s.ascentM} m</td>
+                    <td class="mono">${s.avgHr ? `${s.avgHr} lpm` : '—'}</td>
+                    <td class="mono">${s.kcalPerKm ? `${s.kcalPerKm}` : '—'}</td>
+                    <td class="mono">${s.trimp !== null && s.trimp !== undefined ? s.trimp : '—'}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>`;
+      }
+      return;
+    }
+
+    if (ctrlBar) ctrlBar.style.display = 'flex';
     populateAnalyticsGeoSelectors();
     const sessA = sessions.find((s) => s.id === analyticsState.sessAId) || sessions[1] || sessions[0];
     const sessB = sessions.find((s) => s.id === analyticsState.sessBId) || sessions[0];
@@ -6506,7 +6908,9 @@
       return;
     }
 
+    analyticsState.mode = 'route';
     analyticsState.routeId = route.id;
+    analyticsState.customItems = [];
     const segSel = $('analyticsSegSelect');
     analyticsState.segMeters = segSel ? Number(segSel.value) || 500 : 500;
     recomputeAnalyticsSessions();
@@ -6516,15 +6920,530 @@
     analyticsState.sessAId = analyticsState.sessions[1] ? analyticsState.sessions[1].id : analyticsState.sessBId;
 
     if ($('routeAnalyticsSubtitle')) {
-      $('routeAnalyticsSubtitle').textContent = `${route.name} · ${analyticsState.sessions.length} sesiones comparadas`;
+      $('routeAnalyticsSubtitle').textContent = `${route.name} · ${analyticsState.sessions.length} sesiones`;
     }
 
     const modal = $('routeAnalyticsModal');
     if (modal) modal.classList.add('open');
 
-    // Render active tab on next frame so modal layout & canvas widths are non-zero
     requestAnimationFrame(() => {
       switchAnalyticsTab(analyticsState.tab || 'temporal');
+    });
+  }
+
+  function openCrossActivityAnalyticsModal(actItems) {
+    if (!Array.isArray(actItems) || actItems.length < 2) {
+      toast('Marca al menos 2 actividades para comparar rendimiento.');
+      return;
+    }
+    analyticsState.mode = 'activities';
+    analyticsState.routeId = null;
+    analyticsState.customItems = actItems;
+    const segSel = $('analyticsSegSelect');
+    analyticsState.segMeters = segSel ? Number(segSel.value) || 500 : 500;
+    recomputeAnalyticsSessions();
+
+    analyticsState.sessBId = analyticsState.sessions[0] ? analyticsState.sessions[0].id : null;
+    analyticsState.sessAId = analyticsState.sessions[1] ? analyticsState.sessions[1].id : analyticsState.sessBId;
+
+    if ($('routeAnalyticsSubtitle')) {
+      $('routeAnalyticsSubtitle').textContent = `Comparativa deportiva · ${analyticsState.sessions.length} actividades`;
+    }
+
+    const modal = $('routeAnalyticsModal');
+    if (modal) modal.classList.add('open');
+
+    requestAnimationFrame(() => {
+      switchAnalyticsTab('temporal');
+    });
+  }
+
+  /* ========================================================================
+     TAB 3: Actividades Deportivas (Rutas + Recorridos con GPS y Fecha)
+     ======================================================================== */
+  function extractActivityDateMs(track, fallbackIso) {
+    if (Array.isArray(track) && track.length > 0) {
+      for (let i = 0; i < Math.min(5, track.length); i++) {
+        const t = track[i] && track[i].time;
+        if (t) {
+          const ms = typeof t === 'number' ? t : Date.parse(t);
+          if (Number.isFinite(ms) && ms > 946684800000) return ms;
+        }
+      }
+    }
+    if (fallbackIso) {
+      const ms = Date.parse(fallbackIso);
+      if (Number.isFinite(ms) && ms > 946684800000) return ms;
+    }
+    return null;
+  }
+
+  function detectActivitySport(act, avgSpeedKmh, name = '') {
+    const low = `${act || ''} ${name || ''}`.toLowerCase();
+    if (low.includes('bici') || low.includes('mtb') || low.includes('cicl') || low.includes('bike')) return 'bici';
+    if (low.includes('corr') || low.includes('run') || low.includes('trail') || (act !== 'bici' && avgSpeedKmh >= 7.8 && avgSpeedKmh <= 17)) return 'correr';
+    return 'senderismo';
+  }
+
+  function collectPerformedActivities() {
+    const items = [];
+    const allRoutes = getAllRoutes();
+    const SA = window.SportsAnalytics;
+
+    // 1. All followed/imported executions attached to any route
+    allRoutes.forEach((route) => {
+      const execs = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+      execs.forEach((ex) => {
+        const track = Array.isArray(ex.track) ? ex.track : [];
+        if (track.length < 2) return;
+        const dateMs = extractActivityDateMs(track, ex.date);
+        if (!dateMs) return;
+        const m = SA ? SA.analyzeExecutionMetrics(ex, route.activity || 'senderismo', 500, 0, state.userProfile) : null;
+        if (!m) return;
+        const sport = detectActivitySport(route.activity, m.avgSpeedKmh, `${ex.name} ${route.name}`);
+        items.push({
+          uid: `exec:${route.id}:${ex.id}`,
+          kind: 'exec',
+          routeId: route.id,
+          execId: ex.id,
+          id: ex.id,
+          name: ex.name || route.name,
+          parentName: route.name,
+          zone: route.zone || `${track[0].lat.toFixed(2)}, ${track[0].lon.toFixed(2)}`,
+          dateMs,
+          date: new Date(dateMs).toISOString(),
+          activity: sport,
+          track,
+          health: ex.health || null,
+          stats: ex.stats || null,
+          metrics: m
+        });
+      });
+
+      // 2. Standalone user/imported/recorded routes that have GPS + real date/timestamps
+      const hasTrackTs = Boolean(route.analyzed && route.analyzed.stats && route.analyzed.stats.hasTimestamps);
+      const isDatedUserRoute = Boolean(route.isUserRoute && (hasTrackTs || route.createdAt || route.recordedAt));
+      if (isDatedUserRoute && Array.isArray(route.track) && route.track.length >= 2) {
+        const dateMs = extractActivityDateMs(route.track, route.recordedAt || route.createdAt);
+        if (dateMs) {
+          const synthExec = {
+            id: route.id,
+            name: route.name,
+            date: new Date(dateMs).toISOString(),
+            track: route.track,
+            health: route.health || null,
+            zone: route.zone
+          };
+          const m = SA ? SA.analyzeExecutionMetrics(synthExec, route.activity || 'senderismo', 500, 0, state.userProfile) : null;
+          if (m) {
+            const sport = detectActivitySport(route.activity, m.avgSpeedKmh, route.name);
+            items.push({
+              uid: `route:${route.id}`,
+              kind: 'route',
+              routeId: route.id,
+              execId: null,
+              id: route.id,
+              name: route.name,
+              parentName: route.zone || 'Ruta propia',
+              zone: route.zone || `${route.track[0].lat.toFixed(2)}, ${route.track[0].lon.toFixed(2)}`,
+              dateMs,
+              date: new Date(dateMs).toISOString(),
+              activity: sport,
+              track: route.track,
+              health: route.health || null,
+              stats: null,
+              metrics: m
+            });
+          }
+        }
+      }
+    });
+
+    items.sort((a, b) => b.dateMs - a.dateMs);
+    return items;
+  }
+
+  function computeActivityProgressBuckets(items, period = 'weeks') {
+    // Anchor at the latest activity date if it's in the future relative to clock, else today
+    const nowMs = Date.now();
+    const maxItemMs = items.length ? Math.max(...items.map((x) => x.dateMs)) : nowMs;
+    const anchorDate = new Date(Math.max(nowMs, maxItemMs));
+    anchorDate.setHours(23, 59, 59, 999);
+
+    const buckets = [];
+    const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+    for (let i = 9; i >= 0; i--) {
+      let startMs;
+      let endMs;
+      let label;
+
+      if (period === 'days') {
+        const d = new Date(anchorDate);
+        d.setDate(d.getDate() - i);
+        const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+        const e = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+        startMs = s.getTime();
+        endMs = e.getTime();
+        label = `${d.getDate()}/${d.getMonth() + 1}`;
+      } else if (period === 'months') {
+        const d = new Date(anchorDate.getFullYear(), anchorDate.getMonth() - i, 1, 0, 0, 0, 0);
+        const e = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+        startMs = d.getTime();
+        endMs = e.getTime();
+        label = monthNames[d.getMonth()];
+      } else {
+        // 10 rolling weeks (7-day windows)
+        const e = new Date(anchorDate);
+        e.setDate(e.getDate() - i * 7);
+        const s = new Date(e);
+        s.setDate(s.getDate() - 6);
+        s.setHours(0, 0, 0, 0);
+        startMs = s.getTime();
+        endMs = e.getTime();
+        label = `S-${i === 0 ? 'act' : i}`;
+      }
+
+      const inBucket = items.filter((it) => it.dateMs >= startMs && it.dateMs <= endMs);
+      const km = inBucket.reduce((acc, it) => acc + (it.metrics.totalDistKm || 0), 0);
+      const min = inBucket.reduce((acc, it) => acc + (it.metrics.totalSec || 0) / 60, 0);
+      const kcal = inBucket.reduce((acc, it) => acc + (it.metrics.calories || 0), 0);
+      const trimp = inBucket.reduce((acc, it) => acc + (it.metrics.trimp || 0), 0);
+      const ascent = inBucket.reduce((acc, it) => acc + (it.metrics.ascentM || 0), 0);
+
+      buckets.push({
+        label,
+        count: inBucket.length,
+        km: Number(km.toFixed(1)),
+        min: Math.round(min),
+        kcal: Math.round(kcal),
+        trimp: Math.round(trimp),
+        ascent: Math.round(ascent)
+      });
+    }
+    return buckets;
+  }
+
+  function renderActivitiesTab() {
+    const SA = window.SportsAnalytics;
+    const ui = state.activitiesUi;
+    const allItems = collectPerformedActivities();
+
+    // Filter activities
+    const q = normText((ui.search || '').trim());
+    const filtered = allItems.filter((it) => {
+      if (ui.type !== 'all' && it.activity !== ui.type) return false;
+      const mins = (it.metrics.totalSec || 0) / 60;
+      if (ui.dur === 'lt30' && !(mins < 30)) return false;
+      if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
+      if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
+      if (ui.dur === 'gt120' && !(mins > 120)) return false;
+      if (ui.hrOnly && !it.metrics.avgHr) return false;
+      if (q && !normText(`${it.name} ${it.parentName} ${it.zone}`).includes(q)) return false;
+      return true;
+    });
+
+    // Clean up stale selected IDs
+    const validUids = new Set(allItems.map((x) => x.uid));
+    ui.selectedIds.forEach((uid) => {
+      if (!validUids.has(uid)) ui.selectedIds.delete(uid);
+    });
+
+    // Sync period & metric pills
+    document.querySelectorAll('[data-act-period]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.actPeriod === ui.period);
+    });
+    document.querySelectorAll('[data-act-metric]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.actMetric === ui.metric);
+    });
+
+    // 10-period summary buckets & KPIs
+    const buckets = computeActivityProgressBuckets(filtered, ui.period);
+    const totKm = buckets.reduce((a, b) => a + b.km, 0);
+    const totCount = buckets.reduce((a, b) => a + b.count, 0);
+    const totMin = buckets.reduce((a, b) => a + b.min, 0);
+    const totKcal = buckets.reduce((a, b) => a + b.kcal, 0);
+    const totTrimp = buckets.reduce((a, b) => a + b.trimp, 0);
+    const avgDurMin = totCount > 0 ? Math.round(totMin / totCount) : 0;
+
+    // Trend comparing recent 5 buckets vs previous 5 buckets
+    const mKey = ui.metric === 'time' ? 'min' : ui.metric;
+    const prev5 = buckets.slice(0, 5).reduce((a, b) => a + (b[mKey] || 0), 0);
+    const next5 = buckets.slice(5).reduce((a, b) => a + (b[mKey] || 0), 0);
+    let trendStr = '—';
+    let trendCls = '';
+    if (prev5 > 0) {
+      const pct = Math.round(((next5 - prev5) / prev5) * 100);
+      trendStr = `${pct >= 0 ? '↗ +' : '↘ '}${pct}%`;
+      trendCls = pct >= 0 ? 'delta-pos' : 'delta-neg';
+    } else if (next5 > 0) {
+      trendStr = '↗ Nuevo';
+      trendCls = 'delta-pos';
+    }
+
+    const kpisEl = $('actSummaryKpis');
+    if (kpisEl) {
+      kpisEl.innerHTML = `
+        <div class="act-kpi-mini" data-help="Kilómetros totales acumulados en los últimos 10 tramos.">
+          <div class="act-kpi-mini-val mono">${totKm.toFixed(1)}</div>
+          <div class="act-kpi-mini-lbl">km (${totCount})</div>
+        </div>
+        <div class="act-kpi-mini" data-help="Duración media por actividad en este periodo.">
+          <div class="act-kpi-mini-val mono">${avgDurMin}m</div>
+          <div class="act-kpi-mini-lbl">Dur. med</div>
+        </div>
+        <div class="act-kpi-mini" data-help="Gasto calórico estimado según tu peso, edad, género y pulsaciones.">
+          <div class="act-kpi-mini-val mono">${totKcal}</div>
+          <div class="act-kpi-mini-lbl">Kcal</div>
+        </div>
+        <div class="act-kpi-mini" data-help="Tendencia de los últimos 5 tramos frente a los 5 anteriores (TRIMP total: ${totTrimp}).">
+          <div class="act-kpi-mini-val mono ${trendCls}">${trendStr}</div>
+          <div class="act-kpi-mini-lbl">Tendencia</div>
+        </div>`;
+    }
+
+    if (SA && SA.drawActivityProgressChart) {
+      requestAnimationFrame(() => {
+        SA.drawActivityProgressChart($('actProgressChart'), buckets, ui.metric);
+      });
+    }
+
+    // Compare bar
+    const cmpBar = $('actCompareBar');
+    const cmpLbl = $('actCompareLabel');
+    if (cmpBar && cmpLbl) {
+      const nSel = ui.selectedIds.size;
+      cmpBar.style.display = nSel > 0 ? 'flex' : 'none';
+      cmpLbl.textContent = `${nSel} seleccionada(s)`;
+      if ($('btnCompareSelectedActs')) $('btnCompareSelectedActs').disabled = nSel < 2;
+    }
+
+    // Vertical sports list
+    const listEl = $('activitiesList');
+    if (!listEl) return;
+    if (filtered.length === 0) {
+      listEl.innerHTML = `
+        <div class="panel-card" style="text-align:center;color:var(--ink-muted);font-size:12px">
+          Sin actividades con GPS y fecha. Graba una salida con <strong>● GPS</strong> o importa un GPX/TCX en <strong>Ruta activa</strong>.
+        </div>`;
+      return;
+    }
+
+    const sportIcon = { bici: '🚴', correr: '🏃', senderismo: '🥾' };
+    listEl.innerHTML = filtered
+      .map((it) => {
+        const m = it.metrics;
+        const checked = ui.selectedIds.has(it.uid);
+        const dtStr = new Date(it.dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: '2-digit' });
+        return `
+          <article class="act-card ${checked ? 'is-selected' : ''}" data-act-uid="${escapeAttr(it.uid)}">
+            <div class="act-card-head">
+              <label style="display:flex;align-items:flex-start;gap:6px;cursor:pointer;min-width:0;flex:1">
+                <input type="checkbox" data-act-chk="${escapeAttr(it.uid)}" ${checked ? 'checked' : ''} style="margin-top:2px" />
+                <span class="act-card-title">${sportIcon[it.activity] || '🥾'} ${escapeHtml(it.name)}</span>
+              </label>
+              <span class="mono" style="font-size:10px;color:var(--ink-muted);flex-shrink:0">${escapeHtml(dtStr)}</span>
+            </div>
+            <div class="act-card-meta">
+              <span>📍 ${escapeHtml(it.zone)}</span>
+              ${m.trimp ? `<span class="route-tracks-pill mono" data-help="Carga de entrenamiento Banister TRIMP.">⚡ ${m.trimp}</span>` : ''}
+              ${m.avgHr ? `<span class="mono" style="color:#fb7185;font-weight:700">❤️ ${m.avgHr}/${m.maxHr || m.avgHr} lpm</span>` : ''}
+            </div>
+            <div class="act-card-stats">
+              <div class="act-stat-box">
+                <div class="act-stat-val mono">${m.totalDistKm.toFixed(1)} km</div>
+                <div class="act-stat-lbl">Dist.</div>
+              </div>
+              <div class="act-stat-box">
+                <div class="act-stat-val mono">${SA.fmtDur(m.totalSec)}</div>
+                <div class="act-stat-lbl">Tiempo</div>
+              </div>
+              <div class="act-stat-box">
+                <div class="act-stat-val mono">${m.avgSpeedKmh} km/h</div>
+                <div class="act-stat-lbl">Vel. med</div>
+              </div>
+              <div class="act-stat-box">
+                <div class="act-stat-val mono">${m.calories ? `${m.calories}` : `+${m.ascentM}m`}</div>
+                <div class="act-stat-lbl">${m.calories ? 'Kcal' : 'Subida'}</div>
+              </div>
+            </div>
+            <div class="act-card-foot">
+              <span class="mono" style="color:var(--ink-muted)">+${m.ascentM} m${m.pctMaxHr ? ` · ${m.pctMaxHr}% FCmáx` : ''}</span>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-act-view="${escapeAttr(it.uid)}" data-help="Mostrar este recorrido en el mapa.">🗺 Ver</button>
+                <button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-act-stats="${escapeAttr(it.uid)}" data-help="Abrir ficha de estadísticas completa.">📋 Ficha</button>
+              </div>
+            </div>
+          </article>`;
+      })
+      .join('');
+
+    listEl.querySelectorAll('input[data-act-chk]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const uid = chk.dataset.actChk;
+        if (chk.checked) ui.selectedIds.add(uid);
+        else ui.selectedIds.delete(uid);
+        renderActivitiesTab();
+      });
+    });
+
+    listEl.querySelectorAll('button[data-act-stats]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = filtered.find((x) => x.uid === btn.dataset.actStats);
+        if (it) openRouteStatsModal(it.routeId, it.execId || null);
+      });
+    });
+
+    listEl.querySelectorAll('button[data-act-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = filtered.find((x) => x.uid === btn.dataset.actView);
+        if (!it) return;
+        selectRoute(it.routeId, true);
+        if (it.execId) {
+          viewRouteExecution(it.routeId, it.execId, { fitMap: true, switchToHr: false });
+        }
+        if (window.innerWidth <= 920) closeSidebarPanel();
+      });
+    });
+  }
+
+  /* ========================================================================
+     Biometric User Profile Controller (Ajustes)
+     ======================================================================== */
+  function syncUserProfileUI() {
+    const p = state.userProfile || { weightKg: 75, age: 40, gender: 'M', heightCm: 175, restHr: 60 };
+    if ($('userWeightInput')) $('userWeightInput').value = String(p.weightKg);
+    if ($('userAgeInput')) $('userAgeInput').value = String(p.age);
+    if ($('userGenderSelect')) $('userGenderSelect').value = p.gender || 'M';
+    if ($('userHeightInput')) $('userHeightInput').value = String(p.heightCm);
+    if ($('userRestHrInput')) $('userRestHrInput').value = String(p.restHr || 60);
+    if ($('profileComputedBadge') && window.HealthEngine && window.HealthEngine.computeProfileSummary) {
+      const sum = window.HealthEngine.computeProfileSummary(p);
+      $('profileComputedBadge').textContent = `FCmáx ${sum.maxHr} · IMC ${sum.bmi}`;
+    }
+  }
+
+  function updateUserProfileFromInputs() {
+    state.userProfile = {
+      weightKg: Math.max(30, Math.min(220, Number($('userWeightInput')?.value) || 75)),
+      age: Math.max(12, Math.min(95, Number($('userAgeInput')?.value) || 40)),
+      gender: $('userGenderSelect')?.value || 'M',
+      heightCm: Math.max(120, Math.min(230, Number($('userHeightInput')?.value) || 175)),
+      restHr: Math.max(38, Math.min(110, Number($('userRestHrInput')?.value) || 60))
+    };
+    savePersistedState();
+    syncUserProfileUI();
+    if (state.activeTab === 'activities') renderActivitiesTab();
+  }
+
+  /* ========================================================================
+     Global Long-Press Help Speech Bubble (Bocadillo explicativo)
+     Hold ~420ms on any element with [data-help] or [title] -> appears above,
+     disappears immediately when finger/pointer is released.
+     ======================================================================== */
+  function initLongPressHelpBubbles() {
+    const bubble = $('helpPopoverBubble');
+    if (!bubble) return;
+
+    let holdTimer = null;
+    let activeTarget = null;
+    let startX = 0;
+    let startY = 0;
+    let bubbleShown = false;
+    let suppressNextClickUntil = 0;
+
+    const hideBubble = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (bubbleShown) {
+        bubble.classList.remove('visible');
+        bubble.setAttribute('aria-hidden', 'true');
+        bubbleShown = false;
+        suppressNextClickUntil = Date.now() + 320;
+      }
+      activeTarget = null;
+    };
+
+    const showBubbleFor = (el) => {
+      const text = (el.getAttribute('data-help') || el.getAttribute('title') || '').trim();
+      if (!text) return;
+      bubble.textContent = text;
+      bubble.classList.remove('is-below');
+      bubble.style.left = '0px';
+      bubble.style.top = '0px';
+      bubble.classList.add('visible');
+      bubble.setAttribute('aria-hidden', 'false');
+
+      const rect = el.getBoundingClientRect();
+      const bRect = bubble.getBoundingClientRect();
+      const vw = window.innerWidth;
+      let cx = rect.left + rect.width / 2;
+      const halfW = bRect.width / 2;
+      cx = Math.max(halfW + 10, Math.min(vw - halfW - 10, cx));
+
+      let top = rect.top - bRect.height - 10;
+      if (top < 8) {
+        top = rect.bottom + 10;
+        bubble.classList.add('is-below');
+      }
+      bubble.style.left = `${Math.round(cx)}px`;
+      bubble.style.top = `${Math.round(top)}px`;
+      bubbleShown = true;
+    };
+
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.button && e.button !== 0) return;
+        const target = e.target && e.target.closest ? e.target.closest('[data-help], [title]') : null;
+        if (!target) return;
+        const text = (target.getAttribute('data-help') || target.getAttribute('title') || '').trim();
+        if (!text) return;
+        activeTarget = target;
+        startX = e.clientX;
+        startY = e.clientY;
+        if (holdTimer) clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => {
+          if (activeTarget) showBubbleFor(activeTarget);
+        }, 420);
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!holdTimer && !bubbleShown) return;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 14) {
+          hideBubble();
+        }
+      },
+      { passive: true }
+    );
+
+    ['pointerup', 'pointercancel', 'scroll', 'blur'].forEach((evt) => {
+      window.addEventListener(evt, hideBubble, { passive: true, capture: true });
+    });
+
+    // Prevent accidental button activation when releasing a long-press help bubble
+    document.addEventListener(
+      'click',
+      (e) => {
+        if (Date.now() < suppressNextClickUntil) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+      true
+    );
+
+    // Suppress mobile context menu on long-press of help-annotated controls
+    document.addEventListener('contextmenu', (e) => {
+      if (bubbleShown || (e.target && e.target.closest && e.target.closest('[data-help]'))) {
+        e.preventDefault();
+      }
     });
   }
 
@@ -6576,6 +7495,8 @@
 
       const hrTxt = execRecord.stats.avgHr ? ` · ❤️ ${execRecord.stats.avgHr} lpm` : '';
       toast(`✓ Ejecución «${execRecord.name}» cargada (${execRecord.stats.distanceKm.toFixed(2)} km${hrTxt}).`);
+      renderCategoryChips();
+      renderRoutesList();
       viewRouteExecution(route.id, execRecord.id, { fitMap: true, switchToHr: Boolean(execRecord.stats.avgHr) });
     } catch (err) {
       toast('Error cargando GPX/TCX en la ruta: ' + err.message);
@@ -6591,6 +7512,8 @@
       if (executionLayerGroup) executionLayerGroup.clearLayers();
     }
     savePersistedState();
+    renderCategoryChips();
+    renderRoutesList();
     const route = getRouteById(routeId);
     if (route) {
       if (!state.activeExecutionId) {
@@ -7727,12 +8650,10 @@
       return;
     }
 
-    const mode = $('geotagModeSelect').value;
-    const timeOffsetMin = Number($('geotagOffsetMin').value) || 0;
-    const startTimeIso = $('geotagStartTime').value || null;
+    const timeOffsetMin = Number($('geotagOffsetMin')?.value) || 0;
+    const startTimeIso = $('geotagStartTime')?.value || null;
 
     state.photoBatch = window.PhotoExifEngine.assignGeolocationFromRoute(state.photoBatch, route, {
-      mode,
       timeOffsetMin,
       startTimeIso
     });
@@ -7744,6 +8665,10 @@
     const listEl = $('geotagList');
     const actionsCard = $('photoBatchActionsCard');
     const countEl = $('photoBatchCount');
+    const detCountEl = $('detailGeotagCount');
+    if (detCountEl) detCountEl.textContent = String(state.photoBatch.length);
+    if (!listEl || !actionsCard) return;
+
     const route = getActiveRoute();
     const totalKm = route && route.analyzed ? route.analyzed.stats.distanceKm : 10;
 
@@ -7754,7 +8679,7 @@
     }
 
     actionsCard.style.display = 'block';
-    countEl.textContent = String(state.photoBatch.length);
+    if (countEl) countEl.textContent = String(state.photoBatch.length);
 
     listEl.innerHTML = state.photoBatch
       .map(
@@ -8121,8 +9046,8 @@
     const pill = $('bleHrLivePill');
     if (btn) {
       btn.textContent = state.bleHr.connected
-        ? `❤️ Desconectar (${state.bleHr.deviceName.slice(0, 14)})`
-        : '❤️ Conectar Band / Sensor BLE';
+        ? `❤️ Desconectar (${state.bleHr.deviceName.slice(0, 12)})`
+        : '❤️ Auto BLE';
     }
     if (pill) {
       if (state.bleHr.connected) {
@@ -8130,6 +9055,70 @@
         pill.textContent = Number.isFinite(state.bleHr.currentBpm) ? `❤️ ${state.bleHr.currentBpm} lpm` : '❤️ Conectado…';
       } else {
         pill.style.display = 'none';
+      }
+    }
+  }
+
+  async function refreshBleDevicesList() {
+    const wrap = $('bleDevicesList');
+    if (!wrap || !window.HealthEngine || !window.HealthEngine.getAvailableBleDevices) return;
+    const devices = await window.HealthEngine.getAvailableBleDevices();
+    if (!devices || devices.length === 0) {
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.innerHTML = devices
+      .map(
+        (d, idx) => `
+        <div class="ble-device-row">
+          <span>📡 <strong>${escapeHtml(d.name || 'Dispositivo BLE')}</strong></span>
+          <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-ble-known-idx="${idx}">Conectar</button>
+        </div>`
+      )
+      .join('');
+    wrap.querySelectorAll('button[data-ble-known-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dev = devices[Number(btn.dataset.bleKnownIdx)];
+        if (dev) connectBleHeartRateWithOptions({ existingDevice: dev });
+      });
+    });
+  }
+
+  async function connectBleHeartRateWithOptions(options = {}) {
+    if (!window.HealthEngine) return;
+    if (!window.HealthEngine.isBleSupported()) {
+      return toast('Tu navegador no soporta Web Bluetooth. Usa Chrome en Android o importa el archivo GPX/TCX.');
+    }
+    try {
+      toast(
+        options.acceptAll
+          ? 'Mostrando todos los dispositivos BLE disponibles para elegir...'
+          : 'Buscando sensor de pulso BLE...',
+        2600
+      );
+      const info = await window.HealthEngine.connectHeartRateMonitor(
+        (bpm, atMs) => {
+          state.bleHr.currentBpm = bpm;
+          state.bleHr.lastBpmAt = atMs;
+          updateBleHrUI();
+          renderLiveTelemetryDrawer();
+        },
+        (devName) => {
+          state.bleHr = { connected: false, deviceName: '', currentBpm: null, lastBpmAt: 0 };
+          updateBleHrUI();
+          renderLiveTelemetryDrawer();
+          toast(`Sensor BLE «${devName}» desconectado.`);
+        },
+        options
+      );
+      state.bleHr.connected = true;
+      state.bleHr.deviceName = info.name;
+      updateBleHrUI();
+      refreshBleDevicesList();
+      toast(`❤️ Conectado a «${info.name}».`);
+    } catch (err) {
+      if (err && err.name !== 'NotFoundError') {
+        toast('Error BLE: ' + (err.message || err));
       }
     }
   }
@@ -8144,34 +9133,7 @@
       toast('Sensor de pulso BLE desconectado.');
       return;
     }
-    if (!window.HealthEngine.isBleSupported()) {
-      return toast('Tu navegador no soporta Web Bluetooth. Usa Chrome en Android o fusiona el archivo de Mi Fitness al terminar.');
-    }
-    try {
-      toast('Buscando pulsera / sensor de pulso BLE (activa «Compartir FC» en tu Xiaomi Band Pro)...', 3200);
-      const info = await window.HealthEngine.connectHeartRateMonitor(
-        (bpm, atMs) => {
-          state.bleHr.currentBpm = bpm;
-          state.bleHr.lastBpmAt = atMs;
-          updateBleHrUI();
-          renderLiveTelemetryDrawer();
-        },
-        (devName) => {
-          state.bleHr = { connected: false, deviceName: '', currentBpm: null, lastBpmAt: 0 };
-          updateBleHrUI();
-          renderLiveTelemetryDrawer();
-          toast(`Sensor BLE «${devName}» desconectado.`);
-        }
-      );
-      state.bleHr.connected = true;
-      state.bleHr.deviceName = info.name;
-      updateBleHrUI();
-      toast(`❤️ Conectado a «${info.name}». Las pulsaciones se grabarán en el trazado y el GPX.`);
-    } catch (err) {
-      if (err && err.name !== 'NotFoundError') {
-        toast('No se pudo conectar al sensor BLE: ' + (err.message || err));
-      }
-    }
+    await connectBleHeartRateWithOptions({ acceptAll: false });
   }
 
   function renderDetailHealthBox(route) {
@@ -8540,7 +9502,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-analytics', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-polish', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -9364,31 +10326,42 @@
   function updateFollowUI() {
     const f = state.follow;
     const p = f.progress;
-    $('followActiveBox').style.display = f.active ? 'block' : 'none';
-    $('simControlsBox').style.display = f.active && f.mode === 'sim' ? 'flex' : 'none';
-    $('btnStopFollow').style.display = f.active ? 'inline-flex' : 'none';
-    $('btnSimToggle').textContent = f.simPaused ? '▶ Reanudar' : '⏸ Pausar';
+    if ($('followActiveBox')) $('followActiveBox').style.display = f.active ? 'block' : 'none';
+    if ($('simControlsBox')) $('simControlsBox').style.display = f.active && f.mode === 'sim' ? 'flex' : 'none';
+    if ($('btnStopFollow')) $('btnStopFollow').style.display = f.active ? 'inline-flex' : 'none';
+    if ($('btnSimToggle')) $('btnSimToggle').textContent = f.simPaused ? '▶ Reanudar' : '⏸ Pausar';
+
+    // Sync always-visible on-map Seguir button
+    const mapFollowBtn = $('btnMapFollowToggle');
+    if (mapFollowBtn) {
+      mapFollowBtn.classList.toggle('is-active', Boolean(f.active));
+      mapFollowBtn.innerHTML = f.active ? '■ <span>Seguir</span>' : '🧭 <span>Seguir</span>';
+    }
 
     if (f.active && p) {
-      $('flCompleted').textContent = `${p.completedKm.toFixed(2)} km`;
-      $('flRemaining').textContent = `${p.remainingKm.toFixed(2)} km`;
-      $('flRemAscent').textContent = `+${p.remainingAscentM} m`;
-      $('flRemDescent').textContent = `-${p.remainingDescentM} m`;
-      $('flCurrentEle').textContent = `${p.currentEle} m`;
-      $('flRemMaxEle').textContent = `${p.remainingMaxEle} m`;
-      $('flProgressFill').style.width = `${p.progressPct}%`;
-      $('flProgressText').textContent = `${p.progressPct}% completado`;
+      if ($('flCompleted')) $('flCompleted').textContent = `${p.completedKm.toFixed(2)} km`;
+      if ($('flRemaining')) $('flRemaining').textContent = `${p.remainingKm.toFixed(2)} km`;
+      if ($('flRemAscent')) $('flRemAscent').textContent = `+${p.remainingAscentM} m`;
+      if ($('flRemDescent')) $('flRemDescent').textContent = `-${p.remainingDescentM} m`;
+      if ($('flCurrentEle')) $('flCurrentEle').textContent = `${p.currentEle} m`;
+      if ($('flRemMaxEle')) $('flRemMaxEle').textContent = `${p.remainingMaxEle} m`;
+      if ($('flProgressFill')) $('flProgressFill').style.width = `${p.progressPct}%`;
+      if ($('flProgressText')) $('flProgressText').textContent = `${p.progressPct}% completado`;
 
       const nextPoiEl = $('flNextPoi');
-      if (p.nextPoi) {
-        const dStr = p.nextPoi.distanceKm < 1 ? `${Math.round(p.nextPoi.distanceKm * 1000)} m` : `${p.nextPoi.distanceKm.toFixed(2)} km`;
-        nextPoiEl.innerHTML = `Próximo punto: <strong>${escapeHtml(p.nextPoi.poi.name)}</strong> a ${dStr}`;
-      } else {
-        nextPoiEl.textContent = 'Tramo final hacia la meta.';
+      if (nextPoiEl) {
+        if (p.nextPoi) {
+          const dStr = p.nextPoi.distanceKm < 1 ? `${Math.round(p.nextPoi.distanceKm * 1000)} m` : `${p.nextPoi.distanceKm.toFixed(2)} km`;
+          nextPoiEl.innerHTML = `Próximo punto: <strong>${escapeHtml(p.nextPoi.poi.name)}</strong> a ${dStr}`;
+        } else {
+          nextPoiEl.textContent = 'Tramo final hacia la meta.';
+        }
       }
       const offEl = $('flOffTrack');
-      offEl.style.display = p.isOffTrack ? 'flex' : 'none';
-      if (p.isOffTrack) offEl.textContent = `⚠ Te has alejado ${p.offTrackMeters} m del trazado de la ruta.`;
+      if (offEl) {
+        offEl.style.display = p.isOffTrack ? 'flex' : 'none';
+        if (p.isOffTrack) offEl.textContent = `⚠ Te has alejado ${p.offTrackMeters} m del trazado de la ruta.`;
+      }
     }
     renderMapHud();
   }
@@ -9974,6 +10947,8 @@
       }
       state.routeExecutionsByRoute[linkedRoute.id].unshift(execRecord);
       savePersistedState();
+      renderCategoryChips();
+      renderRoutesList();
       toast(`✓ Guardado en «Recorridos seguidos» de ${linkedRoute.name}${bleHealth ? ` (❤️ ${bleHealth.avgHr} lpm)` : ''}.`);
       if (state.activeRouteId !== linkedRoute.id) {
         selectRoute(linkedRoute.id, false);
@@ -9987,6 +10962,7 @@
       id: 'rec-' + Date.now().toString(36),
       name: name.trim(),
       zone: 'Mis Rutas',
+      recordedAt: new Date().toISOString(),
       activity: analyzed.stats.avgSpeedKmh > 11 ? 'bici' : 'senderismo',
       difficulty: analyzed.stats.ascentM > 150 || analyzed.stats.distanceKm > 12 ? 'Media' : 'Baja',
       circular: false,
@@ -10012,9 +10988,26 @@
 
   function updateRecordUI() {
     const r = state.record;
-    $('recIdleControls').style.display = r.active ? 'none' : 'flex';
-    $('recActiveBox').style.display = r.active ? 'block' : 'none';
-    $('btnRecPause').textContent = r.paused ? '▶ Reanudar' : '⏸ Pausar';
+    if ($('recIdleControls')) $('recIdleControls').style.display = r.active ? 'none' : 'flex';
+    if ($('recActiveBox')) $('recActiveBox').style.display = r.active ? 'block' : 'none';
+    if ($('btnRecPause')) $('btnRecPause').textContent = r.paused ? '▶ Reanudar' : '⏸ Pausar';
+
+    // Sync always-visible on-map GPS recording buttons
+    const mapRecBtn = $('btnMapRecToggle');
+    const mapPauseBtn = $('btnMapRecPause');
+    const mapSaveBtn = $('btnMapRecSave');
+    if (mapRecBtn) {
+      mapRecBtn.style.display = r.active ? 'none' : 'inline-flex';
+      mapRecBtn.classList.toggle('is-active', Boolean(r.active));
+    }
+    if (mapPauseBtn) {
+      mapPauseBtn.style.display = r.active ? 'inline-flex' : 'none';
+      mapPauseBtn.textContent = r.paused ? '▶' : '⏸';
+    }
+    if (mapSaveBtn) {
+      mapSaveBtn.style.display = r.active ? 'inline-flex' : 'none';
+    }
+
     if ($('recStateLabel')) {
       const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
       if (r.paused) {
@@ -10032,15 +11025,15 @@
       renderMapHud();
       return;
     }
-    $('recTime').textContent = formatDurationHMS(r.elapsedMs);
+    if ($('recTime')) $('recTime').textContent = formatDurationHMS(r.elapsedMs);
     const analyzed = window.GPXEngine.analyzeTrack(r.points, 'senderismo');
     const lastPt = analyzed.points[analyzed.points.length - 1];
     const dispSpd = r.autoPaused ? 0 : (Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0));
-    $('recDist').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
-    $('recSpeed').textContent = `${dispSpd.toFixed(1)} km/h`;
-    $('recAscent').textContent = `+${analyzed.stats.ascentM} m`;
-    $('recPtsCount').textContent = `${r.points.length} pts`;
-    $('recPoisCount').textContent = `${r.pois.length} POIs`;
+    if ($('recDist')) $('recDist').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
+    if ($('recSpeed')) $('recSpeed').textContent = `${dispSpd.toFixed(1)} km/h`;
+    if ($('recAscent')) $('recAscent').textContent = `+${analyzed.stats.ascentM} m`;
+    if ($('recPtsCount')) $('recPtsCount').textContent = `${r.points.length} pts`;
+    if ($('recPoisCount')) $('recPoisCount').textContent = `${r.pois.length} POIs`;
 
     renderMapHud();
   }
@@ -10363,10 +11356,11 @@
       updateSharePreview(getActiveRoute());
       renderOfflineSettingsPanel();
       syncGpsSettingsUI();
+      syncUserProfileUI();
+      refreshBleDevicesList();
       updateHiddenOriginInfo();
-    } else if (tabName === 'follow') {
-      syncGpsSettingsUI();
-      if (state.record.active) renderRecordingPoisList();
+    } else if (tabName === 'activities') {
+      renderActivitiesTab();
     }
   }
 
@@ -11071,54 +12065,157 @@
       if (e.target === $('lightboxModal')) $('lightboxModal').classList.remove('open');
     });
 
-    // Batch Photo Geotagger Tab
-    const pbDrop = $('photoBatchDropzone');
-    const pbInput = $('photoBatchInput');
-    pbDrop.addEventListener('click', () => pbInput.click());
-    pbInput.addEventListener('change', (e) => { handlePhotoBatchFiles(e.target.files); pbInput.value = ''; });
-    pbDrop.addEventListener('dragover', (e) => { e.preventDefault(); pbDrop.classList.add('dragover'); });
-    pbDrop.addEventListener('dragleave', () => pbDrop.classList.remove('dragover'));
-    pbDrop.addEventListener('drop', (e) => { e.preventDefault(); pbDrop.classList.remove('dragover'); handlePhotoBatchFiles(e.dataTransfer.files); });
-    $('geotagModeSelect').addEventListener('change', recalcPhotoBatchGeotags);
-    $('geotagOffsetMin').addEventListener('input', recalcPhotoBatchGeotags);
-    $('geotagOffsetMin').addEventListener('change', recalcPhotoBatchGeotags);
-    $('geotagStartTime').addEventListener('change', recalcPhotoBatchGeotags);
-    $('btnRecalcGeotags').addEventListener('click', recalcPhotoBatchGeotags);
-    $('btnClearPhotoBatch').addEventListener('click', () => {
-      state.photoBatch = [];
-      renderPhotoBatchCards();
-      renderMapOverlays();
-    });
-    $('btnApplyPhotosToRoute').addEventListener('click', applyPhotoBatchToActiveRoute);
-    $('btnDownloadGeotaggedZip').addEventListener('click', async () => {
-      const route = getActiveRoute();
-      if (!route || state.photoBatch.length === 0) return;
-      try {
-        toast('Escribiendo metadatos GPS EXIF y creando ZIP...');
-        await window.PhotoExifEngine.downloadGeotaggedZip(state.photoBatch, route.name);
-        toast('ZIP con fotos geoetiquetadas descargado.');
-      } catch (err) {
-        toast('Error generando ZIP: ' + err.message);
+    // On-Map Floating GPS Action Dock (Seguir · Grabar GPS · Pausar · Guardar · +Punto)
+    if ($('mapGpsDock') && typeof L !== 'undefined' && L.DomEvent) {
+      L.DomEvent.disableClickPropagation($('mapGpsDock'));
+    }
+    const toggleRecPause = () => {
+      if (!state.record.active) return;
+      state.record.paused = !state.record.paused;
+      if (!state.record.isDemo) {
+        if (state.record.paused) {
+          stopRecordingSensors();
+          toast('⏸ Grabación pausada (GPS desconectado).', 2200);
+        } else {
+          configureActiveRecordingCapture();
+          toast('▶ Grabación reanudada.', 1800);
+        }
       }
+      updateRecordUI();
+      renderLiveTelemetryDrawer();
+    };
+    if ($('btnMapFollowToggle')) {
+      $('btnMapFollowToggle').addEventListener('click', () => {
+        if (state.follow.active) stopFollow();
+        else startRealGpsFollow();
+      });
+    }
+    if ($('btnMapRecToggle')) {
+      $('btnMapRecToggle').addEventListener('click', () => startRecording(false));
+    }
+    if ($('btnMapRecPause')) $('btnMapRecPause').addEventListener('click', toggleRecPause);
+    if ($('btnMapRecSave')) $('btnMapRecSave').addEventListener('click', stopAndSaveRecording);
+    if ($('btnMapQuickAddPoi')) {
+      $('btnMapQuickAddPoi').addEventListener('click', () => {
+        setMapPickMode('poi');
+        if (window.innerWidth <= 920) closeSidebarPanel();
+      });
+    }
+
+    // Rule-Based Library Advanced Filters
+    if ($('btnToggleAdvFilters')) {
+      $('btnToggleAdvFilters').addEventListener('click', () => {
+        const panel = $('advFilterPanel');
+        if (!panel) return;
+        const open = panel.style.display === 'none';
+        panel.style.display = open ? 'block' : 'none';
+        if (open) syncAdvFilterInputs();
+      });
+    }
+    if ($('advFilterField')) $('advFilterField').addEventListener('change', syncAdvFilterInputs);
+    if ($('btnAddAdvFilter')) $('btnAddAdvFilter').addEventListener('click', addAdvFilterRule);
+    if ($('advFilterValNum')) {
+      $('advFilterValNum').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addAdvFilterRule();
+        }
+      });
+    }
+    if ($('btnClearAdvFilters')) {
+      $('btnClearAdvFilters').addEventListener('click', () => {
+        state.advFilters = [];
+        renderAdvFilterChips();
+        renderRoutesList();
+      });
+    }
+
+    // Sports Activities Tab (#panel-activities)
+    document.querySelectorAll('[data-act-period]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activitiesUi.period = btn.dataset.actPeriod;
+        renderActivitiesTab();
+      });
+    });
+    document.querySelectorAll('[data-act-metric]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activitiesUi.metric = btn.dataset.actMetric;
+        renderActivitiesTab();
+      });
+    });
+    if ($('actFilterType')) {
+      $('actFilterType').addEventListener('change', (e) => {
+        state.activitiesUi.type = e.target.value;
+        renderActivitiesTab();
+      });
+    }
+    if ($('actFilterDur')) {
+      $('actFilterDur').addEventListener('change', (e) => {
+        state.activitiesUi.dur = e.target.value;
+        renderActivitiesTab();
+      });
+    }
+    if ($('actFilterHrOnly')) {
+      $('actFilterHrOnly').addEventListener('change', (e) => {
+        state.activitiesUi.hrOnly = Boolean(e.target.checked);
+        renderActivitiesTab();
+      });
+    }
+    if ($('actFilterSearch')) {
+      $('actFilterSearch').addEventListener('input', (e) => {
+        state.activitiesUi.search = e.target.value;
+        renderActivitiesTab();
+      });
+    }
+    if ($('btnClearSelectedActs')) {
+      $('btnClearSelectedActs').addEventListener('click', () => {
+        state.activitiesUi.selectedIds.clear();
+        renderActivitiesTab();
+      });
+    }
+    if ($('btnCompareSelectedActs')) {
+      $('btnCompareSelectedActs').addEventListener('click', () => {
+        const all = collectPerformedActivities();
+        const chosen = all.filter((x) => state.activitiesUi.selectedIds.has(x.uid));
+        openCrossActivityAnalyticsModal(chosen);
+      });
+    }
+
+    // Biometric User Profile inputs (Ajustes)
+    ['userWeightInput', 'userAgeInput', 'userGenderSelect', 'userHeightInput', 'userRestHrInput'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('change', updateUserProfileFromInputs);
+      el.addEventListener('input', updateUserProfileFromInputs);
     });
 
-    // Follow & Record controls
-    $('btnStartRealFollow').addEventListener('click', startRealGpsFollow);
-    $('btnStartSimFollow').addEventListener('click', startSimulatedFollow);
-    $('btnStopFollow').addEventListener('click', stopFollow);
-    $('btnSimToggle').addEventListener('click', () => { state.follow.simPaused = !state.follow.simPaused; updateFollowUI(); });
-    $('simSpeedSelect').addEventListener('change', (e) => {
-      state.follow.simSpeed = Number(e.target.value) || 5;
-      if (state.follow.active && state.follow.mode === 'sim') runSimLoop();
-    });
-    $('simSlider').addEventListener('input', (e) => {
-      if (state.follow.active && state.follow.mode === 'sim') stepSimulation(Number(e.target.value));
-    });
-    $('btnStartRealRec').addEventListener('click', () => startRecording(false));
-    $('btnStartDemoRec').addEventListener('click', () => startRecording(true));
-    if ($('btnConnectBleHr')) {
-      $('btnConnectBleHr').addEventListener('click', toggleBleHeartRate);
+    // Simulator & BLE controls (inside Ajustes -> GPS y BLE)
+    if ($('btnStartSimFollow')) $('btnStartSimFollow').addEventListener('click', startSimulatedFollow);
+    if ($('btnStopFollow')) $('btnStopFollow').addEventListener('click', stopFollow);
+    if ($('btnSimToggle')) {
+      $('btnSimToggle').addEventListener('click', () => {
+        state.follow.simPaused = !state.follow.simPaused;
+        updateFollowUI();
+      });
     }
+    if ($('simSpeedSelect')) {
+      $('simSpeedSelect').addEventListener('change', (e) => {
+        state.follow.simSpeed = Number(e.target.value) || 5;
+        if (state.follow.active && state.follow.mode === 'sim') runSimLoop();
+      });
+    }
+    if ($('simSlider')) {
+      $('simSlider').addEventListener('input', (e) => {
+        if (state.follow.active && state.follow.mode === 'sim') stepSimulation(Number(e.target.value));
+      });
+    }
+    if ($('btnStartDemoRec')) $('btnStartDemoRec').addEventListener('click', () => startRecording(true));
+    if ($('btnConnectBleHr')) $('btnConnectBleHr').addEventListener('click', toggleBleHeartRate);
+    if ($('btnScanAllBle')) {
+      $('btnScanAllBle').addEventListener('click', () => connectBleHeartRateWithOptions({ acceptAll: true }));
+    }
+
+    // Health Modal & Native Health Connect
     if ($('btnCloseHealthModal')) $('btnCloseHealthModal').addEventListener('click', closeHealthModal);
     if ($('btnSkipHealthModal')) $('btnSkipHealthModal').addEventListener('click', closeHealthModal);
     if ($('btnReadHealthConnect')) $('btnReadHealthConnect').addEventListener('click', handleReadHealthConnectInModal);
@@ -11150,58 +12247,17 @@
         if (e.target === $('healthModal')) closeHealthModal();
       });
     }
-    $('btnRecAddPoi').addEventListener('click', () => {
-      const pts = state.record.points;
-      if (pts.length > 0) {
-        const last = pts[pts.length - 1];
-        openPoiModal(last.lat, last.lon);
-      } else if (state.record.lastRawCoord) {
-        openPoiModal(state.record.lastRawCoord.lat, state.record.lastRawCoord.lon);
-      } else if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => openPoiModal(pos.coords.latitude, pos.coords.longitude),
-          () => {
-            const c = map.getCenter();
-            openPoiModal(c.lat, c.lng);
-          },
-          { enableHighAccuracy: true, timeout: 6000 }
-        );
-      } else {
-        const c = map.getCenter();
-        openPoiModal(c.lat, c.lng);
-      }
-    });
-    if ($('btnRecPickPoiMap')) {
-      $('btnRecPickPoiMap').addEventListener('click', () => {
-        setMapPickMode('poi');
-        if (window.innerWidth <= 920) closeMobileSidebar();
-      });
-    }
-    $('btnRecPause').addEventListener('click', () => {
-      if (!state.record.active) return;
-      state.record.paused = !state.record.paused;
-      if (!state.record.isDemo) {
-        if (state.record.paused) {
-          stopRecordingSensors();
-          toast('⏸ Grabación pausada (GPS desconectado para ahorrar batería).', 2400);
-        } else {
-          configureActiveRecordingCapture();
-          toast('▶ Grabación reanudada.', 2000);
-        }
-      }
-      updateRecordUI();
-      renderLiveTelemetryDrawer();
-    });
-    $('btnRecStopSave').addEventListener('click', stopAndSaveRecording);
 
-    // Import GPX / KMZ / KML Dropzone
+    // Import GPX / KMZ / KML / TCX File Picker Button
     const dropzone = $('gpxDropzone');
     const fileInput = $('gpxFileInput');
-    dropzone.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', (e) => { if (e.target.files[0]) handleRouteFileImport(e.target.files[0]); fileInput.value = ''; });
-    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-    dropzone.addEventListener('drop', (e) => { e.preventDefault(); dropzone.classList.remove('dragover'); if (e.dataTransfer.files[0]) handleRouteFileImport(e.dataTransfer.files[0]); });
+    if (dropzone && fileInput) {
+      dropzone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files[0]) handleRouteFileImport(e.target.files[0]);
+        fileInput.value = '';
+      });
+    }
 
     // Export KMZ, GPX, Share Link & JSON Backup
     $('btnExportCurrentKmz').addEventListener('click', () => downloadRouteKMZ(getActiveRoute()));
@@ -11411,11 +12467,14 @@
     });
 
     bindGlobalEvents();
+    initLongPressHelpBubbles();
     initNativeAndroidUI();
     syncTopbarTabHighlight();
     updateThemeToggleLabel();
     syncGpsSettingsUI();
     syncMapSettingsUI();
+    syncUserProfileUI();
+    syncAdvFilterInputs();
     renderOfflineSettingsPanel();
     updateHiddenOriginInfo();
     renderLiveTelemetryDrawer();
