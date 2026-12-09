@@ -817,6 +817,16 @@
     editorLayerGroup = L.layerGroup().addTo(map);
 
     map.on('click', (e) => {
+      const origTarget = e && e.originalEvent && e.originalEvent.target;
+      if (
+        origTarget &&
+        origTarget.closest &&
+        origTarget.closest(
+          '.leaflet-popup, .leaflet-control, .route-editor-bar, .map-floating-top, .map-floating-left, .map-route-info-card, .public-map-bar, .map-pick-banner, .map-hud, button, a, input'
+        )
+      ) {
+        return;
+      }
       if (state.mapPickMode) {
         handleMapCoordinatePick(e.latlng.lat, e.latlng.lng);
         return;
@@ -828,10 +838,22 @@
       hideMapRouteInfoCard();
     });
 
+    if ($('routeEditorToolbar') && window.L && L.DomEvent) {
+      L.DomEvent.disableClickPropagation($('routeEditorToolbar'));
+      L.DomEvent.disableScrollPropagation($('routeEditorToolbar'));
+    }
+
     // Single-finger slide drawing in editor 'slide' tool (2+ fingers ALWAYS pan & pinch-zoom natively!)
     const mapContainer = map.getContainer();
     mapContainer.addEventListener('pointerdown', (ev) => {
       if (!state.editor.active || state.editor.tool !== 'slide' || state.mapPickMode) return;
+      if (
+        ev.target &&
+        ev.target.closest &&
+        ev.target.closest('.leaflet-popup, .leaflet-marker-icon, .leaflet-control, .route-editor-bar, button, a, input')
+      ) {
+        return;
+      }
       state.editor.activePointers.add(ev.pointerId);
       if (state.editor.activePointers.size >= 2) {
         // Multi-touch detected: abort slide draw and let Leaflet pan/pinch-zoom cleanly
@@ -1168,7 +1190,7 @@
 
     const editorAddBtnHtml =
       state.editor && state.editor.active
-        ? `<button type="button" class="btn btn-primary btn-sm btn-block" style="margin-bottom:6px" onclick="window.__addRoutePoiToEditor('${escapeAttr(route.id)}','${escapeAttr(poi.id)}')">➕ Añadir a ruta</button>`
+        ? `<button type="button" class="btn btn-primary btn-sm btn-block" style="margin-bottom:6px" onclick="event.stopPropagation(); window.__addRoutePoiToEditor('${escapeAttr(route.id)}','${escapeAttr(poi.id)}')">➕ Añadir a ruta</button>`
         : '';
 
     const actionsHtml = isActiveRoute
@@ -3137,10 +3159,10 @@
     const btnClass = c.selected ? 'btn btn-secondary btn-sm btn-block' : 'btn btn-primary btn-sm btn-block';
     const btnText = c.selected ? '✓ Seleccionado en la ruta (Quitar)' : '➕ Seleccionar para la ruta';
     const actionBtnHtml = isEditing
-      ? `<button type="button" class="btn btn-primary btn-sm btn-block" onclick="window.__useTourCandidateInEditor(${idx})">
+      ? `<button type="button" class="btn btn-primary btn-sm btn-block" onclick="event.stopPropagation(); window.__useTourCandidateInEditor(${idx})">
           ➕ Utilizar para ruta (añadir tramo)
         </button>`
-      : `<button type="button" class="${btnClass}" onclick="window.__toggleTourCandidate(${idx})">
+      : `<button type="button" class="${btnClass}" onclick="event.stopPropagation(); window.__toggleTourCandidate(${idx})">
           ${btnText}
         </button>`;
 
@@ -5844,6 +5866,7 @@
   function handleEditorMapClick(lat, lon) {
     const ed = state.editor;
     if (!ed.active || state.mapPickMode) return;
+    if (Date.now() < (ed.suppressMapClickUntil || 0)) return;
 
     if (ed.tool === 'delete') {
       const hit = findClosestEditorVertex(lat, lon, 34);
@@ -6539,6 +6562,7 @@
     }
 
     if (!silent) {
+      ed.suppressMapClickUntil = Date.now() + 450;
       if (map) map.closePopup();
       renderEditorLayer();
       renderRouteDetail(getEditorWorkingRoute());
@@ -7418,7 +7442,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-style', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-fix1', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
