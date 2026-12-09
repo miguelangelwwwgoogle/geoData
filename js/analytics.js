@@ -295,11 +295,88 @@
     // Advanced Indicator 3: Consistency (Standard Deviation σ & CV% of segment speeds)
     let speedStdDev = null;
     let speedCvPct = null;
+    let splitPct = null;
     if (segments.length >= 2) {
       const meanSpd = segments.reduce((a, s) => a + s.speedKmh, 0) / segments.length;
       const variance = segments.reduce((a, s) => a + Math.pow(s.speedKmh - meanSpd, 2), 0) / segments.length;
       speedStdDev = Number(Math.sqrt(variance).toFixed(2));
       speedCvPct = meanSpd > 0.2 ? Number(((speedStdDev / meanSpd) * 100).toFixed(1)) : null;
+
+      // Split 1st -> 2nd half speed delta % (positive = faster finish / negative split)
+      const midSeg = Math.floor(segments.length / 2);
+      const v1 = segments.slice(0, midSeg).reduce((a, s) => a + s.speedKmh, 0) / Math.max(1, midSeg);
+      const v2 = segments.slice(midSeg).reduce((a, s) => a + s.speedKmh, 0) / Math.max(1, segments.length - midSeg);
+      if (v1 > 0.3) {
+        splitPct = Number((((v2 - v1) / v1) * 100).toFixed(1));
+      }
+    }
+
+    // Advanced Indicator 4: VAM (m/h on climbs >= 3%), GAP (Minetti flat-eq pace), Power (W & W/kg), VO2max est.
+    const weightKg = Math.max(30, Math.min(220, Number(userProfile && userProfile.weightKg) || 75));
+    const restHr = Math.max(38, Math.min(110, Number(userProfile && userProfile.restHr) || 60));
+    const isBike = activity === 'bici';
+    const totalMassKg = isBike ? weightKg + 10 : weightKg;
+
+    let climbGainM = 0;
+    let climbSec = 0;
+    let eqFlatDistKm = 0;
+    let powerWeightedSum = 0;
+    let powerTimeSum = 0;
+
+    segments.forEach((seg) => {
+      const segM = Math.max(10, seg.distKm * 1000);
+      const netGrade = Math.max(-0.35, Math.min(0.35, (seg.gainM - seg.lossM) / segM));
+      const vMs = Math.max(0.1, seg.speedKmh / 3.6);
+      const tSec = Math.max(1, seg.timeSec || segM / vMs);
+
+      if (netGrade >= 0.03 && seg.gainM >= 3) {
+        climbGainM += seg.gainM;
+        climbSec += tSec;
+      }
+
+      // Minetti (2002) grade energy cost curve relative to flat (C(0) = 3.6 J/kg/m)
+      const g = netGrade;
+      const cGrade = 155.4 * Math.pow(g, 5) - 30.4 * Math.pow(g, 4) - 43.3 * Math.pow(g, 3) + 46.3 * Math.pow(g, 2) + 19.5 * g + 3.6;
+      const gapFactor = Math.max(0.55, Math.min(3.4, cGrade / 3.6));
+      eqFlatDistKm += seg.distKm * (isBike ? 1 + Math.max(0, g) * 4.5 : gapFactor);
+
+      // Mechanical power estimate (gravity + rolling + aero for bike; climb + horizontal cost for foot)
+      let segW = 0;
+      if (isBike) {
+        const pGrav = totalMassKg * 9.81 * g * vMs;
+        const pRoll = 0.005 * totalMassKg * 9.81 * vMs;
+        const pAero = 0.5 * 1.225 * 0.38 * Math.pow(vMs, 3);
+        segW = Math.max(0, pGrav + pRoll + pAero);
+      } else {
+        const pClimb = totalMassKg * 9.81 * Math.max(0, g) * vMs;
+        const pMove = totalMassKg * 0.98 * vMs;
+        segW = Math.max(0, pClimb + pMove);
+      }
+      powerWeightedSum += segW * tSec;
+      powerTimeSum += tSec;
+    });
+
+    const vamMh = climbGainM >= 15 && climbSec >= 30 ? Math.round((climbGainM / climbSec) * 3600) : null;
+    const gapSpeedKmh = eqFlatDistKm > 0.05 && movingSec > 10 ? Number(((eqFlatDistKm / movingSec) * 3600).toFixed(1)) : null;
+    const gapSecPerKm = gapSpeedKmh && gapSpeedKmh > 0.5 ? Math.round(3600 / gapSpeedKmh) : null;
+    const avgPowerW = powerTimeSum > 10 ? Math.round(powerWeightedSum / powerTimeSum) : null;
+    const wPerKg = avgPowerW !== null ? Number((avgPowerW / weightKg).toFixed(2)) : null;
+
+    // VO2max estimate (ACSM submaximal VO2 / %HRR) when HR + >= 5 min moving exist
+    let estVo2Max = null;
+    if (avgHr && avgHr > restHr + 15 && movingSec >= 300) {
+      const hrr = Math.max(30, userMaxHr - restHr);
+      const pctHrr = Math.max(0.38, Math.min(1.0, (avgHr - restHr) / hrr));
+      let vo2Work = null;
+      if (isBike && avgPowerW && avgPowerW >= 40) {
+        vo2Work = 7 + (10.8 * avgPowerW) / weightKg;
+      } else if (!isBike && gapSpeedKmh && gapSpeedKmh >= 3.5) {
+        const vMMin = (gapSpeedKmh * 1000) / 60;
+        vo2Work = 3.5 + vMMin * (gapSpeedKmh >= 7.2 ? 0.2 : 0.11);
+      }
+      if (vo2Work && vo2Work > 8) {
+        estVo2Max = Math.round(Math.max(24, Math.min(82, vo2Work / pctHrr)));
+      }
     }
 
     const dateLabel = exec.date
@@ -335,6 +412,13 @@
       pctMaxHr,
       userMaxHr,
       kcalPerKm,
+      vamMh,
+      gapSpeedKmh,
+      gapSecPerKm,
+      avgPowerW,
+      wPerKg,
+      estVo2Max,
+      splitPct,
       activity: activity || 'senderismo',
       zone: exec.zone || '',
       segments,
@@ -348,7 +432,14 @@
         secondHalfHr: secondHalfHr ? Math.round(secondHalfHr) : null,
         hrRecoveryDrop,
         speedStdDev,
-        speedCvPct
+        speedCvPct,
+        vamMh,
+        gapSpeedKmh,
+        gapSecPerKm,
+        avgPowerW,
+        wPerKg,
+        estVo2Max,
+        splitPct
       }
     };
   }
@@ -934,6 +1025,96 @@
     ctx.restore();
   }
 
+  /**
+   * Performance Management Chart (Banister / Coggan EWMA):
+   * - CTL (Forma / Chronic Training Load, 42-day EWMA of daily TRIMP)
+   * - ATL (Fatiga / Acute Training Load, 7-day EWMA of daily TRIMP)
+   * - TSB (Equilibrio / Frescura = CTL - ATL)
+   * - ACWR (Acute:Chronic Workload Ratio = ATL / CTL)
+   * Also extracts Personal Records (PRs) across all activities.
+   */
+  function computeTrainingLoadPMC(activities) {
+    const list = Array.isArray(activities) ? activities : [];
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const DAY_MS = 86400000;
+    const days = 56; // warm-up 14d + 42d chronic window
+    const startMs = todayStart - (days - 1) * DAY_MS;
+
+    const dailyTrimp = new Array(days).fill(0);
+    let maxDist = null;
+    let maxAscent = null;
+    let maxSpeed = null;
+    let maxTrimp = null;
+    let bestVo2 = null;
+
+    list.forEach((it) => {
+      const m = it.metrics || {};
+      const tr = Number(m.trimp) || 0;
+      const dMs = Number(it.dateMs) || 0;
+      if (dMs >= startMs && dMs < todayStart + DAY_MS) {
+        const idx = Math.floor((dMs - startMs) / DAY_MS);
+        if (idx >= 0 && idx < days) {
+          dailyTrimp[idx] += tr > 0 ? tr : Math.round(((m.totalSec || 0) / 60) * 0.65);
+        }
+      }
+
+      if (m.totalDistKm > 0 && (!maxDist || m.totalDistKm > maxDist.val)) {
+        maxDist = { val: m.totalDistKm, name: it.name, uid: it.uid };
+      }
+      if (m.ascentM > 0 && (!maxAscent || m.ascentM > maxAscent.val)) {
+        maxAscent = { val: m.ascentM, name: it.name, uid: it.uid };
+      }
+      if (m.totalDistKm >= 0.5 && m.avgSpeedKmh > 0 && (!maxSpeed || m.avgSpeedKmh > maxSpeed.val)) {
+        maxSpeed = { val: m.avgSpeedKmh, name: it.name, uid: it.uid };
+      }
+      if (tr > 0 && (!maxTrimp || tr > maxTrimp.val)) {
+        maxTrimp = { val: tr, name: it.name, uid: it.uid };
+      }
+      if (m.estVo2Max && (!bestVo2 || m.estVo2Max > bestVo2.val)) {
+        bestVo2 = { val: m.estVo2Max, name: it.name, uid: it.uid };
+      }
+    });
+
+    let ctl = 0;
+    let atl = 0;
+    for (let i = 0; i < days; i++) {
+      ctl = ctl + (dailyTrimp[i] - ctl) / 42;
+      atl = atl + (dailyTrimp[i] - atl) / 7;
+    }
+
+    const tsb = ctl - atl;
+    const acwr = ctl >= 0.5 ? atl / ctl : atl > 0 ? 1.0 : 0;
+
+    let statusLabel = 'Sin carga';
+    let statusClass = 'pmc-neu';
+    if (ctl >= 0.5 || atl >= 0.5) {
+      if (acwr > 1.5) {
+        statusLabel = 'Sobrecarga';
+        statusClass = 'pmc-danger';
+      } else if (acwr > 1.3) {
+        statusLabel = 'Carga alta';
+        statusClass = 'pmc-warn';
+      } else if (acwr >= 0.8) {
+        statusLabel = 'Óptimo';
+        statusClass = 'pmc-ok';
+      } else {
+        statusLabel = 'Fresco';
+        statusClass = 'pmc-fresh';
+      }
+    }
+
+    return {
+      ctl: Number(ctl.toFixed(1)),
+      atl: Number(atl.toFixed(1)),
+      tsb: Number(tsb.toFixed(1)),
+      acwr: Number(acwr.toFixed(2)),
+      statusLabel,
+      statusClass,
+      prs: { maxDist, maxAscent, maxSpeed, maxTrimp, bestVo2 }
+    };
+  }
+
   global.SportsAnalytics = {
     SESSION_PALETTE,
     fmtNum,
@@ -941,6 +1122,7 @@
     fmtPace,
     analyzeExecutionMetrics,
     compareTwoExecutionsSpatially,
+    computeTrainingLoadPMC,
     getDeltaSpeedColor,
     getDeltaHrColor,
     drawTimeComparisonChart,

@@ -310,9 +310,10 @@
     routeColorsByRoute: {},   // { [routeId]: '#hex' }
     mapSettings: {
       defaultActiveRouteColor: '#dc2626',
-      routeColorMode: 'solid', // 'solid' | 'grade' | 'speed'
+      routeColorMode: 'solid', // 'solid' | 'grade' | 'speed' | 'hr'
       showDistanceMarkers: false,
-      distanceMarkerMeters: 1000
+      distanceMarkerMeters: 1000,
+      showDirectionArrows: false
     },
     routeDemCache: {},        // { [routeId]: { elevations: number[], fetchedAt: number } }
     demInFlightIds: new Set(),
@@ -485,7 +486,8 @@
             : '#dc2626',
           routeColorMode: mode === 'grade' || mode === 'speed' || mode === 'hr' ? mode : 'solid',
           showDistanceMarkers: Boolean(parsed.mapSettings.showDistanceMarkers),
-          distanceMarkerMeters: Math.max(50, Math.min(50000, Number(parsed.mapSettings.distanceMarkerMeters) || 1000))
+          distanceMarkerMeters: Math.max(50, Math.min(50000, Number(parsed.mapSettings.distanceMarkerMeters) || 1000)),
+          showDirectionArrows: Boolean(parsed.mapSettings.showDirectionArrows)
         };
       }
       if (parsed.routeDemCache && typeof parsed.routeDemCache === 'object') {
@@ -1258,51 +1260,52 @@
     if (!card || !route) return;
     const s = route.analyzed.stats;
     const cats = getCategoriesForRoute(route);
-    const actIcon = route.activity === 'bici' ? '🚴 Bicicleta' : '🥾 Senderismo';
+    const actIcon = route.activity === 'bici' ? '🚴' : '🥾';
     const typeLbl = route.circular ? 'Circular' : 'Lineal';
     const durH = Math.floor(s.durationMin / 60);
     const durM = s.durationMin % 60;
-    const durStr = durH > 0 ? `${durH}h ${durM}m` : `${durM} min`;
+    const durStr = durH > 0 ? `${durH}h ${durM}m` : `${durM}m`;
     const execCount = (state.routeExecutionsByRoute[route.id] || []).length;
-    const hdrLabel = isActive ? `🔴 Ruta activa · ${escapeHtml(route.zone)}` : `👁 Ruta en visualización · ${escapeHtml(route.zone)}`;
+    const hdrLabel = isActive ? `🔴 Activa · ${escapeHtml(route.zone)}` : `👁 ${escapeHtml(route.zone)}`;
+    const infoHelp = [route.description, route.tips].filter(Boolean).join(' · ');
 
     card.innerHTML = `
       <div class="map-route-info-stripe" style="background:${color}"></div>
       <div class="map-route-info-body">
         <div class="map-route-info-head">
-          <div>
-            <div style="font-size:10.5px;font-weight:700;color:${color};text-transform:uppercase;margin-bottom:2px">
+          <div ${infoHelp ? `data-help="${escapeAttr(infoHelp)}"` : ''}>
+            <div style="font-size:10px;font-weight:700;color:${color};text-transform:uppercase;margin-bottom:2px">
               ${hdrLabel}
             </div>
             <div class="map-route-info-title">${escapeHtml(route.name)}</div>
           </div>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseMapRouteInfo" style="padding:2px 6px" title="Cerrar cuadro">✕</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseMapRouteInfo" style="padding:2px 6px" aria-label="Cerrar">✕</button>
         </div>
-        <div style="font-size:11px;color:var(--ink-muted);margin-bottom:4px">
-          ${actIcon} · Dificultad ${escapeHtml(route.difficulty)} · ${typeLbl} · 📍 ${route.pois.length} POIs · 💬 ${route.comments.length} · ${(route.track || []).length} pts${execCount ? ` · 🏃 ${execCount}` : ''}
+        <div style="font-size:10.5px;color:var(--ink-muted);margin-bottom:5px">
+          ${actIcon} ${escapeHtml(route.difficulty)} · ${typeLbl} · 📍 ${route.pois.length}${execCount ? ` · 🏃 ${execCount}` : ''}
         </div>
         <div class="map-route-info-grid">
           <div class="map-route-info-stat">
-            <div class="map-route-info-stat-lbl">Longitud</div>
+            <div class="map-route-info-stat-lbl">Dist.</div>
             <div class="map-route-info-stat-val mono">${s.distanceKm.toFixed(2)} km</div>
           </div>
           <div class="map-route-info-stat">
-            <div class="map-route-info-stat-lbl">Desnivel (+ / -)</div>
-            <div class="map-route-info-stat-val mono">+${s.ascentM} / -${s.descentM} m</div>
+            <div class="map-route-info-stat-lbl">Desnivel</div>
+            <div class="map-route-info-stat-val mono">+${s.ascentM}/-${s.descentM}m</div>
           </div>
           <div class="map-route-info-stat">
-            <div class="map-route-info-stat-lbl">Cota mín – máx</div>
-            <div class="map-route-info-stat-val mono">${s.minEle} – ${s.maxEle} m</div>
+            <div class="map-route-info-stat-lbl">Cota</div>
+            <div class="map-route-info-stat-val mono">${s.minEle}–${s.maxEle}m</div>
           </div>
           <div class="map-route-info-stat">
             <div class="map-route-info-stat-lbl">Tiempo · Vel.</div>
-            <div class="map-route-info-stat-val mono">${durStr} · ${s.avgSpeedKmh} km/h</div>
+            <div class="map-route-info-stat-val mono">${durStr} · ${s.avgSpeedKmh}</div>
           </div>
         </div>
         ${
           cats.length
-            ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${cats
-                .slice(0, 5)
+            ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px">${cats
+                .slice(0, 4)
                 .map(
                   (c) =>
                     `<span style="font-size:10px;padding:1px 6px;border-radius:99px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);color:var(--ink-secondary)">${escapeHtml(c.name)}</span>`
@@ -1310,34 +1313,14 @@
                 .join('')}</div>`
             : ''
         }
-        <p style="font-size:11.5px;color:var(--ink-secondary);line-height:1.38;margin-bottom:6px;max-height:74px;overflow-y:auto">
-          ${escapeHtml(route.description || '')}
-        </p>
-        ${
-          route.tips
-            ? `<div style="font-size:10.5px;color:var(--accent-pine);margin-bottom:8px;line-height:1.3">💡 ${escapeHtml(route.tips.slice(0, 140))}${route.tips.length > 140 ? '…' : ''}</div>`
-            : ''
-        }
-        <div style="display:flex;gap:5px;flex-wrap:wrap">
+        <div style="display:flex;gap:5px">
           ${
             isActive
-              ? `<button type="button" class="btn btn-ochre btn-sm" id="btnMapInfoDeactivate" style="flex:1">
-                  ➖ Quitar de activa
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" id="btnMapInfoOpenDetail" title="Ver ficha completa de estadísticas">
-                  📋 Ficha
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoHideActive">
-                  ✕ Ocultar
+              ? `<button type="button" class="btn btn-ochre btn-sm btn-block" id="btnMapInfoDeactivate" data-help="Desactiva esta ruta como ruta activa (permanece visible en el mapa).">
+                  ➖ Desactivar
                 </button>`
-              : `<button type="button" class="btn btn-danger btn-sm" id="btnMapInfoActivate" style="flex:1;background:#dc2626">
-                  ★ Activar esta ruta
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" id="btnMapInfoStats" title="Ver ficha completa de estadísticas">
-                  📋 Ficha
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoHide">
-                  ✕ Ocultar
+              : `<button type="button" class="btn btn-danger btn-sm btn-block" id="btnMapInfoActivate" style="background:#dc2626" data-help="Establece esta ruta como la ruta activa.">
+                  ★ Activar
                 </button>`
           }
         </div>
@@ -1351,28 +1334,10 @@
         hideMapRouteInfoCard();
         deactivateActiveRoute(true);
       });
-      $('btnMapInfoOpenDetail').addEventListener('click', () => {
-        hideMapRouteInfoCard();
-        openRouteStatsModal(route.id, state.activeExecutionId || null);
-      });
-      $('btnMapInfoHideActive').addEventListener('click', () => {
-        hideMapRouteInfoCard();
-        deactivateActiveRoute(false);
-      });
     } else {
       $('btnMapInfoActivate').addEventListener('click', () => {
         hideMapRouteInfoCard();
         selectRoute(route.id, true);
-      });
-      if ($('btnMapInfoStats')) {
-        $('btnMapInfoStats').addEventListener('click', () => {
-          hideMapRouteInfoCard();
-          openRouteStatsModal(route.id, null);
-        });
-      }
-      $('btnMapInfoHide').addEventListener('click', () => {
-        hideMapRouteInfoCard();
-        toggleMapRouteVisibility(route.id, false);
       });
     }
   }
@@ -1939,12 +1904,13 @@
   }
 
   function addRouteDirectionArrows(pts, layerGroup, accentColor) {
+    if (!state.mapSettings || !state.mapSettings.showDirectionArrows) return;
     if (!pts || pts.length < 2) return;
     const totalKm = pts[pts.length - 1].distKm || 0;
     if (totalKm < 0.08) return;
 
-    // Place ~8..18 evenly spaced crisp '>' direction markers so loops/branches are always clear
-    const count = Math.max(6, Math.min(18, Math.round(totalKm / 0.55)));
+    // Place ~6..16 evenly spaced discrete transparent '>' direction chevrons when enabled in Ajustes
+    const count = Math.max(6, Math.min(16, Math.round(totalKm / 0.6)));
     const stepKm = totalKm / (count + 1);
 
     for (let k = 1; k <= count; k++) {
@@ -1963,9 +1929,9 @@
 
       const arrowIcon = L.divIcon({
         className: '',
-        html: `<div class="route-dir-arrow" style="background:${accentColor};transform:rotate(${cssDeg}deg)">❯</div>`,
-        iconSize: [16, 16],
-        iconAnchor: [8, 8]
+        html: `<div class="route-dir-arrow" style="transform:rotate(${cssDeg}deg)">›</div>`,
+        iconSize: [14, 14],
+        iconAnchor: [7, 7]
       });
       L.marker([hit.lat, hit.lon], { icon: arrowIcon, interactive: false, zIndexOffset: 620 }).addTo(layerGroup);
     }
@@ -4904,14 +4870,7 @@
             <button type="button" class="btn btn-secondary btn-sm" id="btnDetailCancelEdit">✕ Cancelar</button>
           </div>
         </div>`
-      : `
-        <div class="panel-card" style="border-color:var(--accent-pine)">
-          <div class="panel-card-title" data-help="Crea una ruta nueva desde cero en el mapa o edita los tramos, sentido, puntos y comentarios de esta ruta sobre una copia (_1, _2…).">✏️ Trazado</div>
-          <div class="form-row">
-            <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute" data-help="Edita tramos, sentido, puntos y comentarios sobre una copia de esta ruta.">✏️ Editar</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕ Nueva</button>
-          </div>
-        </div>`;
+      : '';
 
     const activeColor = getActiveRouteColor(route);
     const hasCustomColor = Boolean(state.routeColorsByRoute && state.routeColorsByRoute[route.id]);
@@ -4990,34 +4949,33 @@
           </div>
         </div>`;
 
+    const routeDetailHelp = [route.description, route.tips].filter(Boolean).join(' · ');
+
     el.innerHTML = `
       ${editorSectionHtml}
       <div class="detail-header">
-        <h2 class="detail-title">${escapeHtml(route.name)}</h2>
+        <h2 class="detail-title" ${routeDetailHelp ? `data-help="${escapeAttr(routeDetailHelp)}"` : ''}>${escapeHtml(route.name)}</h2>
         <div class="detail-meta">
-          <span>${route.activity === 'bici' ? '🚴 Ciclismo / BTT' : '🥾 Senderismo'}</span>
+          <span>${route.activity === 'bici' ? '🚴 Bici' : '🥾 Senderismo'}</span>
           <span>·</span>
-          <span>${(route.track || []).length} pts GPS</span>
+          <span>${(route.track || []).length} pts</span>
           <span>·</span>
           <span>${escapeHtml(route.source)}</span>
         </div>
         ${isEditing ? '' : detailCatsHtml}
-        <p class="detail-desc">${escapeHtml(route.description)}</p>
-        ${route.tips ? `<div class="tip-box"><strong>💡 Consejo local:</strong> ${escapeHtml(route.tips)}</div>` : ''}
         ${
           isEditing
             ? ''
             : `
         <div class="detail-actions">
-          <button class="btn btn-ochre btn-sm" id="btnDetailFollow" data-help="Inicia el seguimiento GPS en tiempo real sobre esta ruta.">📡 Seguir</button>
-          <button class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
-          <button class="btn btn-secondary btn-sm" id="btnDetailDeactivate" data-help="Quita como ruta activa manteniéndola visible en el mapa.">➖ Quitar</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute" data-help="Edita tramos, sentido, puntos y comentarios sobre una copia de esta ruta.">✏️ Editar</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕ Nueva</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
         </div>
         <div class="detail-actions" style="margin-top:6px">
-          ${gmapsUrl ? `<a class="btn btn-primary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : ''}
-          <button class="btn btn-secondary btn-sm" id="btnDetailKmz" data-help="Exportar ruta con fotos y POIs a formato KMZ.">⬇ KMZ</button>
-          <button class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx" data-help="Exportar trazado GPX.">⬇ GPX</button>
-          <button class="btn btn-secondary btn-sm" id="btnDetailGoPhotos" data-help="Despliega el panel compacto de geoetiquetado de fotos sobre esta ruta.">📷 GeoTag</button>
+          ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailKmz" data-help="Exportar ruta con fotos y POIs a formato KMZ.">⬇ KMZ</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx" data-help="Exportar trazado GPX.">⬇ GPX</button>
         </div>
         <details class="detail-geotag-box" id="detailGeotagDetails" ${state.photoBatch.length > 0 ? 'open' : ''}>
           <summary data-help="Selecciona fotos del dispositivo para situarlas en la ruta (separa automáticamente fotos en el mismo punto), crear POIs y descargar JPEG con GPS EXIF.">
@@ -6784,7 +6742,6 @@
 
     const cardsWrap = $('analyticsPerfCards');
     if (cardsWrap) {
-      // Find best efficiency, lowest drift, best consistency
       const validEf = sessions.filter((s) => Number.isFinite(s.efficiency.efficiencyFactor));
       const bestEf = validEf.length ? validEf.reduce((a, b) => (b.efficiency.efficiencyFactor > a.efficiency.efficiencyFactor ? b : a)) : null;
 
@@ -6794,24 +6751,45 @@
       const validCons = sessions.filter((s) => Number.isFinite(s.efficiency.speedStdDev));
       const bestCons = validCons.length ? validCons.reduce((a, b) => (b.efficiency.speedStdDev < a.efficiency.speedStdDev ? b : a)) : null;
 
+      const validVam = sessions.filter((s) => Number.isFinite(s.efficiency.vamMh));
+      const bestVam = validVam.length ? validVam.reduce((a, b) => (b.efficiency.vamMh > a.efficiency.vamMh ? b : a)) : null;
+
+      const validPow = sessions.filter((s) => Number.isFinite(s.efficiency.wPerKg));
+      const bestPow = validPow.length ? validPow.reduce((a, b) => (b.efficiency.wPerKg > a.efficiency.wPerKg ? b : a)) : null;
+
+      const validVo2 = sessions.filter((s) => Number.isFinite(s.efficiency.estVo2Max));
+      const bestVo2 = validVo2.length ? validVo2.reduce((a, b) => (b.efficiency.estVo2Max > a.efficiency.estVo2Max ? b : a)) : null;
+
       cardsWrap.innerHTML = `
-        <div class="analytics-kpi-card">
-          <div class="analytics-kpi-head">🫀 1. Eficiencia cardiovascular</div>
-          <div class="analytics-kpi-row"><span>Mejor sesión</span><strong>${bestEf ? escapeHtml(bestEf.shortLabel) : 'Sin pulso'}</strong></div>
-          <div class="analytics-kpi-row"><span>Vel. / 100 lpm</span><strong class="mono delta-pos">${bestEf ? `${SA.fmtNum(bestEf.efficiency.speedPer100Hr, 2)} km/h` : '—'}</strong></div>
-          <div class="analytics-perf-note">Velocidad media dividida por pulsaciones medias (EF = m/min por latido). Mayor valor = más rendimiento por latido.</div>
+        <div class="analytics-kpi-card" data-help="Velocidad media dividida por pulsaciones medias (EF = m/min por latido). Mayor valor = mayor rendimiento por latido.">
+          <div class="analytics-kpi-head">🫀 Eficiencia</div>
+          <div class="analytics-kpi-row"><span>Mejor</span><strong>${bestEf ? escapeHtml(bestEf.shortLabel) : 'Sin pulso'}</strong></div>
+          <div class="analytics-kpi-row"><span>Vel./100 lpm</span><strong class="mono delta-pos">${bestEf ? `${SA.fmtNum(bestEf.efficiency.speedPer100Hr, 2)} km/h` : '—'}</strong></div>
         </div>
-        <div class="analytics-kpi-card">
-          <div class="analytics-kpi-head">📈 2. Deriva cardíaca</div>
-          <div class="analytics-kpi-row"><span>Menor deriva</span><strong>${bestDrift ? escapeHtml(bestDrift.shortLabel) : 'Sin pulso'}</strong></div>
-          <div class="analytics-kpi-row"><span>Desacoplo 1ª→2ª mitad</span><strong class="mono">${bestDrift ? `${bestDrift.efficiency.cardiacDriftPct > 0 ? '+' : ''}${SA.fmtNum(bestDrift.efficiency.cardiacDriftPct, 1)}%` : '—'}</strong></div>
-          <div class="analytics-perf-note">Compara eficiencia en 1ª vs 2ª mitad. &lt; 5% indica buena resistencia aeróbica; valores altos sugieren fatiga o calor.</div>
+        <div class="analytics-kpi-card" data-help="Desacoplo aeróbico entre 1ª y 2ª mitad. < 5% indica excelente resistencia; > 10% sugiere fatiga o calor.">
+          <div class="analytics-kpi-head">📈 Deriva</div>
+          <div class="analytics-kpi-row"><span>Menor</span><strong>${bestDrift ? escapeHtml(bestDrift.shortLabel) : 'Sin pulso'}</strong></div>
+          <div class="analytics-kpi-row"><span>1ª→2ª mitad</span><strong class="mono">${bestDrift ? `${bestDrift.efficiency.cardiacDriftPct > 0 ? '+' : ''}${SA.fmtNum(bestDrift.efficiency.cardiacDriftPct, 1)}%` : '—'}</strong></div>
         </div>
-        <div class="analytics-kpi-card">
-          <div class="analytics-kpi-head">🎯 3. Consistencia del ritmo</div>
-          <div class="analytics-kpi-row"><span>Más regular</span><strong>${bestCons ? escapeHtml(bestCons.shortLabel) : '—'}</strong></div>
-          <div class="analytics-kpi-row"><span>Desv. estándar (σ)</span><strong class="mono delta-pos">${bestCons ? `±${SA.fmtNum(bestCons.efficiency.speedStdDev, 2)} km/h (${SA.fmtNum(bestCons.efficiency.speedCvPct, 1)}%)` : '—'}</strong></div>
-          <div class="analytics-perf-note">Desviación estándar de la velocidad por tramos de ${analyticsState.segMeters} m. Menor σ = ritmo más estable.</div>
+        <div class="analytics-kpi-card" data-help="Desviación estándar (σ) de la velocidad por tramos de ${analyticsState.segMeters} m. Menor σ = ritmo más regular.">
+          <div class="analytics-kpi-head">🎯 Consistencia</div>
+          <div class="analytics-kpi-row"><span>Regular</span><strong>${bestCons ? escapeHtml(bestCons.shortLabel) : '—'}</strong></div>
+          <div class="analytics-kpi-row"><span>σ (CV%)</span><strong class="mono delta-pos">${bestCons ? `±${SA.fmtNum(bestCons.efficiency.speedStdDev, 2)} (${SA.fmtNum(bestCons.efficiency.speedCvPct, 1)}%)` : '—'}</strong></div>
+        </div>
+        <div class="analytics-kpi-card" data-help="Velocidad Ascensional Media (metros subidos por hora en rampas ≥ 3%). Mide tu capacidad escaladora.">
+          <div class="analytics-kpi-head">⛰ VAM</div>
+          <div class="analytics-kpi-row"><span>Mejor</span><strong>${bestVam ? escapeHtml(bestVam.shortLabel) : 'Llano'}</strong></div>
+          <div class="analytics-kpi-row"><span>Ascenso/h</span><strong class="mono delta-pos">${bestVam ? `${bestVam.efficiency.vamMh} m/h` : '—'}</strong></div>
+        </div>
+        <div class="analytics-kpi-card" data-help="Potencia mecánica estimada (vatios y W/kg) a partir de tu peso corporal, velocidad, pendiente y tipo de deporte.">
+          <div class="analytics-kpi-head">⚡ Potencia</div>
+          <div class="analytics-kpi-row"><span>Mejor</span><strong>${bestPow ? escapeHtml(bestPow.shortLabel) : '—'}</strong></div>
+          <div class="analytics-kpi-row"><span>W · W/kg</span><strong class="mono delta-pos">${bestPow ? `${bestPow.efficiency.avgPowerW} W · ${SA.fmtNum(bestPow.efficiency.wPerKg, 2)}` : '—'}</strong></div>
+        </div>
+        <div class="analytics-kpi-card" data-help="Consumo máximo de oxígeno estimado (ml/kg/min) según ritmo/potencia y porcentaje de reserva cardíaca (requiere pulso y ≥ 5 min).">
+          <div class="analytics-kpi-head">🫁 VO₂max est.</div>
+          <div class="analytics-kpi-row"><span>Mejor</span><strong>${bestVo2 ? escapeHtml(bestVo2.shortLabel) : 'Sin pulso'}</strong></div>
+          <div class="analytics-kpi-row"><span>ml/kg/min</span><strong class="mono delta-pos">${bestVo2 ? `${bestVo2.efficiency.estVo2Max}` : '—'}</strong></div>
         </div>`;
     }
 
@@ -6830,19 +6808,30 @@
                 : ef.cardiacDriftPct >= 10
                   ? 'delta-neg'
                   : 'delta-neu';
+          const splitCls =
+            ef.splitPct === null
+              ? ''
+              : ef.splitPct >= 0
+                ? 'delta-pos'
+                : ef.splitPct <= -8
+                  ? 'delta-neg'
+                  : 'delta-neu';
           const halfStr =
             ef.firstHalfHr && ef.secondHalfHr ? `${ef.firstHalfHr}→${ef.secondHalfHr}` : '—';
           return `
             <tr>
               <td><span class="session-dot" style="background:${s.color};margin-right:5px"></span><strong>${escapeHtml(s.shortLabel)}</strong></td>
+              <td class="mono">${ef.vamMh !== null ? `${ef.vamMh}` : '—'}</td>
+              <td class="mono">${ef.gapSecPerKm !== null ? SA.fmtPace(ef.gapSecPerKm) : '—'}</td>
+              <td class="mono">${ef.avgPowerW !== null ? `${ef.avgPowerW}W (${SA.fmtNum(ef.wPerKg, 2)})` : '—'}</td>
+              <td class="mono">${ef.estVo2Max !== null ? ef.estVo2Max : '—'}</td>
+              <td class="mono ${splitCls}">${ef.splitPct !== null ? `${ef.splitPct > 0 ? '+' : ''}${SA.fmtNum(ef.splitPct, 1)}%` : '—'}</td>
               <td class="mono">${ef.speedPer100Hr !== null ? SA.fmtNum(ef.speedPer100Hr, 2) : '—'}</td>
-              <td class="mono">${ef.efficiencyFactor !== null ? SA.fmtNum(ef.efficiencyFactor, 3) : '—'}</td>
               <td class="mono ${driftCls}">${ef.cardiacDriftPct !== null ? `${ef.cardiacDriftPct > 0 ? '+' : ''}${SA.fmtNum(ef.cardiacDriftPct, 1)}%` : '—'}</td>
               <td class="mono">${halfStr}</td>
-              <td class="mono">${ef.speedStdDev !== null ? `±${SA.fmtNum(ef.speedStdDev, 2)} (${SA.fmtNum(ef.speedCvPct, 1)}%)` : '—'}</td>
-              <td class="mono">${ef.timePerHrRatio !== null ? SA.fmtNum(ef.timePerHrRatio, 2) : '—'}</td>
+              <td class="mono">${ef.speedStdDev !== null ? `±${SA.fmtNum(ef.speedStdDev, 2)}` : '—'}</td>
               <td class="mono">${ef.beatsPerKm !== null ? ef.beatsPerKm : '—'}</td>
-              <td class="mono">${ef.hrRecoveryDrop !== null ? `-${ef.hrRecoveryDrop} lpm` : '—'}</td>
+              <td class="mono">${ef.hrRecoveryDrop !== null ? `-${ef.hrRecoveryDrop}` : '—'}</td>
             </tr>`;
         })
         .join('');
@@ -6852,14 +6841,17 @@
           <thead>
             <tr>
               <th>Sesión</th>
-              <th>Vel/100 lpm</th>
-              <th>EF (m/lat)</th>
-              <th>Deriva %</th>
-              <th>Pulso 1ª→2ª</th>
-              <th>Consistencia σ (CV%)</th>
-              <th>Min/lpm med.</th>
-              <th>Latidos/km</th>
-              <th>Recup. card.</th>
+              <th data-help="Velocidad Ascensional Media (m/h) en subidas ≥ 3%.">VAM</th>
+              <th data-help="Grade Adjusted Pace (Minetti): ritmo equivalente en llano compensando la pendiente.">GAP</th>
+              <th data-help="Potencia mecánica estimada en vatios y vatios/kg.">Pot. (W/kg)</th>
+              <th data-help="VO₂max estimado (ml/kg/min) con reserva cardíaca.">VO₂</th>
+              <th data-help="Cambio de velocidad 1ª→2ª mitad (%). Positivo = negative split (acabaste más fuerte).">Split %</th>
+              <th data-help="Velocidad media por cada 100 pulsaciones por minuto.">Vel/100</th>
+              <th data-help="Deriva cardíaca aeróbica entre 1ª y 2ª mitad (%).">Deriva</th>
+              <th data-help="Pulsaciones medias 1ª mitad → 2ª mitad.">FC 1ª→2ª</th>
+              <th data-help="Desviación estándar σ de velocidad entre tramos (km/h).">σ km/h</th>
+              <th data-help="Total de latidos del corazón consumidos por kilómetro.">Lat/km</th>
+              <th data-help="Descenso de pulsaciones al final del esfuerzo (lpm).">Recup.</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -7199,13 +7191,61 @@
       });
     }
 
+    // PMC Fitness / Fatigue / ACWR + Personal Records (PRs)
+    if (SA && SA.computeTrainingLoadPMC) {
+      const pmc = SA.computeTrainingLoadPMC(allItems);
+      const pmcEl = $('actFitnessPmcBar');
+      if (pmcEl) {
+        pmcEl.innerHTML = `
+          <div class="pmc-pill" data-help="Forma crónica (CTL): media exponencial de carga TRIMP en los últimos 42 días.">
+            <div class="pmc-pill-val mono">${pmc.ctl.toFixed(1)}</div>
+            <div class="pmc-pill-lbl">CTL</div>
+          </div>
+          <div class="pmc-pill" data-help="Fatiga aguda (ATL): media exponencial de carga TRIMP en los últimos 7 días.">
+            <div class="pmc-pill-val mono">${pmc.atl.toFixed(1)}</div>
+            <div class="pmc-pill-lbl">ATL</div>
+          </div>
+          <div class="pmc-pill" data-help="Equilibrio / Frescura (TSB = CTL − ATL). Positivo = fresco; negativo = acumulando fatiga.">
+            <div class="pmc-pill-val mono ${pmc.tsb >= 0 ? 'delta-pos' : 'delta-neg'}">${pmc.tsb > 0 ? '+' : ''}${pmc.tsb.toFixed(1)}</div>
+            <div class="pmc-pill-lbl">TSB</div>
+          </div>
+          <div class="pmc-pill" data-help="Ratio carga Aguda/Crónica (ACWR = ATL / CTL). Zona dulce: 0.80–1.30; > 1.50 riesgo de sobrecarga.">
+            <div class="pmc-pill-val mono">${pmc.acwr.toFixed(2)}</div>
+            <div class="pmc-pill-lbl">ACWR</div>
+          </div>
+          <span class="pmc-status ${pmc.statusClass}" data-help="Estado de carga deportiva calculado con ACWR (Aguda/Crónica).">${pmc.statusLabel}</span>`;
+      }
+      const prsEl = $('actPrsGrid');
+      const prsBox = $('actPrsBox');
+      if (prsEl && prsBox) {
+        const prCards = [];
+        if (pmc.prs.maxDist) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">📏 Distancia</div><div class="act-pr-val mono">${pmc.prs.maxDist.val.toFixed(1)} km</div><div class="act-pr-name">${escapeHtml(pmc.prs.maxDist.name)}</div></div>`);
+        }
+        if (pmc.prs.maxAscent) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">↗ Desnivel +</div><div class="act-pr-val mono">+${pmc.prs.maxAscent.val} m</div><div class="act-pr-name">${escapeHtml(pmc.prs.maxAscent.name)}</div></div>`);
+        }
+        if (pmc.prs.maxSpeed) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">⚡ Vel. media</div><div class="act-pr-val mono">${pmc.prs.maxSpeed.val} km/h</div><div class="act-pr-name">${escapeHtml(pmc.prs.maxSpeed.name)}</div></div>`);
+        }
+        if (pmc.prs.maxTrimp) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">🔥 Carga TRIMP</div><div class="act-pr-val mono">${pmc.prs.maxTrimp.val}</div><div class="act-pr-name">${escapeHtml(pmc.prs.maxTrimp.name)}</div></div>`);
+        }
+        if (pmc.prs.bestVo2) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">🫁 VO₂max est.</div><div class="act-pr-val mono">${pmc.prs.bestVo2.val}</div><div class="act-pr-name">${escapeHtml(pmc.prs.bestVo2.name)}</div></div>`);
+        }
+        prsBox.style.display = prCards.length ? '' : 'none';
+        prsEl.innerHTML = prCards.join('');
+      }
+    }
+
     // Compare bar
     const cmpBar = $('actCompareBar');
     const cmpLbl = $('actCompareLabel');
     if (cmpBar && cmpLbl) {
       const nSel = ui.selectedIds.size;
       cmpBar.style.display = nSel > 0 ? 'flex' : 'none';
-      cmpLbl.textContent = `${nSel} seleccionada(s)`;
+      cmpLbl.textContent = `${nSel} sel.`;
       if ($('btnCompareSelectedActs')) $('btnCompareSelectedActs').disabled = nSel < 2;
     }
 
@@ -7214,8 +7254,8 @@
     if (!listEl) return;
     if (filtered.length === 0) {
       listEl.innerHTML = `
-        <div class="panel-card" style="text-align:center;color:var(--ink-muted);font-size:12px">
-          Sin actividades con GPS y fecha. Graba una salida con <strong>● GPS</strong> o importa un GPX/TCX en <strong>Ruta activa</strong>.
+        <div class="panel-card" style="text-align:center;color:var(--ink-muted);font-size:12px" data-help="Graba una salida con ● arriba o importa un GPX/TCX desde Ruta para poblar tu historial deportivo.">
+          Sin actividades con GPS y fecha.
         </div>`;
       return;
     }
@@ -7238,7 +7278,9 @@
             <div class="act-card-meta">
               <span>📍 ${escapeHtml(it.zone)}</span>
               ${m.trimp ? `<span class="route-tracks-pill mono" data-help="Carga de entrenamiento Banister TRIMP.">⚡ ${m.trimp}</span>` : ''}
-              ${m.avgHr ? `<span class="mono" style="color:#fb7185;font-weight:700">❤️ ${m.avgHr}/${m.maxHr || m.avgHr} lpm</span>` : ''}
+              ${m.wPerKg ? `<span class="mono" style="color:#a78bfa;font-weight:700" data-help="Potencia mecánica estimada (${m.avgPowerW} W · ${m.wPerKg} W/kg).">${m.wPerKg} W/kg</span>` : ''}
+              ${m.estVo2Max ? `<span class="mono" style="color:#34d399;font-weight:700" data-help="VO₂max estimado (ml/kg/min).">VO₂ ${m.estVo2Max}</span>` : ''}
+              ${m.avgHr ? `<span class="mono" style="color:#fb7185;font-weight:700">❤️ ${m.avgHr}/${m.maxHr || m.avgHr}</span>` : ''}
             </div>
             <div class="act-card-stats">
               <div class="act-stat-box">
@@ -7259,7 +7301,7 @@
               </div>
             </div>
             <div class="act-card-foot">
-              <span class="mono" style="color:var(--ink-muted)">+${m.ascentM} m${m.pctMaxHr ? ` · ${m.pctMaxHr}% FCmáx` : ''}</span>
+              <span class="mono" style="color:var(--ink-muted)">+${m.ascentM}m${m.vamMh ? ` · VAM ${m.vamMh}` : ''}${m.pctMaxHr ? ` · ${m.pctMaxHr}%` : ''}</span>
               <div style="display:flex;gap:4px">
                 <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-act-view="${escapeAttr(it.uid)}" data-help="Mostrar este recorrido en el mapa.">🗺 Ver</button>
                 <button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-act-stats="${escapeAttr(it.uid)}" data-help="Abrir ficha de estadísticas completa.">📋 Ficha</button>
@@ -9537,7 +9579,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-polish2', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-minimal', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -12384,6 +12426,21 @@
     document.querySelectorAll('[data-dist-preset]').forEach((btn) => {
       btn.addEventListener('click', () => applyDistMarkerInterval(btn.dataset.distPreset));
     });
+    if ($('chkSettingsDirArrows')) {
+      $('chkSettingsDirArrows').addEventListener('change', (e) => {
+        state.mapSettings.showDirectionArrows = Boolean(e.target.checked);
+        savePersistedState();
+        const active = getActiveRoute();
+        if (active && !(state.editor && state.editor.active)) {
+          renderRouteOnMap(active, false);
+          if (state.activeExecutionId) {
+            const exList = state.routeExecutionsByRoute[active.id] || [];
+            const ex = exList.find((x) => x.id === state.activeExecutionId);
+            if (ex) renderExecutionOnMap(ex, false);
+          }
+        }
+      });
+    }
 
     // Bottom chart up/down execution switcher (▲ / ▼) & multi-session Analytics trigger (📊)
     if ($('btnExecPrev')) $('btnExecPrev').addEventListener('click', () => cycleRouteExecution(-1));
@@ -12477,6 +12534,7 @@
       btn.classList.toggle('active', (btn.dataset.defaultColor || '').toLowerCase() === defColor.toLowerCase());
     });
     if ($('settingsDistMarkerMeters')) $('settingsDistMarkerMeters').value = String(distM);
+    if ($('chkSettingsDirArrows')) $('chkSettingsDirArrows').checked = Boolean(state.mapSettings && state.mapSettings.showDirectionArrows);
   }
 
   /* ========================================================================

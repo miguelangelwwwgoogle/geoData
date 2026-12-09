@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-polish2" />
+  <link rel="manifest" href="manifest.json?v=20261209-minimal" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,30 +25,37 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-polish2" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-minimal" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Unified Top Navigation Bar (4 Compact Tabs + Return-to-Map Icon) -->
+    <!-- Unified Top Navigation Bar (4 Compact Tabs + Compact GPS Icons + Map Icon) -->
     <header class="topbar">
       <nav class="topbar-tabs" role="tablist" aria-label="Secciones principales">
         <button class="tab-btn active" data-tab="library" role="tab" aria-selected="true" data-help="Biblioteca local y pública de rutas, buscador de lugares, cercanía, A→B y filtros avanzados.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           <span>Biblioteca</span>
         </button>
-        <button class="tab-btn" data-tab="detail" role="tab" aria-selected="false" data-help="Detalle de la ruta activa, recorridos seguidos, geoetiquetado de fotos, editor de trazado, POIs y comentarios.">
+        <button class="tab-btn" data-tab="detail" role="tab" aria-selected="false" data-help="Detalle de la ruta activa, editor de trazado, recorridos, GeoTag de fotos, POIs y comentarios.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-          <span>Ruta activa</span>
+          <span>Ruta</span>
         </button>
-        <button class="tab-btn" data-tab="activities" role="tab" aria-selected="false" data-help="Historial deportivo de rutas y recorridos con GPS y fecha, progreso por 10 días/semanas/meses y análisis comparativo.">
+        <button class="tab-btn" data-tab="activities" role="tab" aria-selected="false" data-help="Historial deportivo, forma/fatiga PMC (CTL/ATL/TSB/ACWR), progreso 10 tramos, récords y comparativa.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          <span>Actividades</span>
+          <span>Activ.</span>
         </button>
-        <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" data-help="Perfil biométrico, ajustes GPS y sensores BLE, mapas offline, importar/exportar, compartir y ayuda.">
+        <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" data-help="Perfil biométrico, ajustes GPS y sensores BLE, flechas, mapas offline, importar/exportar y ayuda.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Ajustes</span>
         </button>
       </nav>
+      <div class="topbar-gps-group" id="topbarGpsGroup" role="toolbar" aria-label="Controles GPS">
+        <button type="button" class="topbar-gps-btn gps-dock-follow" id="btnMapFollowToggle" aria-label="Seguir ruta" data-help="Inicia o detiene el seguimiento GPS sobre la ruta activa.">🧭</button>
+        <button type="button" class="topbar-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
+        <button type="button" class="topbar-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
+        <button type="button" class="topbar-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
+        <button type="button" class="topbar-gps-btn gps-dock-poi" id="btnMapQuickAddPoi" aria-label="Añadir punto" data-help="Añade un punto de interés en tu GPS actual o tocando el mapa.">📍</button>
+      </div>
       <button type="button" class="topbar-map-btn" id="btnReturnToMap" data-help="Volver al mapa ocultando el panel lateral." aria-label="Volver al mapa">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
       </button>
@@ -367,6 +374,14 @@
               </div>
               <div class="act-summary-kpis" id="actSummaryKpis"></div>
               <canvas id="actProgressChart"></canvas>
+              <div class="act-pmc-bar" id="actFitnessPmcBar"></div>
+              <details class="act-prs-box" id="actPrsBox">
+                <summary data-help="Mejores marcas personales (distancia, desnivel, velocidad, carga TRIMP y VO₂max) calculadas sobre tus actividades.">
+                  <span>🏆 Récords (PRs)</span>
+                  <span>▾</span>
+                </summary>
+                <div class="act-prs-grid" id="actPrsGrid"></div>
+              </details>
             </div>
 
             <!-- Compact Sports Activity Filters -->
@@ -538,7 +553,7 @@
                   <input type="color" class="color-picker-input" id="settingsDefaultRouteColor" value="#dc2626" />
                 </div>
               </div>
-              <div class="form-group" style="margin-bottom:0">
+              <div class="form-group" style="margin-bottom:6px">
                 <label class="form-label" for="settingsDistMarkerMeters" data-help="Intervalo en metros entre puntos de distancia sobre la ruta activa.">Marcas (m)</label>
                 <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
                   <input class="input mono" id="settingsDistMarkerMeters" type="number" min="50" max="50000" step="50" value="1000" style="width:92px;font-size:12px" />
@@ -548,6 +563,10 @@
                   <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="2000" style="padding:3px 6px;font-size:11px">2km</button>
                 </div>
               </div>
+              <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra flechas discretas y transparentes indicando el sentido de la ruta activa. Desactivado por defecto.">
+                <input type="checkbox" id="chkSettingsDirArrows" />
+                <span>➤ Flechas sentido</span>
+              </label>
             </div>
 
             <!-- Native Android Health Connect (only inside APK) -->
@@ -713,25 +732,6 @@
             </button>
             <button type="button" class="map-clear-btn" id="btnFloatingClearMap" data-help="Quita todas las rutas visibles y la ruta activa." style="display:none">
               🧹 <span class="hide-xs">Limpiar</span>
-            </button>
-          </div>
-
-          <!-- Always-Visible Compact Icon-Only On-Map GPS Action Dock (Right Edge) -->
-          <div class="map-gps-dock" id="mapGpsDock" role="toolbar" aria-label="Controles GPS">
-            <button type="button" class="gps-dock-btn gps-dock-follow" id="btnMapFollowToggle" aria-label="Seguir ruta" data-help="Inicia o detiene el seguimiento con GPS sobre la ruta activa.">
-              🧭
-            </button>
-            <button type="button" class="gps-dock-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS en tiempo real.">
-              ●
-            </button>
-            <button type="button" class="gps-dock-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS actual.">
-              ⏸
-            </button>
-            <button type="button" class="gps-dock-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS grabado.">
-              ■
-            </button>
-            <button type="button" class="gps-dock-btn gps-dock-poi" id="btnMapQuickAddPoi" aria-label="Añadir punto" data-help="Añade un punto de interés en tu posición GPS actual o tocando el mapa.">
-              📍
             </button>
           </div>
 
@@ -1385,17 +1385,17 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-polish2"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-polish2"></script>
-  <script src="js/routes-cadiz.js?v=20261209-polish2"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-polish2"></script>
-  <script src="js/photo-exif.js?v=20261209-polish2"></script>
-  <script src="js/kmz.js?v=20261209-polish2"></script>
-  <script src="js/geo-services.js?v=20261209-polish2"></script>
-  <script src="js/offline-tiles.js?v=20261209-polish2"></script>
-  <script src="js/health.js?v=20261209-polish2"></script>
-  <script src="js/charts.js?v=20261209-polish2"></script>
-  <script src="js/analytics.js?v=20261209-polish2"></script>
-  <script src="js/app.js?v=20261209-polish2"></script>
+  <script src="js/gpx.js?v=20261209-minimal"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-minimal"></script>
+  <script src="js/routes-cadiz.js?v=20261209-minimal"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-minimal"></script>
+  <script src="js/photo-exif.js?v=20261209-minimal"></script>
+  <script src="js/kmz.js?v=20261209-minimal"></script>
+  <script src="js/geo-services.js?v=20261209-minimal"></script>
+  <script src="js/offline-tiles.js?v=20261209-minimal"></script>
+  <script src="js/health.js?v=20261209-minimal"></script>
+  <script src="js/charts.js?v=20261209-minimal"></script>
+  <script src="js/analytics.js?v=20261209-minimal"></script>
+  <script src="js/app.js?v=20261209-minimal"></script>
 </body>
 </html>
