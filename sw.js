@@ -4,30 +4,30 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v7';
+const CACHE_NAME = 'geodata-pwa-v8';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './ayuda.html',
-  './manifest.json?v=20261209-viszone',
-  './css/styles.css?v=20261209-viszone',
+  './manifest.json?v=20261209-runs',
+  './css/styles.css?v=20261209-runs',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/jszip.min.js',
   './vendor/exifr.umd.js',
   './vendor/piexif.min.js',
-  './js/gpx.js?v=20261209-viszone',
-  './js/routes-sanlucar.js?v=20261209-viszone',
-  './js/routes-cadiz.js?v=20261209-viszone',
-  './js/routes-huelva-portugal.js?v=20261209-viszone',
-  './js/photo-exif.js?v=20261209-viszone',
-  './js/kmz.js?v=20261209-viszone',
-  './js/geo-services.js?v=20261209-viszone',
-  './js/offline-tiles.js?v=20261209-viszone',
-  './js/health.js?v=20261209-viszone',
-  './js/charts.js?v=20261209-viszone',
-  './js/app.js?v=20261209-viszone',
+  './js/gpx.js?v=20261209-runs',
+  './js/routes-sanlucar.js?v=20261209-runs',
+  './js/routes-cadiz.js?v=20261209-runs',
+  './js/routes-huelva-portugal.js?v=20261209-runs',
+  './js/photo-exif.js?v=20261209-runs',
+  './js/kmz.js?v=20261209-runs',
+  './js/geo-services.js?v=20261209-runs',
+  './js/offline-tiles.js?v=20261209-runs',
+  './js/health.js?v=20261209-runs',
+  './js/charts.js?v=20261209-runs',
+  './js/app.js?v=20261209-runs',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'
