@@ -1082,14 +1082,19 @@
   function updateMapSelectionBar() {
     const bar = $('mapSelectionBar');
     const floatClear = $('btnFloatingClearMap');
+    const zoneBtn = $('btnShowVisibleAreaRoutes');
     const hasActive = Boolean(state.activeRouteId && getActiveRoute());
     const extraVisibleCount = Array.from(state.selectedMapRouteIds).filter(
       (id) => id !== state.activeRouteId && Boolean(getRouteById(id))
     ).length;
+    const publicCount = Array.isArray(state.publicResults) ? state.publicResults.length : 0;
 
-    const anyShown = hasActive || extraVisibleCount > 0;
+    const anyShown = hasActive || extraVisibleCount > 0 || publicCount > 0;
     if (floatClear) {
       floatClear.style.display = anyShown ? 'inline-flex' : 'none';
+    }
+    if (zoneBtn && extraVisibleCount === 0) {
+      zoneBtn.classList.remove('has-zone-routes');
     }
     if (!bar) return;
 
@@ -1102,6 +1107,7 @@
     const parts = [];
     if (hasActive) parts.push('🔴 1 activa');
     if (extraVisibleCount > 0) parts.push(`👁 ${extraVisibleCount} en mapa`);
+    if (publicCount > 0) parts.push(`🌐 ${publicCount} públicas`);
 
     bar.style.display = 'block';
     bar.innerHTML = `
@@ -1109,7 +1115,7 @@
         <span class="mono" style="font-size:11px;font-weight:700;color:var(--ink-primary)">${parts.join(' · ')}</span>
         <div style="display:flex;gap:4px">
           <button type="button" class="btn btn-secondary btn-sm" id="btnFitAllVisibleRoutes" style="padding:3px 7px;font-size:11px" title="Encuadrar todas las rutas visibles en el mapa">🔍 Encuadrar</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnClearAllSelections" style="padding:3px 7px;font-size:11px;color:#dc2626;font-weight:700" title="Quitar todas las selecciones y la ruta activa">🧹 Limpiar</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnClearAllSelections" style="padding:3px 7px;font-size:11px;color:#ef4444;font-weight:700" title="Quitar todas las rutas y trazados visibles del mapa">🧹 Limpiar mapa</button>
         </div>
       </div>`;
 
@@ -1117,6 +1123,54 @@
     if (fitBtn) fitBtn.addEventListener('click', fitAllVisibleRoutesOnMap);
     const clearBtn = $('btnClearAllSelections');
     if (clearBtn) clearBtn.addEventListener('click', clearAllRoutesSelection);
+  }
+
+  function routeIntersectsBounds(route, bounds) {
+    const pts = (route && route.track) || [];
+    if (pts.length < 2) return false;
+    const south = bounds.getSouth();
+    const north = bounds.getNorth();
+    const west = bounds.getWest();
+    const east = bounds.getEast();
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.lat >= south && p.lat <= north && p.lon >= west && p.lon <= east) {
+        return true;
+      }
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+    }
+    // Also catch long segments whose endpoints straddle the viewport
+    return !(maxLat < south || minLat > north || maxLon < west || minLon > east);
+  }
+
+  function showRoutesInVisibleMapArea() {
+    if (!map) return;
+    const bounds = map.getBounds();
+    const allRoutes = getAllRoutes();
+    const matches = allRoutes.filter((r) => routeIntersectsBounds(r, bounds));
+
+    if (matches.length === 0) {
+      toast('No hay rutas del catálogo en la zona visible actual (aleja el zoom o usa «Buscar públicas»).');
+      return;
+    }
+
+    matches.forEach((r) => {
+      state.selectedMapRouteIds.add(r.id);
+      getMultiRouteColor(r.id);
+    });
+
+    renderMultiRoutesOnMap();
+    updateMapSelectionBar();
+    renderRoutesList();
+    syncSelectAllCategoryCheckbox();
+
+    const zoneBtn = $('btnShowVisibleAreaRoutes');
+    if (zoneBtn) zoneBtn.classList.add('has-zone-routes');
+    toast(`👁 ${matches.length} ruta(s) dibujadas en la zona visible del mapa. Pulsa cualquier trazado para ver su ficha.`);
   }
 
   function toggleMapRouteVisibility(routeId, explicitChecked = null) {
@@ -1259,7 +1313,19 @@
     if (multiRouteLayerGroup) multiRouteLayerGroup.clearLayers();
     if (routeLayerGroup) routeLayerGroup.clearLayers();
     if (poiLayerGroup) poiLayerGroup.clearLayers();
+    if (state.publicResults && state.publicResults.length) {
+      clearPublicRoutesFromMap();
+    }
+    if (state.tourCandidates && state.tourCandidates.length) {
+      state.tourCandidates = [];
+      if (tourCandidateLayerGroup) tourCandidateLayerGroup.clearLayers();
+      const tBox = $('tourResultsBox');
+      if (tBox) tBox.innerHTML = '';
+    }
     if (map) map.closePopup();
+
+    const zoneBtn = $('btnShowVisibleAreaRoutes');
+    if (zoneBtn) zoneBtn.classList.remove('has-zone-routes');
 
     renderRoutesList();
     renderRouteDetail(null);
@@ -1269,7 +1335,8 @@
     renderPhotoBatchPanel(null);
     if ($('shareUrlInput')) $('shareUrlInput').value = '';
     updateMapSelectionBar();
-    toast('Selecciones limpiadas: mapa sin ruta activa.');
+    renderMapHud();
+    toast('🧹 Mapa limpiado: sin rutas ni trazados activos.');
   }
 
   function selectRoute(routeId, fitBounds = true) {
@@ -4776,7 +4843,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261208-pubok', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-viszone', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -6782,9 +6849,11 @@
     $('btnCloseAssignCatModal').addEventListener('click', () => $('assignCategoryModal').classList.remove('open'));
     $('btnConfirmAssignCat').addEventListener('click', confirmAssignCategoryModal);
 
-    // Map zoom pill (+ / −), layers, Floating Clear, HUD mode toggle & Telemetry drawer
+    // Map zoom pill (+ / −), visible-area routes button, layers, Floating & Library Clear, HUD mode toggle & Telemetry drawer
     if ($('btnMapZoomIn')) $('btnMapZoomIn').addEventListener('click', () => map && map.zoomIn());
     if ($('btnMapZoomOut')) $('btnMapZoomOut').addEventListener('click', () => map && map.zoomOut());
+    if ($('btnShowVisibleAreaRoutes')) $('btnShowVisibleAreaRoutes').addEventListener('click', showRoutesInVisibleMapArea);
+    if ($('btnLibraryClearMap')) $('btnLibraryClearMap').addEventListener('click', clearAllRoutesSelection);
     if ($('btnToggleHudMode')) {
       $('btnToggleHudMode').addEventListener('click', () => {
         state.hudMode = state.hudMode === 'gps' ? 'route' : 'gps';
@@ -6792,11 +6861,7 @@
       });
     }
     document.querySelectorAll('.layer-btn').forEach((btn) => btn.addEventListener('click', () => switchMapLayer(btn.dataset.layer)));
-    $('btnFloatingClearMap').addEventListener('click', () => {
-      clearAllRoutesSelection();
-      if (state.publicResults && state.publicResults.length) clearPublicRoutesFromMap();
-      renderMapHud();
-    });
+    $('btnFloatingClearMap').addEventListener('click', clearAllRoutesSelection);
     document.querySelectorAll('.chart-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         setTelemetryMode(btn.dataset.chart, true);

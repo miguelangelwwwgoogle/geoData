@@ -1050,11 +1050,23 @@ a:hover {
   color: #ffffff;
 }
 
-.map-zoom-pill {
+.map-floating-left {
   position: absolute;
   top: 10px;
   left: 10px;
   z-index: 410;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.map-floating-left > * {
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+
+.map-zoom-pill {
   display: inline-flex;
   align-items: center;
   background: var(--bg-glass);
@@ -1083,6 +1095,53 @@ a:hover {
 .map-zoom-btn:hover {
   background: var(--accent-pine-soft);
   color: var(--accent-pine);
+}
+
+.map-zone-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  background: var(--bg-glass);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  color: var(--ink-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.map-zone-btn:hover {
+  background: var(--accent-pine-soft);
+  border-color: var(--accent-pine);
+  color: var(--accent-pine);
+}
+
+.map-zone-btn.has-zone-routes {
+  background: var(--accent-pine);
+  border-color: var(--accent-pine);
+  color: #ffffff;
+}
+
+.btn-clear-map-lib {
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: var(--radius-sm);
+}
+
+.btn-clear-map-lib:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.65);
 }
 
 .map-hud {
@@ -1557,15 +1616,26 @@ a:hover {
     font-size: 10.5px;
   }
 
-  .map-zoom-pill {
+  .map-floating-left {
     top: 8px;
     left: 8px;
+    gap: 4px;
   }
 
   .map-zoom-btn {
     width: 26px;
     height: 24px;
     font-size: 15px;
+  }
+
+  .map-zone-btn {
+    height: 28px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .map-zone-btn .map-zone-lbl {
+    display: none;
   }
 
   .map-hud {

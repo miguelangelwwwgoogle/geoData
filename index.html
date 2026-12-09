@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261208-pubok" />
+  <link rel="manifest" href="manifest.json?v=20261209-viszone" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261208-pubok" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-viszone" />
 </head>
 <body>
   <div class="app-shell">
@@ -263,9 +263,10 @@
               <input class="input" id="routeSearch" type="search" placeholder="Filtrar rutas (Grazalema, Aracena, Andévalo, Tavira, Alcoutim...)" aria-label="Filtrar rutas locales" />
             </div>
 
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap">
               <span style="font-size:11px;font-weight:700;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.03em">Categorías (multietiqueta)</span>
-              <div style="display:flex;gap:4px">
+              <div style="display:flex;gap:4px;align-items:center">
+                <button type="button" class="btn btn-clear-map-lib btn-sm" id="btnLibraryClearMap" title="Quitar todas las rutas, trazados y puntos visibles del mapa">🧹 Limpiar mapa</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnNewCategory" style="padding:3px 8px;font-size:11px">+ Categoría</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" title="Editar categoría seleccionada">✎</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" title="Eliminar categoría seleccionada">🗑</button>
@@ -733,10 +734,15 @@
             <div id="map"></div>
           </div>
 
-          <!-- Floating Horizontal Zoom Controls (top-left, aligned with map layer switcher) -->
-          <div class="map-zoom-pill" role="group" aria-label="Zoom del mapa">
-            <button type="button" class="map-zoom-btn" id="btnMapZoomIn" title="Acercar mapa" aria-label="Acercar">+</button>
-            <button type="button" class="map-zoom-btn" id="btnMapZoomOut" title="Alejar mapa" aria-label="Alejar">−</button>
+          <!-- Floating Horizontal Zoom Controls (+ / -) & Show Visible-Area Routes Button -->
+          <div class="map-floating-left">
+            <div class="map-zoom-pill" role="group" aria-label="Zoom del mapa">
+              <button type="button" class="map-zoom-btn" id="btnMapZoomIn" title="Acercar mapa" aria-label="Acercar">+</button>
+              <button type="button" class="map-zoom-btn" id="btnMapZoomOut" title="Alejar mapa" aria-label="Alejar">−</button>
+            </div>
+            <button type="button" class="map-zone-btn" id="btnShowVisibleAreaRoutes" title="Dibujar todas las rutas presentes en la zona visible del mapa" aria-label="Ver rutas de la zona visible del mapa">
+              👁 <span class="map-zone-lbl">Ver zona</span>
+            </button>
           </div>
 
           <!-- Floating Live HUD (complementary metrics with Route <-> GPS/Ritmo toggle) -->
@@ -1193,16 +1199,16 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261208-pubok"></script>
-  <script src="js/routes-sanlucar.js?v=20261208-pubok"></script>
-  <script src="js/routes-cadiz.js?v=20261208-pubok"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261208-pubok"></script>
-  <script src="js/photo-exif.js?v=20261208-pubok"></script>
-  <script src="js/kmz.js?v=20261208-pubok"></script>
-  <script src="js/geo-services.js?v=20261208-pubok"></script>
-  <script src="js/offline-tiles.js?v=20261208-pubok"></script>
-  <script src="js/health.js?v=20261208-pubok"></script>
-  <script src="js/charts.js?v=20261208-pubok"></script>
-  <script src="js/app.js?v=20261208-pubok"></script>
+  <script src="js/gpx.js?v=20261209-viszone"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-viszone"></script>
+  <script src="js/routes-cadiz.js?v=20261209-viszone"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-viszone"></script>
+  <script src="js/photo-exif.js?v=20261209-viszone"></script>
+  <script src="js/kmz.js?v=20261209-viszone"></script>
+  <script src="js/geo-services.js?v=20261209-viszone"></script>
+  <script src="js/offline-tiles.js?v=20261209-viszone"></script>
+  <script src="js/health.js?v=20261209-viszone"></script>
+  <script src="js/charts.js?v=20261209-viszone"></script>
+  <script src="js/app.js?v=20261209-viszone"></script>
 </body>
 </html>
