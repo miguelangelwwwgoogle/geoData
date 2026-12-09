@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-fix1" />
+  <link rel="manifest" href="manifest.json?v=20261209-stats" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-fix1" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-stats" />
 </head>
 <body>
   <div class="app-shell">
@@ -889,8 +889,14 @@
             <button class="btn btn-ghost btn-sm" id="btnToggleTelemetry" title="Ocultar o mostrar panel inferior">▼ Ocultar</button>
           </div>
           <div class="telemetry-canvas-wrap">
+            <div class="telemetry-exec-badge" id="telemetryExecNameBadge" style="display:none" title="Recorrido mostrado en la gráfica"></div>
             <canvas id="telemetryChart"></canvas>
             <div class="chart-tooltip" id="chartTooltip"></div>
+            <div class="telemetry-exec-nav" id="telemetryExecNav" style="display:none" role="group" aria-label="Cambiar entre recorridos de la ruta">
+              <button type="button" class="telemetry-exec-arrow" id="btnExecPrev" title="Recorrido anterior">▲</button>
+              <span class="telemetry-exec-counter mono" id="telemetryExecCounter">1/1</span>
+              <button type="button" class="telemetry-exec-arrow" id="btnExecNext" title="Recorrido siguiente">▼</button>
+            </div>
 
             <!-- Live GPS Telemetry + 50m Continuous Turn Assistant Panel -->
             <div class="live-drawer-panel" id="liveTelemetryPanel" style="display:none">
@@ -1320,6 +1326,28 @@
     </div>
   </div>
 
+  <!-- Modal: Full Route / Execution Statistics Panel (GPX Viewer Pro style) -->
+  <div class="modal-backdrop" id="routeStatsModal" role="dialog" aria-modal="true" aria-labelledby="routeStatsTitle">
+    <div class="modal stats-modal">
+      <div class="stats-modal-head">
+        <div style="min-width:0;flex:1">
+          <div class="stats-modal-kicker" id="routeStatsTitle">📊 ESTADÍSTICAS</div>
+          <div class="stats-modal-sub" id="routeStatsSubtitle">—</div>
+        </div>
+        <div id="routeStatsMiniSvg" class="stats-mini-svg" aria-hidden="true"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseRouteStatsModal" style="color:#e5e7eb">✕</button>
+      </div>
+      <div class="stats-source-bar" id="routeStatsSourceBar" style="display:none">
+        <select class="stats-source-select" id="routeStatsSourceSelect" aria-label="Elegir recorrido a analizar"></select>
+      </div>
+      <div id="routeStatsBody"></div>
+      <div class="form-row" style="margin-top:8px">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnStatsOpenDetail">📂 Abrir detalle y POIs</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnStatsCloseFooter">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notifications -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
@@ -1329,16 +1357,16 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-fix1"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-fix1"></script>
-  <script src="js/routes-cadiz.js?v=20261209-fix1"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-fix1"></script>
-  <script src="js/photo-exif.js?v=20261209-fix1"></script>
-  <script src="js/kmz.js?v=20261209-fix1"></script>
-  <script src="js/geo-services.js?v=20261209-fix1"></script>
-  <script src="js/offline-tiles.js?v=20261209-fix1"></script>
-  <script src="js/health.js?v=20261209-fix1"></script>
-  <script src="js/charts.js?v=20261209-fix1"></script>
-  <script src="js/app.js?v=20261209-fix1"></script>
+  <script src="js/gpx.js?v=20261209-stats"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-stats"></script>
+  <script src="js/routes-cadiz.js?v=20261209-stats"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-stats"></script>
+  <script src="js/photo-exif.js?v=20261209-stats"></script>
+  <script src="js/kmz.js?v=20261209-stats"></script>
+  <script src="js/geo-services.js?v=20261209-stats"></script>
+  <script src="js/offline-tiles.js?v=20261209-stats"></script>
+  <script src="js/health.js?v=20261209-stats"></script>
+  <script src="js/charts.js?v=20261209-stats"></script>
+  <script src="js/app.js?v=20261209-stats"></script>
 </body>
 </html>

@@ -460,7 +460,7 @@
           defaultActiveRouteColor: /^#[0-9a-f]{6}$/i.test(parsed.mapSettings.defaultActiveRouteColor || '')
             ? parsed.mapSettings.defaultActiveRouteColor
             : '#dc2626',
-          routeColorMode: mode === 'grade' || mode === 'speed' ? mode : 'solid',
+          routeColorMode: mode === 'grade' || mode === 'speed' || mode === 'hr' ? mode : 'solid',
           showDistanceMarkers: Boolean(parsed.mapSettings.showDistanceMarkers),
           distanceMarkerMeters: Math.max(50, Math.min(50000, Number(parsed.mapSettings.distanceMarkerMeters) || 1000))
         };
@@ -1291,7 +1291,7 @@
               ? `<button type="button" class="btn btn-ochre btn-sm" id="btnMapInfoDeactivate" style="flex:1">
                   ➖ Quitar de activa
                 </button>
-                <button type="button" class="btn btn-primary btn-sm" id="btnMapInfoOpenDetail">
+                <button type="button" class="btn btn-primary btn-sm" id="btnMapInfoOpenDetail" title="Ver ficha completa de estadísticas">
                   📋 Ficha
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoHideActive">
@@ -1299,6 +1299,9 @@
                 </button>`
               : `<button type="button" class="btn btn-danger btn-sm" id="btnMapInfoActivate" style="flex:1;background:#dc2626">
                   ★ Activar esta ruta
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnMapInfoStats" title="Ver ficha completa de estadísticas">
+                  📋 Ficha
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoHide">
                   ✕ Ocultar
@@ -1317,7 +1320,7 @@
       });
       $('btnMapInfoOpenDetail').addEventListener('click', () => {
         hideMapRouteInfoCard();
-        switchTab('detail');
+        openRouteStatsModal(route.id, state.activeExecutionId || null);
       });
       $('btnMapInfoHideActive').addEventListener('click', () => {
         hideMapRouteInfoCard();
@@ -1328,6 +1331,12 @@
         hideMapRouteInfoCard();
         selectRoute(route.id, true);
       });
+      if ($('btnMapInfoStats')) {
+        $('btnMapInfoStats').addEventListener('click', () => {
+          hideMapRouteInfoCard();
+          openRouteStatsModal(route.id, null);
+        });
+      }
       $('btnMapInfoHide').addEventListener('click', () => {
         hideMapRouteInfoCard();
         toggleMapRouteVisibility(route.id, false);
@@ -1779,6 +1788,7 @@
     renderPhotoBatchPanel(route);
     updateSharePreview(route);
     updateMapSelectionBar();
+    syncTelemetryExecutionControls();
 
     // Always auto-download DEM altitude profile if missing/flat on the active route
     if (routeNeedsDem(route)) {
@@ -1808,6 +1818,16 @@
     return '#dc2626';
   }
 
+  function getHrColor(hrVal) {
+    const hr = Number(hrVal);
+    if (!Number.isFinite(hr) || hr < 30) return '#94a3b8';
+    if (hr < 115) return '#38bdf8'; // Z1 Recuperación
+    if (hr < 135) return '#16a34a'; // Z2 Aeróbico
+    if (hr < 155) return '#eab308'; // Z3 Tempo
+    if (hr < 172) return '#f97316'; // Z4 Umbral
+    return '#dc2626';               // Z5 Máximo
+  }
+
   function drawColoredPolylineSegments(pts, mode, route, layerGroup) {
     if (!pts || pts.length < 2) return;
     let minSpd = Infinity;
@@ -1819,15 +1839,16 @@
         if (s > maxSpd) maxSpd = s;
       }
       if (!Number.isFinite(minSpd) || maxSpd - minSpd < 0.5) {
-        minSpd = route.activity === 'bici' ? 8 : 2.5;
-        maxSpd = route.activity === 'bici' ? 28 : 6.5;
+        minSpd = route && route.activity === 'bici' ? 8 : 2.5;
+        maxSpd = route && route.activity === 'bici' ? 28 : 6.5;
       }
     }
 
-    const segColorAt = (i) =>
-      mode === 'grade'
-        ? getGradeColor(pts[i].grade)
-        : getSpeedColor(pts[i].speedKmh, minSpd, maxSpd);
+    const segColorAt = (i) => {
+      if (mode === 'grade') return getGradeColor(pts[i].grade);
+      if (mode === 'hr') return getHrColor(pts[i].hr);
+      return getSpeedColor(pts[i].speedKmh, minSpd, maxSpd);
+    };
 
     let runColor = segColorAt(1);
     let runCoords = [[pts[0].lat, pts[0].lon], [pts[1].lat, pts[1].lon]];
@@ -1953,7 +1974,8 @@
     const pts = route.analyzed.points;
     const latlngs = pts.map((p) => [p.lat, p.lon]);
     const activeColor = getActiveRouteColor(route);
-    const colorMode = (state.mapSettings && state.mapSettings.routeColorMode) || 'solid';
+    const rawColorMode = (state.mapSettings && state.mapSettings.routeColorMode) || 'solid';
+    const colorMode = rawColorMode === 'hr' && !route.analyzed.stats.hasHr ? 'solid' : rawColorMode;
 
     // Bold white halo so the active route stands out on OSM, Topo and Satellite
     L.polyline(latlngs, {
@@ -1974,13 +1996,13 @@
         L.polyline(doneCoords, { color: '#64748b', weight: 4.5, opacity: 0.85, dashArray: '6, 6', interactive: false }).addTo(routeLayerGroup);
       }
       if (remPts.length > 1) {
-        if (colorMode === 'grade' || colorMode === 'speed') {
+        if (colorMode === 'grade' || colorMode === 'speed' || colorMode === 'hr') {
           drawColoredPolylineSegments(remPts, colorMode, route, routeLayerGroup);
         } else {
           L.polyline(remPts.map((p) => [p.lat, p.lon]), { color: activeColor, weight: 5.5, opacity: 0.98, interactive: false }).addTo(routeLayerGroup);
         }
       }
-    } else if (colorMode === 'grade' || colorMode === 'speed') {
+    } else if (colorMode === 'grade' || colorMode === 'speed' || colorMode === 'hr') {
       drawColoredPolylineSegments(pts, colorMode, route, routeLayerGroup);
     } else {
       L.polyline(latlngs, { color: activeColor, weight: 5.5, opacity: 0.98, interactive: false }).addTo(routeLayerGroup);
@@ -4634,8 +4656,9 @@
                 </div>
                 <div class="exec-actions">
                   <button type="button" class="btn ${isViewing ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:3px 7px;font-size:11px" data-exec-view="${escapeAttr(ex.id)}">
-                    ${isViewing ? '✓ Viendo en mapa y gráficas' : '🗺 Ver en mapa y gráficas'}
+                    ${isViewing ? '✓ Viendo' : '🗺 Ver'}
                   </button>
+                  <button type="button" class="btn btn-primary btn-sm" style="padding:3px 7px;font-size:11px" data-exec-stats="${escapeAttr(ex.id)}" title="Abrir ficha completa de estadísticas de este recorrido">📋 Ficha</button>
                   ${avgHr ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:11px;color:#f43f5e" data-exec-hr="${escapeAttr(ex.id)}">❤️ Pulso</button>` : ''}
                   <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;font-size:11px" data-exec-gpx="${escapeAttr(ex.id)}" title="Descargar GPX de este recorrido">⬇ GPX</button>
                   <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)" data-exec-del="${escapeAttr(ex.id)}" title="Eliminar este recorrido seguido">🗑</button>
@@ -4674,6 +4697,10 @@
     const colorMode = (state.mapSettings && state.mapSettings.routeColorMode) || 'solid';
     const distIntervalM = (state.mapSettings && state.mapSettings.distanceMarkerMeters) || 1000;
     const showDistMk = Boolean(state.mapSettings && state.mapSettings.showDistanceMarkers);
+    const hasHrAvailable = Boolean(
+      (route.analyzed && route.analyzed.stats && route.analyzed.stats.hasHr) ||
+      executions.some((ex) => executionHasHr(ex))
+    );
     const presetColors = ['#dc2626', '#2563eb', '#16a34a', '#ea580c', '#9333ea', '#0891b2', '#db2777'];
     const gradeLegendHtml =
       colorMode === 'grade'
@@ -4694,7 +4721,15 @@
               <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#f97316"></span>Rápido</span>
               <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#dc2626"></span>Máx</span>
             </div>`
-          : '';
+          : colorMode === 'hr' && hasHrAvailable
+            ? `<div class="route-legend-bar">
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#38bdf8"></span>Z1 &lt;115</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#16a34a"></span>Z2 115–134</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#eab308"></span>Z3 135–154</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#f97316"></span>Z4 155–171</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#dc2626"></span>Z5 ≥172</span>
+              </div>`
+            : '';
     const demIsLoading = state.demInFlightIds && state.demInFlightIds.has(route.id);
     const demHasProfile = !routeNeedsDem(route);
     const demStatusTxt = demIsLoading
@@ -4710,10 +4745,11 @@
       : `
         <div class="route-style-box">
           <div style="font-size:11px;font-weight:700;color:var(--ink-primary);margin-bottom:5px">🎨 Estilo de línea y marcas en mapa</div>
-          <div class="color-mode-pills" role="group" aria-label="Modo de color del trazado">
+          <div class="color-mode-pills ${hasHrAvailable ? 'has-4' : ''}" role="group" aria-label="Modo de color del trazado">
             <button type="button" class="color-mode-pill ${colorMode === 'solid' ? 'active' : ''}" data-route-color-mode="solid">🎨 Color</button>
-            <button type="button" class="color-mode-pill ${colorMode === 'grade' ? 'active' : ''}" data-route-color-mode="grade">📈 Pendiente</button>
-            <button type="button" class="color-mode-pill ${colorMode === 'speed' ? 'active' : ''}" data-route-color-mode="speed">⚡ Velocidad</button>
+            <button type="button" class="color-mode-pill ${colorMode === 'grade' ? 'active' : ''}" data-route-color-mode="grade">📈 Pend.</button>
+            <button type="button" class="color-mode-pill ${colorMode === 'speed' ? 'active' : ''}" data-route-color-mode="speed">⚡ Vel.</button>
+            ${hasHrAvailable ? `<button type="button" class="color-mode-pill ${colorMode === 'hr' ? 'active' : ''}" data-route-color-mode="hr">❤️ Pulso</button>` : ''}
           </div>
           ${gradeLegendHtml}
           <div class="color-swatch-row" style="margin-bottom:6px">
@@ -4755,8 +4791,9 @@
             ? ''
             : `
         <div class="detail-actions">
-          <button class="btn btn-ochre btn-sm" id="btnDetailFollow">📡 Seguir ruta (GPS)</button>
-          <button class="btn btn-secondary btn-sm" id="btnDetailDeactivate" title="Quitar como ruta activa manteniéndola visible en el mapa">➖ Quitar de activa</button>
+          <button class="btn btn-ochre btn-sm" id="btnDetailFollow">📡 Seguir</button>
+          <button class="btn btn-primary btn-sm" id="btnDetailOpenStats" title="Abrir panel completo de estadísticas">📋 Ficha</button>
+          <button class="btn btn-secondary btn-sm" id="btnDetailDeactivate" title="Quitar como ruta activa manteniéndola visible en el mapa">➖ Quitar</button>
         </div>
         <div class="detail-actions" style="margin-top:6px">
           ${gmapsUrl ? `<a class="btn btn-primary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center">🗺 Google Maps ↗</a>` : ''}
@@ -4854,6 +4891,11 @@
         startRealGpsFollow();
       });
     }
+    if ($('btnDetailOpenStats')) {
+      $('btnDetailOpenStats').addEventListener('click', () => {
+        openRouteStatsModal(route.id, state.activeExecutionId || null);
+      });
+    }
     const deactBtn = $('btnDetailDeactivate');
     if (deactBtn) {
       deactBtn.addEventListener('click', () => deactivateActiveRoute(true));
@@ -4865,9 +4907,18 @@
       el.querySelectorAll('[data-route-color-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const mode = btn.dataset.routeColorMode;
-          state.mapSettings.routeColorMode = mode === 'grade' || mode === 'speed' ? mode : 'solid';
+          state.mapSettings.routeColorMode = mode === 'grade' || mode === 'speed' || mode === 'hr' ? mode : 'solid';
           savePersistedState();
+          // If switching to HR coloring and currently viewing a base route with no HR, auto-activate first execution that has HR
+          if (state.mapSettings.routeColorMode === 'hr' && !activeExec && !(route.analyzed && route.analyzed.stats && route.analyzed.stats.hasHr)) {
+            const hrExec = executions.find((ex) => executionHasHr(ex));
+            if (hrExec) {
+              viewRouteExecution(route.id, hrExec.id, { fitMap: false, switchToHr: false });
+              return;
+            }
+          }
           renderRouteOnMap(route, false);
+          if (activeExec) renderExecutionOnMap(activeExec, false);
           renderRouteDetail(route);
         });
       });
@@ -4878,6 +4929,7 @@
         state.mapSettings.routeColorMode = 'solid';
         savePersistedState();
         renderRouteOnMap(route, false);
+        if (activeExec) renderExecutionOnMap(activeExec, false);
         renderRouteDetail(route);
       };
       el.querySelectorAll('[data-route-color]').forEach((btn) => {
@@ -4940,6 +4992,12 @@
         ev.stopPropagation();
         viewRouteExecution(route.id, btn.dataset.execView, { fitMap: true, switchToHr: false });
         if (window.innerWidth <= 920) closeSidebarPanel();
+      });
+    });
+    el.querySelectorAll('button[data-exec-stats]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openRouteStatsModal(route.id, btn.dataset.execStats);
       });
     });
     el.querySelectorAll('button[data-exec-hr]').forEach((btn) => {
@@ -5321,12 +5379,52 @@
     };
   }
 
+  function executionHasHr(exec) {
+    if (!exec) return false;
+    if (exec.stats && Number.isFinite(Number(exec.stats.avgHr)) && Number(exec.stats.avgHr) > 0) return true;
+    if (exec.health && Number.isFinite(Number(exec.health.avgHr)) && Number(exec.health.avgHr) > 0) return true;
+    if (exec.health && Array.isArray(exec.health.hrSeries) && exec.health.hrSeries.some((v) => Number.isFinite(Number(v)))) return true;
+    return Array.isArray(exec.track) && exec.track.some((p) => p && Number.isFinite(Number(p.hr)) && Number(p.hr) > 25);
+  }
+
+  function getAnalyzedExecution(exec, activity = 'senderismo') {
+    if (!exec || !Array.isArray(exec.track) || exec.track.length < 2) return null;
+    let track = exec.track;
+    const hrSeries = exec.health && Array.isArray(exec.health.hrSeries) ? exec.health.hrSeries : null;
+    if (hrSeries && hrSeries.length === track.length && !track.some((p) => Number.isFinite(Number(p.hr)))) {
+      track = track.map((pt, i) => ({
+        ...pt,
+        ...(Number.isFinite(Number(hrSeries[i])) ? { hr: Math.round(Number(hrSeries[i])) } : {})
+      }));
+    }
+    const analyzed = window.GPXEngine.analyzeTrack(track, activity || 'senderismo');
+    const execStats = {
+      ...analyzed.stats,
+      durationMin: Math.max(1, Math.round((exec.stats?.totalTimeSec || 0) / 60)) || analyzed.stats.durationMin,
+      avgSpeedKmh: exec.stats?.avgSpeedKmh || analyzed.stats.avgSpeedKmh
+    };
+    return { ...analyzed, stats: execStats };
+  }
+
   function renderExecutionOnMap(exec, fitBounds = true) {
     if (!executionLayerGroup) return;
     executionLayerGroup.clearLayers();
     if (!exec || !Array.isArray(exec.track) || exec.track.length < 2) return;
 
-    const latlngs = exec.track.map((p) => [p.lat, p.lon]);
+    const parentRoute = getRouteById(exec.routeId);
+    const analyzed = getAnalyzedExecution(exec, (parentRoute && parentRoute.activity) || 'senderismo');
+    const pts = (analyzed && analyzed.points) || exec.track;
+    const latlngs = pts.map((p) => [p.lat, p.lon]);
+    const rawColorMode = (state.mapSettings && state.mapSettings.routeColorMode) || 'solid';
+    const useColorMode =
+      rawColorMode === 'hr'
+        ? analyzed && analyzed.stats && analyzed.stats.hasHr
+          ? 'hr'
+          : 'solid'
+        : rawColorMode === 'grade' || rawColorMode === 'speed'
+          ? rawColorMode
+          : 'solid';
+
     L.polyline(latlngs, {
       color: '#ffffff',
       weight: 9,
@@ -5336,15 +5434,25 @@
       lineJoin: 'round'
     }).addTo(executionLayerGroup);
 
-    L.polyline(latlngs, {
-      color: '#06b6d4',
-      weight: 5,
-      opacity: 0.98,
-      lineCap: 'round',
-      lineJoin: 'round'
-    })
-      .bindTooltip(`🏃 ${exec.name} · ${Number(exec.stats?.distanceKm || 0).toFixed(2)} km`, { sticky: true })
-      .addTo(executionLayerGroup);
+    if (useColorMode === 'hr' || useColorMode === 'grade' || useColorMode === 'speed') {
+      drawColoredPolylineSegments(pts, useColorMode, parentRoute || { activity: 'senderismo' }, executionLayerGroup);
+      // Invisible tooltip hitbox on top
+      L.polyline(latlngs, { color: '#06b6d4', weight: 14, opacity: 0.001, interactive: true })
+        .bindTooltip(`🏃 ${exec.name} · ${Number(exec.stats?.distanceKm || 0).toFixed(2)} km`, { sticky: true })
+        .addTo(executionLayerGroup);
+    } else {
+      L.polyline(latlngs, {
+        color: '#06b6d4',
+        weight: 5,
+        opacity: 0.98,
+        lineCap: 'round',
+        lineJoin: 'round'
+      })
+        .bindTooltip(`🏃 ${exec.name} · ${Number(exec.stats?.distanceKm || 0).toFixed(2)} km`, { sticky: true })
+        .addTo(executionLayerGroup);
+    }
+
+    addRouteDirectionArrows(pts, executionLayerGroup, useColorMode === 'solid' ? '#0891b2' : '#0f172a');
 
     const startIcon = L.divIcon({
       className: '',
@@ -5391,21 +5499,15 @@
     }
   }
 
-  function viewRouteExecution(routeId, execId, { fitMap = true, switchToHr = false } = {}) {
+  function viewRouteExecution(routeId, execId, { fitMap = true, switchToHr = false, silentToast = false } = {}) {
     const route = getRouteById(routeId);
     const list = state.routeExecutionsByRoute[routeId] || [];
     const exec = list.find((x) => x.id === execId);
     if (!route || !exec) return;
 
     state.activeExecutionId = exec.id;
-    const analyzed = window.GPXEngine.analyzeTrack(exec.track, route.activity || 'senderismo');
-    // Inject real elapsed duration & avg speed into stats for telemetry bar
-    const execStats = {
-      ...analyzed.stats,
-      durationMin: Math.max(1, Math.round((exec.stats?.totalTimeSec || 0) / 60)) || analyzed.stats.durationMin,
-      avgSpeedKmh: exec.stats?.avgSpeedKmh || analyzed.stats.avgSpeedKmh
-    };
-    const execAnalyzed = { ...analyzed, stats: execStats };
+    const execAnalyzed = getAnalyzedExecution(exec, route.activity || 'senderismo');
+    if (!execAnalyzed) return;
 
     renderExecutionOnMap(exec, fitMap);
     chart.setData(execAnalyzed, exec.pois || [], null);
@@ -5426,21 +5528,480 @@
       setTelemetryMode('hr', true);
     } else if (state.chartMode === 'live') {
       setTelemetryMode('both', true);
+    } else {
+      syncTelemetryExecutionControls();
     }
 
     renderRouteDetail(route);
-    toast(`🏃 Viendo ejecución «${exec.name}» en el mapa y gráficas.`);
+    if (!silentToast) {
+      toast(`🏃 Viendo ejecución «${exec.name}» en el mapa y gráficas.`);
+    }
   }
 
-  function clearActiveExecutionView(route) {
+  function clearActiveExecutionView(route, silentToast = false) {
     state.activeExecutionId = null;
     if (executionLayerGroup) executionLayerGroup.clearLayers();
     if (route) {
       renderTelemetryBar(route, null);
       chart.setData(route.analyzed, route.pois, null);
+      renderRouteOnMap(route, false);
       renderRouteDetail(route);
-      toast('↩ Vista restaurada a la ruta base.');
+      syncTelemetryExecutionControls();
+      if (!silentToast) toast('↩ Vista restaurada a la ruta base.');
     }
+  }
+
+  function syncTelemetryExecutionControls() {
+    const navEl = $('telemetryExecNav');
+    const badgeEl = $('telemetryExecNameBadge');
+    const counterEl = $('telemetryExecCounter');
+    const hrTab = $('tabChartHr');
+
+    const route = getActiveRoute();
+    const executions = route && Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+    const activeExec = state.activeExecutionId ? executions.find((ex) => ex.id === state.activeExecutionId) : null;
+
+    const routeHasHr = Boolean(route && route.analyzed && route.analyzed.stats && route.analyzed.stats.hasHr);
+    const anyExecHasHr = executions.some((ex) => executionHasHr(ex));
+    if (hrTab) {
+      hrTab.classList.toggle('has-hr-data', routeHasHr || anyExecHasHr);
+    }
+
+    const busyGps = Boolean(state.follow.active || state.record.active || state.chartMode === 'live' || (state.editor && state.editor.active));
+    const showSwitcher = Boolean(route && executions.length >= 1 && !busyGps);
+
+    if (navEl) navEl.style.display = showSwitcher ? 'flex' : 'none';
+    if (badgeEl) badgeEl.style.display = showSwitcher ? 'block' : 'none';
+    if (!showSwitcher) return;
+
+    // Cycle order: index 0 = Ruta base, indices 1..N = executions[0..N-1]
+    const totalSlots = executions.length + 1;
+    const currentIdx = activeExec ? executions.indexOf(activeExec) + 1 : 0;
+
+    if (counterEl) {
+      counterEl.textContent = `${currentIdx + 1}/${totalSlots}`;
+    }
+    if (badgeEl) {
+      if (activeExec) {
+        const dtStr = activeExec.date
+          ? new Date(activeExec.date).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })
+          : '';
+        badgeEl.textContent = `🏃 ${activeExec.name}${dtStr ? ` (${dtStr})` : ''}`;
+      } else {
+        badgeEl.textContent = `📍 Ruta base · ${route.name}`;
+      }
+    }
+  }
+
+  function cycleRouteExecution(delta) {
+    if (state.follow.active || state.record.active) return;
+    const route = getActiveRoute();
+    if (!route) return;
+    const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+    if (executions.length === 0) return;
+
+    const totalSlots = executions.length + 1; // 0 = base, 1..N = executions
+    const curExecIdx = state.activeExecutionId ? executions.findIndex((ex) => ex.id === state.activeExecutionId) : -1;
+    const curSlot = curExecIdx >= 0 ? curExecIdx + 1 : 0;
+    const nextSlot = (curSlot + delta + totalSlots) % totalSlots;
+
+    if (nextSlot === 0) {
+      clearActiveExecutionView(route, true);
+    } else {
+      const targetExec = executions[nextSlot - 1];
+      if (targetExec) {
+        viewRouteExecution(route.id, targetExec.id, { fitMap: false, switchToHr: false, silentToast: true });
+      }
+    }
+  }
+
+  /* ========================================================================
+     Full Route / Execution Statistics Panel (GPX Viewer Pro style)
+     ======================================================================== */
+
+  function formatNumEs(val, decimals = 1) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return '—';
+    return n.toLocaleString('es-ES', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  }
+
+  function formatDurationColonHMS(totalSec) {
+    const s = Math.max(0, Math.round(Number(totalSec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h}h:${String(m).padStart(2, '0')}m:${String(r).padStart(2, '0')}s`;
+    return `${m}m:${String(r).padStart(2, '0')}s`;
+  }
+
+  function formatPaceMinSec(secPerKm) {
+    if (!Number.isFinite(secPerKm) || secPerKm <= 0 || secPerKm > 7200) return '—';
+    const total = Math.round(secPerKm);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}m:${String(s).padStart(2, '0')}s/km`;
+  }
+
+  function formatDateWithUtcOffset(ms) {
+    if (!Number.isFinite(ms)) return 'Sin fecha GPS';
+    const d = new Date(ms);
+    const day = `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+    const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+    const offMin = -d.getTimezoneOffset();
+    const sign = offMin >= 0 ? '+' : '-';
+    const oh = String(Math.floor(Math.abs(offMin) / 60)).padStart(2, '0');
+    const om = String(Math.abs(offMin) % 60).padStart(2, '0');
+    return `${day} ${time}<br><span style="font-size:11.5px;opacity:0.88">(UTC${sign}${oh}:${om})</span>`;
+  }
+
+  function buildMiniTrackSvg(track) {
+    if (!Array.isArray(track) || track.length < 2) return '';
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    for (let i = 0; i < track.length; i++) {
+      const p = track[i];
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+    }
+    const spanLat = Math.max(1e-5, maxLat - minLat);
+    const spanLon = Math.max(1e-5, maxLon - minLon);
+    const step = Math.max(1, Math.floor(track.length / 80));
+    const ptsStr = [];
+    for (let i = 0; i < track.length; i += step) {
+      const p = track[i];
+      const x = 4 + ((p.lon - minLon) / spanLon) * 48;
+      const y = 32 - ((p.lat - minLat) / spanLat) * 28;
+      ptsStr.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+    const last = track[track.length - 1];
+    ptsStr.push(`${(4 + ((last.lon - minLon) / spanLon) * 48).toFixed(1)},${(32 - ((last.lat - minLat) / spanLat) * 28).toFixed(1)}`);
+    return `<svg viewBox="0 0 56 36" width="56" height="36"><polyline fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${ptsStr.join(' ')}" /></svg>`;
+  }
+
+  function computeDetailedRouteStats(track, activity = 'senderismo', opts = {}) {
+    const analyzed = window.GPXEngine.analyzeTrack(track || [], activity || 'senderismo');
+    const pts = analyzed.points || [];
+    const st = analyzed.stats || {};
+    const n = pts.length;
+
+    let flatM = 0;
+    let ascentDistM = 0;
+    let descentDistM = 0;
+    let exactGainM = 0;
+    let exactLossM = 0;
+    let sumEle = 0;
+    let maxUpGrade = 0;
+    let maxDownGrade = 0;
+    let sumUpGradeW = 0;
+    let sumDownGradeW = 0;
+
+    let hasRealTimes = n >= 2 && Number.isFinite(pts[0].time) && Number.isFinite(pts[n - 1].time) && pts[n - 1].time > pts[0].time;
+    let movingSec = 0;
+    let stoppedSec = 0;
+    let maxAccelMs2 = 0;
+    let maxSpeedKmh = 0;
+    let prevSpeedMs = null;
+
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      sumEle += Number(p.ele) || 0;
+      if (Number(p.speedKmh) > maxSpeedKmh) maxSpeedKmh = Number(p.speedKmh);
+      if (i === 0) continue;
+
+      const prev = pts[i - 1];
+      const segM = Math.max(0, ((p.distKm || 0) - (prev.distKm || 0)) * 1000);
+      const dEle = (Number(p.ele) || 0) - (Number(prev.ele) || 0);
+      if (dEle > 0) exactGainM += dEle;
+      else exactLossM += Math.abs(dEle);
+
+      const g = Number(p.grade) || 0;
+      if (g >= 2) {
+        ascentDistM += segM;
+        sumUpGradeW += g * segM;
+        if (g > maxUpGrade) maxUpGrade = g;
+      } else if (g <= -2) {
+        descentDistM += segM;
+        sumDownGradeW += g * segM;
+        if (g < maxDownGrade) maxDownGrade = g;
+      } else {
+        flatM += segM;
+      }
+
+      if (hasRealTimes && Number.isFinite(p.time) && Number.isFinite(prev.time)) {
+        const dtSec = (p.time - prev.time) / 1000;
+        if (dtSec > 0 && dtSec < 3600) {
+          const segSpeedMs = segM / dtSec;
+          const segKmh = segSpeedMs * 3.6;
+          if (segKmh >= 0.5) {
+            movingSec += dtSec;
+          } else {
+            stoppedSec += dtSec;
+          }
+          if (prevSpeedMs !== null && dtSec >= 1 && segKmh < 180) {
+            const accel = Math.abs(segSpeedMs - prevSpeedMs) / dtSec;
+            if (accel < 12 && accel > maxAccelMs2) maxAccelMs2 = accel;
+          }
+          prevSpeedMs = segSpeedMs;
+        }
+      } else {
+        const segKmh = Math.max(0.5, Number(p.speedKmh) || 4);
+        const dtSec = segM / (segKmh / 3.6);
+        movingSec += dtSec;
+        const speedMs = segKmh / 3.6;
+        if (prevSpeedMs !== null && dtSec >= 1) {
+          const accel = Math.abs(speedMs - prevSpeedMs) / dtSec;
+          if (accel < 12 && accel > maxAccelMs2) maxAccelMs2 = accel;
+        }
+        prevSpeedMs = speedMs;
+      }
+    }
+
+    const totalDistKm = Math.max(0, (flatM + ascentDistM + descentDistM) / 1000);
+    const totalSec = hasRealTimes
+      ? Math.max(1, (pts[n - 1].time - pts[0].time) / 1000)
+      : opts.elapsedSec > 0
+        ? opts.elapsedSec
+        : Math.max(1, movingSec || (st.durationMin || 1) * 60);
+
+    if (!hasRealTimes || movingSec <= 0) {
+      movingSec = totalSec;
+      stoppedSec = 0;
+    }
+
+    const avgSpeedKmh = totalDistKm > 0.01 ? (totalDistKm / totalSec) * 3600 : st.avgSpeedKmh || 0;
+    const avgMovingSpeedKmh = totalDistKm > 0.01 && movingSec > 0 ? (totalDistKm / movingSec) * 3600 : avgSpeedKmh;
+    const paceSecPerKm = totalDistKm > 0.01 ? totalSec / totalDistKm : 0;
+    const movingPaceSecPerKm = totalDistKm > 0.01 ? movingSec / totalDistKm : 0;
+
+    const health =
+      window.HealthEngine && window.HealthEngine.computeHealthStats
+        ? window.HealthEngine.computeHealthStats(pts, opts.health || null)
+        : opts.health || null;
+
+    return {
+      totalDistKm,
+      flatKm: flatM / 1000,
+      ascentKm: ascentDistM / 1000,
+      descentKm: descentDistM / 1000,
+      eleDiffM: Math.max(0, (st.maxEle || 0) - (st.minEle || 0)),
+      minEle: st.minEle || 0,
+      maxEle: st.maxEle || 0,
+      avgEle: n > 0 ? sumEle / n : 0,
+      gainM: Math.max(st.ascentM || 0, exactGainM > 0 ? st.ascentM : 0),
+      lossM: Math.max(st.descentM || 0, exactLossM > 0 ? st.descentM : 0),
+      hasRealTimes,
+      startTimeMs: hasRealTimes ? pts[0].time : null,
+      endTimeMs: hasRealTimes ? pts[n - 1].time : null,
+      totalSec,
+      movingSec,
+      stoppedSec,
+      paceSecPerKm,
+      movingPaceSecPerKm,
+      avgSpeedKmh,
+      avgMovingSpeedKmh,
+      maxSpeedKmh: Math.max(maxSpeedKmh, st.maxSpeedKmh || 0, avgMovingSpeedKmh),
+      maxAccelMs2,
+      maxUpGrade,
+      maxDownGrade,
+      avgUpGrade: ascentDistM > 10 ? sumUpGradeW / ascentDistM : 0,
+      avgDownGrade: descentDistM > 10 ? sumDownGradeW / descentDistM : 0,
+      pointsCount: n,
+      poisCount: Array.isArray(opts.pois) ? opts.pois.length : 0,
+      health
+    };
+  }
+
+  let statsModalRouteId = null;
+
+  function renderRouteStatsModal(routeId, execId = null) {
+    const route = getRouteById(routeId);
+    if (!route) return;
+    statsModalRouteId = route.id;
+
+    const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+    const exec = execId ? executions.find((x) => x.id === execId) : null;
+
+    const sourceBar = $('routeStatsSourceBar');
+    const sourceSel = $('routeStatsSourceSelect');
+    if (sourceBar && sourceSel) {
+      if (executions.length > 0) {
+        sourceBar.style.display = 'flex';
+        sourceSel.innerHTML = [
+          `<option value="">📍 Ruta base: ${escapeHtml(route.name)}</option>`,
+          ...executions.map((ex) => {
+            const dStr = ex.date ? new Date(ex.date).toLocaleDateString('es-ES') : '';
+            return `<option value="${escapeAttr(ex.id)}" ${exec && exec.id === ex.id ? 'selected' : ''}>🏃 ${escapeHtml(ex.name)}${dStr ? ` (${dStr})` : ''}</option>`;
+          })
+        ].join('');
+      } else {
+        sourceBar.style.display = 'none';
+      }
+    }
+
+    const track = exec ? exec.track : route.track;
+    const pois = exec ? exec.pois || [] : route.pois || [];
+    const healthIn = exec ? exec.health : route.health;
+    const elapsedSec = exec && exec.stats ? exec.stats.totalTimeSec : 0;
+    const titleSub = exec ? `🏃 ${exec.name} · ${route.name}` : route.name;
+
+    // Merge HR series into track for execution if needed
+    let trackWithHr = track || [];
+    if (exec && exec.health && Array.isArray(exec.health.hrSeries) && exec.health.hrSeries.length === trackWithHr.length && !trackWithHr.some((p) => Number.isFinite(Number(p.hr)))) {
+      trackWithHr = trackWithHr.map((pt, i) => ({
+        ...pt,
+        ...(Number.isFinite(Number(exec.health.hrSeries[i])) ? { hr: Math.round(Number(exec.health.hrSeries[i])) } : {})
+      }));
+    }
+
+    const ds = computeDetailedRouteStats(trackWithHr, route.activity || 'senderismo', {
+      health: healthIn,
+      pois,
+      elapsedSec
+    });
+
+    if ($('routeStatsSubtitle')) $('routeStatsSubtitle').textContent = titleSub;
+    if ($('routeStatsMiniSvg')) $('routeStatsMiniSvg').innerHTML = buildMiniTrackSvg(trackWithHr);
+
+    const h = ds.health || {};
+    const hasHealth = Boolean(h.avgHr || h.maxHr || h.calories || h.steps || h.spo2);
+    const z = h.zonesPct;
+    const zonesHtml = z
+      ? `<div class="stats-hr-zones-wrap">
+          <div style="font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;margin-bottom:5px;text-align:center">Distribución por zonas de pulso</div>
+          <div class="hr-zones-bar">
+            <div style="width:${z.z1 || 0}%;background:#38bdf8" title="Z1 ${z.z1 || 0}%"></div>
+            <div style="width:${z.z2 || 0}%;background:#16a34a" title="Z2 ${z.z2 || 0}%"></div>
+            <div style="width:${z.z3 || 0}%;background:#eab308" title="Z3 ${z.z3 || 0}%"></div>
+            <div style="width:${z.z4 || 0}%;background:#f97316" title="Z4 ${z.z4 || 0}%"></div>
+            <div style="width:${z.z5 || 0}%;background:#dc2626" title="Z5 ${z.z5 || 0}%"></div>
+          </div>
+          <div class="hr-zones-legend mono" style="color:#d1d5db">
+            <span>Z1 ${z.z1 || 0}%</span><span>Z2 ${z.z2 || 0}%</span><span>Z3 ${z.z3 || 0}%</span><span>Z4 ${z.z4 || 0}%</span><span>Z5 ${z.z5 || 0}%</span>
+          </div>
+        </div>`
+      : '';
+
+    const healthSectionHtml = hasHealth
+      ? `
+        <div class="stats-section-divider">❤️ Salud y Pulsaciones</div>
+        <div class="stats-cell">
+          <div class="stats-val c-rose mono">${h.avgHr ? `${h.avgHr} lpm` : '—'}</div>
+          <div class="stats-lbl">PULSO MEDIO</div>
+        </div>
+        <div class="stats-cell">
+          <div class="stats-val c-rose mono">${h.maxHr ? `${h.maxHr} / ${h.minHr || '—'} lpm` : '—'}</div>
+          <div class="stats-lbl">PULSO MÁX. / MÍN.</div>
+        </div>
+        <div class="stats-cell">
+          <div class="stats-val c-orange mono">${h.calories ? `${h.calories} kcal` : '—'}</div>
+          <div class="stats-lbl">CALORÍAS</div>
+        </div>
+        <div class="stats-cell">
+          <div class="stats-val c-cyan mono">${h.steps ? `${h.steps.toLocaleString('es-ES')}` : h.spo2 ? `${h.spo2}%` : '—'}</div>
+          <div class="stats-lbl">${h.steps ? 'PASOS' : 'SpO₂'}</div>
+        </div>
+        ${zonesHtml}`
+      : '';
+
+    const bodyEl = $('routeStatsBody');
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="stats-hero">
+          <div class="stats-hero-val mono">
+            ${formatNumEs(ds.flatKm, 3)} km / ${formatNumEs(ds.ascentKm, 3)} km / ${formatNumEs(ds.descentKm, 3)} km
+          </div>
+          <div class="stats-hero-lbl">DISTANCIA EN LLANO / ASCENSO / DESCENSO</div>
+        </div>
+        <div class="stats-grid">
+          <div class="stats-cell">
+            <div class="stats-val mono">${formatNumEs(ds.totalDistKm, 3)} km</div>
+            <div class="stats-lbl">LONGITUD</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val mono">${formatNumEs(ds.eleDiffM, 1)} m</div>
+            <div class="stats-lbl">DIFERENCIA DE ALTITUD</div>
+          </div>
+
+          <div class="stats-cell">
+            <div class="stats-val c-green mono">${formatNumEs(ds.gainM, 1)} m</div>
+            <div class="stats-lbl">GANANCIA DE ALTITUD</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val c-cyan mono">-${formatNumEs(ds.lossM, 1)} m</div>
+            <div class="stats-lbl">PÉRDIDA DE ALTITUD</div>
+          </div>
+
+          <div class="stats-cell">
+            <div class="stats-val is-sm c-yellow mono">${formatDateWithUtcOffset(ds.startTimeMs)}</div>
+            <div class="stats-lbl">INICIO</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val is-sm c-yellow mono">${formatDateWithUtcOffset(ds.endTimeMs)}</div>
+            <div class="stats-lbl">FIN</div>
+          </div>
+
+          <div class="stats-cell">
+            <div class="stats-val c-yellow mono">${formatDurationColonHMS(ds.totalSec)}</div>
+            <div class="stats-lbl">DURACIÓN</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val c-yellow mono">${formatDurationColonHMS(ds.movingSec)}</div>
+            <div class="stats-lbl">DURACIÓN (EN MOVIMIENTO)</div>
+          </div>
+
+          <div class="stats-cell">
+            <div class="stats-val c-yellow mono">${formatPaceMinSec(ds.paceSecPerKm)}</div>
+            <div class="stats-lbl">RITMO</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val c-yellow mono">${formatPaceMinSec(ds.movingPaceSecPerKm)}</div>
+            <div class="stats-lbl">RITMO (EN MOVIMIENTO)</div>
+          </div>
+
+          <div class="stats-cell">
+            <div class="stats-val c-orange mono">${formatNumEs(ds.avgSpeedKmh, 1)} km/h</div>
+            <div class="stats-lbl">VELOCIDAD MEDIA</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val c-orange mono">${formatNumEs(ds.avgMovingSpeedKmh, 1)} km/h</div>
+            <div class="stats-lbl">VELOCIDAD MEDIA (EN MOVIMIENTO)</div>
+          </div>
+
+          <div class="stats-cell">
+            <div class="stats-val c-orange mono">${formatNumEs(ds.maxSpeedKmh, 1)} km/h</div>
+            <div class="stats-lbl">VELOCIDAD MÁXIMA</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val c-orange mono">${formatNumEs(ds.maxAccelMs2, 1)} m/s²</div>
+            <div class="stats-lbl">CAMBIO MÁXIMO DE VELOCIDAD</div>
+          </div>
+
+          <div class="stats-section-divider">⛰ Altitud, Pendientes y Detalles</div>
+          <div class="stats-cell">
+            <div class="stats-val is-sm mono">${formatNumEs(ds.minEle, 1)} m / ${formatNumEs(ds.maxEle, 1)} m</div>
+            <div class="stats-lbl">COTA MÍN. / MÁX. (MEDIA ${formatNumEs(ds.avgEle, 0)} m)</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val is-sm mono">+${formatNumEs(ds.maxUpGrade, 1)}% / ${formatNumEs(ds.maxDownGrade, 1)}%</div>
+            <div class="stats-lbl">PENDIENTE MÁX. SUBIDA / BAJADA</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val is-sm mono">+${formatNumEs(ds.avgUpGrade, 1)}% / ${formatNumEs(ds.avgDownGrade, 1)}%</div>
+            <div class="stats-lbl">PENDIENTE MEDIA SUB. / BAJ.</div>
+          </div>
+          <div class="stats-cell">
+            <div class="stats-val is-sm mono">${formatDurationColonHMS(ds.stoppedSec)} · ${ds.pointsCount} pts</div>
+            <div class="stats-lbl">PARADO · PUNTOS GPS (${ds.poisCount} POIs)</div>
+          </div>
+          ${healthSectionHtml}
+        </div>`;
+    }
+  }
+
+  function openRouteStatsModal(routeId, execId = null) {
+    renderRouteStatsModal(routeId, execId);
+    if ($('routeStatsModal')) $('routeStatsModal').classList.add('open');
   }
 
   async function importExecutionFileForRoute(route, file) {
@@ -5513,6 +6074,7 @@
         chart.setData(route.analyzed, route.pois, null);
       }
       renderRouteDetail(route);
+      syncTelemetryExecutionControls();
     }
     toast('Recorrido seguido eliminado.');
   }
@@ -7442,7 +8004,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-fix1', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-stats', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -7653,12 +8215,35 @@
     if (tip && isLive) tip.style.display = 'none';
     if (livePanel) livePanel.style.display = isLive ? 'flex' : 'none';
 
+    // When clicking ❤️ HR tab while NOT following/recording: if base route has no HR but an execution inside it does, load that HR execution automatically!
+    if (state.chartMode === 'hr' && !state.follow.active && !state.record.active && !state.activeExecutionId) {
+      const route = getActiveRoute();
+      const baseHasHr = Boolean(route && route.analyzed && route.analyzed.stats && route.analyzed.stats.hasHr);
+      if (route && !baseHasHr) {
+        const execs = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+        const hrExec = execs.find((ex) => executionHasHr(ex));
+        if (hrExec) {
+          const execAnalyzed = getAnalyzedExecution(hrExec, route.activity || 'senderismo');
+          if (execAnalyzed) {
+            state.activeExecutionId = hrExec.id;
+            renderExecutionOnMap(hrExec, false);
+            if (chart) chart.setData(execAnalyzed, hrExec.pois || [], null);
+            renderTelemetryBar({ analyzed: execAnalyzed, health: hrExec.health }, null);
+            renderRouteDetail(route);
+          }
+        }
+      }
+    }
+
     if (autoExpand) {
       const drawer = $('telemetryDrawer');
       if (drawer && drawer.classList.contains('collapsed')) {
         drawer.classList.remove('collapsed');
         if ($('btnToggleTelemetry')) $('btnToggleTelemetry').textContent = '▼ Ocultar';
-        setTimeout(() => map && map.invalidateSize(), 220);
+        setTimeout(() => {
+          if (map) map.invalidateSize();
+          if (chart && state.chartMode !== 'live') chart.render();
+        }, 230);
       }
     }
 
@@ -7667,6 +8252,7 @@
     } else if (chart) {
       chart.setMode(state.chartMode);
     }
+    syncTelemetryExecutionControls();
   }
 
   function renderLiveTelemetryDrawer() {
@@ -8071,6 +8657,7 @@
     }
     updateFollowUI();
     renderLiveTelemetryDrawer();
+    syncTelemetryExecutionControls();
   }
 
   function formatClimbHudText(climbInfo) {
@@ -10169,6 +10756,37 @@
     document.querySelectorAll('[data-dist-preset]').forEach((btn) => {
       btn.addEventListener('click', () => applyDistMarkerInterval(btn.dataset.distPreset));
     });
+
+    // Bottom chart up/down execution switcher (▲ / ▼)
+    if ($('btnExecPrev')) $('btnExecPrev').addEventListener('click', () => cycleRouteExecution(-1));
+    if ($('btnExecNext')) $('btnExecNext').addEventListener('click', () => cycleRouteExecution(1));
+
+    // Full Route / Execution Statistics Panel Modal (#routeStatsModal)
+    const closeStatsModal = () => {
+      if ($('routeStatsModal')) $('routeStatsModal').classList.remove('open');
+    };
+    if ($('btnCloseRouteStatsModal')) $('btnCloseRouteStatsModal').addEventListener('click', closeStatsModal);
+    if ($('btnStatsCloseFooter')) $('btnStatsCloseFooter').addEventListener('click', closeStatsModal);
+    if ($('routeStatsModal')) {
+      $('routeStatsModal').addEventListener('click', (e) => {
+        if (e.target === $('routeStatsModal')) closeStatsModal();
+      });
+    }
+    if ($('btnStatsOpenDetail')) {
+      $('btnStatsOpenDetail').addEventListener('click', () => {
+        closeStatsModal();
+        if (statsModalRouteId && statsModalRouteId !== state.activeRouteId) {
+          selectRoute(statsModalRouteId, true);
+        }
+        switchTab('detail');
+      });
+    }
+    if ($('routeStatsSourceSelect')) {
+      $('routeStatsSourceSelect').addEventListener('change', (e) => {
+        if (!statsModalRouteId) return;
+        renderRouteStatsModal(statsModalRouteId, e.target.value || null);
+      });
+    }
   }
 
   function syncMapSettingsUI() {

@@ -3194,5 +3194,225 @@ a:hover {
   display: inline-block;
 }
 
+.color-mode-pills.has-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+#tabChartHr.has-hr-data {
+  color: #f43f5e;
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+/* Bottom Telemetry Drawer: Execution Name Badge + Right Up/Down Switcher */
+.telemetry-exec-badge {
+  position: absolute;
+  top: 4px;
+  right: 48px;
+  z-index: 12;
+  max-width: min(62vw, 310px);
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.84);
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.telemetry-exec-nav {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-glass);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.telemetry-exec-arrow {
+  width: 26px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface-alt);
+  color: var(--ink-primary);
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background var(--transition), transform var(--transition);
+}
+
+.telemetry-exec-arrow:hover {
+  background: var(--accent-pine);
+  color: #ffffff;
+}
+
+.telemetry-exec-arrow:active {
+  transform: scale(0.92);
+}
+
+.telemetry-exec-counter {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--ink-muted);
+  line-height: 1.1;
+}
+
+/* Comprehensive Route Statistics Modal (GPX Viewer Pro inspired) */
+.stats-modal {
+  max-width: 520px;
+  background: #232526 !important;
+  color: #f3f4f6 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+.stats-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.stats-modal-kicker {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #5eead4;
+  text-transform: uppercase;
+}
+
+.stats-modal-sub {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e5e7eb;
+  margin-top: 2px;
+}
+
+.stats-mini-svg {
+  width: 56px;
+  height: 36px;
+  flex-shrink: 0;
+  opacity: 0.92;
+}
+
+.stats-source-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.stats-source-select {
+  flex: 1;
+  background: #181a1b;
+  color: #f3f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stats-hero {
+  text-align: center;
+  padding: 6px 4px 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.stats-hero-val {
+  font-size: 18px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+.stats-hero-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #9ca3af;
+  text-transform: uppercase;
+  margin-top: 3px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 10px;
+  margin-bottom: 12px;
+}
+
+.stats-cell {
+  text-align: center;
+  padding: 4px 4px;
+}
+
+.stats-val {
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.22;
+}
+
+.stats-val.is-sm {
+  font-size: 14px;
+}
+
+.stats-val.c-green { color: #34d399; }
+.stats-val.c-cyan { color: #38bdf8; }
+.stats-val.c-yellow { color: #facc15; }
+.stats-val.c-orange { color: #fb923c; }
+.stats-val.c-rose { color: #fb7185; }
+
+.stats-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #9ca3af;
+  text-transform: uppercase;
+  margin-top: 3px;
+}
+
+.stats-section-divider {
+  grid-column: 1 / -1;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+  margin-top: 2px;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #5eead4;
+  text-transform: uppercase;
+}
+
+.stats-hr-zones-wrap {
+  grid-column: 1 / -1;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+
 
 
