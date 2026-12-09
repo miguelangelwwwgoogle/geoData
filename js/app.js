@@ -4893,29 +4893,23 @@
               </div>`;
           })
           .join('')
-      : '<p style="font-size:11.5px;color:var(--ink-muted);margin-bottom:10px">Aún no hay recorridos seguidos guardados en esta ruta. Al guardar un seguimiento GPS se archiva aquí por defecto, o puedes cargar un archivo <strong>GPX rico / TCX</strong> (Mi Fitness, Garmin, Strava...) para ver gráficas de altura, velocidad y pulsaciones.</p>';
+      : '<div style="font-size:11px;color:var(--ink-muted);margin-bottom:8px" data-help="Aquí se archivan los recorridos seguidos con GPS o importados en formato GPX rico / TCX (Mi Fitness, Garmin, Strava) para ver gráficas y comparativas.">Sin recorridos guardados.</div>';
 
     const editorSectionHtml = isEditing
       ? `
         <div class="panel-card" style="border-color:var(--accent-ochre);background:var(--bg-surface-alt)">
-          <div class="panel-card-title">✏️ ${state.editor.mode === 'create' ? 'Creando nueva ruta' : 'Editando copia de ruta'}</div>
-          <p class="panel-card-desc" style="margin-bottom:8px">
-            Los cambios de trazado, <strong>puntos de interés y comentarios</strong> se aplican sobre una copia temporal. La ruta original permanece intacta hasta que pulses <strong>Terminar</strong>.
-          </p>
+          <div class="panel-card-title" data-help="Los cambios de trazado, puntos y comentarios se aplican sobre una copia temporal hasta pulsar Terminar.">✏️ ${state.editor.mode === 'create' ? 'Creando ruta' : 'Editando copia'}</div>
           <div class="form-row">
-            <button type="button" class="btn btn-primary btn-sm" id="btnDetailFinishEdit">✓ Terminar y guardar</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnDetailFinishEdit">✓ Terminar</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnDetailCancelEdit">✕ Cancelar</button>
           </div>
         </div>`
       : `
         <div class="panel-card" style="border-color:var(--accent-pine)">
-          <div class="panel-card-title">✏️ Crear o editar ruta</div>
-          <p class="panel-card-desc" style="margin-bottom:8px">
-            Crea una ruta nueva desde cero en el mapa o edita los tramos, sentido, puntos y comentarios de esta ruta sobre una copia (<code>_1</code>, <code>_2</code>…).
-          </p>
+          <div class="panel-card-title" data-help="Crea una ruta nueva desde cero en el mapa o edita los tramos, sentido, puntos y comentarios de esta ruta sobre una copia (_1, _2…).">✏️ Trazado</div>
           <div class="form-row">
-            <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute">✏️ Editar esta ruta</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute">➕ Crear desde cero</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute" data-help="Edita tramos, sentido, puntos y comentarios sobre una copia de esta ruta.">✏️ Editar</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕ Nueva</button>
           </div>
         </div>`;
 
@@ -4950,52 +4944,49 @@
             </div>`
           : colorMode === 'hr' && hasHrAvailable
             ? `<div class="route-legend-bar">
-                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#38bdf8"></span>Z1 &lt;115</span>
-                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#16a34a"></span>Z2 115–134</span>
-                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#eab308"></span>Z3 135–154</span>
-                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#f97316"></span>Z4 155–171</span>
-                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#dc2626"></span>Z5 ≥172</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#38bdf8"></span>Z1</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#16a34a"></span>Z2</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#eab308"></span>Z3</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#f97316"></span>Z4</span>
+                <span class="route-legend-chip"><span class="route-legend-swatch" style="background:#dc2626"></span>Z5</span>
               </div>`
             : '';
     const demIsLoading = state.demInFlightIds && state.demInFlightIds.has(route.id);
     const demHasProfile = !routeNeedsDem(route);
     const demStatusTxt = demIsLoading
-      ? '⏳ Descargando altitud DEM...'
-      : route.demFetched
-        ? '🏔 Altitud DEM descargada'
-        : demHasProfile
-          ? '🏔 Altitud disponible'
-          : '⛰ Sin altitud DEM';
+      ? '⏳ DEM...'
+      : route.demFetched || demHasProfile
+        ? '🏔 DEM OK'
+        : '⛰ Sin DEM';
 
     const routeStyleBoxHtml = isEditing
       ? ''
       : `
         <div class="route-style-box">
-          <div style="font-size:11px;font-weight:700;color:var(--ink-primary);margin-bottom:5px">🎨 Estilo de línea y marcas en mapa</div>
-          <div class="color-mode-pills ${hasHrAvailable ? 'has-4' : ''}" role="group" aria-label="Modo de color del trazado">
+          <div style="font-size:11px;font-weight:700;color:var(--ink-primary);margin-bottom:5px" data-help="Colorea la línea por color sólido, pendiente, velocidad o pulsaciones; ajusta marcas de distancia y perfil de altitud DEM.">🎨 Estilo línea</div>
+          <div class="color-mode-pills ${hasHrAvailable ? 'has-4' : ''}" role="group" aria-label="Color trazado">
             <button type="button" class="color-mode-pill ${colorMode === 'solid' ? 'active' : ''}" data-route-color-mode="solid">🎨 Color</button>
             <button type="button" class="color-mode-pill ${colorMode === 'grade' ? 'active' : ''}" data-route-color-mode="grade">📈 Pend.</button>
             <button type="button" class="color-mode-pill ${colorMode === 'speed' ? 'active' : ''}" data-route-color-mode="speed">⚡ Vel.</button>
             ${hasHrAvailable ? `<button type="button" class="color-mode-pill ${colorMode === 'hr' ? 'active' : ''}" data-route-color-mode="hr">❤️ Pulso</button>` : ''}
           </div>
           ${gradeLegendHtml}
-          <div class="color-swatch-row" style="margin-bottom:6px">
+          <div class="color-swatch-row" style="margin-bottom:5px">
             ${presetColors
               .map(
                 (col) =>
-                  `<button type="button" class="color-swatch-btn ${activeColor.toLowerCase() === col ? 'active' : ''}" data-route-color="${col}" style="background:${col}" title="Color ${col}"></button>`
+                  `<button type="button" class="color-swatch-btn ${activeColor.toLowerCase() === col ? 'active' : ''}" data-route-color="${col}" style="background:${col}" data-help="Asignar color ${col} a esta ruta."></button>`
               )
               .join('')}
-            <input type="color" class="color-picker-input" id="detailRouteColorPicker" value="${escapeAttr(activeColor)}" title="Color personalizado para esta ruta" />
-            ${hasCustomColor ? `<button type="button" class="btn btn-ghost btn-sm" id="btnDetailResetColor" style="padding:2px 6px;font-size:10.5px" title="Usar el color por defecto de Ajustes">↺ Defecto</button>` : ''}
+            <input type="color" class="color-picker-input" id="detailRouteColorPicker" value="${escapeAttr(activeColor)}" data-help="Elegir color personalizado." />
+            ${hasCustomColor ? `<button type="button" class="btn btn-ghost btn-sm" id="btnDetailResetColor" style="padding:2px 6px;font-size:10.5px" data-help="Restaurar color por defecto de Ajustes.">↺</button>` : ''}
           </div>
-          <label class="check-row" style="margin:4px 0 6px;font-size:11.5px">
-            <input type="checkbox" id="chkDetailDistMarkers" ${showDistMk ? 'checked' : ''} />
-            <span>📍 Mostrar punto cada <strong class="mono">${distIntervalM >= 1000 && distIntervalM % 1000 === 0 ? `${distIntervalM / 1000} km` : `${distIntervalM} m`}</strong></span>
-          </label>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:5px;border-top:1px solid var(--border-subtle)">
-            <span id="detailDemStatus" class="mono" style="font-size:10.5px;color:var(--ink-muted)">${demStatusTxt}</span>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnDetailFetchDem" style="padding:2px 7px;font-size:10.5px" title="Descargar o actualizar perfil de altitudes DEM para esta ruta">🏔 Actualizar DEM</button>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+            <label class="check-row" style="margin:0;font-size:11px" data-help="Muestra un pequeño punto kilométrico a lo largo de la ruta activa según el intervalo configurado en Ajustes.">
+              <input type="checkbox" id="chkDetailDistMarkers" ${showDistMk ? 'checked' : ''} />
+              <span>📍 Cada <strong class="mono">${distIntervalM >= 1000 && distIntervalM % 1000 === 0 ? `${distIntervalM / 1000} km` : `${distIntervalM} m`}</strong></span>
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDetailFetchDem" style="padding:2px 7px;font-size:10.5px" data-help="Descarga o actualiza el perfil de altitudes DEM para esta ruta."><span id="detailDemStatus">${demStatusTxt}</span> ↻</button>
           </div>
         </div>`;
 
@@ -7323,17 +7314,65 @@
     }
   }
 
-  function updateUserProfileFromInputs() {
-    state.userProfile = {
-      weightKg: Math.max(30, Math.min(220, Number($('userWeightInput')?.value) || 75)),
-      age: Math.max(12, Math.min(95, Number($('userAgeInput')?.value) || 40)),
-      gender: $('userGenderSelect')?.value || 'M',
-      heightCm: Math.max(120, Math.min(230, Number($('userHeightInput')?.value) || 175)),
-      restHr: Math.max(38, Math.min(110, Number($('userRestHrInput')?.value) || 60))
-    };
-    savePersistedState();
-    syncUserProfileUI();
-    if (state.activeTab === 'activities') renderActivitiesTab();
+  function updateProfileBadgeOnly() {
+    if ($('profileComputedBadge') && window.HealthEngine && window.HealthEngine.computeProfileSummary) {
+      const sum = window.HealthEngine.computeProfileSummary(state.userProfile);
+      $('profileComputedBadge').textContent = `FCmáx ${sum.maxHr} · IMC ${sum.bmi}`;
+    }
+  }
+
+  function updateUserProfileFromInputs(commit = false) {
+    const cur = state.userProfile || { weightKg: 75, age: 40, gender: 'M', heightCm: 175, restHr: 60 };
+    const rawW = $('userWeightInput')?.value;
+    const rawA = $('userAgeInput')?.value;
+    const rawG = $('userGenderSelect')?.value;
+    const rawH = $('userHeightInput')?.value;
+    const rawR = $('userRestHrInput')?.value;
+
+    const parsedW = parseFloat(rawW);
+    const parsedA = parseInt(rawA, 10);
+    const parsedH = parseInt(rawH, 10);
+    const parsedR = parseInt(rawR, 10);
+
+    if (commit) {
+      state.userProfile = {
+        weightKg: Number.isFinite(parsedW) ? Math.max(30, Math.min(220, parsedW)) : cur.weightKg,
+        age: Number.isFinite(parsedA) ? Math.max(12, Math.min(95, parsedA)) : cur.age,
+        gender: rawG === 'F' || rawG === 'O' ? rawG : 'M',
+        heightCm: Number.isFinite(parsedH) ? Math.max(120, Math.min(230, parsedH)) : cur.heightCm,
+        restHr: Number.isFinite(parsedR) ? Math.max(38, Math.min(110, parsedR)) : cur.restHr
+      };
+      savePersistedState();
+      syncUserProfileUI();
+      if (state.activeTab === 'activities') renderActivitiesTab();
+    } else {
+      // Live keystroke: only update valid in-range numbers without rewriting input.value!
+      let changed = false;
+      if (Number.isFinite(parsedW) && parsedW >= 30 && parsedW <= 220) {
+        state.userProfile.weightKg = parsedW;
+        changed = true;
+      }
+      if (Number.isFinite(parsedA) && parsedA >= 12 && parsedA <= 95) {
+        state.userProfile.age = parsedA;
+        changed = true;
+      }
+      if (rawG === 'M' || rawG === 'F' || rawG === 'O') {
+        state.userProfile.gender = rawG;
+        changed = true;
+      }
+      if (Number.isFinite(parsedH) && parsedH >= 120 && parsedH <= 230) {
+        state.userProfile.heightCm = parsedH;
+        changed = true;
+      }
+      if (Number.isFinite(parsedR) && parsedR >= 38 && parsedR <= 110) {
+        state.userProfile.restHr = parsedR;
+        changed = true;
+      }
+      if (changed) {
+        savePersistedState();
+        updateProfileBadgeOnly();
+      }
+    }
   }
 
   /* ========================================================================
@@ -7397,7 +7436,12 @@
       'pointerdown',
       (e) => {
         if (e.button && e.button !== 0) return;
-        const target = e.target && e.target.closest ? e.target.closest('[data-help], [title]') : null;
+        const rawEl = e.target;
+        // Never intercept native typing/dropdown interaction directly on form fields
+        if (rawEl && (rawEl.tagName === 'INPUT' || rawEl.tagName === 'SELECT' || rawEl.tagName === 'TEXTAREA')) {
+          return;
+        }
+        const target = rawEl && rawEl.closest ? rawEl.closest('[data-help], [title]') : null;
         if (!target) return;
         const text = (target.getAttribute('data-help') || target.getAttribute('title') || '').trim();
         if (!text) return;
@@ -8891,13 +8935,10 @@
       const mb = (existing.bytes / (1024 * 1024)).toFixed(2);
       box.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-          <div style="font-size:11.5px">
-            <strong style="color:var(--accent-pine)">✓ Mapa offline guardado (${escapeHtml(existing.layerName)})</strong>
-            <div class="mono" style="font-size:10.5px;color:var(--ink-muted)">${existing.tileCount} teselas · ${mb} MB · z${existing.minZoom}–${existing.maxZoom}${existing.partial ? ' (parcial)' : ''}</div>
-          </div>
+          <strong style="font-size:11.5px;color:var(--accent-pine)" data-help="${existing.tileCount} teselas · ${mb} MB · z${existing.minZoom}–${existing.maxZoom} (${escapeAttr(existing.layerName)})${existing.partial ? ' parcial' : ''}.">✓ Offline (${mb} MB)</strong>
           <div style="display:flex;gap:4px">
-            <button type="button" class="btn btn-secondary btn-sm" id="btnDetailOfflineDownload" style="padding:3px 7px;font-size:11px">↻ Actualizar</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnDetailOfflineDelete" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)">🗑</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnDetailOfflineDownload" style="padding:3px 7px;font-size:11px" data-help="Actualizar mapa offline guardado para esta ruta.">↻</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDetailOfflineDelete" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)" data-help="Borrar mapa offline de esta ruta.">🗑</button>
           </div>
         </div>`;
       const dlBtn = $('btnDetailOfflineDownload');
@@ -8914,11 +8955,8 @@
     } else {
       box.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-          <div style="font-size:11.5px">
-            <strong>🗺 Mapa offline (${escapeHtml(layerCfg.name)})</strong>
-            <div class="mono" style="font-size:10.5px;color:var(--ink-muted)">~${est.estimatedMB.toFixed(1)} MB (${est.tileCount} teselas, z${minZoom}–${maxZoom}) · Límite: ${state.offlineSettings.maxMB} MB</div>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOfflineDownload" style="padding:4px 9px;font-size:11px">📥 Bajar offline</button>
+          <strong style="font-size:11.5px" data-help="Descarga el mapa (${escapeAttr(layerCfg.name)}) alrededor de esta ruta para navegar sin cobertura: ~${est.estimatedMB.toFixed(1)} MB (${est.tileCount} teselas, z${minZoom}–${maxZoom}). Límite: ${state.offlineSettings.maxMB} MB.">🗺 Offline (~${est.estimatedMB.toFixed(1)} MB)</strong>
+          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOfflineDownload" style="padding:4px 9px;font-size:11px" data-help="Descargar mapa offline para usar esta ruta sin conexión.">📥 Bajar</button>
         </div>`;
       const dlBtn = $('btnDetailOfflineDownload');
       if (dlBtn) dlBtn.addEventListener('click', () => startOfflineDownloadForRoute(route));
@@ -9144,12 +9182,9 @@
 
     if (!h) {
       box.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-          <div style="font-size:11.5px">
-            <strong>❤️ Datos de salud (pulso, calorías, pasos)</strong>
-            <div style="font-size:10.5px;color:var(--ink-muted)">Incorpora datos de Mi Fitness / Band Pro (.tcx, .gpx, .csv o resumen)</div>
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailOpenHealth" style="padding:4px 8px;font-size:11px">❤️ Añadir salud</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+          <strong style="font-size:11.5px" data-help="Incorpora pulsaciones, calorías, pasos y SpO₂ desde Mi Fitness / Xiaomi Band (.tcx, .gpx, .csv, Health Connect o resumen manual).">❤️ Salud</strong>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailOpenHealth" style="padding:4px 8px;font-size:11px" data-help="Incorporar datos de salud (pulso, calorías, pasos) desde Mi Fitness / Band Pro (.tcx, .gpx, .csv o manual).">+ Datos salud</button>
         </div>`;
       $('btnDetailOpenHealth').addEventListener('click', () => openHealthModal(route.id));
       return;
@@ -9502,7 +9537,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-polish', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-polish2', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -10331,11 +10366,11 @@
     if ($('btnStopFollow')) $('btnStopFollow').style.display = f.active ? 'inline-flex' : 'none';
     if ($('btnSimToggle')) $('btnSimToggle').textContent = f.simPaused ? '▶ Reanudar' : '⏸ Pausar';
 
-    // Sync always-visible on-map Seguir button
+    // Sync compact icon-only on-map Seguir button
     const mapFollowBtn = $('btnMapFollowToggle');
     if (mapFollowBtn) {
       mapFollowBtn.classList.toggle('is-active', Boolean(f.active));
-      mapFollowBtn.innerHTML = f.active ? '■ <span>Seguir</span>' : '🧭 <span>Seguir</span>';
+      mapFollowBtn.textContent = f.active ? '■' : '🧭';
     }
 
     if (f.active && p) {
@@ -12185,8 +12220,9 @@
     ['userWeightInput', 'userAgeInput', 'userGenderSelect', 'userHeightInput', 'userRestHrInput'].forEach((id) => {
       const el = $(id);
       if (!el) return;
-      el.addEventListener('change', updateUserProfileFromInputs);
-      el.addEventListener('input', updateUserProfileFromInputs);
+      el.addEventListener('input', () => updateUserProfileFromInputs(false));
+      el.addEventListener('change', () => updateUserProfileFromInputs(true));
+      el.addEventListener('blur', () => updateUserProfileFromInputs(true));
     });
 
     // Simulator & BLE controls (inside Ajustes -> GPS y BLE)

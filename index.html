@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-polish" />
+  <link rel="manifest" href="manifest.json?v=20261209-polish2" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-polish" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-polish2" />
 </head>
 <body>
   <div class="app-shell">
@@ -716,22 +716,22 @@
             </button>
           </div>
 
-          <!-- Always-Visible On-Map Floating GPS Action Dock (Seguir · Grabar GPS · +Punto) -->
-          <div class="map-gps-dock" id="mapGpsDock" role="toolbar" aria-label="Controles GPS rápidos">
-            <button type="button" class="gps-dock-btn gps-dock-follow" id="btnMapFollowToggle" data-help="Inicia o detiene el seguimiento con GPS sobre la ruta activa.">
-              🧭 <span>Seguir</span>
+          <!-- Always-Visible Compact Icon-Only On-Map GPS Action Dock (Right Edge) -->
+          <div class="map-gps-dock" id="mapGpsDock" role="toolbar" aria-label="Controles GPS">
+            <button type="button" class="gps-dock-btn gps-dock-follow" id="btnMapFollowToggle" aria-label="Seguir ruta" data-help="Inicia o detiene el seguimiento con GPS sobre la ruta activa.">
+              🧭
             </button>
-            <button type="button" class="gps-dock-btn gps-dock-rec" id="btnMapRecToggle" data-help="Inicia la grabación de un nuevo recorrido GPS en tiempo real.">
-              ● <span>GPS</span>
+            <button type="button" class="gps-dock-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS en tiempo real.">
+              ●
             </button>
-            <button type="button" class="gps-dock-btn gps-dock-pause" id="btnMapRecPause" style="display:none" data-help="Pausa o reanuda la grabación GPS actual.">
+            <button type="button" class="gps-dock-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS actual.">
               ⏸
             </button>
-            <button type="button" class="gps-dock-btn gps-dock-save" id="btnMapRecSave" style="display:none" data-help="Termina y guarda el recorrido GPS grabado.">
-              ■ <span>Guardar</span>
+            <button type="button" class="gps-dock-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS grabado.">
+              ■
             </button>
-            <button type="button" class="gps-dock-btn gps-dock-poi" id="btnMapQuickAddPoi" data-help="Añade un punto de interés en tu posición GPS actual o eligiendo un lugar en el mapa.">
-              📍 <span>+Punto</span>
+            <button type="button" class="gps-dock-btn gps-dock-poi" id="btnMapQuickAddPoi" aria-label="Añadir punto" data-help="Añade un punto de interés en tu posición GPS actual o tocando el mapa.">
+              📍
             </button>
           </div>
 
@@ -1385,17 +1385,17 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-polish"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-polish"></script>
-  <script src="js/routes-cadiz.js?v=20261209-polish"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-polish"></script>
-  <script src="js/photo-exif.js?v=20261209-polish"></script>
-  <script src="js/kmz.js?v=20261209-polish"></script>
-  <script src="js/geo-services.js?v=20261209-polish"></script>
-  <script src="js/offline-tiles.js?v=20261209-polish"></script>
-  <script src="js/health.js?v=20261209-polish"></script>
-  <script src="js/charts.js?v=20261209-polish"></script>
-  <script src="js/analytics.js?v=20261209-polish"></script>
-  <script src="js/app.js?v=20261209-polish"></script>
+  <script src="js/gpx.js?v=20261209-polish2"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-polish2"></script>
+  <script src="js/routes-cadiz.js?v=20261209-polish2"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-polish2"></script>
+  <script src="js/photo-exif.js?v=20261209-polish2"></script>
+  <script src="js/kmz.js?v=20261209-polish2"></script>
+  <script src="js/geo-services.js?v=20261209-polish2"></script>
+  <script src="js/offline-tiles.js?v=20261209-polish2"></script>
+  <script src="js/health.js?v=20261209-polish2"></script>
+  <script src="js/charts.js?v=20261209-polish2"></script>
+  <script src="js/analytics.js?v=20261209-polish2"></script>
+  <script src="js/app.js?v=20261209-polish2"></script>
 </body>
 </html>
