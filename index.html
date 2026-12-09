@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-stats" />
+  <link rel="manifest" href="manifest.json?v=20261209-analytics" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-stats" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-analytics" />
 </head>
 <body>
   <div class="app-shell">
@@ -896,6 +896,7 @@
               <button type="button" class="telemetry-exec-arrow" id="btnExecPrev" title="Recorrido anterior">▲</button>
               <span class="telemetry-exec-counter mono" id="telemetryExecCounter">1/1</span>
               <button type="button" class="telemetry-exec-arrow" id="btnExecNext" title="Recorrido siguiente">▼</button>
+              <button type="button" class="telemetry-exec-arrow telemetry-exec-analysis-btn" id="btnExecAnalysis" style="display:none" title="Análisis comparativo de rendimiento entre recorridos">📊</button>
             </div>
 
             <!-- Live GPS Telemetry + 50m Continuous Turn Assistant Panel -->
@@ -1348,6 +1349,128 @@
     </div>
   </div>
 
+  <!-- Modal: 4-Tab Sports Performance Analytics Dashboard (Multi-Session Comparison) -->
+  <div class="modal-backdrop" id="routeAnalyticsModal" role="dialog" aria-modal="true" aria-labelledby="routeAnalyticsTitle">
+    <div class="modal analytics-modal">
+      <div class="analytics-head">
+        <div style="min-width:0;flex:1">
+          <div class="stats-modal-kicker" id="routeAnalyticsTitle">📊 ANÁLISIS DE RENDIMIENTO DEPORTIVO</div>
+          <div class="stats-modal-sub" id="routeAnalyticsSubtitle">—</div>
+        </div>
+        <div class="analytics-head-actions">
+          <label for="analyticsSegSelect" style="font-size:11px;color:#94a3b8;font-weight:700">Tramos:</label>
+          <select id="analyticsSegSelect" class="analytics-seg-select" aria-label="Tamaño de tramo">
+            <option value="250">250 m</option>
+            <option value="500" selected>500 m</option>
+            <option value="1000">1000 m</option>
+          </select>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAnalyticsModal" style="color:#e5e7eb">✕</button>
+        </div>
+      </div>
+
+      <div class="analytics-session-chips" id="analyticsSessionChips"></div>
+
+      <div class="analytics-tabs" role="tablist" aria-label="Apartados del análisis deportivo">
+        <button type="button" class="analytics-tab active" data-analytics-tab="temporal" role="tab" aria-selected="true">
+          <span>⏱ Temporal</span>
+          <span class="analytics-tab-sub">Tiempos y vel.</span>
+        </button>
+        <button type="button" class="analytics-tab" data-analytics-tab="cardio" role="tab" aria-selected="false">
+          <span>❤️ Cardíaco</span>
+          <span class="analytics-tab-sub">Pulso y zonas</span>
+        </button>
+        <button type="button" class="analytics-tab" data-analytics-tab="geo" role="tab" aria-selected="false">
+          <span>🗺 Geográfico</span>
+          <span class="analytics-tab-sub">Mapa Δ tramos</span>
+        </button>
+        <button type="button" class="analytics-tab" data-analytics-tab="perf" role="tab" aria-selected="false">
+          <span>⚡ Rendimiento</span>
+          <span class="analytics-tab-sub">Efic. y deriva</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: Comparación temporal -->
+      <section class="analytics-panel active" id="anPanel-temporal">
+        <div class="analytics-table-wrap" id="analyticsGlobalTable"></div>
+        <div class="analytics-chart-card">
+          <div class="analytics-chart-title">
+            <span>A. Tiempo total y tiempo en movimiento por actividad</span>
+          </div>
+          <div class="analytics-chart-desc">Compara la duración total frente al tiempo efectivo en movimiento (excluyendo paradas &lt; 0,5 km/h).</div>
+          <canvas id="anChartTime"></canvas>
+        </div>
+        <div class="analytics-chart-card">
+          <div class="analytics-chart-title">
+            <span>C. Velocidad por tramo a lo largo del recorrido</span>
+            <span class="mono" style="font-size:10.5px;color:#94a3b8" id="anSegSpeedLabel">500 m</span>
+          </div>
+          <div class="analytics-chart-desc">Detecta zonas más rápidas, pérdidas de ritmo, tramos con dificultad y evolución entre sesiones.</div>
+          <canvas id="anChartSegSpeed"></canvas>
+        </div>
+      </section>
+
+      <!-- TAB 2: Análisis cardíaco -->
+      <section class="analytics-panel" id="anPanel-cardio">
+        <div class="analytics-kpi-grid" id="analyticsCardioKpis"></div>
+        <div class="analytics-chart-card">
+          <div class="analytics-chart-title">
+            <span>B. Pulsaciones medias y máximas por sesión</span>
+          </div>
+          <div class="analytics-chart-desc">Esfuerzo cardiovascular medio frente a intensidad pico alcanzada en cada recorrido.</div>
+          <canvas id="anChartHrSummary"></canvas>
+        </div>
+        <div class="analytics-chart-card">
+          <div class="analytics-chart-title">
+            <span>D. Evolución de las pulsaciones por distancia</span>
+            <span class="mono" style="font-size:10.5px;color:#94a3b8" id="anSegHrLabel">500 m</span>
+          </div>
+          <div class="analytics-chart-desc">Respuesta del organismo kilómetro a kilómetro sobre el mismo recorrido.</div>
+          <canvas id="anChartSegHr"></canvas>
+        </div>
+        <div class="analytics-chart-card">
+          <div class="analytics-chart-title">
+            <span>Zonas de frecuencia cardíaca (Z1 – Z5)</span>
+          </div>
+          <div id="analyticsZonesCompare"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Análisis geográfico -->
+      <section class="analytics-panel" id="anPanel-geo">
+        <div class="analytics-geo-controls">
+          <select id="anSelectSessA" aria-label="Sesión base A"></select>
+          <span style="font-size:11px;font-weight:800;color:#94a3b8">vs</span>
+          <select id="anSelectSessB" aria-label="Sesión comparada B"></select>
+          <div class="analytics-geo-toggle" role="group" aria-label="Métrica del mapa de diferencias">
+            <button type="button" id="anGeoModeSpeed" class="active">⚡ Δ Velocidad</button>
+            <button type="button" id="anGeoModeHr">❤️ Δ Pulso</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAnShowOnMainMap" title="Pintar las diferencias espaciales en el mapa principal">🗺 Ver en mapa principal</button>
+        </div>
+        <div id="analyticsDeltaMap"></div>
+        <div class="analytics-legend-bar" id="analyticsGeoLegend"></div>
+        <div class="analytics-table-wrap" id="analyticsGeoTable"></div>
+      </section>
+
+      <!-- TAB 4: Rendimiento -->
+      <section class="analytics-panel" id="anPanel-perf">
+        <div class="analytics-kpi-grid" id="analyticsPerfCards"></div>
+        <div class="analytics-chart-card">
+          <div class="analytics-chart-title">
+            <span>E. Dispersión: Velocidad frente a Pulsaciones</span>
+          </div>
+          <div class="analytics-chart-desc">Cada punto representa un tramo. Puntos más abajo a la derecha indican mayor velocidad con menor esfuerzo cardiovascular (línea discontinua = tendencia).</div>
+          <canvas id="anChartScatter"></canvas>
+        </div>
+        <div class="analytics-table-wrap" id="analyticsPerfTable"></div>
+      </section>
+
+      <div class="form-row" style="margin-top:8px">
+        <button type="button" class="btn btn-primary btn-sm btn-block" id="btnCloseAnalyticsFooter">Cerrar análisis</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notifications -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
@@ -1357,16 +1480,17 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-stats"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-stats"></script>
-  <script src="js/routes-cadiz.js?v=20261209-stats"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-stats"></script>
-  <script src="js/photo-exif.js?v=20261209-stats"></script>
-  <script src="js/kmz.js?v=20261209-stats"></script>
-  <script src="js/geo-services.js?v=20261209-stats"></script>
-  <script src="js/offline-tiles.js?v=20261209-stats"></script>
-  <script src="js/health.js?v=20261209-stats"></script>
-  <script src="js/charts.js?v=20261209-stats"></script>
-  <script src="js/app.js?v=20261209-stats"></script>
+  <script src="js/gpx.js?v=20261209-analytics"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-analytics"></script>
+  <script src="js/routes-cadiz.js?v=20261209-analytics"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-analytics"></script>
+  <script src="js/photo-exif.js?v=20261209-analytics"></script>
+  <script src="js/kmz.js?v=20261209-analytics"></script>
+  <script src="js/geo-services.js?v=20261209-analytics"></script>
+  <script src="js/offline-tiles.js?v=20261209-analytics"></script>
+  <script src="js/health.js?v=20261209-analytics"></script>
+  <script src="js/charts.js?v=20261209-analytics"></script>
+  <script src="js/analytics.js?v=20261209-analytics"></script>
+  <script src="js/app.js?v=20261209-analytics"></script>
 </body>
 </html>

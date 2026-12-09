@@ -4816,7 +4816,10 @@
           : `
       <div class="section-head">
         <span class="section-title">🏃 Recorridos seguidos (${executions.length})</span>
-        <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" title="Cargar GPX rico o TCX (Mi Fitness, Garmin, Strava...) como ejecución seguida de esta ruta">⬆ Cargar GPX / TCX</button>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+          ${executions.length >= 2 ? `<button type="button" class="btn btn-ochre btn-sm" id="btnDetailOpenAnalytics" title="Comparar rendimiento temporal, cardíaco y geográfico entre recorridos">📊 Análisis</button>` : ''}
+          <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" title="Cargar GPX rico o TCX (Mi Fitness, Garmin, Strava...) como ejecución seguida de esta ruta">⬆ Cargar GPX / TCX</button>
+        </div>
         <input type="file" id="routeExecFileInput" accept=".gpx,.tcx,.xml" hidden />
       </div>`
       }
@@ -4964,6 +4967,11 @@
 
       refreshDetailOfflineBox(route);
       renderDetailHealthBox(route);
+    }
+
+    const openAnalyticsBtn = $('btnDetailOpenAnalytics');
+    if (openAnalyticsBtn) {
+      openAnalyticsBtn.addEventListener('click', () => openRouteAnalyticsModal(route.id));
     }
 
     const importExecBtn = $('btnImportRouteExecution');
@@ -5572,6 +5580,8 @@
 
     if (navEl) navEl.style.display = showSwitcher ? 'flex' : 'none';
     if (badgeEl) badgeEl.style.display = showSwitcher ? 'block' : 'none';
+    const anBtn = $('btnExecAnalysis');
+    if (anBtn) anBtn.style.display = showSwitcher && executions.length >= 2 ? 'grid' : 'none';
     if (!showSwitcher) return;
 
     // Cycle order: index 0 = Ruta base, indices 1..N = executions[0..N-1]
@@ -6002,6 +6012,520 @@
   function openRouteStatsModal(routeId, execId = null) {
     renderRouteStatsModal(routeId, execId);
     if ($('routeStatsModal')) $('routeStatsModal').classList.add('open');
+  }
+
+  /* ========================================================================
+     Multi-Session Sports Performance Analytics Dashboard (#routeAnalyticsModal)
+     ======================================================================== */
+  let analyticsMiniMap = null;
+  let analyticsDeltaLayer = null;
+  const analyticsState = {
+    routeId: null,
+    tab: 'temporal',
+    segMeters: 500,
+    sessAId: null,
+    sessBId: null,
+    geoMetric: 'speed',
+    sessions: []
+  };
+
+  function recomputeAnalyticsSessions() {
+    const SA = window.SportsAnalytics;
+    if (!SA) return [];
+    const route = getRouteById(analyticsState.routeId);
+    if (!route) return [];
+    const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+    analyticsState.sessions = executions.map((ex, i) =>
+      SA.analyzeExecutionMetrics(ex, route.activity || 'senderismo', analyticsState.segMeters, i)
+    );
+    return analyticsState.sessions;
+  }
+
+  function renderAnalyticsSessionChips() {
+    const wrap = $('analyticsSessionChips');
+    if (!wrap) return;
+    wrap.innerHTML = analyticsState.sessions
+      .map(
+        (s) => `
+        <span class="analytics-session-chip">
+          <span class="session-dot" style="background:${s.color}"></span>
+          <span>${escapeHtml(s.shortLabel)}</span>
+          <span class="mono" style="color:#94a3b8">${s.totalDistKm} km</span>
+        </span>`
+      )
+      .join('');
+  }
+
+  function renderAnalyticsTemporalTab() {
+    const SA = window.SportsAnalytics;
+    const sessions = analyticsState.sessions;
+    const tblWrap = $('analyticsGlobalTable');
+    if (tblWrap) {
+      const rows = sessions
+        .map(
+          (s) => `
+          <tr>
+            <td>
+              <span class="session-dot" style="background:${s.color};margin-right:5px"></span>
+              <strong>${escapeHtml(s.shortLabel)}</strong>
+            </td>
+            <td class="mono">${SA.fmtDur(s.totalSec)}</td>
+            <td class="mono">${SA.fmtDur(s.movingSec)}</td>
+            <td class="mono">${SA.fmtNum(s.avgSpeedKmh, 1)} km/h</td>
+            <td class="mono">${SA.fmtNum(s.maxSpeedKmh, 1)} km/h</td>
+            <td class="mono">${SA.fmtNum(s.totalDistKm, 2)} km</td>
+            <td class="mono">${s.avgHr ? `${s.avgHr} lpm` : '—'}</td>
+            <td class="mono">${s.maxHr ? `${s.maxHr} lpm` : '—'}</td>
+            <td class="mono">+${s.ascentM} m</td>
+            <td class="mono">${s.avgCadence ? `${s.avgCadence} ppm` : '—'}</td>
+            <td class="mono">${s.calories ? `${s.calories} kcal` : '—'}</td>
+          </tr>`
+        )
+        .join('');
+
+      tblWrap.innerHTML = `
+        <table class="analytics-table">
+          <thead>
+            <tr>
+              <th>Sesión</th>
+              <th>Tiempo total</th>
+              <th>En mov.</th>
+              <th>Vel. media</th>
+              <th>Vel. máx.</th>
+              <th>Distancia</th>
+              <th>Pulso med.</th>
+              <th>Pulso máx.</th>
+              <th>Desnivel +</th>
+              <th>Cadencia</th>
+              <th>Calorías</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+    }
+
+    if ($('anSegSpeedLabel')) $('anSegSpeedLabel').textContent = `${analyticsState.segMeters} m`;
+    SA.drawTimeComparisonChart($('anChartTime'), sessions);
+    SA.drawSegmentSpeedChart($('anChartSegSpeed'), sessions, analyticsState.segMeters);
+  }
+
+  function renderAnalyticsCardioTab() {
+    const SA = window.SportsAnalytics;
+    const sessions = analyticsState.sessions;
+
+    const kpiWrap = $('analyticsCardioKpis');
+    if (kpiWrap) {
+      kpiWrap.innerHTML = sessions
+        .map(
+          (s) => `
+          <div class="analytics-kpi-card">
+            <div class="analytics-kpi-head">
+              <span class="session-dot" style="background:${s.color}"></span>
+              <span>${escapeHtml(s.shortLabel)}</span>
+            </div>
+            <div class="analytics-kpi-row"><span>Media / Máxima</span><strong class="mono">${s.avgHr ? `${s.avgHr} / ${s.maxHr} lpm` : 'Sin pulso'}</strong></div>
+            <div class="analytics-kpi-row"><span>Mínima</span><strong class="mono">${s.minHr ? `${s.minHr} lpm` : '—'}</strong></div>
+            <div class="analytics-kpi-row"><span>Recuperación card.</span><strong class="mono">${s.efficiency.hrRecoveryDrop !== null ? `-${s.efficiency.hrRecoveryDrop} lpm` : '—'}</strong></div>
+            <div class="analytics-kpi-row"><span>Latidos / km</span><strong class="mono">${s.efficiency.beatsPerKm ? `${s.efficiency.beatsPerKm}` : '—'}</strong></div>
+          </div>`
+        )
+        .join('');
+    }
+
+    if ($('anSegHrLabel')) $('anSegHrLabel').textContent = `${analyticsState.segMeters} m`;
+    SA.drawHrSummaryChart($('anChartHrSummary'), sessions);
+    SA.drawSegmentHrChart($('anChartSegHr'), sessions, analyticsState.segMeters);
+
+    const zWrap = $('analyticsZonesCompare');
+    if (zWrap) {
+      const zColors = ['#60a5fa', '#34d399', '#facc15', '#fb923c', '#f43f5e'];
+      const hrSess = sessions.filter((s) => Array.isArray(s.zonesPct) && s.zonesPct.length >= 5);
+      if (hrSess.length === 0) {
+        zWrap.innerHTML = `<div class="analytics-perf-note">Ninguna sesión dispone de datos de pulso para desglosar zonas Z1–Z5.</div>`;
+      } else {
+        const legend = `
+          <div class="analytics-legend-swatches" style="margin-bottom:8px;font-size:10.5px;color:#94a3b8">
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:${zColors[0]}"></span>Z1 Recup.</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:${zColors[1]}"></span>Z2 Aerób.</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:${zColors[2]}"></span>Z3 Tempo</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:${zColors[3]}"></span>Z4 Umbral</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:${zColors[4]}"></span>Z5 Máx.</span>
+          </div>`;
+        const bars = hrSess
+          .map((s) => {
+            const segs = s.zonesPct
+              .slice(0, 5)
+              .map((pct, i) =>
+                pct > 0
+                  ? `<div style="width:${pct}%;background:${zColors[i]}" title="Z${i + 1}: ${pct}%"></div>`
+                  : ''
+              )
+              .join('');
+            const summary = s.zonesPct
+              .slice(0, 5)
+              .map((p, i) => `Z${i + 1}:${p}%`)
+              .join(' · ');
+            return `
+              <div class="analytics-zone-row">
+                <div class="analytics-zone-meta">
+                  <span><span class="session-dot" style="background:${s.color};margin-right:5px"></span><strong>${escapeHtml(s.shortLabel)}</strong></span>
+                  <span class="mono" style="font-size:10px;color:#94a3b8">${summary}</span>
+                </div>
+                <div class="analytics-zone-bar">${segs}</div>
+              </div>`;
+          })
+          .join('');
+        zWrap.innerHTML = legend + bars;
+      }
+    }
+  }
+
+  function populateAnalyticsGeoSelectors() {
+    const selA = $('anSelectSessA');
+    const selB = $('anSelectSessB');
+    const sessions = analyticsState.sessions;
+    if (!selA || !selB || sessions.length < 2) return;
+
+    const opts = sessions.map((s, idx) => `<option value="${escapeHtml(s.id)}">#${idx + 1} · ${escapeHtml(s.shortLabel)}</option>`).join('');
+    selA.innerHTML = opts;
+    selB.innerHTML = opts;
+
+    if (!sessions.some((s) => s.id === analyticsState.sessAId)) {
+      analyticsState.sessAId = sessions[1].id; // older reference
+    }
+    if (!sessions.some((s) => s.id === analyticsState.sessBId)) {
+      analyticsState.sessBId = sessions[0].id; // latest compared
+    }
+    selA.value = analyticsState.sessAId;
+    selB.value = analyticsState.sessBId;
+  }
+
+  function ensureAnalyticsMiniMap() {
+    const container = $('analyticsDeltaMap');
+    if (!container || typeof L === 'undefined') return null;
+    if (!analyticsMiniMap) {
+      analyticsMiniMap = L.map(container, {
+        zoomControl: true,
+        attributionControl: false
+      });
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        subdomains: 'abcd'
+      }).addTo(analyticsMiniMap);
+      analyticsDeltaLayer = L.layerGroup().addTo(analyticsMiniMap);
+    }
+    return analyticsMiniMap;
+  }
+
+  function renderAnalyticsGeoTab() {
+    const SA = window.SportsAnalytics;
+    const sessions = analyticsState.sessions;
+    populateAnalyticsGeoSelectors();
+    const sessA = sessions.find((s) => s.id === analyticsState.sessAId) || sessions[1] || sessions[0];
+    const sessB = sessions.find((s) => s.id === analyticsState.sessBId) || sessions[0];
+    if (!sessA || !sessB) return;
+
+    const metric = analyticsState.geoMetric === 'hr' ? 'hr' : 'speed';
+    if ($('anGeoModeSpeed')) $('anGeoModeSpeed').classList.toggle('active', metric === 'speed');
+    if ($('anGeoModeHr')) $('anGeoModeHr').classList.toggle('active', metric === 'hr');
+
+    const cmp = SA.compareTwoExecutionsSpatially(sessA, sessB, analyticsState.segMeters);
+
+    // Legend
+    const legEl = $('analyticsGeoLegend');
+    if (legEl) {
+      if (metric === 'speed') {
+        legEl.innerHTML = `
+          <span><strong>Δ Velocidad (B − A):</strong> ${escapeHtml(sessB.shortLabel)} frente a ${escapeHtml(sessA.shortLabel)}</span>
+          <div class="analytics-legend-swatches">
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#16a34a"></span>B ≥ +1,5 km/h</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#4ade80"></span>+0,4 a +1,5</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#eab308"></span>Similar (±0,4)</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#f97316"></span>-0,4 a -1,5</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#dc2626"></span>B ≤ -1,5 km/h</span>
+          </div>`;
+      } else {
+        legEl.innerHTML = `
+          <span><strong>Δ Pulsaciones (B − A):</strong> ${escapeHtml(sessB.shortLabel)} frente a ${escapeHtml(sessA.shortLabel)}</span>
+          <div class="analytics-legend-swatches">
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#16a34a"></span>B ≤ -8 lpm (menos esfuerzo)</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#4ade80"></span>-3 a -8</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#eab308"></span>Similar (±3)</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#f97316"></span>+3 a +8</span>
+            <span class="analytics-legend-item"><span class="analytics-legend-swatch" style="background:#dc2626"></span>B ≥ +8 lpm</span>
+          </div>`;
+      }
+    }
+
+    // Mini-map draw
+    const mini = ensureAnalyticsMiniMap();
+    if (mini && analyticsDeltaLayer) {
+      analyticsDeltaLayer.clearLayers();
+      const allCoords = [];
+      cmp.mapChunks.forEach((ch) => {
+        if (!ch.coords || ch.coords.length < 2) return;
+        ch.coords.forEach((c) => allCoords.push(c));
+        const col = metric === 'hr' ? SA.getDeltaHrColor(ch.deltaHr) : SA.getDeltaSpeedColor(ch.deltaSpd);
+        const signSpd = ch.deltaSpd > 0 ? '+' : '';
+        const hrInfo =
+          ch.hrA !== null && ch.hrB !== null
+            ? `<br/>❤️ A: <b>${ch.hrA}</b> · B: <b>${ch.hrB} lpm</b> (Δ ${ch.deltaHr > 0 ? '+' : ''}${ch.deltaHr} lpm)`
+            : '';
+        L.polyline(ch.coords, {
+          color: col,
+          weight: 5.5,
+          opacity: 0.92,
+          lineCap: 'round',
+          lineJoin: 'round'
+        })
+          .bindTooltip(
+            `<div style="font-size:11px"><strong>Km ${ch.midKm}</strong><br/>⚡ A: <b>${ch.spdA}</b> · B: <b>${ch.spdB} km/h</b> (Δ <b>${signSpd}${ch.deltaSpd} km/h</b>)${hrInfo}</div>`,
+            { sticky: true }
+          )
+          .addTo(analyticsDeltaLayer);
+      });
+
+      setTimeout(() => {
+        if (!analyticsMiniMap) return;
+        analyticsMiniMap.invalidateSize();
+        if (allCoords.length >= 2) {
+          analyticsMiniMap.fitBounds(L.latLngBounds(allCoords), { padding: [18, 18] });
+        }
+      }, 130);
+    }
+
+    // Segment delta table
+    const tblWrap = $('analyticsGeoTable');
+    if (tblWrap) {
+      const rows = cmp.tableRows
+        .map((r) => {
+          const dSpdCls = r.deltaSpd === null ? '' : r.deltaSpd >= 0.4 ? 'delta-pos' : r.deltaSpd <= -0.4 ? 'delta-neg' : 'delta-neu';
+          const dHrCls = r.deltaHr === null ? '' : r.deltaHr <= -3 ? 'delta-pos' : r.deltaHr >= 3 ? 'delta-neg' : 'delta-neu';
+          return `
+            <tr>
+              <td class="mono"><strong>${escapeHtml(r.label)}</strong></td>
+              <td class="mono">${r.spdA !== null ? `${SA.fmtNum(r.spdA, 1)}` : '—'}</td>
+              <td class="mono">${r.spdB !== null ? `${SA.fmtNum(r.spdB, 1)}` : '—'}</td>
+              <td class="mono ${dSpdCls}">${r.deltaSpd !== null ? `${r.deltaSpd > 0 ? '+' : ''}${SA.fmtNum(r.deltaSpd, 1)} km/h` : '—'}</td>
+              <td class="mono">${r.hrA !== null ? `${r.hrA}` : '—'}</td>
+              <td class="mono">${r.hrB !== null ? `${r.hrB}` : '—'}</td>
+              <td class="mono ${dHrCls}">${r.deltaHr !== null ? `${r.deltaHr > 0 ? '+' : ''}${r.deltaHr} lpm` : '—'}</td>
+              <td class="mono">+${r.gainM} m</td>
+            </tr>`;
+        })
+        .join('');
+
+      tblWrap.innerHTML = `
+        <table class="analytics-table">
+          <thead>
+            <tr>
+              <th>Tramo (${analyticsState.segMeters} m)</th>
+              <th>Vel. A</th>
+              <th>Vel. B</th>
+              <th>Δ Vel. (B−A)</th>
+              <th>Pulso A</th>
+              <th>Pulso B</th>
+              <th>Δ Pulso</th>
+              <th>Subida</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+    }
+  }
+
+  function drawSpatialDeltaOnMainMap() {
+    const SA = window.SportsAnalytics;
+    if (!SA || !executionLayerGroup || !map) return;
+    const sessions = analyticsState.sessions;
+    const sessA = sessions.find((s) => s.id === analyticsState.sessAId) || sessions[1] || sessions[0];
+    const sessB = sessions.find((s) => s.id === analyticsState.sessBId) || sessions[0];
+    if (!sessA || !sessB) return;
+
+    const metric = analyticsState.geoMetric === 'hr' ? 'hr' : 'speed';
+    const cmp = SA.compareTwoExecutionsSpatially(sessA, sessB, analyticsState.segMeters);
+
+    executionLayerGroup.clearLayers();
+    const allCoords = [];
+    cmp.mapChunks.forEach((ch) => {
+      if (!ch.coords || ch.coords.length < 2) return;
+      ch.coords.forEach((c) => allCoords.push(c));
+      const col = metric === 'hr' ? SA.getDeltaHrColor(ch.deltaHr) : SA.getDeltaSpeedColor(ch.deltaSpd);
+      const signSpd = ch.deltaSpd > 0 ? '+' : '';
+      const hrInfo =
+        ch.hrA !== null && ch.hrB !== null
+          ? `<br/>❤️ A: <b>${ch.hrA}</b> · B: <b>${ch.hrB} lpm</b> (Δ ${ch.deltaHr > 0 ? '+' : ''}${ch.deltaHr} lpm)`
+          : '';
+      L.polyline(ch.coords, {
+        color: '#0f172a',
+        weight: 9,
+        opacity: 0.45,
+        lineCap: 'round'
+      }).addTo(executionLayerGroup);
+      L.polyline(ch.coords, {
+        color: col,
+        weight: 6,
+        opacity: 0.96,
+        lineCap: 'round'
+      })
+        .bindTooltip(
+          `<div style="font-size:11px"><strong>Δ Mapa · Km ${ch.midKm}</strong><br/>⚡ A: <b>${ch.spdA}</b> · B: <b>${ch.spdB} km/h</b> (Δ <b>${signSpd}${ch.deltaSpd} km/h</b>)${hrInfo}</div>`,
+          { sticky: true }
+        )
+        .addTo(executionLayerGroup);
+    });
+
+    if ($('routeAnalyticsModal')) $('routeAnalyticsModal').classList.remove('open');
+    if (window.innerWidth <= 920) closeSidebarPanel();
+    if (allCoords.length >= 2) {
+      map.fitBounds(L.latLngBounds(allCoords), { padding: [36, 36] });
+    }
+    toast(
+      `🗺 Mapa de diferencias (${metric === 'hr' ? 'Δ Pulso' : 'Δ Velocidad'}): ${sessB.shortLabel} vs ${sessA.shortLabel}`
+    );
+  }
+
+  function renderAnalyticsPerfTab() {
+    const SA = window.SportsAnalytics;
+    const sessions = analyticsState.sessions;
+
+    const cardsWrap = $('analyticsPerfCards');
+    if (cardsWrap) {
+      // Find best efficiency, lowest drift, best consistency
+      const validEf = sessions.filter((s) => Number.isFinite(s.efficiency.efficiencyFactor));
+      const bestEf = validEf.length ? validEf.reduce((a, b) => (b.efficiency.efficiencyFactor > a.efficiency.efficiencyFactor ? b : a)) : null;
+
+      const validDrift = sessions.filter((s) => Number.isFinite(s.efficiency.cardiacDriftPct));
+      const bestDrift = validDrift.length ? validDrift.reduce((a, b) => (Math.abs(b.efficiency.cardiacDriftPct) < Math.abs(a.efficiency.cardiacDriftPct) ? b : a)) : null;
+
+      const validCons = sessions.filter((s) => Number.isFinite(s.efficiency.speedStdDev));
+      const bestCons = validCons.length ? validCons.reduce((a, b) => (b.efficiency.speedStdDev < a.efficiency.speedStdDev ? b : a)) : null;
+
+      cardsWrap.innerHTML = `
+        <div class="analytics-kpi-card">
+          <div class="analytics-kpi-head">🫀 1. Eficiencia cardiovascular</div>
+          <div class="analytics-kpi-row"><span>Mejor sesión</span><strong>${bestEf ? escapeHtml(bestEf.shortLabel) : 'Sin pulso'}</strong></div>
+          <div class="analytics-kpi-row"><span>Vel. / 100 lpm</span><strong class="mono delta-pos">${bestEf ? `${SA.fmtNum(bestEf.efficiency.speedPer100Hr, 2)} km/h` : '—'}</strong></div>
+          <div class="analytics-perf-note">Velocidad media dividida por pulsaciones medias (EF = m/min por latido). Mayor valor = más rendimiento por latido.</div>
+        </div>
+        <div class="analytics-kpi-card">
+          <div class="analytics-kpi-head">📈 2. Deriva cardíaca</div>
+          <div class="analytics-kpi-row"><span>Menor deriva</span><strong>${bestDrift ? escapeHtml(bestDrift.shortLabel) : 'Sin pulso'}</strong></div>
+          <div class="analytics-kpi-row"><span>Desacoplo 1ª→2ª mitad</span><strong class="mono">${bestDrift ? `${bestDrift.efficiency.cardiacDriftPct > 0 ? '+' : ''}${SA.fmtNum(bestDrift.efficiency.cardiacDriftPct, 1)}%` : '—'}</strong></div>
+          <div class="analytics-perf-note">Compara eficiencia en 1ª vs 2ª mitad. &lt; 5% indica buena resistencia aeróbica; valores altos sugieren fatiga o calor.</div>
+        </div>
+        <div class="analytics-kpi-card">
+          <div class="analytics-kpi-head">🎯 3. Consistencia del ritmo</div>
+          <div class="analytics-kpi-row"><span>Más regular</span><strong>${bestCons ? escapeHtml(bestCons.shortLabel) : '—'}</strong></div>
+          <div class="analytics-kpi-row"><span>Desv. estándar (σ)</span><strong class="mono delta-pos">${bestCons ? `±${SA.fmtNum(bestCons.efficiency.speedStdDev, 2)} km/h (${SA.fmtNum(bestCons.efficiency.speedCvPct, 1)}%)` : '—'}</strong></div>
+          <div class="analytics-perf-note">Desviación estándar de la velocidad por tramos de ${analyticsState.segMeters} m. Menor σ = ritmo más estable.</div>
+        </div>`;
+    }
+
+    SA.drawSpeedVsHrScatterChart($('anChartScatter'), sessions);
+
+    const tblWrap = $('analyticsPerfTable');
+    if (tblWrap) {
+      const rows = sessions
+        .map((s) => {
+          const ef = s.efficiency;
+          const driftCls =
+            ef.cardiacDriftPct === null
+              ? ''
+              : ef.cardiacDriftPct <= 5
+                ? 'delta-pos'
+                : ef.cardiacDriftPct >= 10
+                  ? 'delta-neg'
+                  : 'delta-neu';
+          const halfStr =
+            ef.firstHalfHr && ef.secondHalfHr ? `${ef.firstHalfHr}→${ef.secondHalfHr}` : '—';
+          return `
+            <tr>
+              <td><span class="session-dot" style="background:${s.color};margin-right:5px"></span><strong>${escapeHtml(s.shortLabel)}</strong></td>
+              <td class="mono">${ef.speedPer100Hr !== null ? SA.fmtNum(ef.speedPer100Hr, 2) : '—'}</td>
+              <td class="mono">${ef.efficiencyFactor !== null ? SA.fmtNum(ef.efficiencyFactor, 3) : '—'}</td>
+              <td class="mono ${driftCls}">${ef.cardiacDriftPct !== null ? `${ef.cardiacDriftPct > 0 ? '+' : ''}${SA.fmtNum(ef.cardiacDriftPct, 1)}%` : '—'}</td>
+              <td class="mono">${halfStr}</td>
+              <td class="mono">${ef.speedStdDev !== null ? `±${SA.fmtNum(ef.speedStdDev, 2)} (${SA.fmtNum(ef.speedCvPct, 1)}%)` : '—'}</td>
+              <td class="mono">${ef.timePerHrRatio !== null ? SA.fmtNum(ef.timePerHrRatio, 2) : '—'}</td>
+              <td class="mono">${ef.beatsPerKm !== null ? ef.beatsPerKm : '—'}</td>
+              <td class="mono">${ef.hrRecoveryDrop !== null ? `-${ef.hrRecoveryDrop} lpm` : '—'}</td>
+            </tr>`;
+        })
+        .join('');
+
+      tblWrap.innerHTML = `
+        <table class="analytics-table">
+          <thead>
+            <tr>
+              <th>Sesión</th>
+              <th>Vel/100 lpm</th>
+              <th>EF (m/lat)</th>
+              <th>Deriva %</th>
+              <th>Pulso 1ª→2ª</th>
+              <th>Consistencia σ (CV%)</th>
+              <th>Min/lpm med.</th>
+              <th>Latidos/km</th>
+              <th>Recup. card.</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+    }
+  }
+
+  function renderAnalyticsActiveTab() {
+    renderAnalyticsSessionChips();
+    if (analyticsState.tab === 'temporal') renderAnalyticsTemporalTab();
+    else if (analyticsState.tab === 'cardio') renderAnalyticsCardioTab();
+    else if (analyticsState.tab === 'geo') renderAnalyticsGeoTab();
+    else if (analyticsState.tab === 'perf') renderAnalyticsPerfTab();
+  }
+
+  function switchAnalyticsTab(tab) {
+    const allowed = ['temporal', 'cardio', 'geo', 'perf'];
+    analyticsState.tab = allowed.includes(tab) ? tab : 'temporal';
+    document.querySelectorAll('[data-analytics-tab]').forEach((btn) => {
+      const isAct = btn.dataset.analyticsTab === analyticsState.tab;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+    allowed.forEach((t) => {
+      const panel = $(`anPanel-${t}`);
+      if (panel) panel.classList.toggle('active', t === analyticsState.tab);
+    });
+    renderAnalyticsActiveTab();
+  }
+
+  function openRouteAnalyticsModal(routeId) {
+    const route = getRouteById(routeId || state.activeRouteId);
+    if (!route) return;
+    const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+    if (executions.length < 2) {
+      toast('Necesitas al menos 2 recorridos seguidos en esta ruta para abrir el análisis comparativo.', true);
+      return;
+    }
+
+    analyticsState.routeId = route.id;
+    const segSel = $('analyticsSegSelect');
+    analyticsState.segMeters = segSel ? Number(segSel.value) || 500 : 500;
+    recomputeAnalyticsSessions();
+
+    // Default A = previous/older session, B = latest session
+    analyticsState.sessBId = analyticsState.sessions[0] ? analyticsState.sessions[0].id : null;
+    analyticsState.sessAId = analyticsState.sessions[1] ? analyticsState.sessions[1].id : analyticsState.sessBId;
+
+    if ($('routeAnalyticsSubtitle')) {
+      $('routeAnalyticsSubtitle').textContent = `${route.name} · ${analyticsState.sessions.length} sesiones comparadas`;
+    }
+
+    const modal = $('routeAnalyticsModal');
+    if (modal) modal.classList.add('open');
+
+    // Render active tab on next frame so modal layout & canvas widths are non-zero
+    requestAnimationFrame(() => {
+      switchAnalyticsTab(analyticsState.tab || 'temporal');
+    });
   }
 
   async function importExecutionFileForRoute(route, file) {
@@ -8004,7 +8528,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-stats', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-analytics', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -10757,9 +11281,61 @@
       btn.addEventListener('click', () => applyDistMarkerInterval(btn.dataset.distPreset));
     });
 
-    // Bottom chart up/down execution switcher (▲ / ▼)
+    // Bottom chart up/down execution switcher (▲ / ▼) & multi-session Analytics trigger (📊)
     if ($('btnExecPrev')) $('btnExecPrev').addEventListener('click', () => cycleRouteExecution(-1));
     if ($('btnExecNext')) $('btnExecNext').addEventListener('click', () => cycleRouteExecution(1));
+    if ($('btnExecAnalysis')) {
+      $('btnExecAnalysis').addEventListener('click', () => openRouteAnalyticsModal(state.activeRouteId));
+    }
+
+    // 4-Tab Sports Performance Analytics Dashboard Modal (#routeAnalyticsModal)
+    const closeAnalyticsModal = () => {
+      if ($('routeAnalyticsModal')) $('routeAnalyticsModal').classList.remove('open');
+    };
+    if ($('btnCloseAnalyticsModal')) $('btnCloseAnalyticsModal').addEventListener('click', closeAnalyticsModal);
+    if ($('btnCloseAnalyticsFooter')) $('btnCloseAnalyticsFooter').addEventListener('click', closeAnalyticsModal);
+    if ($('routeAnalyticsModal')) {
+      $('routeAnalyticsModal').addEventListener('click', (e) => {
+        if (e.target === $('routeAnalyticsModal')) closeAnalyticsModal();
+      });
+    }
+    document.querySelectorAll('[data-analytics-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchAnalyticsTab(btn.dataset.analyticsTab));
+    });
+    if ($('analyticsSegSelect')) {
+      $('analyticsSegSelect').addEventListener('change', (e) => {
+        analyticsState.segMeters = Number(e.target.value) || 500;
+        recomputeAnalyticsSessions();
+        renderAnalyticsActiveTab();
+      });
+    }
+    if ($('anSelectSessA')) {
+      $('anSelectSessA').addEventListener('change', (e) => {
+        analyticsState.sessAId = e.target.value;
+        renderAnalyticsGeoTab();
+      });
+    }
+    if ($('anSelectSessB')) {
+      $('anSelectSessB').addEventListener('change', (e) => {
+        analyticsState.sessBId = e.target.value;
+        renderAnalyticsGeoTab();
+      });
+    }
+    if ($('anGeoModeSpeed')) {
+      $('anGeoModeSpeed').addEventListener('click', () => {
+        analyticsState.geoMetric = 'speed';
+        renderAnalyticsGeoTab();
+      });
+    }
+    if ($('anGeoModeHr')) {
+      $('anGeoModeHr').addEventListener('click', () => {
+        analyticsState.geoMetric = 'hr';
+        renderAnalyticsGeoTab();
+      });
+    }
+    if ($('btnAnShowOnMainMap')) {
+      $('btnAnShowOnMainMap').addEventListener('click', () => drawSpatialDeltaOnMainMap());
+    }
 
     // Full Route / Execution Statistics Panel Modal (#routeStatsModal)
     const closeStatsModal = () => {

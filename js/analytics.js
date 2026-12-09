@@ -1,0 +1,841 @@
+/* ==========================================================================
+   Sports Performance Analytics Engine for geoData (100% Client-Side)
+   Multi-session comparison for routes with 2+ followed/imported executions:
+   1. Global metrics (total/moving time, avg/max speed, dist, HR, gain, cad, kcal)
+   2. Segment-by-segment profiles (250m / 500m / 1000m speed & HR evolution)
+   3. Effort vs performance (Efficiency, Cardiac Drift, Consistency σ, HR Recovery,
+      Beats/km, Speed vs HR scatter plot)
+   4. Spatial geographic comparison (Δ speed & Δ HR mapped on Leaflet)
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const SESSION_PALETTE = [
+    '#38bdf8', // Cian
+    '#f97316', // Naranja
+    '#34d399', // Esmeralda
+    '#f43f5e', // Rosa/Rojo
+    '#a78bfa', // Violeta
+    '#facc15', // Amarillo
+    '#2dd4bf', // Turquesa
+    '#fb7185'  // Coral
+  ];
+
+  function fmtNum(val, dec = 1) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return '—';
+    return n.toLocaleString('es-ES', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  function fmtDur(totalSec) {
+    const s = Math.max(0, Math.round(Number(totalSec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+    return `${m}m ${String(r).padStart(2, '0')}s`;
+  }
+
+  function fmtDurShort(totalSec) {
+    const s = Math.max(0, Math.round(Number(totalSec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0) return `${h}h${String(m).padStart(2, '0')}`;
+    return `${m}m`;
+  }
+
+  function fmtPace(secPerKm) {
+    if (!Number.isFinite(secPerKm) || secPerKm <= 0 || secPerKm > 7200) return '—';
+    const total = Math.round(secPerKm);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}/km`;
+  }
+
+  function prepareExecutionTrack(exec) {
+    const raw = Array.isArray(exec && exec.track) ? exec.track : [];
+    const hrSeries = exec && exec.health && Array.isArray(exec.health.hrSeries) ? exec.health.hrSeries : null;
+    const hasPtHr = raw.some((p) => p && Number.isFinite(Number(p.hr)) && Number(p.hr) > 25);
+    return raw.map((pt, i) => {
+      const out = { ...pt };
+      if (!hasPtHr && hrSeries && hrSeries.length === raw.length && Number.isFinite(Number(hrSeries[i]))) {
+        out.hr = Math.round(Number(hrSeries[i]));
+      }
+      return out;
+    });
+  }
+
+  function analyzeExecutionMetrics(exec, activity = 'senderismo', segmentMeters = 500, colorIndex = 0) {
+    const track = prepareExecutionTrack(exec);
+    const analyzed = global.GPXEngine.analyzeTrack(track, activity || 'senderismo');
+    const pts = analyzed.points || [];
+    const st = analyzed.stats || {};
+    const n = pts.length;
+
+    const hasRealTimes =
+      n >= 2 &&
+      Number.isFinite(pts[0].time) &&
+      Number.isFinite(pts[n - 1].time) &&
+      pts[n - 1].time > pts[0].time;
+
+    let movingSec = 0;
+    let stoppedSec = 0;
+    let maxSpeedKmh = st.maxSpeedKmh || 0;
+    let cadSum = 0;
+    let cadCount = 0;
+
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      if (Number(p.speedKmh) > maxSpeedKmh) maxSpeedKmh = Number(p.speedKmh);
+      if (Number.isFinite(Number(p.cad)) && Number(p.cad) > 0) {
+        cadSum += Number(p.cad);
+        cadCount++;
+      }
+      if (i === 0) continue;
+      const prev = pts[i - 1];
+      const segM = Math.max(0, ((p.distKm || 0) - (prev.distKm || 0)) * 1000);
+      if (hasRealTimes && Number.isFinite(p.time) && Number.isFinite(prev.time)) {
+        const dt = (p.time - prev.time) / 1000;
+        if (dt > 0 && dt < 3600) {
+          const spdKmh = (segM / dt) * 3.6;
+          if (spdKmh >= 0.5) movingSec += dt;
+          else stoppedSec += dt;
+        }
+      } else {
+        const spdKmh = Math.max(0.5, Number(p.speedKmh) || 4);
+        movingSec += segM / (spdKmh / 3.6);
+      }
+    }
+
+    const totalDistKm = Math.max(0, st.distanceKm || 0);
+    const totalSec = hasRealTimes
+      ? Math.max(1, (pts[n - 1].time - pts[0].time) / 1000)
+      : exec.stats && exec.stats.totalTimeSec > 0
+        ? exec.stats.totalTimeSec
+        : Math.max(1, movingSec || (st.durationMin || 1) * 60);
+
+    if (!hasRealTimes || movingSec <= 0) {
+      movingSec = totalSec;
+      stoppedSec = 0;
+    }
+
+    const avgSpeedKmh = totalDistKm > 0.01 ? (totalDistKm / totalSec) * 3600 : st.avgSpeedKmh || 0;
+    const avgMovingSpeedKmh = totalDistKm > 0.01 && movingSec > 0 ? (totalDistKm / movingSec) * 3600 : avgSpeedKmh;
+
+    const health =
+      global.HealthEngine && global.HealthEngine.computeHealthStats
+        ? global.HealthEngine.computeHealthStats(pts, exec.health || null)
+        : exec.health || null;
+
+    const avgHr = (health && health.avgHr) || (exec.stats && exec.stats.avgHr) || st.avgHr || null;
+    const maxHr = (health && health.maxHr) || (exec.stats && exec.stats.maxHr) || st.maxHr || null;
+    const minHr = (health && health.minHr) || (exec.stats && exec.stats.minHr) || st.minHr || null;
+    const avgCadence = cadCount > 0 ? Math.round(cadSum / cadCount) : (health && health.avgCadence) || null;
+
+    // Estimated calories: use recorded calories if present, otherwise physiological estimate
+    const estCalories =
+      (health && health.calories) ||
+      Math.round(
+        totalDistKm * (activity === 'bici' ? 32 : 58) +
+          (st.ascentM || 0) * 0.45 +
+          (avgHr ? Math.max(0, (avgHr - 100) * (totalSec / 60) * 0.08) : 0)
+      );
+
+    // Divide track into distance segments (default 500 m)
+    const segKm = Math.max(0.1, (Number(segmentMeters) || 500) / 1000);
+    const segments = [];
+    if (n >= 2 && totalDistKm > 0.05) {
+      const segCount = Math.max(1, Math.ceil(totalDistKm / segKm));
+      for (let sIdx = 0; sIdx < segCount; sIdx++) {
+        const dStart = sIdx * segKm;
+        const dEnd = Math.min(totalDistKm, (sIdx + 1) * segKm);
+        if (dEnd - dStart < segKm * 0.15 && sIdx > 0) continue;
+
+        let spdSum = 0;
+        let spdW = 0;
+        let hrSum = 0;
+        let hrN = 0;
+        let gainM = 0;
+        let lossM = 0;
+        let segTimeSec = 0;
+        let midPt = null;
+        const dMid = (dStart + dEnd) / 2;
+        let bestMidDiff = Infinity;
+
+        for (let i = 1; i < n; i++) {
+          const p0 = pts[i - 1];
+          const p1 = pts[i];
+          const midD = ((p0.distKm || 0) + (p1.distKm || 0)) / 2;
+          if (midD < dStart || midD > dEnd) continue;
+          const dm = Math.max(0, ((p1.distKm || 0) - (p0.distKm || 0)) * 1000);
+          const dEle = (Number(p1.ele) || 0) - (Number(p0.ele) || 0);
+          if (dEle > 0) gainM += dEle;
+          else lossM += Math.abs(dEle);
+
+          let localSpd = Number(p1.speedKmh) || avgMovingSpeedKmh;
+          if (hasRealTimes && Number.isFinite(p1.time) && Number.isFinite(p0.time) && p1.time > p0.time) {
+            const dt = (p1.time - p0.time) / 1000;
+            if (dt > 0 && dt < 1800) {
+              segTimeSec += dt;
+              const rawKmh = (dm / dt) * 3.6;
+              if (rawKmh >= 0.3 && rawKmh < 120) localSpd = rawKmh;
+            }
+          } else {
+            segTimeSec += dm / (Math.max(0.5, localSpd) / 3.6);
+          }
+
+          spdSum += localSpd * Math.max(1, dm);
+          spdW += Math.max(1, dm);
+
+          if (Number.isFinite(Number(p1.hr)) && Number(p1.hr) > 25) {
+            hrSum += Number(p1.hr);
+            hrN++;
+          }
+          const md = Math.abs(midD - dMid);
+          if (md < bestMidDiff) {
+            bestMidDiff = md;
+            midPt = p1;
+          }
+        }
+
+        if (!midPt) {
+          midPt = pts[Math.min(n - 1, Math.round((dMid / Math.max(0.01, totalDistKm)) * (n - 1)))];
+        }
+
+        const segDistKm = Math.max(0.01, dEnd - dStart);
+        const segSpeedKmh =
+          segTimeSec > 2 && hasRealTimes
+            ? Math.min(95, (segDistKm / segTimeSec) * 3600)
+            : spdW > 0
+              ? spdSum / spdW
+              : avgMovingSpeedKmh;
+
+        segments.push({
+          index: sIdx,
+          startKm: dStart,
+          endKm: dEnd,
+          midKm: dMid,
+          label: `${dEnd.toFixed(1)} km`,
+          distKm: segDistKm,
+          timeSec: segTimeSec,
+          speedKmh: Number(segSpeedKmh.toFixed(2)),
+          avgHr: hrN > 0 ? Math.round(hrSum / hrN) : null,
+          gainM: Math.round(gainM),
+          lossM: Math.round(lossM),
+          lat: midPt.lat,
+          lon: midPt.lon,
+          ele: Math.round(Number(midPt.ele) || 0)
+        });
+      }
+    }
+
+    // Advanced Indicator 1: Cardiovascular Efficiency (Speed / HR & EF m/min per bpm)
+    const speedPer100Hr = avgHr && avgHr > 30 ? Number(((avgMovingSpeedKmh / avgHr) * 100).toFixed(2)) : null;
+    const efficiencyFactor = avgHr && avgHr > 30 ? Number((((avgMovingSpeedKmh * 1000) / 60) / avgHr).toFixed(3)) : null;
+    const timePerHrRatio = avgHr && avgHr > 30 ? Number(((totalSec / 60) / avgHr).toFixed(2)) : null;
+    const beatsPerKm = avgHr && avgHr > 30 && totalDistKm > 0.05 ? Math.round((avgHr * (totalSec / 60)) / totalDistKm) : null;
+
+    // Advanced Indicator 2: Cardiac Drift (Aerobic Decoupling — 1st half vs 2nd half EF)
+    let cardiacDriftPct = null;
+    let firstHalfHr = null;
+    let secondHalfHr = null;
+    let firstHalfSpd = null;
+    let secondHalfSpd = null;
+    const hrSegs = segments.filter((s) => Number.isFinite(s.avgHr) && s.speedKmh > 0.3);
+    if (hrSegs.length >= 2) {
+      const half = Math.floor(hrSegs.length / 2);
+      const h1 = hrSegs.slice(0, half);
+      const h2 = hrSegs.slice(half);
+      firstHalfHr = h1.reduce((a, b) => a + b.avgHr, 0) / h1.length;
+      secondHalfHr = h2.reduce((a, b) => a + b.avgHr, 0) / h2.length;
+      firstHalfSpd = h1.reduce((a, b) => a + b.speedKmh, 0) / h1.length;
+      secondHalfSpd = h2.reduce((a, b) => a + b.speedKmh, 0) / h2.length;
+      const ef1 = firstHalfSpd / firstHalfHr;
+      const ef2 = secondHalfSpd / secondHalfHr;
+      if (ef1 > 0) {
+        // Positive % means HR rose relative to speed in 2nd half (fatigue / drift)
+        cardiacDriftPct = Number((((ef1 - ef2) / ef1) * 100).toFixed(1));
+      }
+    }
+
+    // Heart Rate Recovery (drop from peak or last-effort segment to final HR)
+    let hrRecoveryDrop = null;
+    const hrPts = pts.filter((p) => Number.isFinite(Number(p.hr)) && Number(p.hr) > 25);
+    if (hrPts.length >= 4) {
+      let peakIdx = 0;
+      for (let i = 1; i < hrPts.length; i++) {
+        if (hrPts[i].hr > hrPts[peakIdx].hr) peakIdx = i;
+      }
+      // Look for post-peak drop (within last 2 min or after peak toward end of session)
+      const endHr = hrPts[hrPts.length - 1].hr;
+      const tailSlice = hrPts.slice(Math.max(0, hrPts.length - Math.max(4, Math.floor(hrPts.length * 0.15))));
+      const tailMax = Math.max(...tailSlice.map((p) => p.hr));
+      const dropFromTailPeak = Math.max(0, tailMax - endHr);
+      const dropFromGlobalPeak = peakIdx < hrPts.length - 1 ? Math.max(0, hrPts[peakIdx].hr - endHr) : 0;
+      hrRecoveryDrop = Math.round(dropFromTailPeak > 0 ? dropFromTailPeak : dropFromGlobalPeak);
+    }
+
+    // Advanced Indicator 3: Consistency (Standard Deviation σ & CV% of segment speeds)
+    let speedStdDev = null;
+    let speedCvPct = null;
+    if (segments.length >= 2) {
+      const meanSpd = segments.reduce((a, s) => a + s.speedKmh, 0) / segments.length;
+      const variance = segments.reduce((a, s) => a + Math.pow(s.speedKmh - meanSpd, 2), 0) / segments.length;
+      speedStdDev = Number(Math.sqrt(variance).toFixed(2));
+      speedCvPct = meanSpd > 0.2 ? Number(((speedStdDev / meanSpd) * 100).toFixed(1)) : null;
+    }
+
+    const dateLabel = exec.date
+      ? new Date(exec.date).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      : '';
+
+    return {
+      id: exec.id,
+      name: exec.name || 'Recorrido',
+      shortLabel: dateLabel ? `${(exec.name || 'Sesión').slice(0, 18)} (${dateLabel})` : (exec.name || 'Sesión').slice(0, 22),
+      date: exec.date || '',
+      dateLabel,
+      color: SESSION_PALETTE[colorIndex % SESSION_PALETTE.length],
+      track: pts,
+      totalDistKm: Number(totalDistKm.toFixed(2)),
+      totalSec: Math.round(totalSec),
+      movingSec: Math.round(movingSec),
+      stoppedSec: Math.round(stoppedSec),
+      avgSpeedKmh: Number(avgSpeedKmh.toFixed(1)),
+      avgMovingSpeedKmh: Number(avgMovingSpeedKmh.toFixed(1)),
+      maxSpeedKmh: Number(maxSpeedKmh.toFixed(1)),
+      paceSecPerKm: totalDistKm > 0.01 ? totalSec / totalDistKm : 0,
+      ascentM: Math.round(st.ascentM || 0),
+      descentM: Math.round(st.descentM || 0),
+      avgHr,
+      maxHr,
+      minHr,
+      hasHr: Boolean(avgHr && hrPts.length >= 2),
+      zonesPct: (health && health.zonesPct) || null,
+      avgCadence,
+      calories: estCalories,
+      segments,
+      efficiency: {
+        speedPer100Hr,
+        efficiencyFactor,
+        timePerHrRatio,
+        beatsPerKm,
+        cardiacDriftPct,
+        firstHalfHr: firstHalfHr ? Math.round(firstHalfHr) : null,
+        secondHalfHr: secondHalfHr ? Math.round(secondHalfHr) : null,
+        hrRecoveryDrop,
+        speedStdDev,
+        speedCvPct
+      }
+    };
+  }
+
+  function compareTwoExecutionsSpatially(sessA, sessB, segmentMeters = 500) {
+    if (!sessA || !sessB || !sessA.track || !sessB.track || sessA.track.length < 2 || sessB.track.length < 2) {
+      return { mapChunks: [], tableRows: [] };
+    }
+
+    const ptsA = sessA.track;
+    const ptsB = sessB.track;
+    const totalKmA = sessA.totalDistKm || 0.1;
+
+    // Fine spatial chunks (~120-250m) for crisp colored map overlay
+    const chunkCount = Math.max(8, Math.min(60, Math.round((totalKmA * 1000) / Math.min(200, Math.max(80, segmentMeters / 2)))));
+    const mapChunks = [];
+    for (let c = 0; c < chunkCount; c++) {
+      const i0 = Math.floor((c * (ptsA.length - 1)) / chunkCount);
+      const i1 = Math.min(ptsA.length - 1, Math.ceil(((c + 1) * (ptsA.length - 1)) / chunkCount));
+      if (i1 <= i0) continue;
+
+      const sliceA = ptsA.slice(i0, i1 + 1);
+      const midA = sliceA[Math.floor(sliceA.length / 2)];
+      const nearB = global.GPXEngine.findNearestTrackIndex(ptsB, midA.lat, midA.lon);
+      const b0 = Math.max(0, nearB - 2);
+      const b1 = Math.min(ptsB.length - 1, nearB + 2);
+      const sliceB = ptsB.slice(b0, b1 + 1);
+
+      const spdA = sliceA.reduce((acc, p) => acc + (Number(p.speedKmh) || 0), 0) / sliceA.length;
+      const spdB = sliceB.reduce((acc, p) => acc + (Number(p.speedKmh) || 0), 0) / sliceB.length;
+      const hrValsA = sliceA.map((p) => Number(p.hr)).filter((v) => Number.isFinite(v) && v > 25);
+      const hrValsB = sliceB.map((p) => Number(p.hr)).filter((v) => Number.isFinite(v) && v > 25);
+      const hrA = hrValsA.length ? Math.round(hrValsA.reduce((a, b) => a + b, 0) / hrValsA.length) : null;
+      const hrB = hrValsB.length ? Math.round(hrValsB.reduce((a, b) => a + b, 0) / hrValsB.length) : null;
+
+      mapChunks.push({
+        coords: sliceA.map((p) => [p.lat, p.lon]),
+        midKm: Number((midA.distKm || 0).toFixed(2)),
+        spdA: Number(spdA.toFixed(1)),
+        spdB: Number(spdB.toFixed(1)),
+        deltaSpd: Number((spdB - spdA).toFixed(1)),
+        hrA,
+        hrB,
+        deltaHr: hrA !== null && hrB !== null ? hrB - hrA : null
+      });
+    }
+
+    // Segment table rows (matching 500 m segments)
+    const maxSegs = Math.max(sessA.segments.length, sessB.segments.length);
+    const tableRows = [];
+    for (let i = 0; i < maxSegs; i++) {
+      const sA = sessA.segments[i] || null;
+      const sB = sessB.segments[i] || null;
+      const label = (sA && sA.label) || (sB && sB.label) || `${((i + 1) * segmentMeters) / 1000} km`;
+      tableRows.push({
+        label,
+        spdA: sA ? sA.speedKmh : null,
+        spdB: sB ? sB.speedKmh : null,
+        deltaSpd: sA && sB ? Number((sB.speedKmh - sA.speedKmh).toFixed(1)) : null,
+        hrA: sA ? sA.avgHr : null,
+        hrB: sB ? sB.avgHr : null,
+        deltaHr: sA && sB && sA.avgHr && sB.avgHr ? sB.avgHr - sA.avgHr : null,
+        gainM: sA ? sA.gainM : sB ? sB.gainM : 0
+      });
+    }
+
+    return { mapChunks, tableRows };
+  }
+
+  function getDeltaSpeedColor(deltaKmh) {
+    if (deltaKmh >= 1.5) return '#16a34a';
+    if (deltaKmh >= 0.4) return '#4ade80';
+    if (deltaKmh > -0.4) return '#eab308';
+    if (deltaKmh > -1.5) return '#f97316';
+    return '#dc2626';
+  }
+
+  function getDeltaHrColor(deltaHr) {
+    if (deltaHr === null || deltaHr === undefined) return '#64748b';
+    // Lower HR in B is greener (less effort); higher HR is redder
+    if (deltaHr <= -8) return '#16a34a';
+    if (deltaHr <= -3) return '#4ade80';
+    if (deltaHr < 3) return '#eab308';
+    if (deltaHr < 8) return '#f97316';
+    return '#dc2626';
+  }
+
+  /* ========================================================================
+     High-DPI Canvas Chart Renderers (A, B, C, D, E)
+     ======================================================================== */
+
+  function prepCanvas(canvas, heightPx = 195) {
+    if (!canvas) return null;
+    const parent = canvas.parentElement;
+    const cssW = Math.max(240, Math.floor((parent ? parent.clientWidth : 460) - 4));
+    const cssH = heightPx;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, cssW, cssH);
+    return { ctx, w: cssW, h: cssH };
+  }
+
+  function drawEmptyMsg(ctx, w, h, msg) {
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '600 12px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(msg, w / 2, h / 2);
+  }
+
+  // Chart A: Total Time vs Moving Time per session
+  function drawTimeComparisonChart(canvas, sessions) {
+    const c = prepCanvas(canvas, 185);
+    if (!c) return;
+    const { ctx, w, h } = c;
+    if (!sessions || sessions.length === 0) {
+      drawEmptyMsg(ctx, w, h, 'Sin sesiones para comparar.');
+      ctx.restore();
+      return;
+    }
+
+    const pad = { top: 24, right: 16, bottom: 40, left: 48 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = h - pad.top - pad.bottom;
+    const maxMin = Math.max(5, Math.ceil((Math.max(...sessions.map((s) => s.totalSec)) / 60) * 1.18));
+
+    // Gridlines
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    for (let i = 0; i <= 4; i++) {
+      const f = i / 4;
+      const y = pad.top + plotH - f * plotH;
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = '#9ca3af';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fmtDurShort(f * maxMin * 60), pad.left - 6, y);
+    }
+
+    // Legend
+    ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(pad.left, 6, 10, 8);
+    ctx.fillStyle = '#d1d5db';
+    ctx.fillText('Tiempo total', pad.left + 14, 10);
+    ctx.fillStyle = '#34d399';
+    ctx.fillRect(pad.left + 96, 6, 10, 8);
+    ctx.fillStyle = '#d1d5db';
+    ctx.fillText('En movimiento', pad.left + 110, 10);
+
+    const groupW = plotW / sessions.length;
+    const barW = Math.min(26, Math.max(8, groupW * 0.32));
+
+    sessions.forEach((s, idx) => {
+      const cx = pad.left + groupW * idx + groupW / 2;
+      const hTot = ((s.totalSec / 60) / maxMin) * plotH;
+      const hMov = ((s.movingSec / 60) / maxMin) * plotH;
+
+      // Total bar
+      ctx.fillStyle = s.color;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(cx - barW - 2, pad.top + plotH - hTot, barW, hTot);
+      // Moving bar
+      ctx.fillStyle = '#34d399';
+      ctx.globalAlpha = 0.92;
+      ctx.fillRect(cx + 2, pad.top + plotH - hMov, barW, hMov);
+      ctx.globalAlpha = 1;
+
+      // Value above bar
+      ctx.fillStyle = '#f3f4f6';
+      ctx.font = '700 9.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(fmtDurShort(s.totalSec), cx, pad.top + plotH - Math.max(hTot, hMov) - 7);
+
+      // X label
+      ctx.fillStyle = '#d1d5db';
+      ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
+      const lbl = s.shortLabel.length > 15 ? s.shortLabel.slice(0, 14) + '…' : s.shortLabel;
+      ctx.fillText(lbl, cx, pad.top + plotH + 14);
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '500 9px "JetBrains Mono", monospace';
+      ctx.fillText(`${s.avgSpeedKmh} km/h`, cx, pad.top + plotH + 27);
+    });
+    ctx.restore();
+  }
+
+  // Chart B: Avg & Max Heart Rate per session
+  function drawHrSummaryChart(canvas, sessions) {
+    const c = prepCanvas(canvas, 185);
+    if (!c) return;
+    const { ctx, w, h } = c;
+    const hrSessions = (sessions || []).filter((s) => Number.isFinite(s.avgHr));
+    if (hrSessions.length === 0) {
+      drawEmptyMsg(ctx, w, h, 'Ninguna sesión tiene datos de pulsaciones registrados.');
+      ctx.restore();
+      return;
+    }
+
+    const pad = { top: 24, right: 16, bottom: 38, left: 46 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = h - pad.top - pad.bottom;
+    const minHr = 50;
+    const maxHr = Math.min(220, Math.max(175, Math.ceil((Math.max(...hrSessions.map((s) => s.maxHr || s.avgHr)) + 12) / 10) * 10));
+    const yOf = (v) => pad.top + plotH - ((v - minHr) / Math.max(10, maxHr - minHr)) * plotH;
+
+    // Gridlines
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    for (let i = 0; i <= 4; i++) {
+      const f = i / 4;
+      const v = Math.round(minHr + f * (maxHr - minHr));
+      const y = yOf(v);
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = '#9ca3af';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${v}`, pad.left - 6, y);
+    }
+
+    // Legend
+    ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fb7185';
+    ctx.fillRect(pad.left, 6, 10, 8);
+    ctx.fillStyle = '#d1d5db';
+    ctx.fillText('FC media (lpm)', pad.left + 14, 10);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(pad.left + 108, 6, 10, 8);
+    ctx.fillStyle = '#d1d5db';
+    ctx.fillText('FC máxima (lpm)', pad.left + 122, 10);
+
+    const groupW = plotW / hrSessions.length;
+    const barW = Math.min(24, Math.max(8, groupW * 0.3));
+
+    hrSessions.forEach((s, idx) => {
+      const cx = pad.left + groupW * idx + groupW / 2;
+      const yAvg = yOf(s.avgHr);
+      const yMax = yOf(s.maxHr || s.avgHr);
+
+      ctx.fillStyle = '#fb7185';
+      ctx.fillRect(cx - barW - 2, yAvg, barW, pad.top + plotH - yAvg);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(cx + 2, yMax, barW, pad.top + plotH - yMax);
+
+      ctx.font = '700 9.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fda4af';
+      ctx.fillText(String(s.avgHr), cx - barW / 2 - 2, yAvg - 7);
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillText(String(s.maxHr || s.avgHr), cx + barW / 2 + 2, yMax - 7);
+
+      ctx.fillStyle = '#d1d5db';
+      ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
+      const lbl = s.shortLabel.length > 15 ? s.shortLabel.slice(0, 14) + '…' : s.shortLabel;
+      ctx.fillText(lbl, cx, pad.top + plotH + 14);
+    });
+    ctx.restore();
+  }
+
+  // Chart C & D: Multi-session segment evolution (speed or HR by distance)
+  function drawSegmentSeriesChart(canvas, sessions, field, unit, emptyMsg) {
+    const c = prepCanvas(canvas, 200);
+    if (!c) return;
+    const { ctx, w, h } = c;
+
+    const valid = (sessions || []).filter((s) =>
+      (s.segments || []).some((seg) => Number.isFinite(seg[field]))
+    );
+    if (valid.length === 0) {
+      drawEmptyMsg(ctx, w, h, emptyMsg);
+      ctx.restore();
+      return;
+    }
+
+    const pad = { top: 22, right: 16, bottom: 28, left: 46 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = h - pad.top - pad.bottom;
+
+    let maxDist = 0.5;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    valid.forEach((s) => {
+      s.segments.forEach((seg) => {
+        if (seg.endKm > maxDist) maxDist = seg.endKm;
+        const v = seg[field];
+        if (Number.isFinite(v)) {
+          if (v < minY) minY = v;
+          if (v > maxY) maxY = v;
+        }
+      });
+    });
+
+    if (field === 'avgHr') {
+      minY = Math.max(40, Math.floor((minY - 10) / 10) * 10);
+      maxY = Math.min(220, Math.ceil((maxY + 10) / 10) * 10);
+    } else {
+      minY = Math.max(0, Math.floor(minY * 0.85));
+      maxY = Math.max(minY + 4, Math.ceil(maxY * 1.15));
+    }
+
+    const xOf = (km) => pad.left + (km / Math.max(0.1, maxDist)) * plotW;
+    const yOf = (v) => pad.top + plotH - ((v - minY) / Math.max(1, maxY - minY)) * plotH;
+
+    // Grid
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    for (let i = 0; i <= 4; i++) {
+      const f = i / 4;
+      const v = minY + f * (maxY - minY);
+      const y = yOf(v);
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = '#9ca3af';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${field === 'avgHr' ? Math.round(v) : v.toFixed(1)}`, pad.left - 6, y);
+    }
+
+    const xTicks = Math.min(6, Math.max(2, Math.floor(plotW / 80)));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let i = 0; i <= xTicks; i++) {
+      const km = (i / xTicks) * maxDist;
+      ctx.fillStyle = '#9ca3af';
+      ctx.fillText(`${km.toFixed(1)} km`, xOf(km), pad.top + plotH + 7);
+    }
+
+    // Draw lines + dots for each session
+    valid.forEach((s) => {
+      const pts = s.segments.filter((seg) => Number.isFinite(seg[field]));
+      if (pts.length === 0) return;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      pts.forEach((seg, idx) => {
+        const x = xOf(seg.midKm);
+        const y = yOf(seg[field]);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      ctx.fillStyle = s.color;
+      pts.forEach((seg) => {
+        ctx.beginPath();
+        ctx.arc(xOf(seg.midKm), yOf(seg[field]), 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    });
+
+    // Unit label top-left
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(unit, pad.left + 4, 4);
+
+    ctx.restore();
+  }
+
+  // Chart E: Scatter Plot (Speed X vs Heart Rate Y) + Linear Trendline per session
+  function drawSpeedVsHrScatterChart(canvas, sessions) {
+    const c = prepCanvas(canvas, 210);
+    if (!c) return;
+    const { ctx, w, h } = c;
+
+    const pairsBySess = (sessions || [])
+      .map((s) => ({
+        session: s,
+        pts: (s.segments || []).filter((seg) => Number.isFinite(seg.avgHr) && seg.speedKmh > 0.3)
+      }))
+      .filter((x) => x.pts.length > 0);
+
+    if (pairsBySess.length === 0) {
+      drawEmptyMsg(ctx, w, h, 'Necesitas sesiones con pulsaciones para la dispersión Velocidad vs Pulso.');
+      ctx.restore();
+      return;
+    }
+
+    const pad = { top: 20, right: 18, bottom: 32, left: 48 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = h - pad.top - pad.bottom;
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    pairsBySess.forEach(({ pts }) => {
+      pts.forEach((p) => {
+        if (p.speedKmh < minX) minX = p.speedKmh;
+        if (p.speedKmh > maxX) maxX = p.speedKmh;
+        if (p.avgHr < minY) minY = p.avgHr;
+        if (p.avgHr > maxY) maxY = p.avgHr;
+      });
+    });
+    minX = Math.max(0, Math.floor(minX - 1));
+    maxX = Math.max(minX + 3, Math.ceil(maxX + 1));
+    minY = Math.max(40, Math.floor((minY - 8) / 10) * 10);
+    maxY = Math.min(220, Math.ceil((maxY + 8) / 10) * 10);
+
+    const xOf = (v) => pad.left + ((v - minX) / Math.max(1, maxX - minX)) * plotW;
+    const yOf = (v) => pad.top + plotH - ((v - minY) / Math.max(1, maxY - minY)) * plotH;
+
+    // Grid
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    for (let i = 0; i <= 4; i++) {
+      const f = i / 4;
+      const yv = Math.round(minY + f * (maxY - minY));
+      const y = yOf(yv);
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = '#9ca3af';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${yv}`, pad.left - 6, y);
+
+      const xv = minX + f * (maxX - minX);
+      const x = xOf(xv);
+      ctx.beginPath();
+      ctx.moveTo(x, pad.top);
+      ctx.lineTo(x, pad.top + plotH);
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`${xv.toFixed(1)}`, x, pad.top + plotH + 6);
+    }
+
+    // Axis titles
+    ctx.fillStyle = '#5eead4';
+    ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Velocidad (km/h) →  [abajo-derecha = mayor eficiencia]', pad.left + plotW / 2, h - 12);
+    ctx.textAlign = 'left';
+    ctx.fillText('Pulso (lpm)', pad.left + 4, 4);
+
+    // Scatter points & trendline per session
+    pairsBySess.forEach(({ session, pts }) => {
+      ctx.fillStyle = session.color;
+      ctx.globalAlpha = 0.85;
+      pts.forEach((p) => {
+        ctx.beginPath();
+        ctx.arc(xOf(p.speedKmh), yOf(p.avgHr), 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Simple OLS regression trendline when ≥ 3 points
+      if (pts.length >= 3) {
+        const mx = pts.reduce((a, p) => a + p.speedKmh, 0) / pts.length;
+        const my = pts.reduce((a, p) => a + p.avgHr, 0) / pts.length;
+        let num = 0, den = 0;
+        pts.forEach((p) => {
+          num += (p.speedKmh - mx) * (p.avgHr - my);
+          den += Math.pow(p.speedKmh - mx, 2);
+        });
+        if (den > 0.05) {
+          const slope = num / den;
+          const intercept = my - slope * mx;
+          const xs = pts.map((p) => p.speedKmh);
+          const x0 = Math.min(...xs);
+          const x1 = Math.max(...xs);
+          const y0 = Math.max(minY, Math.min(maxY, slope * x0 + intercept));
+          const y1 = Math.max(minY, Math.min(maxY, slope * x1 + intercept));
+          ctx.save();
+          ctx.strokeStyle = session.color;
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(xOf(x0), yOf(y0));
+          ctx.lineTo(xOf(x1), yOf(y1));
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.globalAlpha = 1;
+    });
+
+    ctx.restore();
+  }
+
+  global.SportsAnalytics = {
+    SESSION_PALETTE,
+    fmtNum,
+    fmtDur,
+    fmtPace,
+    analyzeExecutionMetrics,
+    compareTwoExecutionsSpatially,
+    getDeltaSpeedColor,
+    getDeltaHrColor,
+    drawTimeComparisonChart,
+    drawHrSummaryChart,
+    drawSegmentSpeedChart: (canvas, sessions, segM) =>
+      drawSegmentSeriesChart(canvas, sessions, 'speedKmh', `km/h · tramos de ${segM} m`, 'Sin datos de velocidad por tramos.'),
+    drawSegmentHrChart: (canvas, sessions, segM) =>
+      drawSegmentSeriesChart(canvas, sessions, 'avgHr', `lpm · tramos de ${segM} m`, 'Sin datos de pulsaciones por tramos.'),
+    drawSpeedVsHrScatterChart
+  };
+})(window);
