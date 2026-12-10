@@ -556,7 +556,16 @@
 
             <!-- Route Active Default Color & Distance Markers -->
             <div class="panel-card">
-              <div class="panel-card-title" data-help="Color por defecto para rutas activas sin color propio y separación de marcas kilométricas en el mapa.">🎨 Color y marcas</div>
+              <div class="panel-card-title" data-help="Modo de color (sólido, pendiente, velocidad o pulso), color de ruta, marcas kilométricas, flechas y gemelo virtual.">🎨 Color y marcas</div>
+              <div class="form-group" style="margin-bottom:6px">
+                <label class="form-label" data-help="Colorea la línea por color sólido, pendiente, velocidad o pulsaciones.">Modo trazado</label>
+                <div class="color-mode-pills has-4" id="settingsColorModePills" role="group" aria-label="Modo de color">
+                  <button type="button" class="color-mode-pill active" data-settings-color-mode="solid">🎨 Color</button>
+                  <button type="button" class="color-mode-pill" data-settings-color-mode="grade">📈 Pend.</button>
+                  <button type="button" class="color-mode-pill" data-settings-color-mode="speed">⚡ Vel.</button>
+                  <button type="button" class="color-mode-pill" data-settings-color-mode="hr">❤️ Pulso</button>
+                </div>
+              </div>
               <div class="form-group" style="margin-bottom:6px">
                 <label class="form-label" for="settingsDefaultRouteColor" data-help="Color por defecto de la ruta activa.">Color ruta</label>
                 <div class="color-swatch-row" id="settingsDefaultColorSwatches">
@@ -571,7 +580,12 @@
                 </div>
               </div>
               <div class="form-group" style="margin-bottom:6px">
-                <label class="form-label" for="settingsDistMarkerMeters" data-help="Intervalo en metros entre puntos de distancia sobre la ruta activa.">Marcas (m)</label>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+                  <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra puntos kilométricos a lo largo de la ruta activa según el intervalo configurado.">
+                    <input type="checkbox" id="chkSettingsDistMarkers" checked />
+                    <span>📍 Puntos cada (m)</span>
+                  </label>
+                </div>
                 <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
                   <input class="input mono" id="settingsDistMarkerMeters" type="number" min="50" max="50000" step="50" value="1000" style="width:92px;font-size:12px" />
                   <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="250" style="padding:3px 6px;font-size:11px">250m</button>
@@ -710,6 +724,9 @@
             <button type="button" class="map-zone-btn" id="btnShowVisibleAreaRoutes" data-help="Dibuja todas las rutas presentes en la zona visible del mapa." aria-label="Ver zona">
               👁 <span class="map-zone-lbl">Zona</span>
             </button>
+            <button type="button" class="map-clear-btn" id="btnFloatingClearMap" data-help="Quita todas las rutas visibles y la ruta activa." style="display:none">
+              🧹 <span class="hide-xs">Limpiar</span>
+            </button>
           </div>
 
           <!-- Floating Live HUD (complementary metrics with Route <-> GPS/Ritmo toggle) -->
@@ -738,7 +755,7 @@
             </div>
           </div>
 
-          <!-- Floating Map Layer Switcher, Compass Orientation & Clear Button (single top row) -->
+          <!-- Floating Map Layer Switcher & Compass Orientation (single top row) -->
           <div class="map-floating-top">
             <div class="layer-switcher" role="group" aria-label="Tipo de mapa">
               <button class="layer-btn active" data-layer="osm">Mapa</button>
@@ -752,9 +769,6 @@
                 <polygon points="12,21 15,12 12,13.5 9,12" fill="#94a3b8"/>
               </svg>
               <span id="compassLabel">Norte</span>
-            </button>
-            <button type="button" class="map-clear-btn" id="btnFloatingClearMap" data-help="Quita todas las rutas visibles y la ruta activa." style="display:none">
-              🧹 <span class="hide-xs">Limpiar</span>
             </button>
           </div>
 

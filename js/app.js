@@ -383,6 +383,7 @@
   let editorLayerGroup = null; // interactive route creator / editor layer
   let hoverMarker = null;
   let userGpsMarker = null;
+  let compassHeadingLine = null;
   let ghostTwinMarker = null;
   let recordingPolyline = null;
   let recordingPoiMarkers = [];
@@ -967,6 +968,7 @@
     routeLayerGroup = L.layerGroup().addTo(map);
     poiLayerGroup = L.layerGroup().addTo(map);
     liveLayerGroup = L.layerGroup().addTo(map);
+    map.on('zoomend moveend', updateCompassHeadingLine);
     overlayLayerGroup = L.layerGroup().addTo(map);
     publicRoutesLayerGroup = L.layerGroup().addTo(map);
     tourCandidateLayerGroup = L.layerGroup().addTo(map);
@@ -1128,10 +1130,50 @@
       if (lbl) lbl.textContent = 'Norte';
       if (btn) btn.classList.remove('heading-mode');
     }
+    updateCompassHeadingLine();
+  }
+
+  function updateCompassHeadingLine() {
+    if (!map || !liveLayerGroup || !userGpsMarker) {
+      if (compassHeadingLine && liveLayerGroup) {
+        liveLayerGroup.removeLayer(compassHeadingLine);
+        compassHeadingLine = null;
+      }
+      return;
+    }
+    const heading = Number.isFinite(state.compass.headingDeg)
+      ? state.compass.headingDeg
+      : (state.record && Number.isFinite(state.record.lastBearing) ? state.record.lastBearing : null);
+    if (heading === null) {
+      if (compassHeadingLine) {
+        liveLayerGroup.removeLayer(compassHeadingLine);
+        compassHeadingLine = null;
+      }
+      return;
+    }
+    const startLatLng = userGpsMarker.getLatLng();
+    const startPt = map.latLngToContainerPoint(startLatLng);
+    const lenPx = Math.max(40, map.getSize().x / 4);
+    const rad = (heading * Math.PI) / 180;
+    const endPt = L.point(
+      startPt.x + Math.sin(rad) * lenPx,
+      startPt.y - Math.cos(rad) * lenPx
+    );
+    const endLatLng = map.containerPointToLatLng(endPt);
+    if (!compassHeadingLine) {
+      compassHeadingLine = L.polyline([startLatLng, endLatLng], {
+        color: '#2563eb',
+        weight: 2,
+        opacity: 0.85,
+        dashArray: '6 4',
+        interactive: false
+      }).addTo(liveLayerGroup);
+    } else {
+      compassHeadingLine.setLatLngs([startLatLng, endLatLng]);
+    }
   }
 
   function onDeviceOrientation(ev) {
-    if (state.compass.mode !== 'heading') return;
     let heading = null;
     if (typeof ev.webkitCompassHeading === 'number' && Number.isFinite(ev.webkitCompassHeading)) {
       heading = ev.webkitCompassHeading;
@@ -1139,8 +1181,12 @@
       const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
       heading = (360 - ev.alpha + screenAngle) % 360;
     }
-    if (heading !== null) {
+    if (heading === null) return;
+    if (state.compass.mode === 'heading') {
       applyMapHeading(heading, true);
+    } else if (userGpsMarker) {
+      state.compass.headingDeg = ((heading % 360) + 360) % 360;
+      updateCompassHeadingLine();
     }
   }
 
@@ -5054,39 +5100,12 @@
         ? '🏔 DEM OK'
         : '⛰ Sin DEM';
 
-    const routeStyleBoxHtml = isEditing
+    const demBoxHtml = isEditing
       ? ''
       : `
-        <div class="route-style-box">
-          <div style="font-size:11px;font-weight:700;color:var(--ink-primary);margin-bottom:5px" data-help="Colorea la línea por color sólido, pendiente, velocidad o pulsaciones; ajusta marcas de distancia y perfil de altitud DEM.">🎨 Estilo línea</div>
-          <div class="color-mode-pills ${hasHrAvailable ? 'has-4' : ''}" role="group" aria-label="Color trazado">
-            <button type="button" class="color-mode-pill ${colorMode === 'solid' ? 'active' : ''}" data-route-color-mode="solid">🎨 Color</button>
-            <button type="button" class="color-mode-pill ${colorMode === 'grade' ? 'active' : ''}" data-route-color-mode="grade">📈 Pend.</button>
-            <button type="button" class="color-mode-pill ${colorMode === 'speed' ? 'active' : ''}" data-route-color-mode="speed">⚡ Vel.</button>
-            ${hasHrAvailable ? `<button type="button" class="color-mode-pill ${colorMode === 'hr' ? 'active' : ''}" data-route-color-mode="hr">❤️ Pulso</button>` : ''}
-          </div>
-          ${gradeLegendHtml}
-          <div class="color-swatch-row" style="margin-bottom:5px">
-            ${presetColors
-              .map(
-                (col) =>
-                  `<button type="button" class="color-swatch-btn ${activeColor.toLowerCase() === col ? 'active' : ''}" data-route-color="${col}" style="background:${col}" data-help="Asignar color ${col} a esta ruta."></button>`
-              )
-              .join('')}
-            <input type="color" class="color-picker-input" id="detailRouteColorPicker" value="${escapeAttr(activeColor)}" data-help="Elegir color personalizado." />
-            ${hasCustomColor ? `<button type="button" class="btn btn-ghost btn-sm" id="btnDetailResetColor" style="padding:2px 6px;font-size:10.5px" data-help="Restaurar color por defecto de Ajustes.">↺</button>` : ''}
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-            <label class="check-row" style="margin:0;font-size:11px" data-help="Muestra un pequeño punto kilométrico a lo largo de la ruta activa según el intervalo configurado en Ajustes.">
-              <input type="checkbox" id="chkDetailDistMarkers" ${showDistMk ? 'checked' : ''} />
-              <span>📍 Cada <strong class="mono">${distIntervalM >= 1000 && distIntervalM % 1000 === 0 ? `${distIntervalM / 1000} km` : `${distIntervalM} m`}</strong></span>
-            </label>
-            <label class="check-row" style="margin:0;font-size:11px" data-help="Muestra un gemelo virtual al seguir la ruta (usa el recorrido seleccionado si hay uno activo), con ventaja en metros y diferencia de velocidad.">
-              <input type="checkbox" id="chkDetailGhostTwin" ${state.mapSettings && state.mapSettings.showGhostTwin !== false ? 'checked' : ''} />
-              <span>👥 Gemelo</span>
-            </label>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnDetailFetchDem" style="padding:2px 7px;font-size:10.5px" data-help="Descarga o actualiza el perfil de altitudes DEM para esta ruta."><span id="detailDemStatus">${demStatusTxt}</span> ↻</button>
-          </div>
+        <div class="offline-route-box" id="detailDemBox" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <strong style="font-size:11.5px" data-help="Perfil de altitudes DEM (Modelo Digital de Elevación) para esta ruta."><span id="detailDemStatus">${demStatusTxt}</span></strong>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailFetchDem" style="padding:4px 9px;font-size:11px" data-help="Descarga o actualiza el perfil de altitudes DEM para esta ruta.">↻ Actualizar DEM</button>
         </div>`;
 
     const routeDetailHelp = [route.description, route.tips].filter(Boolean).join(' · ');
@@ -5112,6 +5131,47 @@
           <span>${escapeHtml(route.source)}</span>
         </div>
         ${isEditing ? '' : detailCatsHtml}
+
+        <div class="section-head" style="margin-top:8px">
+          <span class="section-title">Comentarios (${route.comments.length})</span>
+        </div>
+        <div class="comments-list">${commentsHtml}</div>
+        <details class="detail-geotag-box" style="margin-top:4px;margin-bottom:6px">
+          <summary data-help="Añade un nuevo comentario o foto a esta ruta.">
+            <span>💬 Añadir comentario</span>
+            <span>▾</span>
+          </summary>
+          <div class="detail-geotag-body">
+            <form class="comment-form" id="routeCommentForm" style="margin-top:0">
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="cmtAuthor">Nombre</label>
+                  <input class="input" id="cmtAuthor" type="text" placeholder="Nombre" required maxlength="40" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="cmtTag">Etiqueta</label>
+                  <select class="select" id="cmtTag">
+                    <option value="Estado del camino">Camino</option>
+                    <option value="Aves vistas">Aves</option>
+                    <option value="Foto en ruta">Foto</option>
+                    <option value="Consejo">Consejo</option>
+                    <option value="Gastronomía">Gastronomía</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cmtText">Nota</label>
+                <textarea class="textarea" id="cmtText" placeholder="Escribe comentario..." required maxlength="500"></textarea>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cmtPhotoInput" data-help="Adjunta una foto opcional al comentario (extrae EXIF automáticamente).">📷 Foto</label>
+                <input class="input" id="cmtPhotoInput" type="file" accept="image/*" />
+              </div>
+              <button class="btn btn-primary btn-sm btn-block" type="submit">Publicar</button>
+            </form>
+          </div>
+        </details>
+
         ${
           isEditing
             ? ''
@@ -5122,9 +5182,11 @@
           <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
         </div>
         <div class="detail-actions" style="margin-top:6px">
-          ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : ''}
-          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailKmz" data-help="Exportar ruta con fotos y POIs a formato KMZ.">⬇ KMZ</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailDownloadGpx" data-help="Exportar trazado GPX.">⬇ GPX</button>
+          ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : '<span></span>'}
+          <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger)" data-help="${route.isUserRoute ? 'Borra definitivamente esta ruta propia.' : 'Oculta esta ruta original (puedes restaurarla en Ajustes).'}">
+            ${route.isUserRoute ? '🗑 Eliminar' : '🗑 Ocultar'}
+          </button>
+          <span></span>
         </div>
         <details class="detail-geotag-box" id="detailGeotagDetails" ${state.photoBatch.length > 0 ? 'open' : ''}>
           <summary data-help="Selecciona fotos del dispositivo para situarlas en la ruta (separa automáticamente fotos en el mismo punto), crear POIs y descargar JPEG con GPS EXIF.">
@@ -5168,12 +5230,9 @@
             <div class="geotag-list" id="geotagList"></div>
           </div>
         </details>
-        ${routeStyleBoxHtml}
         <div class="offline-route-box" id="detailOfflineBox"></div>
         <div class="health-route-card" id="detailHealthBox"></div>
-        <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger);margin-top:6px;width:100%" data-help="${route.isUserRoute ? 'Borra definitivamente esta ruta propia.' : 'Oculta esta ruta original (puedes restaurarla en Ajustes).'}">
-          ${route.isUserRoute ? '🗑 Eliminar ruta' : '🗑 Ocultar ruta'}
-        </button>`
+        ${demBoxHtml}`
         }
       </div>
 
@@ -5205,39 +5264,6 @@
         <button class="btn btn-primary btn-sm" id="btnAddPoi" data-help="Añade un punto de interés en tu GPS o tocando el mapa.">+ Punto</button>
       </div>
       <div class="poi-list">${poisHtml}</div>
-
-      <div class="section-head">
-        <span class="section-title">Comentarios (${route.comments.length})</span>
-      </div>
-      <div class="comments-list">${commentsHtml}</div>
-
-      <form class="comment-form" id="routeCommentForm">
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" for="cmtAuthor">Nombre</label>
-            <input class="input" id="cmtAuthor" type="text" placeholder="Nombre" required maxlength="40" />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="cmtTag">Etiqueta</label>
-            <select class="select" id="cmtTag">
-              <option value="Estado del camino">Camino</option>
-              <option value="Aves vistas">Aves</option>
-              <option value="Foto en ruta">Foto</option>
-              <option value="Consejo">Consejo</option>
-              <option value="Gastronomía">Gastronomía</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="cmtText">Nota</label>
-          <textarea class="textarea" id="cmtText" placeholder="Escribe comentario..." required maxlength="500"></textarea>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="cmtPhotoInput" data-help="Adjunta una foto opcional al comentario (extrae EXIF automáticamente).">📷 Foto</label>
-          <input class="input" id="cmtPhotoInput" type="file" accept="image/*" />
-        </div>
-        <button class="btn btn-primary btn-sm btn-block" type="submit">Publicar</button>
-      </form>
     `;
 
     if ($('btnStartEditRoute')) $('btnStartEditRoute').addEventListener('click', () => startRouteEditor('edit', route));
@@ -7840,9 +7866,16 @@
       true
     );
 
-    // Suppress mobile context menu on long-press of help-annotated controls
+    // Suppress mobile context menu & text selection on long-press of help-annotated controls
     document.addEventListener('contextmenu', (e) => {
       if (bubbleShown || (e.target && e.target.closest && e.target.closest('[data-help]'))) {
+        e.preventDefault();
+      }
+    });
+    document.addEventListener('selectstart', (e) => {
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (bubbleShown || activeTarget || (e.target && e.target.closest && e.target.closest('[data-help]'))) {
         e.preventDefault();
       }
     });
@@ -11221,6 +11254,7 @@
     } else {
       userGpsMarker.setLatLng([lat, lon]);
     }
+    updateCompassHeadingLine();
 
     renderRouteOnMap(route, false);
     renderTelemetryBar(route, progress);
@@ -11250,6 +11284,7 @@
     if (userGpsMarker && !state.record.active) {
       liveLayerGroup.removeLayer(userGpsMarker);
       userGpsMarker = null;
+      updateCompassHeadingLine();
     }
     const route = getActiveRoute();
     if (route) {
@@ -11906,6 +11941,7 @@
     } else {
       userGpsMarker.setLatLng([lat, lon]);
     }
+    updateCompassHeadingLine();
     if (state.compass.mode === 'heading' && !state.follow.active && Number.isFinite(r.lastBearing)) {
       applyMapHeading(r.lastBearing, false);
       if (map) map.panTo([lat, lon], { animate: true, duration: 0.25 });
@@ -12004,7 +12040,7 @@
 
     if (recordingPolyline) { liveLayerGroup.removeLayer(recordingPolyline); recordingPolyline = null; }
     clearRecordingPoiMarkers();
-    if (userGpsMarker && !state.follow.active) { liveLayerGroup.removeLayer(userGpsMarker); userGpsMarker = null; }
+    if (userGpsMarker && !state.follow.active) { liveLayerGroup.removeLayer(userGpsMarker); userGpsMarker = null; updateCompassHeadingLine(); }
     updateRecordUI();
     renderRecordingPoisList();
     renderLiveTelemetryDrawer();
@@ -12016,13 +12052,35 @@
       return;
     }
 
+    let saveAsLinked = linkedRoute;
+    if (linkedRoute && Array.isArray(linkedRoute.track) && linkedRoute.track.length > 0) {
+      let minDistM = Infinity;
+      const rStep = Math.max(1, Math.floor(recordedPts.length / 12));
+      const tStep = Math.max(1, Math.floor(linkedRoute.track.length / 40));
+      for (let i = 0; i < recordedPts.length; i += rStep) {
+        const rp = recordedPts[i];
+        for (let j = 0; j < linkedRoute.track.length; j += tStep) {
+          const tp = linkedRoute.track[j];
+          const d = window.GPXEngine.haversineMeters(rp.lat, rp.lon, tp.lat, tp.lon);
+          if (d < minDistM) minDistM = d;
+        }
+      }
+      if (minDistM > 500) {
+        const kmTxt = minDistM >= 1000 ? `${(minDistM / 1000).toFixed(1)} km` : `${Math.round(minDistM)} m`;
+        const asNew = confirm(
+          `La grabación está muy lejos (${kmTxt}) de la ruta activa «${linkedRoute.name}».\n\n¿Quieres guardarla como RUTA NUEVA en lugar de como recorrido?\n(Aceptar = Ruta nueva · Cancelar = Recorrido de «${linkedRoute.name}»)`
+        );
+        if (asNew) saveAsLinked = null;
+      }
+    }
+
     const nowDateStr = `${new Date().toLocaleDateString('es-ES')} ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
-    const defaultTitle = linkedRoute
+    const defaultTitle = saveAsLinked
       ? `Seguimiento GPS · ${nowDateStr}`
       : `Recorrido GPS ${nowDateStr}`;
-    const promptMsg = linkedRoute
-      ? `Guardar en «Recorridos seguidos» de «${linkedRoute.name}».\nNombre de esta ejecución:`
-      : 'Nombre para guardar tu recorrido GPS:';
+    const promptMsg = saveAsLinked
+      ? `Guardar en «Recorridos seguidos» de «${saveAsLinked.name}».\nNombre de esta ejecución:`
+      : 'Nombre para guardar tu nueva ruta GPS:';
     const name = prompt(promptMsg, defaultTitle);
     if (!name) {
       const active = getActiveRoute();
@@ -12036,9 +12094,9 @@
         ? window.HealthEngine.computeHealthStats(recordedPts, { source: state.bleHr.deviceName || 'Sensor BLE' })
         : null;
 
-    if (linkedRoute) {
+    if (saveAsLinked) {
       const execRecord = buildExecutionRecord({
-        routeId: linkedRoute.id,
+        routeId: saveAsLinked.id,
         name: name.trim(),
         source: bleHealth ? 'Seguimiento GPS + Pulso BLE' : 'Seguimiento GPS',
         track: recordedPts,
@@ -12046,19 +12104,19 @@
         health: bleHealth,
         elapsedMs: recordedElapsedMs
       });
-      if (!Array.isArray(state.routeExecutionsByRoute[linkedRoute.id])) {
-        state.routeExecutionsByRoute[linkedRoute.id] = [];
+      if (!Array.isArray(state.routeExecutionsByRoute[saveAsLinked.id])) {
+        state.routeExecutionsByRoute[saveAsLinked.id] = [];
       }
-      state.routeExecutionsByRoute[linkedRoute.id].unshift(execRecord);
+      state.routeExecutionsByRoute[saveAsLinked.id].unshift(execRecord);
       savePersistedState();
       renderCategoryChips();
       renderRoutesList();
-      toast(`✓ Guardado en «Recorridos seguidos» de ${linkedRoute.name}${bleHealth ? ` (❤️ ${bleHealth.avgHr} lpm)` : ''}.`);
-      if (state.activeRouteId !== linkedRoute.id) {
-        selectRoute(linkedRoute.id, false);
+      toast(`✓ Guardado en «Recorridos seguidos» de ${saveAsLinked.name}${bleHealth ? ` (❤️ ${bleHealth.avgHr} lpm)` : ''}.`);
+      if (state.activeRouteId !== saveAsLinked.id) {
+        selectRoute(saveAsLinked.id, false);
       }
       switchTab('detail');
-      viewRouteExecution(linkedRoute.id, execRecord.id, { fitMap: true, switchToHr: Boolean(bleHealth) });
+      viewRouteExecution(saveAsLinked.id, execRecord.id, { fitMap: true, switchToHr: Boolean(bleHealth) });
       return;
     }
 
@@ -12187,9 +12245,25 @@
     }
   }
 
+  function buildExportRouteSnapshot(route) {
+    if (!route) return null;
+    const basePois = Array.isArray(route.pois) ? route.pois : [];
+    const extraPois = Array.isArray(state.userPoisByRoute[route.id]) ? state.userPoisByRoute[route.id] : [];
+    const seenPoiIds = new Set(basePois.map((p) => p && p.id));
+    const mergedPois = [...basePois, ...extraPois.filter((p) => p && !seenPoiIds.has(p.id))];
+
+    const baseComments = Array.isArray(route.comments) ? route.comments : [];
+    const extraComments = Array.isArray(state.userCommentsByRoute[route.id]) ? state.userCommentsByRoute[route.id] : [];
+    const seenCmtIds = new Set(baseComments.map((c) => c && c.id));
+    const mergedComments = [...extraComments.filter((c) => c && !seenCmtIds.has(c.id)), ...baseComments];
+
+    return { ...route, pois: mergedPois, comments: mergedComments };
+  }
+
   function downloadRouteGPX(route) {
     if (!route) return;
-    const xml = window.GPXEngine.generateGPX(route);
+    const snapshot = buildExportRouteSnapshot(route);
+    const xml = window.GPXEngine.generateGPX(snapshot);
     const blob = new Blob([xml], { type: 'application/gpx+xml;charset=utf-8' });
     triggerBlobDownload(blob, `${slugify(route.name)}.gpx`);
     toast('Archivo GPX descargado.');
@@ -12200,8 +12274,9 @@
     try {
       const includePhotos = $('chkKmzPhotos') ? $('chkKmzPhotos').checked : true;
       const includeComments = $('chkKmzComments') ? $('chkKmzComments').checked : true;
+      const snapshot = buildExportRouteSnapshot(route);
       toast('Empaquetando archivo KMZ...');
-      const { blob, filename } = await window.KMZEngine.generateKMZBlob(route, { includePhotos, includeComments });
+      const { blob, filename } = await window.KMZEngine.generateKMZBlob(snapshot, { includePhotos, includeComments });
       triggerBlobDownload(blob, filename);
       toast(`KMZ descargado (${filename}).`);
     } catch (err) {
@@ -13509,7 +13584,30 @@
     }
     if ($('editorSaveForm')) $('editorSaveForm').addEventListener('submit', confirmEditorSave);
 
-    // Ajustes: Default active route color & distance marker interval (meters)
+    // Ajustes: Color mode (solid/grade/speed/hr), default active route color & distance marker interval (meters)
+    document.querySelectorAll('[data-settings-color-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.settingsColorMode || 'solid';
+        state.routeColorMode = mode;
+        savePersistedState();
+        syncMapSettingsUI();
+        const active = getActiveRoute();
+        if (active && !(state.editor && state.editor.active)) {
+          renderRouteOnMap(active, false);
+        }
+      });
+    });
+    if ($('chkSettingsDistMarkers')) {
+      $('chkSettingsDistMarkers').addEventListener('change', (e) => {
+        state.mapSettings.showDistanceMarkers = Boolean(e.target.checked);
+        savePersistedState();
+        const active = getActiveRoute();
+        if (active && !(state.editor && state.editor.active)) {
+          renderRouteOnMap(active, false);
+        }
+      });
+    }
+
     const applyDefaultRouteColor = (hex) => {
       if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
       state.mapSettings.defaultActiveRouteColor = hex;
@@ -13660,6 +13758,13 @@
     const defColor = (state.mapSettings && state.mapSettings.defaultActiveRouteColor) || '#dc2626';
     const distM = (state.mapSettings && state.mapSettings.distanceMarkerMeters) || 1000;
     const ghostOn = Boolean(state.mapSettings && state.mapSettings.showGhostTwin !== false);
+    const curMode = state.routeColorMode || 'solid';
+    document.querySelectorAll('[data-settings-color-mode]').forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.settingsColorMode || 'solid') === curMode);
+    });
+    if ($('chkSettingsDistMarkers')) {
+      $('chkSettingsDistMarkers').checked = Boolean(state.mapSettings && state.mapSettings.showDistanceMarkers !== false);
+    }
     if ($('settingsDefaultRouteColor')) $('settingsDefaultRouteColor').value = defColor;
     document.querySelectorAll('[data-default-color]').forEach((btn) => {
       btn.classList.toggle('active', (btn.dataset.defaultColor || '').toLowerCase() === defColor.toLowerCase());
