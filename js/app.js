@@ -1231,7 +1231,7 @@
       heading = ev.webkitCompassHeading;
     } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
       const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
-      heading = (360 - ev.alpha + screenAngle) % 360;
+      heading = (360 - ev.alpha + screenAngle + 180) % 360;
     }
     if (heading === null) return;
     if (state.compass.mode === 'heading') {
