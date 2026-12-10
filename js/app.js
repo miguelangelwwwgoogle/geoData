@@ -11883,8 +11883,43 @@
     }
   }
 
+  function centerMapOnCurrentGps(silent = false) {
+    if (!map) return;
+    if (userGpsMarker) {
+      map.setView(userGpsMarker.getLatLng(), Math.max(map.getZoom(), 16), { animate: true });
+      ensureCompassSensor();
+      updateCompassHeadingLine();
+      return;
+    }
+    if (!navigator.geolocation) {
+      if (!silent) toast('GPS no disponible en este dispositivo.');
+      return;
+    }
+    if (!silent) toast('Buscando posición GPS...', 1800);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        if (!userGpsMarker) {
+          const icon = createGpsUserIcon(state.compass.headingDeg);
+          userGpsMarker = L.marker([lat, lon], { icon, zIndexOffset: 900 }).addTo(liveLayerGroup);
+          ensureCompassSensor();
+        } else {
+          userGpsMarker.setLatLng([lat, lon]);
+        }
+        map.setView([lat, lon], Math.max(map.getZoom(), 16), { animate: true });
+        updateCompassHeadingLine();
+      },
+      (err) => {
+        if (!silent) toast('No se pudo obtener GPS: ' + (err.message || 'sin señal'));
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+  }
+
   function startRecording(isDemo = false) {
     if (!isDemo && !navigator.geolocation) return toast('Sin GPS disponible. Prueba «Simular grabación».');
+    if (!isDemo) centerMapOnCurrentGps(true);
 
     state.record.active = true;
     state.record.paused = false;
@@ -12888,6 +12923,7 @@
     }
     document.querySelectorAll('.layer-btn').forEach((btn) => btn.addEventListener('click', () => switchMapLayer(btn.dataset.layer)));
     $('btnFloatingClearMap').addEventListener('click', clearAllRoutesSelection);
+    if ($('btnCenterOnGps')) $('btnCenterOnGps').addEventListener('click', () => centerMapOnCurrentGps(false));
     document.querySelectorAll('.chart-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         setTelemetryMode(btn.dataset.chart, true);
