@@ -969,6 +969,25 @@
     poiLayerGroup = L.layerGroup().addTo(map);
     liveLayerGroup = L.layerGroup().addTo(map);
     map.on('zoomend moveend', updateCompassHeadingLine);
+    if (map.dragging && map.dragging._draggable) {
+      const drag = map.dragging._draggable;
+      const origOnMove = drag._onMove.bind(drag);
+      drag._onMove = function (e) {
+        origOnMove(e);
+        if (state.compass.mode === 'heading' && this._startPos && this._newPos) {
+          const deg = state.compass.headingDeg || 0;
+          if (deg) {
+            const dx = this._newPos.x - this._startPos.x;
+            const dy = this._newPos.y - this._startPos.y;
+            const rad = (deg * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+            this._newPos.x = this._startPos.x + (dx * cos - dy * sin);
+            this._newPos.y = this._startPos.y + (dx * sin + dy * cos);
+          }
+        }
+      };
+    }
     overlayLayerGroup = L.layerGroup().addTo(map);
     publicRoutesLayerGroup = L.layerGroup().addTo(map);
     tourCandidateLayerGroup = L.layerGroup().addTo(map);
@@ -1133,6 +1152,35 @@
     updateCompassHeadingLine();
   }
 
+  function createGpsUserIcon(headingDeg) {
+    const rot = Number.isFinite(headingDeg) ? headingDeg : 0;
+    return L.divIcon({
+      className: 'gps-user-arrow-wrap',
+      html: `<svg class="gps-user-arrow-svg" viewBox="0 0 24 24" width="20" height="20" style="transform:rotate(${rot.toFixed(1)}deg);display:block;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.45))"><polygon points="12,2 20,21 12,16.5 4,21" fill="#2563eb" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg>`,
+      iconSize: [20, 20],
+      iconAnchor: [10, 10]
+    });
+  }
+
+  async function ensureCompassSensor() {
+    if (state.compass.sensorActive) return;
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        const perm = await DeviceOrientationEvent.requestPermission();
+        if (perm === 'granted') {
+          window.addEventListener('deviceorientation', onDeviceOrientation, true);
+          state.compass.sensorActive = true;
+        }
+      } catch (_) {}
+    } else if (typeof window !== 'undefined' && 'ondeviceorientationabsolute' in window) {
+      window.addEventListener('deviceorientationabsolute', onDeviceOrientation, true);
+      state.compass.sensorActive = true;
+    } else if (typeof window !== 'undefined' && 'ondeviceorientation' in window) {
+      window.addEventListener('deviceorientation', onDeviceOrientation, true);
+      state.compass.sensorActive = true;
+    }
+  }
+
   function updateCompassHeadingLine() {
     if (!map || !liveLayerGroup || !userGpsMarker) {
       if (compassHeadingLine && liveLayerGroup) {
@@ -1151,6 +1199,10 @@
       }
       return;
     }
+    const markerEl = userGpsMarker.getElement && userGpsMarker.getElement();
+    const arrowSvg = markerEl && markerEl.querySelector ? markerEl.querySelector('.gps-user-arrow-svg') : null;
+    if (arrowSvg) arrowSvg.style.transform = `rotate(${heading.toFixed(1)}deg)`;
+
     const startLatLng = userGpsMarker.getLatLng();
     const startPt = map.latLngToContainerPoint(startLatLng);
     const lenPx = Math.max(40, map.getSize().x / 4);
@@ -1192,6 +1244,7 @@
 
   function stopCompassSensor() {
     if (!state.compass.sensorActive) return;
+    if (userGpsMarker && (state.follow.active || state.record.active)) return;
     window.removeEventListener('deviceorientationabsolute', onDeviceOrientation, true);
     window.removeEventListener('deviceorientation', onDeviceOrientation, true);
     state.compass.sensorActive = false;
@@ -1200,21 +1253,7 @@
   async function toggleCompassMode() {
     if (state.compass.mode === 'north') {
       state.compass.mode = 'heading';
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-          const perm = await DeviceOrientationEvent.requestPermission();
-          if (perm === 'granted') {
-            window.addEventListener('deviceorientation', onDeviceOrientation, true);
-            state.compass.sensorActive = true;
-          }
-        } catch (_) {}
-      } else if (typeof window !== 'undefined' && 'ondeviceorientationabsolute' in window) {
-        window.addEventListener('deviceorientationabsolute', onDeviceOrientation, true);
-        state.compass.sensorActive = true;
-      } else if (typeof window !== 'undefined' && 'ondeviceorientation' in window) {
-        window.addEventListener('deviceorientation', onDeviceOrientation, true);
-        state.compass.sensorActive = true;
-      }
+      await ensureCompassSensor();
 
       if (state.follow.active && state.follow.upcomingTurn && Number.isFinite(state.follow.upcomingTurn.bearingDeg)) {
         applyMapHeading(state.follow.upcomingTurn.bearingDeg, false);
@@ -11249,8 +11288,9 @@
     }
 
     if (!userGpsMarker) {
-      const icon = L.divIcon({ className: '', html: '<div class="gps-user-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+      const icon = createGpsUserIcon(state.compass.headingDeg);
       userGpsMarker = L.marker([lat, lon], { icon, zIndexOffset: 900 }).addTo(liveLayerGroup);
+      ensureCompassSensor();
     } else {
       userGpsMarker.setLatLng([lat, lon]);
     }
@@ -11936,8 +11976,9 @@
 
     // Always update live blue marker & heading-up map even if point is skipped by sampling
     if (!userGpsMarker) {
-      const icon = L.divIcon({ className: '', html: '<div class="gps-user-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+      const icon = createGpsUserIcon(state.compass.headingDeg);
       userGpsMarker = L.marker([lat, lon], { icon, zIndexOffset: 900 }).addTo(liveLayerGroup);
+      ensureCompassSensor();
     } else {
       userGpsMarker.setLatLng([lat, lon]);
     }
