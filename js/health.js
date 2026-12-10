@@ -15,23 +15,74 @@
 
   const HR_SERVICE_UUID = 0x180d;
   const HR_MEASUREMENT_UUID = 0x2a37;
+  const BATTERY_SERVICE_UUID = 0x180f;
+  const BATTERY_LEVEL_UUID = 0x2a19;
+
+  // Standard + Legacy chest strap & sports watch GATT service UUIDs
+  // (Polar H7/H10/OH1, Garmin HRM, Suunto, Wahoo, Decathlon, Coospo, Magene, Mi Band/Amazfit/Huami, Nordic UART)
+  const LEGACY_OPTIONAL_SERVICES = [
+    HR_SERVICE_UUID,
+    BATTERY_SERVICE_UUID,
+    0x180a, // Device Information
+    0x1816, // Cycling Speed & Cadence
+    0x1814, // Running Speed & Cadence
+    0x1818, // Cycling Power
+    0x1826, // Fitness Machine (FTMS)
+    '0000fee0-0000-1000-8000-00805f9b34fb', // Xiaomi / Huami / Amazfit Mi Band legacy
+    '0000fee1-0000-1000-8000-00805f9b34fb', // Huami auth / control
+    'fb005c80-02e7-f387-1cad-8acd2d8df0c8', // Polar PMD / legacy
+    '6217ff4b-fb31-1140-ad5a-a45545d7ecf3', // Polar legacy control
+    '6e400001-b5a3-f393-e0a9-e50e24dcca9e', // Nordic UART (legacy sports bands)
+    'a026ee01-0a7d-4ab3-97fa-f1500f9feb8b'  // Wahoo legacy
+  ];
 
   let bleDevice = null;
   let bleChar = null;
   let bleListener = null;
+  let bleBatteryPct = null;
+  let bleProtocol = 'BLE';
+  let serialPort = null;
+  let serialReader = null;
 
   function isBleSupported() {
     return typeof navigator !== 'undefined' && Boolean(navigator.bluetooth && navigator.bluetooth.requestDevice);
   }
 
+  function isSerialSupported() {
+    return typeof navigator !== 'undefined' && Boolean(navigator.serial && navigator.serial.requestPort);
+  }
+
   function parseHeartRateValue(dataView) {
-    if (!dataView || dataView.byteLength < 2) return null;
+    if (!dataView || dataView.byteLength < 1) return null;
+    // Some very old chest straps emit a raw 1-byte BPM value
+    if (dataView.byteLength === 1) {
+      const v = dataView.getUint8(0);
+      return v >= 30 && v <= 240 ? v : null;
+    }
     const flags = dataView.getUint8(0);
     const is16Bit = (flags & 0x01) !== 0;
     if (is16Bit && dataView.byteLength >= 3) {
       return dataView.getUint16(1, true);
     }
     return dataView.getUint8(1);
+  }
+
+  function parseLegacyPayloadBpm(dataView) {
+    if (!dataView || dataView.byteLength < 1) return null;
+    // Try standard BLE HR format first
+    const std = parseHeartRateValue(dataView);
+    if (Number.isFinite(std) && std >= 35 && std <= 230) return std;
+    // Try ASCII / NMEA / Zephyr / Polar serial-like text packets inside Nordic UART
+    try {
+      const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+      const txt = new TextDecoder().decode(bytes);
+      const m = txt.match(/(?:HR|BPM|FC)[^0-9]{0,4}(\d{2,3})/i) || txt.match(/\b(1?\d{2}|2[0-3]\d)\b/);
+      if (m) {
+        const v = parseInt(m[1], 10);
+        if (v >= 35 && v <= 230) return v;
+      }
+    } catch (_) {}
+    return null;
   }
 
   async function getAvailableBleDevices() {
@@ -46,6 +97,23 @@
     }
   }
 
+  async function requestBleDevice(options = {}) {
+    if (!isBleSupported()) {
+      throw new Error('Este navegador no soporta Web Bluetooth (usa Chrome o Samsung Internet en Android).');
+    }
+    const useAll = Boolean(options.acceptAll || options.includeLegacy !== false);
+    if (useAll) {
+      return navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: LEGACY_OPTIONAL_SERVICES
+      });
+    }
+    return navigator.bluetooth.requestDevice({
+      filters: [{ services: [HR_SERVICE_UUID] }],
+      optionalServices: LEGACY_OPTIONAL_SERVICES
+    });
+  }
+
   async function connectHeartRateMonitor(onBpm, onDisconnect, options = {}) {
     if (!isBleSupported()) {
       throw new Error('Este navegador no soporta Web Bluetooth (usa Chrome o Samsung Internet en Android).');
@@ -54,40 +122,87 @@
 
     let device = options.existingDevice || null;
     if (!device) {
-      if (options.acceptAll) {
-        device = await navigator.bluetooth.requestDevice({
-          acceptAllDevices: true,
-          optionalServices: [HR_SERVICE_UUID, 0x1816, 0x1814, 0x180f, 0x1826]
-        });
-      } else {
-        device = await navigator.bluetooth.requestDevice({
-          filters: [{ services: [HR_SERVICE_UUID] }],
-          optionalServices: [HR_SERVICE_UUID, 0x180f]
-        });
-      }
+      device = await requestBleDevice(options);
     }
 
     bleDevice = device;
+    bleBatteryPct = null;
+    bleProtocol = 'BLE 0x180D';
     if (onDisconnect) {
       device.addEventListener('gattserverdisconnected', () => {
         bleChar = null;
         bleListener = null;
+        bleBatteryPct = null;
         onDisconnect(device.name || 'Sensor BLE');
       });
     }
 
     const server = await device.gatt.connect();
-    let service = null;
+
+    // Optional battery level read (chest straps & watches)
     try {
-      service = await server.getPrimaryService(HR_SERVICE_UUID);
+      const battSvc = await server.getPrimaryService(BATTERY_SERVICE_UUID);
+      const battChar = await battSvc.getCharacteristic(BATTERY_LEVEL_UUID);
+      const battVal = await battChar.readValue();
+      if (battVal && battVal.byteLength >= 1) {
+        const pct = battVal.getUint8(0);
+        if (pct >= 0 && pct <= 100) bleBatteryPct = pct;
+      }
+    } catch (_) {}
+
+    let characteristic = null;
+    let useLegacyParser = false;
+
+    // 1. Standard BLE Heart Rate Service (0x180D / 0x2A37) — supported by Polar, Garmin, Suunto, Wahoo, Decathlon, Mi Band, etc.
+    try {
+      const service = await server.getPrimaryService(HR_SERVICE_UUID);
+      characteristic = await service.getCharacteristic(HR_MEASUREMENT_UUID);
+      bleProtocol = 'BLE FC (0x180D)';
     } catch (_) {
-      throw new Error(`«${device.name || 'Dispositivo BLE'}» conectado, pero no emite el servicio estándar de FC (0x180D). Activa «Compartir FC» en tu pulsera.`);
+      // 2. Fallback scan across primary services for legacy / proprietary watches & chest straps
+      if (server.getPrimaryServices) {
+        try {
+          const svcs = await server.getPrimaryServices();
+          for (const svc of svcs) {
+            try {
+              const chars = await svc.getCharacteristics();
+              const hrChar = chars.find((c) => {
+                const u = String(c.uuid || '').toLowerCase();
+                return (
+                  u.includes('2a37') ||
+                  u.includes('2ad2') ||
+                  u.includes('2acd') ||
+                  u.includes('2ace') ||
+                  u.includes('6e400003')
+                );
+              });
+              if (hrChar && (hrChar.properties.notify || hrChar.properties.indicate)) {
+                characteristic = hrChar;
+                useLegacyParser = !String(hrChar.uuid || '').toLowerCase().includes('2a37');
+                bleProtocol = 'BLE Legacy';
+                break;
+              }
+            } catch (_) {}
+          }
+        } catch (_) {}
+      }
     }
-    const characteristic = await service.getCharacteristic(HR_MEASUREMENT_UUID);
+
+    if (!characteristic) {
+      try {
+        if (device.gatt && device.gatt.connected) device.gatt.disconnect();
+      } catch (_) {}
+      bleDevice = null;
+      throw new Error(
+        `«${device.name || 'Dispositivo Bluetooth'}» no expone servicio de pulso BLE (0x180D ni legacy). En relojes/pulseras antiguas activa «Compartir FC / Broadcast HR» o usa «Clásico SPP».`
+      );
+    }
 
     bleChar = characteristic;
     bleListener = (event) => {
-      const bpm = parseHeartRateValue(event.target.value);
+      const bpm = useLegacyParser
+        ? parseLegacyPayloadBpm(event.target.value)
+        : parseHeartRateValue(event.target.value);
       if (Number.isFinite(bpm) && bpm >= 30 && bpm <= 240 && onBpm) {
         onBpm(bpm, Date.now());
       }
@@ -95,7 +210,80 @@
     characteristic.addEventListener('characteristicvaluechanged', bleListener);
     await characteristic.startNotifications();
 
-    return { name: device.name || 'Pulsera / Sensor BLE', id: device.id || '' };
+    return {
+      name: device.name || 'Sensor / Reloj BLE',
+      id: device.id || '',
+      protocol: bleProtocol,
+      batteryPct: bleBatteryPct
+    };
+  }
+
+  /**
+   * Classic Bluetooth SPP (Serial Port Profile) support via Web Serial for older
+   * Polar WearLink+ Bluetooth / Zephyr HxM / legacy Bluetooth 2.1/3.0 chest straps.
+   */
+  async function connectClassicSerialHr(onBpm, onDisconnect) {
+    if (!isSerialSupported()) {
+      throw new Error('Bluetooth Clásico SPP (Web Serial) solo está disponible en Chrome/Edge de escritorio.');
+    }
+    await disconnectHeartRateMonitor();
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    serialPort = port;
+    bleProtocol = 'Bluetooth Clásico SPP';
+    bleBatteryPct = null;
+
+    const info = port.getInfo ? port.getInfo() : {};
+    const name = info.usbProductId ? `Sensor SPP (${info.usbProductId})` : 'Cinta / Reloj BT Clásico (SPP)';
+
+    const reader = port.readable.getReader();
+    serialReader = reader;
+
+    (async () => {
+      let buf = [];
+      try {
+        while (serialPort === port) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (!value || !value.length) continue;
+          // 1. Check Polar WearLink+ BT frame (0xFE, len, 0xFF-len, seq, status, HR...)
+          for (let i = 0; i < value.length; i++) {
+            buf.push(value[i]);
+            if (buf.length > 128) buf.shift();
+          }
+          const feIdx = buf.indexOf(0xfe);
+          if (feIdx >= 0 && buf.length >= feIdx + 6) {
+            const frameLen = buf[feIdx + 1];
+            if (frameLen >= 6 && frameLen <= 16 && buf[feIdx + 2] === (255 - frameLen)) {
+              const hr = buf[feIdx + 5];
+              if (hr >= 35 && hr <= 230 && onBpm) onBpm(hr, Date.now());
+              buf = buf.slice(feIdx + frameLen);
+              continue;
+            }
+          }
+          // 2. Check Zephyr HxM frame (STX 0x02, MsgID 0x26, DLC 55, ..., HR at offset 12)
+          const stxIdx = buf.indexOf(0x02);
+          if (stxIdx >= 0 && buf.length >= stxIdx + 14 && buf[stxIdx + 1] === 0x26) {
+            const hr = buf[stxIdx + 12];
+            if (hr >= 35 && hr <= 230 && onBpm) onBpm(hr, Date.now());
+            buf = buf.slice(stxIdx + 14);
+            continue;
+          }
+          // 3. Fallback ASCII HR line
+          const bpm = parseLegacyPayloadBpm(new DataView(value.buffer, value.byteOffset, value.byteLength));
+          if (Number.isFinite(bpm) && onBpm) onBpm(bpm, Date.now());
+        }
+      } catch (_) {
+      } finally {
+        if (serialPort === port) {
+          serialPort = null;
+          serialReader = null;
+          if (onDisconnect) onDisconnect(name);
+        }
+      }
+    })();
+
+    return { name, id: 'serial-spp', protocol: bleProtocol, batteryPct: null };
   }
 
   async function disconnectHeartRateMonitor() {
@@ -108,17 +296,39 @@
         bleDevice.gatt.disconnect();
       }
     } catch (_) {}
+    try {
+      if (serialReader) {
+        await serialReader.cancel().catch(() => {});
+        serialReader.releaseLock();
+      }
+      if (serialPort) {
+        await serialPort.close().catch(() => {});
+      }
+    } catch (_) {}
     bleDevice = null;
     bleChar = null;
     bleListener = null;
+    bleBatteryPct = null;
+    serialReader = null;
+    serialPort = null;
   }
 
   function isBleConnected() {
-    return Boolean(bleDevice && bleDevice.gatt && bleDevice.gatt.connected);
+    return Boolean((bleDevice && bleDevice.gatt && bleDevice.gatt.connected) || serialPort);
   }
 
   function getBleDeviceName() {
-    return bleDevice ? bleDevice.name || 'Sensor BLE' : null;
+    if (bleDevice) return bleDevice.name || 'Sensor BLE';
+    if (serialPort) return 'Sensor BT Clásico (SPP)';
+    return null;
+  }
+
+  function getBleBatteryPct() {
+    return bleBatteryPct;
+  }
+
+  function getBleProtocol() {
+    return bleProtocol;
   }
 
   /* ========================================================================
@@ -579,11 +789,16 @@
 
   global.HealthEngine = {
     isBleSupported,
+    isSerialSupported,
     getAvailableBleDevices,
+    requestBleDevice,
     connectHeartRateMonitor,
+    connectClassicSerialHr,
     disconnectHeartRateMonitor,
     isBleConnected,
     getBleDeviceName,
+    getBleBatteryPct,
+    getBleProtocol,
     normalizeUserProfile,
     getUserMaxHr,
     computeProfileSummary,

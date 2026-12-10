@@ -6,6 +6,8 @@
 (function (global) {
   'use strict';
 
+  const ZOOM_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16];
+
   class TelemetryChart {
     constructor(canvas, tooltipEl, options = {}) {
       this.canvas = canvas;
@@ -14,14 +16,28 @@
       this.onHover = options.onHover || null;
       this.onLeave = options.onLeave || null;
       this.onClickPoint = options.onClickPoint || null;
+      this.onZoomChange = options.onZoomChange || null;
 
-      this.mode = 'both'; // 'both' | 'elevation' | 'speed'
+      this.mode = 'both'; // 'both' | 'elevation' | 'speed' | 'hr'
       this.analyzed = null;
       this.poiMarkers = []; // [{ distKm, ele, icon, name, color }]
       this.progressIndex = null; // integer index while following
       this.hoverIndex = null;
 
-      this.pad = { top: 20, right: 48, bottom: 34, left: 46 };
+      // Zoom & Pan state
+      this.zoomLevel = 1;
+      this.viewStartKm = 0;
+      this.viewEndKm = 0;
+      this.lastCursorDistKm = null;
+      this._isDragging = false;
+      this._lastClientX = null;
+      this._edgePanDir = 0;
+      this._edgePanSpeed = 0;
+      this._edgePanRaf = null;
+      this._edgePanLastTs = 0;
+
+      // Left pad reserves space for compact vertical + / - zoom buttons + Y-axis labels
+      this.pad = { top: 20, right: 48, bottom: 34, left: 66 };
       this._bindEvents();
       this._observeResize();
     }
@@ -31,10 +47,105 @@
       this.render();
     }
 
+    _getMaxDist() {
+      return Math.max(0.05, (this.analyzed && this.analyzed.stats && this.analyzed.stats.distanceKm) || 0.05);
+    }
+
+    _getViewBounds() {
+      const maxDist = this._getMaxDist();
+      if (this.zoomLevel <= 1 || this.viewEndKm <= this.viewStartKm) {
+        return { startKm: 0, endKm: maxDist, spanKm: maxDist };
+      }
+      const span = Math.max(maxDist / 16, Math.min(maxDist, this.viewEndKm - this.viewStartKm));
+      const start = Math.max(0, Math.min(maxDist - span, this.viewStartKm));
+      return { startKm: start, endKm: start + span, spanKm: span };
+    }
+
+    _notifyZoomChange() {
+      if (this.onZoomChange) this.onZoomChange(this.zoomLevel);
+    }
+
+    getZoomLevel() {
+      return this.zoomLevel;
+    }
+
+    _getZoomAnchorKm() {
+      const pts = (this.analyzed && this.analyzed.points) || [];
+      if (this.hoverIndex !== null && pts[this.hoverIndex]) {
+        return pts[this.hoverIndex].distKm;
+      }
+      if (Number.isFinite(this.lastCursorDistKm)) {
+        return Math.max(0, Math.min(this._getMaxDist(), this.lastCursorDistKm));
+      }
+      if (this.progressIndex !== null && pts[this.progressIndex]) {
+        return pts[this.progressIndex].distKm;
+      }
+      const vb = this._getViewBounds();
+      return (vb.startKm + vb.endKm) / 2;
+    }
+
+    _applyZoomAround(nextZoom, anchorKm) {
+      const maxDist = this._getMaxDist();
+      const clampedZoom = Math.max(1, Math.min(16, nextZoom));
+      this.zoomLevel = clampedZoom;
+      if (clampedZoom <= 1) {
+        this.viewStartKm = 0;
+        this.viewEndKm = maxDist;
+      } else {
+        const vb = this._getViewBounds();
+        const rel = vb.spanKm > 0 && anchorKm >= vb.startKm && anchorKm <= vb.endKm
+          ? (anchorKm - vb.startKm) / vb.spanKm
+          : 0.5;
+        const newSpan = maxDist / clampedZoom;
+        let start = anchorKm - rel * newSpan;
+        start = Math.max(0, Math.min(maxDist - newSpan, start));
+        this.viewStartKm = start;
+        this.viewEndKm = start + newSpan;
+      }
+      this.lastCursorDistKm = anchorKm;
+      this.render();
+      this._notifyZoomChange();
+    }
+
+    zoomIn() {
+      if (!this.analyzed || !this.analyzed.points || this.analyzed.points.length < 2) return;
+      const anchor = this._getZoomAnchorKm();
+      const next = ZOOM_STEPS.find((z) => z > this.zoomLevel + 0.01) || ZOOM_STEPS[ZOOM_STEPS.length - 1];
+      this._applyZoomAround(next, anchor);
+    }
+
+    zoomOut() {
+      if (!this.analyzed || !this.analyzed.points || this.analyzed.points.length < 2) return;
+      const anchor = this._getZoomAnchorKm();
+      let prev = 1;
+      for (let i = ZOOM_STEPS.length - 1; i >= 0; i--) {
+        if (ZOOM_STEPS[i] < this.zoomLevel - 0.01) {
+          prev = ZOOM_STEPS[i];
+          break;
+        }
+      }
+      this._applyZoomAround(prev, anchor);
+    }
+
+    resetZoom() {
+      this._stopEdgePan();
+      this.zoomLevel = 1;
+      const maxDist = this._getMaxDist();
+      this.viewStartKm = 0;
+      this.viewEndKm = maxDist;
+      this.render();
+      this._notifyZoomChange();
+    }
+
     setData(analyzed, pois = [], progressIndex = null) {
+      this._stopEdgePan();
       this.analyzed = analyzed;
       this.progressIndex = progressIndex;
       this.hoverIndex = null;
+      this.lastCursorDistKm = null;
+      this.zoomLevel = 1;
+      this.viewStartKm = 0;
+      this.viewEndKm = this._getMaxDist();
 
       // Map POIs onto track distance so they show right on the elevation curve
       this.poiMarkers = [];
@@ -55,6 +166,7 @@
         }
       }
       this.render();
+      this._notifyZoomChange();
     }
 
     setProgressIndex(idx) {
@@ -71,39 +183,157 @@
       }
     }
 
-    _bindEvents() {
-      const handlePointer = (clientX) => {
-        if (!this.analyzed || !this.analyzed.points || this.analyzed.points.length < 2) return;
-        const rect = this.canvas.getBoundingClientRect();
-        const x = clientX - rect.left;
-        const plotW = rect.width - this.pad.left - this.pad.right;
-        if (plotW <= 10) return;
+    _findIndexByDist(targetDist) {
+      const pts = (this.analyzed && this.analyzed.points) || [];
+      if (pts.length < 2) return 0;
+      let lo = 0;
+      let hi = pts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid].distKm < targetDist) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    }
 
-        const ratio = Math.max(0, Math.min(1, (x - this.pad.left) / plotW));
-        const totalDist = this.analyzed.stats.distanceKm || 0.001;
-        const targetDist = ratio * totalDist;
+    _updateCursorFromClientX(clientX, allowEdgePan = false) {
+      if (!this.analyzed || !this.analyzed.points || this.analyzed.points.length < 2) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const plotW = rect.width - this.pad.left - this.pad.right;
+      if (plotW <= 10) return;
 
-        // Binary search closest point by distKm
-        const pts = this.analyzed.points;
-        let lo = 0, hi = pts.length - 1;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (pts[mid].distKm < targetDist) lo = mid + 1;
-          else hi = mid;
+      const rawRatio = (x - this.pad.left) / plotW;
+      const ratio = Math.max(0, Math.min(1, rawRatio));
+      const vb = this._getViewBounds();
+      const targetDist = vb.startKm + ratio * vb.spanKm;
+
+      const idx = this._findIndexByDist(targetDist);
+      this.hoverIndex = idx;
+      const pt = this.analyzed.points[idx];
+      this.lastCursorDistKm = pt.distKm;
+      this._updateTooltip(pt);
+      this.render();
+      if (this.onHover) this.onHover(pt);
+
+      // Edge auto-pan while dragging in zoom mode so user can smoothly advance/rewind past viewport edges
+      if (allowEdgePan && this.zoomLevel > 1) {
+        const EDGE_ZONE = 0.15;
+        if (rawRatio <= EDGE_ZONE) {
+          const intensity = Math.min(1.5, Math.max(0.25, (EDGE_ZONE - rawRatio) / EDGE_ZONE));
+          this._edgePanDir = -1;
+          this._edgePanSpeed = intensity;
+          this._ensureEdgePanLoop();
+        } else if (rawRatio >= 1 - EDGE_ZONE) {
+          const intensity = Math.min(1.5, Math.max(0.25, (rawRatio - (1 - EDGE_ZONE)) / EDGE_ZONE));
+          this._edgePanDir = 1;
+          this._edgePanSpeed = intensity;
+          this._ensureEdgePanLoop();
+        } else {
+          this._stopEdgePan();
         }
-        this.hoverIndex = lo;
-        const pt = pts[lo];
-        this._updateTooltip(pt);
-        this.render();
-        if (this.onHover) this.onHover(pt);
-      };
+      } else {
+        this._stopEdgePan();
+      }
+    }
 
-      this.canvas.addEventListener('mousemove', (e) => handlePointer(e.clientX));
-      this.canvas.addEventListener('touchmove', (e) => {
-        if (e.touches.length > 0) handlePointer(e.touches[0].clientX);
-      }, { passive: true });
+    _ensureEdgePanLoop() {
+      if (this._edgePanRaf !== null) return;
+      this._edgePanLastTs = performance.now();
+      const step = (now) => {
+        if (!this._isDragging || this._edgePanDir === 0 || this.zoomLevel <= 1) {
+          this._stopEdgePan();
+          return;
+        }
+        const dt = Math.min(0.06, Math.max(0.008, (now - this._edgePanLastTs) / 1000));
+        this._edgePanLastTs = now;
+        const maxDist = this._getMaxDist();
+        const vb = this._getViewBounds();
+        const deltaKm = this._edgePanDir * vb.spanKm * (0.65 * this._edgePanSpeed) * dt;
+        const nextStart = Math.max(0, Math.min(maxDist - vb.spanKm, vb.startKm + deltaKm));
+        if (Math.abs(nextStart - vb.startKm) > 1e-6) {
+          this.viewStartKm = nextStart;
+          this.viewEndKm = nextStart + vb.spanKm;
+          if (this._lastClientX !== null) {
+            // Re-sample cursor at current finger position without recursively re-starting loop
+            const rect = this.canvas.getBoundingClientRect();
+            const plotW = rect.width - this.pad.left - this.pad.right;
+            const ratio = Math.max(0, Math.min(1, (this._lastClientX - rect.left - this.pad.left) / Math.max(10, plotW)));
+            const targetDist = this.viewStartKm + ratio * vb.spanKm;
+            const idx = this._findIndexByDist(targetDist);
+            this.hoverIndex = idx;
+            const pt = this.analyzed.points[idx];
+            this.lastCursorDistKm = pt.distKm;
+            this._updateTooltip(pt);
+            if (this.onHover) this.onHover(pt);
+          }
+          this.render();
+        }
+        this._edgePanRaf = requestAnimationFrame(step);
+      };
+      this._edgePanRaf = requestAnimationFrame(step);
+    }
+
+    _stopEdgePan() {
+      this._edgePanDir = 0;
+      this._edgePanSpeed = 0;
+      if (this._edgePanRaf !== null) {
+        cancelAnimationFrame(this._edgePanRaf);
+        this._edgePanRaf = null;
+      }
+    }
+
+    _bindEvents() {
+      this.canvas.addEventListener('mousedown', (e) => {
+        this._isDragging = true;
+        this._lastClientX = e.clientX;
+        this._updateCursorFromClientX(e.clientX, true);
+      });
+
+      this.canvas.addEventListener('mousemove', (e) => {
+        this._lastClientX = e.clientX;
+        const pressed = (e.buttons & 1) !== 0;
+        if (!pressed) this._isDragging = false;
+        this._updateCursorFromClientX(e.clientX, pressed || this.zoomLevel > 1);
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (this._isDragging) {
+          this._isDragging = false;
+          this._stopEdgePan();
+        }
+      });
+
+      this.canvas.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length === 1) {
+            this._isDragging = true;
+            this._lastClientX = e.touches[0].clientX;
+            this._updateCursorFromClientX(e.touches[0].clientX, true);
+          }
+        },
+        { passive: true }
+      );
+
+      this.canvas.addEventListener(
+        'touchmove',
+        (e) => {
+          if (e.touches.length === 1) {
+            if (this.zoomLevel > 1 && e.cancelable) e.preventDefault();
+            this._isDragging = true;
+            this._lastClientX = e.touches[0].clientX;
+            this._updateCursorFromClientX(e.touches[0].clientX, true);
+          }
+        },
+        { passive: false }
+      );
 
       const clearHover = () => {
+        this._isDragging = false;
+        this._lastClientX = null;
+        this._stopEdgePan();
+        // Keep lastCursorDistKm so tapping + zooms right where the cursor was!
         this.hoverIndex = null;
         if (this.tooltipEl) this.tooltipEl.classList.remove('visible');
         this.render();
@@ -112,6 +342,7 @@
 
       this.canvas.addEventListener('mouseleave', clearHover);
       this.canvas.addEventListener('touchend', clearHover);
+      this.canvas.addEventListener('touchcancel', clearHover);
       this.canvas.addEventListener('click', () => {
         if (this.hoverIndex !== null && this.analyzed && this.onClickPoint) {
           this.onClickPoint(this.analyzed.points[this.hoverIndex]);
@@ -189,12 +420,16 @@
       const pts = this.analyzed.points;
       const stats = this.analyzed.stats;
       const maxDist = Math.max(0.05, stats.distanceKm);
+      const vb = this._getViewBounds();
+      const viewStart = vb.startKm;
+      const viewEnd = vb.endKm;
+      const viewSpan = Math.max(0.01, vb.spanKm);
 
       if (this.mode === 'hr' && !stats.hasHr) {
         ctx.fillStyle = colors.muted;
         ctx.font = '600 12.5px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Esta ruta aún no tiene pulsaciones. Conecta tu Band por BLE al grabar o fusiona datos en «Ruta activa → ❤️ Salud».', cssW / 2, cssH / 2);
+        ctx.fillText('Esta ruta aún no tiene pulsaciones. Conecta tu sensor BLE o fusiona datos en «Ruta → ❤️ Salud».', cssW / 2, cssH / 2);
         ctx.restore();
         return;
       }
@@ -211,7 +446,7 @@
       const minHr = stats.hasHr ? Math.max(40, Math.floor((stats.minHr - 12) / 10) * 10) : 60;
       const maxHr = stats.hasHr ? Math.min(220, Math.ceil((stats.maxHr + 15) / 10) * 10) : 180;
 
-      const xOf = (distKm) => pad.left + (distKm / maxDist) * plotW;
+      const xOf = (distKm) => pad.left + ((distKm - viewStart) / viewSpan) * plotW;
       const yEle = (ele) => pad.top + plotH - ((ele - minEle) / Math.max(1, maxEle - minEle)) * plotH;
       const ySpd = (spd) => pad.top + plotH - (spd / maxSpd) * plotH;
       const yHr = (hr) => pad.top + plotH - ((hr - minHr) / Math.max(10, maxHr - minHr)) * plotH;
@@ -258,16 +493,34 @@
         }
       }
 
-      // X-axis distance ticks
-      const xTicks = Math.min(8, Math.max(3, Math.floor(plotW / 95)));
+      // X-axis distance ticks (reflect zoomed window!)
+      const xTicks = Math.min(8, Math.max(3, Math.floor(plotW / 85)));
+      const dec = viewSpan < 2 ? 2 : 1;
       ctx.fillStyle = colors.muted;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       for (let i = 0; i <= xTicks; i++) {
-        const d = (i / xTicks) * maxDist;
+        const d = viewStart + (i / xTicks) * viewSpan;
         const x = xOf(d);
-        ctx.fillText(d.toFixed(1) + ' km', x, pad.top + plotH + 4);
+        ctx.fillText(d.toFixed(dec) + ' km', x, pad.top + plotH + 4);
       }
+
+      // Subtle zoom viewport indicator bar at top of X-axis when zoomed > 1x
+      if (this.zoomLevel > 1) {
+        const barY = pad.top + plotH + 1;
+        ctx.fillStyle = colors.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(24,35,31,0.08)';
+        ctx.fillRect(pad.left, barY, plotW, 2.5);
+        const segX = pad.left + (viewStart / maxDist) * plotW;
+        const segW = Math.max(10, (viewSpan / maxDist) * plotW);
+        ctx.fillStyle = colors.pine;
+        ctx.fillRect(segX, barY, segW, 2.5);
+      }
+
+      // Clip plotted curves, POIs & markers strictly inside the plot box
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pad.left, pad.top - 2, plotW, plotH + 4);
+      ctx.clip();
 
       // 2. Draw Primary Series
       if (this.mode === 'both' || this.mode === 'elevation') {
@@ -279,7 +532,6 @@
       }
 
       if (this.mode === 'hr') {
-        // Subtle elevation silhouette in background + vivid Heart Rate curve on top
         this._drawElevationArea(ctx, pts, xOf, yEle, pad, plotH, { ...colors, pine: colors.muted });
         this._drawHrLine(ctx, pts, xOf, yHr, pad, plotH, colors, stats);
       }
@@ -287,6 +539,7 @@
       // 3. Draw POI markers on the elevation profile
       if (this.mode !== 'speed' && this.mode !== 'hr' && this.poiMarkers.length > 0) {
         for (const pm of this.poiMarkers) {
+          if (pm.distKm < viewStart || pm.distKm > viewEnd) continue;
           const px = xOf(pm.distKm);
           const py = yEle(pm.ele);
           ctx.beginPath();
@@ -302,58 +555,57 @@
       // 4. Draw Live GPS Progress Marker ("Dónde vamos" & "Alturas que quedan")
       if (this.progressIndex !== null && pts[this.progressIndex]) {
         const cur = pts[this.progressIndex];
-        const cx = xOf(cur.distKm);
-        const cy =
-          this.mode === 'speed'
-            ? ySpd(cur.speedKmh)
-            : this.mode === 'hr' && Number.isFinite(cur.hr)
-              ? yHr(cur.hr)
-              : yEle(cur.ele);
+        if (cur.distKm >= viewStart && cur.distKm <= viewEnd) {
+          const cx = xOf(cur.distKm);
+          const cy =
+            this.mode === 'speed'
+              ? ySpd(cur.speedKmh)
+              : this.mode === 'hr' && Number.isFinite(cur.hr)
+                ? yHr(cur.hr)
+                : yEle(cur.ele);
 
-        // Vertical split line
-        ctx.save();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = colors.ochre;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(cx, pad.top);
-        ctx.lineTo(cx, pad.top + plotH);
-        ctx.stroke();
-        ctx.restore();
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = colors.ochre;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(cx, pad.top);
+          ctx.lineTo(cx, pad.top + plotH);
+          ctx.stroke();
+          ctx.restore();
 
-        // Outer halo + dot
-        ctx.beginPath();
-        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(200, 90, 50, 0.25)';
-        ctx.fill();
+          ctx.beginPath();
+          ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(200, 90, 50, 0.25)';
+          ctx.fill();
 
-        ctx.beginPath();
-        ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = this.mode === 'hr' ? colors.heart : colors.ochre;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = this.mode === 'hr' ? colors.heart : colors.ochre;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
 
-        // Remaining ascent tag on chart
-        const tagText =
-          this.mode === 'hr' && Number.isFinite(cur.hr)
-            ? `❤️ ${cur.hr} lpm · ${(maxDist - cur.distKm).toFixed(1)} km`
-            : `Quedan +${cur.remAscentM}m · ${(maxDist - cur.distKm).toFixed(1)} km`;
-        ctx.font = '700 10.5px "JetBrains Mono", monospace';
-        const tw = ctx.measureText(tagText).width + 12;
-        const bx = Math.min(pad.left + plotW - tw - 4, Math.max(pad.left + 4, cx + 8));
-        const by = pad.top + 2;
-        ctx.fillStyle = this.mode === 'hr' ? colors.heart : colors.ochre;
-        this._roundRect(ctx, bx, by, tw, 18, 4);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(tagText, bx + 6, by + 9.5);
+          const tagText =
+            this.mode === 'hr' && Number.isFinite(cur.hr)
+              ? `❤️ ${cur.hr} lpm · ${(maxDist - cur.distKm).toFixed(1)} km`
+              : `Quedan +${cur.remAscentM}m · ${(maxDist - cur.distKm).toFixed(1)} km`;
+          ctx.font = '700 10.5px "JetBrains Mono", monospace';
+          const tw = ctx.measureText(tagText).width + 12;
+          const bx = Math.min(pad.left + plotW - tw - 4, Math.max(pad.left + 4, cx + 8));
+          const by = pad.top + 2;
+          ctx.fillStyle = this.mode === 'hr' ? colors.heart : colors.ochre;
+          this._roundRect(ctx, bx, by, tw, 18, 4);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tagText, bx + 6, by + 9.5);
+        }
       }
 
-      // 5. Hover Crosshair
+      // 5. Hover / Active Cursor Crosshair
       if (this.hoverIndex !== null && pts[this.hoverIndex]) {
         const hp = pts[this.hoverIndex];
         const hx = xOf(hp.distKm);
@@ -395,6 +647,8 @@
           ctx.stroke();
         }
       }
+
+      ctx.restore(); // End plot area clip
 
       // 6. Compact top-left legend
       ctx.font = '600 10.5px "Plus Jakarta Sans", sans-serif';

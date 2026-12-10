@@ -297,8 +297,12 @@
     bleHr: {
       connected: false,
       deviceName: '',
+      deviceId: '',
+      protocol: '',
+      batteryPct: null,
       currentBpm: null,
-      lastBpmAt: 0
+      lastBpmAt: 0,
+      savedDevice: null // { name, id, protocol }
     },
     pendingHealthRouteId: null,
     pendingHealthParsed: null,
@@ -485,6 +489,13 @@
       if (parsed.routeActivityOverrides && typeof parsed.routeActivityOverrides === 'object') {
         state.routeActivityOverrides = parsed.routeActivityOverrides;
       }
+      if (parsed.savedBleDevice && typeof parsed.savedBleDevice === 'object' && parsed.savedBleDevice.name) {
+        state.bleHr.savedDevice = {
+          name: String(parsed.savedBleDevice.name),
+          id: String(parsed.savedBleDevice.id || ''),
+          protocol: String(parsed.savedBleDevice.protocol || 'BLE')
+        };
+      }
       if (parsed.mapSettings && typeof parsed.mapSettings === 'object') {
         const mode = parsed.mapSettings.routeColorMode;
         state.mapSettings = {
@@ -554,6 +565,7 @@
         userRouteHealth: state.userRouteHealth,
         routeColorsByRoute: state.routeColorsByRoute,
         routeActivityOverrides: state.routeActivityOverrides,
+        savedBleDevice: state.bleHr.savedDevice || null,
         mapSettings: state.mapSettings,
         routeDemCache: state.routeDemCache,
         userProfile: state.userProfile,
@@ -1947,8 +1959,8 @@
         if (s > maxSpd) maxSpd = s;
       }
       if (!Number.isFinite(minSpd) || maxSpd - minSpd < 0.5) {
-        minSpd = route && route.activity === 'bici' ? 8 : 2.5;
-        maxSpd = route && route.activity === 'bici' ? 28 : 6.5;
+        minSpd = route && route.activity === 'bici' ? 8 : route && route.activity === 'correr' ? 6 : 2.5;
+        maxSpd = route && route.activity === 'bici' ? 28 : route && route.activity === 'correr' ? 18 : 6.5;
       }
     }
 
@@ -2896,6 +2908,8 @@
     // 1. Clear text filter, category filter & sort
     state.searchQuery = '';
     if ($('routeSearch')) $('routeSearch').value = '';
+    if ($('advFilterValNum')) $('advFilterValNum').value = '';
+    if ($('catFilterText')) $('catFilterText').value = '';
     state.routeActivityFilter = 'all';
     if ($('routeActivityFilter')) $('routeActivityFilter').value = 'all';
     state.activeCategoryGroup = 'general';
@@ -4211,7 +4225,8 @@
       } else if (sortBy === 'pois') {
         cmp = (ra.pois ? ra.pois.length : 0) - (rb.pois ? rb.pois.length : 0);
       } else if (sortBy === 'activity') {
-        cmp = (ra.activity === 'bici' ? 1 : 0) - (rb.activity === 'bici' ? 1 : 0);
+        const actRank = (a) => (a === 'bici' ? 2 : a === 'correr' ? 1 : 0);
+        cmp = actRank(ra.activity) - actRank(rb.activity);
       }
       if (cmp !== 0) return cmp * dir;
       return normText(ra.name).localeCompare(normText(rb.name), 'es');
@@ -4372,7 +4387,7 @@
       else if (f.field === 'tracks') actual = execs.length;
       else if (f.field === 'pois') actual = (r.pois || []).length;
       else if (f.field === 'hasHr') actual = hasHr;
-      else if (f.field === 'activity') actual = r.activity === 'bici' ? 'bici' : 'senderismo';
+      else if (f.field === 'activity') actual = r.activity === 'bici' ? 'bici' : r.activity === 'correr' ? 'correr' : 'senderismo';
       else if (f.field === 'difficulty') actual = r.difficulty || 'Media';
       else continue;
 
@@ -4521,6 +4536,7 @@
               </div>
             </div>
             <div class="route-card-zone">
+              <span class="route-act-pill act-${actMeta.key}" data-help="Tipo de ruta: ${escapeAttr(actMeta.label)}">${actMeta.full}</span>
               ${typePill}
               <span>${escapeHtml(r.zone)}</span>
               ${proxKm !== null ? `<span class="prox-pill mono">a ${proxKm} km</span>` : ''}
@@ -5359,6 +5375,12 @@
           state.routeActivityOverrides[route.id] = nextAct;
           const userR = state.userRoutes.find((ur) => ur.id === route.id);
           if (userR) userR.activity = nextAct;
+          const execsForRoute = state.routeExecutionsByRoute[route.id];
+          if (Array.isArray(execsForRoute)) {
+            execsForRoute.forEach((ex) => {
+              if (ex) ex.activity = nextAct;
+            });
+          }
           savePersistedState();
           const refreshed = getRouteById(route.id);
           if (refreshed) {
@@ -5370,7 +5392,7 @@
             }
           }
           renderRoutesList();
-          if (state.activeTab === 'activities') renderActivitiesTab();
+          renderActivitiesTab();
           toast(`Tipo cambiado a ${getActivityMeta(nextAct).full}`, 1800);
         });
       }
@@ -7476,6 +7498,7 @@
               <span class="mono" style="font-size:10px;color:var(--ink-muted);flex-shrink:0">${escapeHtml(dtStr)}</span>
             </div>
             <div class="act-card-meta">
+              <span class="route-act-pill act-${actMeta.key}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.full}</span>
               <span>📍 ${escapeHtml(it.zone)}</span>
               ${m.trimp ? `<span class="route-tracks-pill mono" data-help="Carga de entrenamiento Banister TRIMP.">⚡ ${m.trimp}</span>` : ''}
               ${m.wPerKg ? `<span class="mono" style="color:#a78bfa;font-weight:700" data-help="Potencia mecánica estimada (${m.avgPowerW} W · ${m.wPerKg} W/kg).">${m.wPerKg} W/kg</span>` : ''}
@@ -9413,20 +9436,74 @@
      Health & Biometrics Controller (BLE Heart Rate + Mi Fitness / TCX/GPX/CSV)
      ======================================================================== */
 
+  const blePickerState = {
+    devices: [], // [{ key, name, id, protocol, deviceObj, isSavedOnly }]
+    pickedKey: null
+  };
+
   function updateBleHrUI() {
     const btn = $('btnConnectBleHr');
     const pill = $('bleHrLivePill');
+    const statusBox = $('bleSelectedStatusBox');
+
     if (btn) {
       btn.textContent = state.bleHr.connected
-        ? `❤️ Desconectar (${state.bleHr.deviceName.slice(0, 12)})`
+        ? `❤️ Desconectar`
         : '❤️ Auto BLE';
     }
     if (pill) {
       if (state.bleHr.connected) {
         pill.style.display = 'inline-flex';
-        pill.textContent = Number.isFinite(state.bleHr.currentBpm) ? `❤️ ${state.bleHr.currentBpm} lpm` : '❤️ Conectado…';
+        const batt = Number.isFinite(state.bleHr.batteryPct) ? ` · 🔋${state.bleHr.batteryPct}%` : '';
+        pill.textContent = Number.isFinite(state.bleHr.currentBpm)
+          ? `❤️ ${state.bleHr.currentBpm} lpm${batt}`
+          : `❤️ Conectado${batt}`;
       } else {
         pill.style.display = 'none';
+      }
+    }
+
+    if (statusBox) {
+      if (state.bleHr.connected) {
+        const bpmStr = Number.isFinite(state.bleHr.currentBpm) ? ` · <strong class="mono" style="color:#fb7185">${state.bleHr.currentBpm} lpm</strong>` : '';
+        const battStr = Number.isFinite(state.bleHr.batteryPct) ? ` · 🔋${state.bleHr.batteryPct}%` : '';
+        const protoStr = state.bleHr.protocol ? ` <span style="opacity:.75">(${escapeHtml(state.bleHr.protocol)})</span>` : '';
+        statusBox.className = 'ble-selected-status is-connected';
+        statusBox.innerHTML = `
+          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">❤️ <strong>${escapeHtml(state.bleHr.deviceName || 'Sensor BLE')}</strong>${bpmStr}${battStr}${protoStr}</span>
+          <button type="button" class="btn btn-danger btn-sm route-card-foot-btn" id="btnDisconnectBleSettings" style="flex-shrink:0" data-help="Desconecta el sensor Bluetooth actual.">Desconectar</button>`;
+        const discBtn = $('btnDisconnectBleSettings');
+        if (discBtn) discBtn.addEventListener('click', () => disconnectBleHeartRate(false));
+      } else if (state.bleHr.savedDevice && state.bleHr.savedDevice.name) {
+        const sd = state.bleHr.savedDevice;
+        statusBox.className = 'ble-selected-status is-saved';
+        statusBox.innerHTML = `
+          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📡 <strong>${escapeHtml(sd.name)}</strong> <span style="opacity:.7">(en espera)</span></span>
+          <div style="display:flex;gap:4px;flex-shrink:0">
+            <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" id="btnReconnectSavedBle" data-help="Reconectar con este sensor Bluetooth.">Conectar</button>
+            <button type="button" class="btn btn-ghost btn-sm route-card-foot-btn" id="btnForgetSavedBle" style="color:var(--accent-danger)" data-help="Quitar este sensor Bluetooth seleccionado.">✕</button>
+          </div>`;
+        const recBtn = $('btnReconnectSavedBle');
+        if (recBtn) {
+          recBtn.addEventListener('click', async () => {
+            const known = window.HealthEngine && window.HealthEngine.getAvailableBleDevices
+              ? await window.HealthEngine.getAvailableBleDevices()
+              : [];
+            const match = known.find((d) => (sd.id && d.id === sd.id) || (d.name && d.name === sd.name));
+            if (match) {
+              await connectBleHeartRateWithOptions({ existingDevice: match });
+            } else {
+              await connectBleHeartRateWithOptions({ acceptAll: true, includeLegacy: true });
+            }
+          });
+        }
+        const forgetBtn = $('btnForgetSavedBle');
+        if (forgetBtn) {
+          forgetBtn.addEventListener('click', () => disconnectBleHeartRate(true));
+        }
+      } else {
+        statusBox.className = 'ble-selected-status';
+        statusBox.innerHTML = `<span>📡 Sin sensor Bluetooth seleccionado</span>`;
       }
     }
   }
@@ -9440,35 +9517,113 @@
       return;
     }
     wrap.innerHTML = devices
-      .map(
-        (d, idx) => `
+      .map((d, idx) => {
+        const isCur = state.bleHr.connected && ((state.bleHr.deviceId && d.id === state.bleHr.deviceId) || state.bleHr.deviceName === d.name);
+        return `
         <div class="ble-device-row">
-          <span>📡 <strong>${escapeHtml(d.name || 'Dispositivo BLE')}</strong></span>
-          <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-ble-known-idx="${idx}">Conectar</button>
-        </div>`
-      )
+          <span>📡 <strong>${escapeHtml(d.name || 'Dispositivo BLE')}</strong>${isCur ? ' <span style="color:#22c55e">●</span>' : ''}</span>
+          <button type="button" class="btn ${isCur ? 'btn-danger' : 'btn-secondary'} btn-sm route-card-foot-btn" data-ble-known-idx="${idx}">${isCur ? 'Desconectar' : 'Conectar'}</button>
+        </div>`;
+      })
       .join('');
     wrap.querySelectorAll('button[data-ble-known-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const dev = devices[Number(btn.dataset.bleKnownIdx)];
-        if (dev) connectBleHeartRateWithOptions({ existingDevice: dev });
+        if (!dev) return;
+        const isCur = state.bleHr.connected && ((state.bleHr.deviceId && dev.id === state.bleHr.deviceId) || state.bleHr.deviceName === dev.name);
+        if (isCur) disconnectBleHeartRate(false);
+        else connectBleHeartRateWithOptions({ existingDevice: dev });
       });
     });
   }
 
+  async function disconnectBleHeartRate(forgetSaved = false) {
+    const prevSaved = forgetSaved ? null : state.bleHr.savedDevice;
+    state.bleHr = {
+      connected: false,
+      deviceName: '',
+      deviceId: '',
+      protocol: '',
+      batteryPct: null,
+      currentBpm: null,
+      lastBpmAt: 0,
+      savedDevice: prevSaved
+    };
+    if (forgetSaved) savePersistedState();
+    updateBleHrUI();
+    renderLiveTelemetryDrawer();
+    if (window.HealthEngine && window.HealthEngine.disconnectHeartRateMonitor) {
+      await window.HealthEngine.disconnectHeartRateMonitor();
+    }
+    refreshBleDevicesList();
+    toast(forgetSaved ? 'Sensor Bluetooth eliminado.' : 'Sensor Bluetooth desconectado.');
+  }
+
   async function connectBleHeartRateWithOptions(options = {}) {
-    if (!window.HealthEngine) return;
+    if (!window.HealthEngine) return false;
     if (!window.HealthEngine.isBleSupported()) {
-      return toast('Tu navegador no soporta Web Bluetooth. Usa Chrome en Android o importa el archivo GPX/TCX.');
+      toast('Tu navegador no soporta Web Bluetooth (usa Chrome en Android o importa GPX/TCX).', 3200);
+      return false;
     }
     try {
       toast(
-        options.acceptAll
-          ? 'Mostrando todos los dispositivos BLE disponibles para elegir...'
+        options.acceptAll || options.includeLegacy
+          ? 'Conectando sensor Bluetooth (BLE + relojes/cintas antiguos)...'
           : 'Buscando sensor de pulso BLE...',
-        2600
+        2400
       );
       const info = await window.HealthEngine.connectHeartRateMonitor(
+        (bpm, atMs) => {
+          state.bleHr.currentBpm = bpm;
+          state.bleHr.lastBpmAt = atMs;
+          if (window.HealthEngine.getBleBatteryPct) {
+            state.bleHr.batteryPct = window.HealthEngine.getBleBatteryPct();
+          }
+          updateBleHrUI();
+          renderLiveTelemetryDrawer();
+        },
+        (devName) => {
+          const keepSaved = state.bleHr.savedDevice;
+          state.bleHr = {
+            connected: false,
+            deviceName: '',
+            deviceId: '',
+            protocol: '',
+            batteryPct: null,
+            currentBpm: null,
+            lastBpmAt: 0,
+            savedDevice: keepSaved
+          };
+          updateBleHrUI();
+          refreshBleDevicesList();
+          renderLiveTelemetryDrawer();
+          toast(`Sensor Bluetooth «${devName}» desconectado.`);
+        },
+        options
+      );
+      state.bleHr.connected = true;
+      state.bleHr.deviceName = info.name;
+      state.bleHr.deviceId = info.id || '';
+      state.bleHr.protocol = info.protocol || 'BLE';
+      state.bleHr.batteryPct = Number.isFinite(info.batteryPct) ? info.batteryPct : null;
+      state.bleHr.savedDevice = { name: info.name, id: info.id || '', protocol: info.protocol || 'BLE' };
+      savePersistedState();
+      updateBleHrUI();
+      refreshBleDevicesList();
+      toast(`❤️ Conectado a «${info.name}» (${state.bleHr.protocol}).`);
+      return true;
+    } catch (err) {
+      if (err && err.name !== 'NotFoundError') {
+        toast('Error Bluetooth: ' + (err.message || err), 3800);
+      }
+      return false;
+    }
+  }
+
+  async function connectClassicSerialHeartRate() {
+    if (!window.HealthEngine || !window.HealthEngine.connectClassicSerialHr) return false;
+    try {
+      const info = await window.HealthEngine.connectClassicSerialHr(
         (bpm, atMs) => {
           state.bleHr.currentBpm = bpm;
           state.bleHr.lastBpmAt = atMs;
@@ -9476,36 +9631,224 @@
           renderLiveTelemetryDrawer();
         },
         (devName) => {
-          state.bleHr = { connected: false, deviceName: '', currentBpm: null, lastBpmAt: 0 };
+          const keepSaved = state.bleHr.savedDevice;
+          state.bleHr = {
+            connected: false,
+            deviceName: '',
+            deviceId: '',
+            protocol: '',
+            batteryPct: null,
+            currentBpm: null,
+            lastBpmAt: 0,
+            savedDevice: keepSaved
+          };
           updateBleHrUI();
           renderLiveTelemetryDrawer();
-          toast(`Sensor BLE «${devName}» desconectado.`);
-        },
-        options
+          toast(`Sensor «${devName}» desconectado.`);
+        }
       );
       state.bleHr.connected = true;
       state.bleHr.deviceName = info.name;
+      state.bleHr.deviceId = info.id || 'serial-spp';
+      state.bleHr.protocol = info.protocol || 'BT Clásico SPP';
+      state.bleHr.savedDevice = { name: info.name, id: info.id || 'serial-spp', protocol: state.bleHr.protocol };
+      savePersistedState();
       updateBleHrUI();
-      refreshBleDevicesList();
       toast(`❤️ Conectado a «${info.name}».`);
+      return true;
     } catch (err) {
       if (err && err.name !== 'NotFoundError') {
-        toast('Error BLE: ' + (err.message || err));
+        toast('Error BT Clásico: ' + (err.message || err), 3600);
       }
+      return false;
     }
   }
 
   async function toggleBleHeartRate() {
     if (!window.HealthEngine) return;
     if (state.bleHr.connected) {
-      await window.HealthEngine.disconnectHeartRateMonitor();
-      state.bleHr = { connected: false, deviceName: '', currentBpm: null, lastBpmAt: 0 };
-      updateBleHrUI();
-      renderLiveTelemetryDrawer();
-      toast('Sensor de pulso BLE desconectado.');
+      await disconnectBleHeartRate(false);
       return;
     }
-    await connectBleHeartRateWithOptions({ acceptAll: false });
+    await connectBleHeartRateWithOptions({ acceptAll: false, includeLegacy: false });
+  }
+
+  function renderBlePickerModal() {
+    const statusEl = $('blePickerStatusBanner');
+    const listEl = $('blePickerList');
+    const serialBtn = $('btnBlePickerSerial');
+    const chooseBtn = $('btnBlePickerChoose');
+    const bleSupported = Boolean(window.HealthEngine && window.HealthEngine.isBleSupported && window.HealthEngine.isBleSupported());
+    const serialSupported = Boolean(window.HealthEngine && window.HealthEngine.isSerialSupported && window.HealthEngine.isSerialSupported());
+
+    if (serialBtn) serialBtn.style.display = serialSupported ? '' : 'none';
+
+    if (statusEl) {
+      if (state.bleHr.connected) {
+        const bpmTxt = Number.isFinite(state.bleHr.currentBpm) ? ` · ${state.bleHr.currentBpm} lpm` : '';
+        statusEl.innerHTML = `❤️ Conectado ahora: <strong>${escapeHtml(state.bleHr.deviceName)}</strong>${bpmTxt}`;
+      } else if (!bleSupported) {
+        statusEl.innerHTML = `⚠️ Este navegador no expone Web Bluetooth directamente (disponible en Chrome / Samsung Internet).`;
+      } else {
+        statusEl.innerHTML = `📡 Selecciona un sensor de la lista o pulsa <strong>Buscar nuevos</strong> para escanear BLE y relojes/cintas antiguos.`;
+      }
+    }
+
+    if (!listEl) return;
+    if (blePickerState.devices.length === 0) {
+      listEl.innerHTML = `
+        <div class="ble-picker-empty">
+          No hay dispositivos Bluetooth detectados en la lista.<br />
+          Activa el Bluetooth y «Compartir FC» en tu reloj o cinta pectoral, y pulsa <strong>Buscar nuevos</strong> o <strong>Elegir</strong>.
+        </div>`;
+    } else {
+      listEl.innerHTML = blePickerState.devices
+        .map((d) => {
+          const isPicked = blePickerState.pickedKey === d.key;
+          const isConn = state.bleHr.connected && ((state.bleHr.deviceId && d.id === state.bleHr.deviceId) || state.bleHr.deviceName === d.name);
+          return `
+            <div class="ble-picker-item ${isPicked ? 'is-picked' : ''}" data-ble-pick="${escapeAttr(d.key)}" role="option" aria-selected="${isPicked ? 'true' : 'false'}">
+              <div style="min-width:0">
+                <div style="font-weight:700;color:var(--ink-primary)">${isConn ? '❤️ ' : '📡 '}${escapeHtml(d.name)}</div>
+                <div style="font-size:10.5px;color:var(--ink-muted)">${escapeHtml(d.protocol || 'Bluetooth BLE')}${isConn ? ' · Conectado' : d.isSavedOnly ? ' · Guardado' : ''}</div>
+              </div>
+              <span style="font-size:12px;font-weight:800;color:var(--accent-pine)">${isPicked ? '✓' : ''}</span>
+            </div>`;
+        })
+        .join('');
+
+      listEl.querySelectorAll('[data-ble-pick]').forEach((row) => {
+        row.addEventListener('click', () => {
+          blePickerState.pickedKey = row.dataset.blePick;
+          renderBlePickerModal();
+        });
+      });
+    }
+
+    if (chooseBtn) {
+      chooseBtn.textContent = blePickerState.pickedKey ? '✓ Elegir y conectar' : '✓ Elegir';
+    }
+  }
+
+  async function openBlePickerModal() {
+    const modal = $('blePickerModal');
+    if (!modal) return;
+
+    const merged = [];
+    const seen = new Set();
+    const pushItem = (item) => {
+      if (!item || !item.key || seen.has(item.key)) return;
+      seen.add(item.key);
+      merged.push(item);
+    };
+
+    // 1. Previously authorized Web Bluetooth devices
+    if (window.HealthEngine && window.HealthEngine.getAvailableBleDevices) {
+      const known = await window.HealthEngine.getAvailableBleDevices();
+      known.forEach((d, idx) => {
+        pushItem({
+          key: d.id || `known-${idx}-${d.name || 'ble'}`,
+          name: d.name || 'Sensor Bluetooth',
+          id: d.id || '',
+          protocol: 'BLE autorizado',
+          deviceObj: d,
+          isSavedOnly: false
+        });
+      });
+    }
+
+    // 2. Keep any session-scanned devices
+    blePickerState.devices.forEach((d) => {
+      if (d.deviceObj) pushItem(d);
+    });
+
+    // 3. Include currently connected or saved device
+    if (state.bleHr.connected && state.bleHr.deviceName) {
+      pushItem({
+        key: state.bleHr.deviceId || `conn-${state.bleHr.deviceName}`,
+        name: state.bleHr.deviceName,
+        id: state.bleHr.deviceId || '',
+        protocol: state.bleHr.protocol || 'BLE',
+        deviceObj: null,
+        isSavedOnly: false
+      });
+    } else if (state.bleHr.savedDevice && state.bleHr.savedDevice.name) {
+      pushItem({
+        key: state.bleHr.savedDevice.id || `saved-${state.bleHr.savedDevice.name}`,
+        name: state.bleHr.savedDevice.name,
+        id: state.bleHr.savedDevice.id || '',
+        protocol: state.bleHr.savedDevice.protocol || 'BLE',
+        deviceObj: null,
+        isSavedOnly: true
+      });
+    }
+
+    blePickerState.devices = merged;
+    if (!blePickerState.pickedKey || !merged.some((d) => d.key === blePickerState.pickedKey)) {
+      blePickerState.pickedKey = merged.length > 0 ? merged[0].key : null;
+    }
+
+    renderBlePickerModal();
+    modal.classList.add('open');
+  }
+
+  function closeBlePickerModal() {
+    const modal = $('blePickerModal');
+    if (modal) modal.classList.remove('open');
+  }
+
+  async function scanNewBleDeviceForPicker() {
+    if (!window.HealthEngine || !window.HealthEngine.isBleSupported()) {
+      toast('Este navegador no soporta escaneo Web Bluetooth. Usa Chrome en Android.', 3200);
+      return;
+    }
+    const includeLegacy = $('chkBleLegacyCompat') ? Boolean($('chkBleLegacyCompat').checked) : true;
+    try {
+      const dev = await window.HealthEngine.requestBleDevice({ acceptAll: true, includeLegacy });
+      if (!dev) return;
+      const key = dev.id || `dev-${Date.now()}`;
+      const existing = blePickerState.devices.find((x) => x.key === key || (dev.name && x.name === dev.name));
+      if (existing) {
+        existing.deviceObj = dev;
+        existing.isSavedOnly = false;
+        blePickerState.pickedKey = existing.key;
+      } else {
+        blePickerState.devices.unshift({
+          key,
+          name: dev.name || 'Dispositivo Bluetooth',
+          id: dev.id || '',
+          protocol: includeLegacy ? 'BLE / Legacy' : 'BLE FC',
+          deviceObj: dev,
+          isSavedOnly: false
+        });
+        blePickerState.pickedKey = key;
+      }
+      renderBlePickerModal();
+      toast(`📡 Detectado «${dev.name || 'Dispositivo Bluetooth'}». Pulsa Elegir para conectar.`);
+    } catch (err) {
+      if (err && err.name !== 'NotFoundError') {
+        toast('Error buscando Bluetooth: ' + (err.message || err), 3400);
+      }
+    }
+  }
+
+  async function confirmBlePickerChoice() {
+    const picked = blePickerState.devices.find((d) => d.key === blePickerState.pickedKey);
+    const includeLegacy = $('chkBleLegacyCompat') ? Boolean($('chkBleLegacyCompat').checked) : true;
+
+    if (picked && picked.deviceObj) {
+      const ok = await connectBleHeartRateWithOptions({ existingDevice: picked.deviceObj, includeLegacy });
+      if (ok) closeBlePickerModal();
+      return;
+    }
+
+    // No live BluetoothDevice handle yet (empty list or saved-only device): open system BLE chooser directly
+    if (!window.HealthEngine || !window.HealthEngine.isBleSupported()) {
+      toast('Sin acceso a Web Bluetooth en este navegador. Pulsa Cancelar o importa GPX/TCX.', 3200);
+      return;
+    }
+    const ok = await connectBleHeartRateWithOptions({ acceptAll: true, includeLegacy });
+    if (ok) closeBlePickerModal();
   }
 
   function renderDetailHealthBox(route) {
@@ -9871,7 +10214,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261210-sport2', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261210-zoomble', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -10069,6 +10412,21 @@
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
 
+  function syncChartZoomUI(zoomLevel = 1) {
+    const z = Number(zoomLevel) || 1;
+    const ctrl = $('chartZoomControls');
+    const btnIn = $('btnChartZoomIn');
+    const btnOut = $('btnChartZoomOut');
+    const btnReset = $('btnChartZoomReset');
+    if (ctrl) ctrl.style.display = state.chartMode === 'live' ? 'none' : 'flex';
+    if (btnOut) btnOut.disabled = z <= 1.01;
+    if (btnIn) btnIn.disabled = z >= 15.9;
+    if (btnReset) {
+      btnReset.style.display = z > 1.01 ? 'block' : 'none';
+      btnReset.textContent = `${Number.isInteger(z) ? z : z.toFixed(1)}×`;
+    }
+  }
+
   function setTelemetryMode(mode, autoExpand = false) {
     state.chartMode = mode || 'both';
     document.querySelectorAll('.chart-tab').forEach((b) => {
@@ -10081,6 +10439,7 @@
     if (canvas) canvas.style.display = isLive ? 'none' : 'block';
     if (tip && isLive) tip.style.display = 'none';
     if (livePanel) livePanel.style.display = isLive ? 'flex' : 'none';
+    syncChartZoomUI(chart && chart.getZoomLevel ? chart.getZoomLevel() : 1);
 
     // When clicking ❤️ HR tab while NOT following/recording: if base route has no HR but an execution inside it does, load that HR execution automatically!
     if (state.chartMode === 'hr' && !state.follow.active && !state.record.active && !state.activeExecutionId) {
@@ -12124,8 +12483,37 @@
     $('btnTourDiscover').addEventListener('click', handleTourDiscover);
     $('btnTourBuildShort').addEventListener('click', () => handleTourBuildShort(state.tourCandidates.length > 0));
 
-    // Local Library Search & Dynamic Category Management
-    $('routeSearch').addEventListener('input', (e) => { state.searchQuery = e.target.value; renderRoutesList(); });
+    // Local Library Search (explicit button / Enter / clear so typing stays fast & responsive)
+    const runLibraryTextSearch = () => {
+      const inp = $('routeSearch');
+      state.searchQuery = inp ? inp.value : '';
+      renderRoutesList();
+    };
+    if ($('btnRouteSearchGo')) {
+      $('btnRouteSearchGo').addEventListener('click', () => {
+        runLibraryTextSearch();
+        if ($('routeSearch')) $('routeSearch').blur();
+      });
+    }
+    if ($('routeSearch')) {
+      $('routeSearch').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runLibraryTextSearch();
+          e.target.blur();
+        }
+      });
+      $('routeSearch').addEventListener('search', () => {
+        runLibraryTextSearch();
+      });
+      $('routeSearch').addEventListener('input', (e) => {
+        // Only auto-refresh when the user empties the box completely (e.g. clicking clear ×)
+        if (e.target.value === '' && state.searchQuery !== '') {
+          state.searchQuery = '';
+          renderRoutesList();
+        }
+      });
+    }
 
     // 4 Category Group Tabs (General, Cádiz, Huelva, Portugal)
     const groupTabs = $('categoryGroupTabs');
@@ -12247,6 +12635,9 @@
         setTelemetryMode(btn.dataset.chart, true);
       });
     });
+    if ($('btnChartZoomIn')) $('btnChartZoomIn').addEventListener('click', () => chart && chart.zoomIn());
+    if ($('btnChartZoomOut')) $('btnChartZoomOut').addEventListener('click', () => chart && chart.zoomOut());
+    if ($('btnChartZoomReset')) $('btnChartZoomReset').addEventListener('click', () => chart && chart.resetZoom());
     $('btnToggleTelemetry').addEventListener('click', () => {
       const drawer = $('telemetryDrawer');
       drawer.classList.toggle('collapsed');
@@ -12742,6 +13133,11 @@
     if ($('btnClearAdvFilters')) {
       $('btnClearAdvFilters').addEventListener('click', () => {
         state.advFilters = [];
+        state.searchQuery = '';
+        if ($('routeSearch')) $('routeSearch').value = '';
+        if ($('advFilterValNum')) $('advFilterValNum').value = '';
+        state.routeActivityFilter = 'all';
+        if ($('routeActivityFilter')) $('routeActivityFilter').value = 'all';
         renderAdvFilterChips();
         renderRoutesList();
       });
@@ -12778,10 +13174,31 @@
         renderActivitiesTab();
       });
     }
+    const runActivitiesTextSearch = () => {
+      const inp = $('actFilterSearch');
+      state.activitiesUi.search = inp ? inp.value : '';
+      renderActivitiesTab();
+    };
+    if ($('btnActSearchGo')) {
+      $('btnActSearchGo').addEventListener('click', () => {
+        runActivitiesTextSearch();
+        if ($('actFilterSearch')) $('actFilterSearch').blur();
+      });
+    }
     if ($('actFilterSearch')) {
+      $('actFilterSearch').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runActivitiesTextSearch();
+          e.target.blur();
+        }
+      });
+      $('actFilterSearch').addEventListener('search', runActivitiesTextSearch);
       $('actFilterSearch').addEventListener('input', (e) => {
-        state.activitiesUi.search = e.target.value;
-        renderActivitiesTab();
+        if (e.target.value === '' && state.activitiesUi.search !== '') {
+          state.activitiesUi.search = '';
+          renderActivitiesTab();
+        }
       });
     }
     if ($('btnClearSelectedActs')) {
@@ -12836,7 +13253,22 @@
     if ($('btnStartDemoRec')) $('btnStartDemoRec').addEventListener('click', () => startRecording(true));
     if ($('btnConnectBleHr')) $('btnConnectBleHr').addEventListener('click', toggleBleHeartRate);
     if ($('btnScanAllBle')) {
-      $('btnScanAllBle').addEventListener('click', () => connectBleHeartRateWithOptions({ acceptAll: true }));
+      $('btnScanAllBle').addEventListener('click', openBlePickerModal);
+    }
+    if ($('btnCloseBlePicker')) $('btnCloseBlePicker').addEventListener('click', closeBlePickerModal);
+    if ($('btnBlePickerCancel')) $('btnBlePickerCancel').addEventListener('click', closeBlePickerModal);
+    if ($('btnBlePickerScan')) $('btnBlePickerScan').addEventListener('click', scanNewBleDeviceForPicker);
+    if ($('btnBlePickerChoose')) $('btnBlePickerChoose').addEventListener('click', confirmBlePickerChoice);
+    if ($('btnBlePickerSerial')) {
+      $('btnBlePickerSerial').addEventListener('click', async () => {
+        const ok = await connectClassicSerialHeartRate();
+        if (ok) closeBlePickerModal();
+      });
+    }
+    if ($('blePickerModal')) {
+      $('blePickerModal').addEventListener('click', (ev) => {
+        if (ev.target === $('blePickerModal')) closeBlePickerModal();
+      });
     }
 
     // Health Modal & Native Health Connect
@@ -13116,7 +13548,8 @@
       onLeave: () => {
         if (hoverMarker) { liveLayerGroup.removeLayer(hoverMarker); hoverMarker = null; }
       },
-      onClickPoint: (pt) => map.panTo([pt.lat, pt.lon])
+      onClickPoint: (pt) => map.panTo([pt.lat, pt.lon]),
+      onZoomChange: (z) => syncChartZoomUI(z)
     });
 
     bindGlobalEvents();
@@ -13128,6 +13561,9 @@
     syncMapSettingsUI();
     syncUserProfileUI();
     syncAdvFilterInputs();
+    updateBleHrUI();
+    refreshBleDevicesList();
+    syncChartZoomUI(1);
     renderOfflineSettingsPanel();
     updateHiddenOriginInfo();
     renderLiveTelemetryDrawer();

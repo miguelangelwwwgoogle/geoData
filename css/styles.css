@@ -4478,6 +4478,187 @@ a:hover {
   color: #f43f5e !important;
 }
 
+/* Visible Color-Coded Route Activity Type Pill (Biblioteca + Actividades) */
+.route-act-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+}
+
+.route-act-pill.act-senderismo {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.32);
+}
+[data-theme="dark"] .route-act-pill.act-senderismo {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.35);
+}
+
+.route-act-pill.act-correr {
+  background: rgba(234, 88, 12, 0.14);
+  color: #c2410c;
+  border-color: rgba(234, 88, 12, 0.34);
+}
+[data-theme="dark"] .route-act-pill.act-correr {
+  background: rgba(251, 146, 60, 0.18);
+  color: #fb923c;
+  border-color: rgba(251, 146, 60, 0.36);
+}
+
+.route-act-pill.act-bici {
+  background: rgba(2, 132, 199, 0.14);
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.34);
+}
+[data-theme="dark"] .route-act-pill.act-bici {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.36);
+}
+
+/* Left-Side Chart Zoom Controls (+ / - / 1x) */
+.chart-zoom-controls {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 2px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+
+.chart-zoom-btn {
+  width: 24px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg-surface-alt);
+  color: var(--ink-primary);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 120ms ease, opacity 120ms ease;
+}
+
+.chart-zoom-btn:hover:not(:disabled) {
+  background: var(--accent-pine);
+  color: #ffffff;
+}
+
+.chart-zoom-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.chart-zoom-level {
+  width: 24px;
+  height: 16px;
+  border: none;
+  border-radius: 4px;
+  background: var(--accent-pine-soft);
+  color: var(--accent-pine);
+  font-size: 9px;
+  font-weight: 800;
+  padding: 0;
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* BLE Selected Device Status in Ajustes & BLE Picker Modal */
+.ble-selected-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  margin-top: 4px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.ble-selected-status.is-connected {
+  border-color: rgba(225, 29, 72, 0.45);
+  background: rgba(225, 29, 72, 0.08);
+  color: var(--ink-primary);
+}
+
+.ble-selected-status.is-saved {
+  border-color: rgba(2, 132, 199, 0.38);
+  background: rgba(2, 132, 199, 0.08);
+  color: var(--ink-primary);
+}
+
+.ble-picker-status {
+  font-size: 11.5px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-secondary);
+}
+
+.ble-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+
+.ble-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  cursor: pointer;
+  font-size: 12px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.ble-picker-item.is-picked {
+  border-color: var(--accent-pine);
+  background: var(--accent-pine-soft);
+}
+
+.ble-picker-empty {
+  text-align: center;
+  padding: 14px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-subtle);
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
 
 
 
