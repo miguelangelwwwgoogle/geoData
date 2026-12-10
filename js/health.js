@@ -362,8 +362,8 @@
    */
   function normalizeUserProfile(profile) {
     const p = profile && typeof profile === 'object' ? profile : {};
-    const weightKg = Math.max(30, Math.min(220, Number(p.weightKg) || 75));
-    const age = Math.max(12, Math.min(95, Number(p.age) || 40));
+    const weightKg = Math.max(30, Math.min(220, Number(p.weightKg) || 85));
+    const age = Math.max(12, Math.min(95, Number(p.age) || 57));
     const heightCm = Math.max(120, Math.min(230, Number(p.heightCm) || 175));
     const gender = p.gender === 'F' || p.gender === 'O' ? p.gender : 'M';
     const restHr = Math.max(38, Math.min(110, Number(p.restHr) || 60));
@@ -554,11 +554,16 @@
       ...(Number.isFinite(s.cad) ? { cad: s.cad } : {})
     }));
     const health = computeHealthStats(track, { ...(parsed.summary || {}), source: parsed.source || 'TCX' });
+    const routeName = parsed.name || fileName.replace(/\.tcx$/i, '');
+    const detectedAct =
+      global.GPXEngine && global.GPXEngine.classifyActivityByMetrics
+        ? global.GPXEngine.classifyActivityByMetrics(track, { name: routeName })
+        : 'senderismo';
     return {
       id: 'tcx-' + Date.now().toString(36),
-      name: parsed.name || fileName.replace(/\.tcx$/i, ''),
+      name: routeName,
       zone: 'Mis Rutas',
-      activity: 'senderismo',
+      activity: detectedAct,
       difficulty: 'Media',
       circular: false,
       source: 'Archivo TCX (con salud)',

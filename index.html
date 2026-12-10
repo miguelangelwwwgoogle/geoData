@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-v120" />
+  <link rel="manifest" href="manifest.json?v=20261210-twin" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-v120" />
+  <link rel="stylesheet" href="css/styles.css?v=20261210-twin" />
 </head>
 <body>
   <div class="app-shell">
@@ -387,11 +387,11 @@
             <!-- Compact Sports Activity Filters -->
             <div class="panel-card" style="padding:8px 10px">
               <div class="act-filter-grid">
-                <select class="select" id="actFilterType" aria-label="Tipo" data-help="Filtra por deporte (senderismo, bici, correr).">
+                <select class="select" id="actFilterType" aria-label="Tipo" data-help="Filtra por deporte (Andar, Correr o Bici).">
                   <option value="all">Tipo: Todos</option>
-                  <option value="senderismo">🥾 Senderismo</option>
-                  <option value="bici">🚴 Bici / MTB</option>
+                  <option value="senderismo">🥾 Andar</option>
                   <option value="correr">🏃 Correr</option>
+                  <option value="bici">🚴 Bici</option>
                 </select>
                 <select class="select" id="actFilterDur" aria-label="Duración" data-help="Filtra por duración de la actividad.">
                   <option value="all">Duración</option>
@@ -450,16 +450,16 @@
             <div class="panel-card">
               <div class="panel-card-title">
                 <span data-help="Datos fisiológicos usados para calcular calorías reales (Keytel/METs), zonas cardíacas personalizadas (Tanaka FCmáx) y carga deportiva TRIMP en Actividades y Análisis.">👤 Perfil deportivo</span>
-                <span class="mono" id="profileComputedBadge" style="font-size:10.5px;color:var(--accent-pine)">FCmáx 180</span>
+                <span class="mono" id="profileComputedBadge" style="font-size:10.5px;color:var(--accent-pine)">FCmáx 168</span>
               </div>
               <div class="profile-grid">
                 <div class="form-group" style="margin-bottom:0">
                   <label class="form-label" for="userWeightInput" data-help="Tu peso corporal en kilogramos.">Peso (kg)</label>
-                  <input class="input mono" id="userWeightInput" type="number" min="30" max="220" step="0.5" value="75" />
+                  <input class="input mono" id="userWeightInput" type="number" min="30" max="220" step="0.5" value="85" />
                 </div>
                 <div class="form-group" style="margin-bottom:0">
                   <label class="form-label" for="userAgeInput" data-help="Tu edad en años (calcula FCmáx Tanaka y calorías).">Edad</label>
-                  <input class="input mono" id="userAgeInput" type="number" min="12" max="95" step="1" value="40" />
+                  <input class="input mono" id="userAgeInput" type="number" min="12" max="95" step="1" value="57" />
                 </div>
                 <div class="form-group" style="margin-bottom:0">
                   <label class="form-label" for="userGenderSelect" data-help="Género fisiológico para las fórmulas Keytel y TRIMP.">Género</label>
@@ -568,10 +568,16 @@
                   <button type="button" class="btn btn-secondary btn-sm" data-dist-preset="2000" style="padding:3px 6px;font-size:11px">2km</button>
                 </div>
               </div>
-              <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra flechas discretas y transparentes indicando el sentido de la ruta activa. Desactivado por defecto.">
-                <input type="checkbox" id="chkSettingsDirArrows" />
-                <span>➤ Flechas sentido</span>
-              </label>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px">
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra flechas discretas y transparentes indicando el sentido de la ruta activa. Desactivado por defecto.">
+                  <input type="checkbox" id="chkSettingsDirArrows" />
+                  <span>➤ Flechas sentido</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra un gemelo virtual en tiempo real al seguir una ruta (usa el recorrido seleccionado si hay uno activo), con ventaja en metros y diferencia de velocidad en tu punto.">
+                  <input type="checkbox" id="chkSettingsGhostTwin" checked />
+                  <span>👥 Gemelo virtual</span>
+                </label>
+              </div>
             </div>
 
             <!-- Native Android Health Connect (only inside APK) -->
@@ -835,7 +841,7 @@
                   <span class="live-drawer-val mono" id="liveDrawerTime">00:00:00</span>
                 </div>
                 <div class="live-drawer-cell">
-                  <span class="live-drawer-lbl">Altitud</span>
+                  <span class="live-drawer-lbl" id="liveDrawerEleLbl">Altitud</span>
                   <span class="live-drawer-val mono" id="liveDrawerEle">0 m</span>
                 </div>
                 <div class="live-drawer-cell">
@@ -1038,8 +1044,9 @@
               <label class="form-label" for="catFilterActivity">Actividad</label>
               <select class="select" id="catFilterActivity" style="font-size:12px">
                 <option value="">Todas</option>
-                <option value="senderismo">🥾 Senderismo</option>
-                <option value="bici">🚴 Bicicleta</option>
+                <option value="senderismo">🥾 Andar</option>
+                <option value="correr">🏃 Correr</option>
+                <option value="bici">🚴 Bici</option>
               </select>
             </div>
             <div class="form-group" style="margin-bottom:0">
@@ -1197,8 +1204,9 @@
           <div class="form-group">
             <label class="form-label" for="edSaveActivity">Actividad</label>
             <select class="select" id="edSaveActivity">
-              <option value="senderismo">🥾 Senderismo</option>
-              <option value="bici">🚴 Ciclismo / BTT</option>
+              <option value="senderismo">🥾 Andar</option>
+              <option value="correr">🏃 Correr</option>
+              <option value="bici">🚴 Bici</option>
             </select>
           </div>
           <div class="form-group">
@@ -1391,18 +1399,18 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-v120"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-v120"></script>
-  <script src="js/routes-cadiz.js?v=20261209-v120"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-v120"></script>
-  <script src="js/photo-exif.js?v=20261209-v120"></script>
-  <script src="js/kmz.js?v=20261209-v120"></script>
-  <script src="js/geo-services.js?v=20261209-v120"></script>
-  <script src="js/offline-tiles.js?v=20261209-v120"></script>
-  <script src="js/health.js?v=20261209-v120"></script>
-  <script src="js/charts.js?v=20261209-v120"></script>
-  <script src="js/analytics.js?v=20261209-v120"></script>
-  <script src="js/excel-export.js?v=20261209-v120"></script>
-  <script src="js/app.js?v=20261209-v120"></script>
+  <script src="js/gpx.js?v=20261210-twin"></script>
+  <script src="js/routes-sanlucar.js?v=20261210-twin"></script>
+  <script src="js/routes-cadiz.js?v=20261210-twin"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261210-twin"></script>
+  <script src="js/photo-exif.js?v=20261210-twin"></script>
+  <script src="js/kmz.js?v=20261210-twin"></script>
+  <script src="js/geo-services.js?v=20261210-twin"></script>
+  <script src="js/offline-tiles.js?v=20261210-twin"></script>
+  <script src="js/health.js?v=20261210-twin"></script>
+  <script src="js/charts.js?v=20261210-twin"></script>
+  <script src="js/analytics.js?v=20261210-twin"></script>
+  <script src="js/excel-export.js?v=20261210-twin"></script>
+  <script src="js/app.js?v=20261210-twin"></script>
 </body>
 </html>

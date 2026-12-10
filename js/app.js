@@ -251,10 +251,10 @@
     // Rule-based Library Advanced Filters
     advFilters: [], // [{ id, field, op, value, label }]
 
-    // User Biometric Profile (for Keytel calories, Tanaka FCmax zones & TRIMP)
+    // User Biometric Profile (default: 57 años, Hombre, 85 kg)
     userProfile: {
-      weightKg: 75,
-      age: 40,
+      weightKg: 85,
+      age: 57,
       gender: 'M',
       heightCm: 175,
       restHr: 60
@@ -306,14 +306,16 @@
     selectedMapRouteIds: new Set(),
     routeColorMap: new Map(),
 
-    // Active route styling, per-route colors, distance markers & DEM elevation cache
-    routeColorsByRoute: {},   // { [routeId]: '#hex' }
+    // Active route styling, per-route colors, activity overrides, distance markers, Gemelo & DEM cache
+    routeColorsByRoute: {},      // { [routeId]: '#hex' }
+    routeActivityOverrides: {},  // { [routeId]: 'senderismo' | 'correr' | 'bici' }
     mapSettings: {
       defaultActiveRouteColor: '#dc2626',
       routeColorMode: 'solid', // 'solid' | 'grade' | 'speed' | 'hr'
       showDistanceMarkers: false,
       distanceMarkerMeters: 1000,
-      showDirectionArrows: false
+      showDirectionArrows: false,
+      showGhostTwin: true
     },
     routeDemCache: {},        // { [routeId]: { elevations: number[], fetchedAt: number } }
     demInFlightIds: new Set(),
@@ -376,6 +378,7 @@
   let editorLayerGroup = null; // interactive route creator / editor layer
   let hoverMarker = null;
   let userGpsMarker = null;
+  let ghostTwinMarker = null;
   let recordingPolyline = null;
   let recordingPoiMarkers = [];
   let chart = null;
@@ -478,6 +481,9 @@
       if (parsed.routeColorsByRoute && typeof parsed.routeColorsByRoute === 'object') {
         state.routeColorsByRoute = parsed.routeColorsByRoute;
       }
+      if (parsed.routeActivityOverrides && typeof parsed.routeActivityOverrides === 'object') {
+        state.routeActivityOverrides = parsed.routeActivityOverrides;
+      }
       if (parsed.mapSettings && typeof parsed.mapSettings === 'object') {
         const mode = parsed.mapSettings.routeColorMode;
         state.mapSettings = {
@@ -487,20 +493,38 @@
           routeColorMode: mode === 'grade' || mode === 'speed' || mode === 'hr' ? mode : 'solid',
           showDistanceMarkers: Boolean(parsed.mapSettings.showDistanceMarkers),
           distanceMarkerMeters: Math.max(50, Math.min(50000, Number(parsed.mapSettings.distanceMarkerMeters) || 1000)),
-          showDirectionArrows: Boolean(parsed.mapSettings.showDirectionArrows)
+          showDirectionArrows: Boolean(parsed.mapSettings.showDirectionArrows),
+          showGhostTwin: parsed.mapSettings.showGhostTwin !== undefined ? Boolean(parsed.mapSettings.showGhostTwin) : true
         };
       }
       if (parsed.routeDemCache && typeof parsed.routeDemCache === 'object') {
         state.routeDemCache = parsed.routeDemCache;
       }
       if (parsed.userProfile && typeof parsed.userProfile === 'object') {
-        state.userProfile = {
-          weightKg: Math.max(30, Math.min(220, Number(parsed.userProfile.weightKg) || 75)),
-          age: Math.max(12, Math.min(95, Number(parsed.userProfile.age) || 40)),
-          gender: parsed.userProfile.gender === 'F' || parsed.userProfile.gender === 'O' ? parsed.userProfile.gender : 'M',
-          heightCm: Math.max(120, Math.min(230, Number(parsed.userProfile.heightCm) || 175)),
-          restHr: Math.max(38, Math.min(110, Number(parsed.userProfile.restHr) || 60))
-        };
+        const pw = Number(parsed.userProfile.weightKg);
+        const pa = Number(parsed.userProfile.age);
+        const pg = parsed.userProfile.gender === 'F' || parsed.userProfile.gender === 'O' ? parsed.userProfile.gender : 'M';
+        const ph = Number(parsed.userProfile.heightCm) || 175;
+        const pr = Number(parsed.userProfile.restHr) || 60;
+        // Migrate untouched legacy default (75 kg, 40 años, M) -> new default (85 kg, 57 años, M)
+        const isLegacyDefault = !parsed.profileDefaultV2 && pw === 75 && pa === 40 && pg === 'M' && ph === 175 && pr === 60;
+        state.userProfile = isLegacyDefault
+          ? { weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 }
+          : {
+              weightKg: Math.max(30, Math.min(220, pw || 85)),
+              age: Math.max(12, Math.min(95, pa || 57)),
+              gender: pg,
+              heightCm: Math.max(120, Math.min(230, ph)),
+              restHr: Math.max(38, Math.min(110, pr))
+            };
+      }
+      // One-time reclassification of saved user routes by real speed & distance (doubt -> Andar)
+      if (!parsed.activityReclassifiedV2 && Array.isArray(state.userRoutes) && state.userRoutes.length > 0 && window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
+        state.userRoutes.forEach((ur) => {
+          if (ur && Array.isArray(ur.track) && ur.track.length >= 2) {
+            ur.activity = window.GPXEngine.classifyActivityByMetrics(ur.track, { id: ur.id, name: ur.name });
+          }
+        });
       }
       if (parsed.theme === 'light') {
         document.documentElement.setAttribute('data-theme', 'light');
@@ -516,6 +540,8 @@
     try {
       const payload = {
         catalogVersion: CURRENT_CATALOG_VERSION,
+        activityReclassifiedV2: true,
+        profileDefaultV2: true,
         userRoutes: state.userRoutes,
         userPoisByRoute: state.userPoisByRoute,
         userCommentsByRoute: state.userCommentsByRoute,
@@ -526,6 +552,7 @@
         routeExecutionsByRoute: state.routeExecutionsByRoute,
         userRouteHealth: state.userRouteHealth,
         routeColorsByRoute: state.routeColorsByRoute,
+        routeActivityOverrides: state.routeActivityOverrides,
         mapSettings: state.mapSettings,
         routeDemCache: state.routeDemCache,
         userProfile: state.userProfile,
@@ -546,6 +573,12 @@
   /* ========================================================================
      Route Data & Dynamic Multi-Category Helpers
      ======================================================================== */
+
+  function getActivityMeta(act) {
+    if (act === 'bici') return { key: 'bici', icon: '🚴', twinIcon: '🚴', label: 'Bici', full: '🚴 Bici' };
+    if (act === 'correr') return { key: 'correr', icon: '🏃', twinIcon: '🏃', label: 'Correr', full: '🏃 Correr' };
+    return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar' };
+  }
 
   function normText(str) {
     return String(str || '')
@@ -573,7 +606,12 @@
   }
 
   function getRouteSearchHaystack(route) {
-    const actWord = route.activity === 'bici' ? 'bici ciclista btt' : 'senderismo peatonal';
+    const actWord =
+      route.activity === 'bici'
+        ? 'bici ciclista btt mtb'
+        : route.activity === 'correr'
+          ? 'correr running trail carrera'
+          : 'andar senderismo peatonal';
     const poisTxt = (route.pois || []).map((p) => `${p.name} ${p.description || ''}`).join(' ');
     return normText(`${route.name} ${route.zone} ${route.description} ${route.source} ${actWord} ${poisTxt}`);
   }
@@ -645,14 +683,18 @@
       }));
     }
 
-    const analyzed = window.GPXEngine.analyzeTrack(trackToAnalyze, raw.activity);
+    const effectiveActivity =
+      (state.routeActivityOverrides && state.routeActivityOverrides[raw.id]) ||
+      (raw.activity === 'bici' || raw.activity === 'correr' ? raw.activity : 'senderismo');
+    const analyzed = window.GPXEngine.analyzeTrack(trackToAnalyze, effectiveActivity);
     const mergedHealth =
       window.HealthEngine && window.HealthEngine.computeHealthStats
-        ? window.HealthEngine.computeHealthStats(trackToAnalyze, healthOverride || raw.health || null)
+        ? window.HealthEngine.computeHealthStats(trackToAnalyze, healthOverride || raw.health || null, state.userProfile)
         : healthOverride || raw.health || null;
 
     return {
       ...raw,
+      activity: effectiveActivity,
       demFetched: Boolean(raw.demFetched || demEntry),
       track: trackToAnalyze,
       pois: mergedPois,
@@ -1260,7 +1302,7 @@
     if (!card || !route) return;
     const s = route.analyzed.stats;
     const cats = getCategoriesForRoute(route);
-    const actIcon = route.activity === 'bici' ? '🚴' : '🥾';
+    const actIcon = getActivityMeta(route.activity).icon;
     const typeLbl = route.circular ? 'Circular' : 'Lineal';
     const durH = Math.floor(s.durationMin / 60);
     const durM = s.durationMin % 60;
@@ -2958,6 +3000,9 @@
           ? pubItem.comments.map((c) => ({ author: c.author || 'OSM', date: c.date || 'OSM', text: c.text }))
           : []
       };
+      if (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
+        newRoute.activity = window.GPXEngine.classifyActivityByMetrics(newRoute.track, { id: newRoute.id, name: newRoute.name });
+      }
       state.userRoutes.unshift(newRoute);
       savePersistedState();
       if (!silent) {
@@ -4119,8 +4164,9 @@
       label: 'Tipo',
       type: 'enum',
       options: [
-        { v: 'senderismo', l: 'Senderismo' },
-        { v: 'bici', l: 'Bici / MTB' }
+        { v: 'senderismo', l: 'Andar' },
+        { v: 'correr', l: 'Correr' },
+        { v: 'bici', l: 'Bici' }
       ]
     },
     difficulty: {
@@ -4364,7 +4410,7 @@
         const multiCol = isActive ? '#dc2626' : isMultiVis ? getMultiRouteColor(r.id) : '';
         const cardStyle = !isActive && isMultiVis ? `style="--route-multi-color:${multiCol}"` : '';
         const diffCls = r.difficulty === 'Alta' ? 'badge-hard' : r.difficulty === 'Media' ? 'badge-mod' : 'badge-easy';
-        const actIcon = r.activity === 'bici' ? '🚴' : '🥾';
+        const actIcon = getActivityMeta(r.activity).icon;
         const typePill = r.circular ? '<span class="route-type-pill">🔁 Circular</span>' : '<span class="route-type-pill">↔ Lineal</span>';
         const photoCount = r.pois.filter((p) => p.photo).length;
         const execCount = Array.isArray(state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id].length : 0;
@@ -4947,23 +4993,38 @@
               <input type="checkbox" id="chkDetailDistMarkers" ${showDistMk ? 'checked' : ''} />
               <span>📍 Cada <strong class="mono">${distIntervalM >= 1000 && distIntervalM % 1000 === 0 ? `${distIntervalM / 1000} km` : `${distIntervalM} m`}</strong></span>
             </label>
+            <label class="check-row" style="margin:0;font-size:11px" data-help="Muestra un gemelo virtual al seguir la ruta (usa el recorrido seleccionado si hay uno activo), con ventaja en metros y diferencia de velocidad.">
+              <input type="checkbox" id="chkDetailGhostTwin" ${state.mapSettings && state.mapSettings.showGhostTwin !== false ? 'checked' : ''} />
+              <span>👥 Gemelo</span>
+            </label>
             <button type="button" class="btn btn-ghost btn-sm" id="btnDetailFetchDem" style="padding:2px 7px;font-size:10.5px" data-help="Descarga o actualiza el perfil de altitudes DEM para esta ruta."><span id="detailDemStatus">${demStatusTxt}</span> ↻</button>
           </div>
         </div>`;
 
     const routeDetailHelp = [route.description, route.tips].filter(Boolean).join(' · ');
+    const actMeta = getActivityMeta(route.activity);
 
     el.innerHTML = `
       ${editorSectionHtml}
       <div class="detail-header">
         <h2 class="detail-title" ${routeDetailHelp ? `data-help="${escapeAttr(routeDetailHelp)}"` : ''}>${escapeHtml(route.name)}</h2>
         <div class="detail-meta">
-          <span>${route.activity === 'bici' ? '🚴 Bici' : '🥾 Senderismo'}</span>
+          <span>${actMeta.full}</span>
           <span>·</span>
           <span>${(route.track || []).length} pts</span>
           <span>·</span>
           <span>${escapeHtml(route.source)}</span>
         </div>
+        ${
+          isEditing
+            ? ''
+            : `
+        <div class="activity-type-pills" role="group" aria-label="Tipo de ruta" data-help="Cambia el tipo de ruta (Andar, Correr o Bici). Recalcula velocidades, calorías y potencia.">
+          <button type="button" class="act-type-pill ${actMeta.key === 'senderismo' ? 'active' : ''}" data-set-route-act="senderismo">🥾 Andar</button>
+          <button type="button" class="act-type-pill ${actMeta.key === 'correr' ? 'active' : ''}" data-set-route-act="correr">🏃 Correr</button>
+          <button type="button" class="act-type-pill ${actMeta.key === 'bici' ? 'active' : ''}" data-set-route-act="bici">🚴 Bici</button>
+        </div>`
+        }
         ${isEditing ? '' : detailCatsHtml}
         ${
           isEditing
@@ -5219,12 +5280,46 @@
           toast('Color restaurado al color por defecto de Ajustes.');
         });
       }
+      el.querySelectorAll('[data-set-route-act]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextAct = btn.dataset.setRouteAct;
+          if (!['senderismo', 'correr', 'bici'].includes(nextAct)) return;
+          if (!state.routeActivityOverrides) state.routeActivityOverrides = {};
+          state.routeActivityOverrides[route.id] = nextAct;
+          const userR = state.userRoutes.find((ur) => ur.id === route.id);
+          if (userR) userR.activity = nextAct;
+          savePersistedState();
+          const refreshed = getRouteById(route.id);
+          if (refreshed) {
+            renderRouteDetail(refreshed);
+            renderRouteOnMap(refreshed, false);
+            renderTelemetryBar(refreshed, state.follow.progress);
+            if (!state.activeExecutionId && chart) {
+              chart.setData(refreshed.analyzed, refreshed.pois, state.follow.progress ? state.follow.progress.index : null);
+            }
+          }
+          renderRoutesList();
+          if (state.activeTab === 'activities') renderActivitiesTab();
+          toast(`Tipo cambiado a ${getActivityMeta(nextAct).full}`, 1800);
+        });
+      });
+
       const distMkChk = $('chkDetailDistMarkers');
       if (distMkChk) {
         distMkChk.addEventListener('change', (ev) => {
           state.mapSettings.showDistanceMarkers = Boolean(ev.target.checked);
           savePersistedState();
           renderRouteOnMap(route, false);
+        });
+      }
+      const twinChk = $('chkDetailGhostTwin');
+      if (twinChk) {
+        twinChk.addEventListener('change', (ev) => {
+          state.mapSettings.showGhostTwin = Boolean(ev.target.checked);
+          savePersistedState();
+          syncMapSettingsUI();
+          updateGhostTwinLive();
+          renderLiveTelemetryDrawer();
         });
       }
       const fetchDemBtn = $('btnDetailFetchDem');
@@ -7453,7 +7548,7 @@
      Biometric User Profile Controller (Ajustes)
      ======================================================================== */
   function syncUserProfileUI() {
-    const p = state.userProfile || { weightKg: 75, age: 40, gender: 'M', heightCm: 175, restHr: 60 };
+    const p = state.userProfile || { weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 };
     if ($('userWeightInput')) $('userWeightInput').value = String(p.weightKg);
     if ($('userAgeInput')) $('userAgeInput').value = String(p.age);
     if ($('userGenderSelect')) $('userGenderSelect').value = p.gender || 'M';
@@ -7473,7 +7568,7 @@
   }
 
   function updateUserProfileFromInputs(commit = false) {
-    const cur = state.userProfile || { weightKg: 75, age: 40, gender: 'M', heightCm: 175, restHr: 60 };
+    const cur = state.userProfile || { weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 };
     const rawW = $('userWeightInput')?.value;
     const rawA = $('userAgeInput')?.value;
     const rawG = $('userGenderSelect')?.value;
@@ -9688,7 +9783,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-v120', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261210-twin', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -9939,6 +10034,191 @@
     syncTelemetryExecutionControls();
   }
 
+  /* ========================================================================
+     Real-Time Virtual Twin ("Gemelo") Engine — Active Route or Selected Execution
+     ======================================================================== */
+
+  function clearGhostTwinMarker() {
+    if (ghostTwinMarker && liveLayerGroup) {
+      liveLayerGroup.removeLayer(ghostTwinMarker);
+    }
+    ghostTwinMarker = null;
+  }
+
+  function getGhostReferenceData(route) {
+    if (!route) return null;
+    const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+    const activeExec = state.activeExecutionId
+      ? executions.find((ex) => ex.id === state.activeExecutionId)
+      : null;
+
+    let pts = null;
+    let sourceName = route.name;
+    let isExecution = false;
+
+    if (activeExec && Array.isArray(activeExec.track) && activeExec.track.length >= 2) {
+      if (!activeExec._ghostAnalyzed || activeExec._ghostActivity !== route.activity) {
+        activeExec._ghostAnalyzed = window.GPXEngine.analyzeTrack(activeExec.track, route.activity);
+        activeExec._ghostActivity = route.activity;
+      }
+      pts = activeExec._ghostAnalyzed.points;
+      sourceName = activeExec.name || 'Recorrido';
+      isExecution = true;
+    } else if (route.analyzed && Array.isArray(route.analyzed.points) && route.analyzed.points.length >= 2) {
+      pts = route.analyzed.points;
+    }
+
+    if (!pts || pts.length < 2) return null;
+
+    const n = pts.length;
+    const cumSec = new Array(n).fill(0);
+    const t0 = Number.isFinite(pts[0].time) ? pts[0].time : null;
+    const tLast = Number.isFinite(pts[n - 1].time) ? pts[n - 1].time : null;
+    const hasRealTimes = t0 !== null && tLast !== null && tLast - t0 >= 5000;
+
+    if (hasRealTimes) {
+      for (let i = 1; i < n; i++) {
+        const ti = Number.isFinite(pts[i].time) ? pts[i].time : pts[i - 1].time;
+        const sec = Math.max(cumSec[i - 1], (ti - t0) / 1000);
+        cumSec[i] = sec;
+      }
+    } else {
+      for (let i = 1; i < n; i++) {
+        const dKm = Math.max(0, (pts[i].distKm || 0) - (pts[i - 1].distKm || 0));
+        const spd = Math.max(1.0, Number(pts[i].speedKmh) || 4.6);
+        cumSec[i] = cumSec[i - 1] + (dKm / spd) * 3600;
+      }
+    }
+
+    return {
+      pts,
+      cumSec,
+      totalSec: cumSec[n - 1] || 1,
+      totalDistKm: pts[n - 1].distKm || 0,
+      sourceName,
+      isExecution
+    };
+  }
+
+  function sampleGhostTwinAtSec(ref, elapsedSec) {
+    const pts = ref.pts;
+    const cum = ref.cumSec;
+    const n = pts.length;
+    const t = Math.max(0, Math.min(ref.totalSec, Number(elapsedSec) || 0));
+
+    if (t <= 0) {
+      return { lat: pts[0].lat, lon: pts[0].lon, distKm: pts[0].distKm || 0, speedKmh: Number(pts[0].speedKmh) || 0, finished: false };
+    }
+    if (t >= ref.totalSec) {
+      const last = pts[n - 1];
+      return { lat: last.lat, lon: last.lon, distKm: last.distKm || 0, speedKmh: Number(last.speedKmh) || 0, finished: true };
+    }
+
+    // Binary search for segment [lo, lo + 1] containing t
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= t) lo = mid;
+      else hi = mid;
+    }
+    const dt = Math.max(0.001, cum[lo + 1] - cum[lo]);
+    const frac = Math.max(0, Math.min(1, (t - cum[lo]) / dt));
+    const p0 = pts[lo];
+    const p1 = pts[lo + 1];
+    return {
+      lat: p0.lat + (p1.lat - p0.lat) * frac,
+      lon: p0.lon + (p1.lon - p0.lon) * frac,
+      distKm: (p0.distKm || 0) + ((p1.distKm || 0) - (p0.distKm || 0)) * frac,
+      speedKmh: Number(((Number(p0.speedKmh) || 0) + ((Number(p1.speedKmh) || 0) - (Number(p0.speedKmh) || 0)) * frac).toFixed(1)),
+      finished: false
+    };
+  }
+
+  function formatTwinDistDelta(meters) {
+    const m = Math.round(Number(meters) || 0);
+    const sign = m >= 0 ? '+' : '−';
+    const abs = Math.abs(m);
+    if (abs >= 1000) return `${sign}${(abs / 1000).toFixed(2)} km`;
+    return `${sign}${abs} m`;
+  }
+
+  function updateGhostTwinLive() {
+    const enabled = Boolean(state.mapSettings && state.mapSettings.showGhostTwin !== false);
+    if (!state.follow.active || !enabled) {
+      state.follow.ghostState = null;
+      clearGhostTwinMarker();
+      return null;
+    }
+
+    const route = getActiveRoute();
+    const ref = getGhostReferenceData(route);
+    if (!ref) {
+      state.follow.ghostState = null;
+      clearGhostTwinMarker();
+      return null;
+    }
+
+    const elapsedSec =
+      state.follow.mode === 'sim' && Number.isFinite(state.follow.twinSimSec)
+        ? state.follow.twinSimSec
+        : (state.follow.elapsedMs || 0) / 1000;
+
+    const twin = sampleGhostTwinAtSec(ref, elapsedSec);
+
+    let deltaDistM = 0;
+    let deltaSpeedKmh = 0;
+    let refSpdAtMyPos = twin.speedKmh;
+
+    const p = state.follow.progress;
+    if (p && p.point) {
+      const curLat = state.follow.lastCoord ? state.follow.lastCoord.lat : p.point.lat;
+      const curLon = state.follow.lastCoord ? state.follow.lastCoord.lon : p.point.lon;
+      const myRefIdx = window.GPXEngine.findNearestTrackIndex(ref.pts, curLat, curLon);
+      const myRefPt = ref.pts[myRefIdx] || p.point;
+      const myDistKm = Number(myRefPt.distKm) || 0;
+      refSpdAtMyPos = Number(myRefPt.speedKmh) || 0;
+      // Positive = user ahead of twin; Negative = twin ahead of user
+      deltaDistM = Math.round((myDistKm - twin.distKm) * 1000);
+      // Difference between user's current speed and reference speed at user's exact point
+      deltaSpeedKmh = Number(((Number(p.liveSpeedKmh) || 0) - refSpdAtMyPos).toFixed(1));
+    }
+
+    const actMeta = getActivityMeta(route.activity);
+    const speedTxt = `${twin.speedKmh.toFixed(1)} km/h`;
+    const html = `
+      <div class="ghost-twin-wrap">
+        <div class="ghost-twin-speed">${speedTxt}</div>
+        <div class="ghost-twin-avatar">${actMeta.twinIcon}</div>
+      </div>`;
+
+    if (liveLayerGroup) {
+      const icon = L.divIcon({
+        className: '',
+        html,
+        iconSize: [64, 42],
+        iconAnchor: [32, 30]
+      });
+      if (!ghostTwinMarker) {
+        ghostTwinMarker = L.marker([twin.lat, twin.lon], { icon, interactive: false, zIndexOffset: 880 }).addTo(liveLayerGroup);
+      } else {
+        ghostTwinMarker.setLatLng([twin.lat, twin.lon]);
+        ghostTwinMarker.setIcon(icon);
+      }
+    }
+
+    const ghostState = {
+      ...twin,
+      deltaDistM,
+      deltaSpeedKmh,
+      refSpdAtMyPos,
+      sourceName: ref.sourceName,
+      isExecution: ref.isExecution
+    };
+    state.follow.ghostState = ghostState;
+    return ghostState;
+  }
+
   function renderLiveTelemetryDrawer() {
     const card = $('liveTurnCard');
     const arrowEl = $('liveTurnArrow');
@@ -9950,8 +10230,14 @@
     const f = state.follow;
     const r = state.record;
     card.classList.remove('turn-left', 'turn-right', 'turn-sharp', 'turn-straight');
+    const eleLblEl = $('liveDrawerEleLbl');
+    const eleValEl = $('liveDrawerEle');
+    const extraLblEl = $('liveDrawerExtraLbl');
+    const extraValEl = $('liveDrawerExtra');
+    if (eleValEl) eleValEl.classList.remove('live-val-pos', 'live-val-neg');
+    if (extraValEl) extraValEl.classList.remove('live-val-pos', 'live-val-neg');
 
-    // Priority 1: Active Follow Mode (real GPS or Simulation) -> shows 50m continuous turn > 35° + follow telemetry
+    // Priority 1: Active Follow Mode (real GPS or Simulation) -> shows 50m continuous turn > 35° + follow telemetry + Gemelo
     if (f.active && f.progress) {
       const p = f.progress;
       const turn = f.upcomingTurn || { direction: 'straight', distanceM: null, angleDeg: 0, sharp: false, bearingDeg: 0 };
@@ -9990,28 +10276,56 @@
       $('liveDrawerDistLbl').textContent = 'Hecho / Queda';
       $('liveDrawerDist').textContent = `${p.completedKm.toFixed(2)} / ${p.remainingKm.toFixed(2)} km`;
       $('liveDrawerTime').textContent = formatDurationHMS(f.elapsedMs);
-      $('liveDrawerEle').textContent = `${p.currentEle} m`;
       $('liveDrawerAscLbl').textContent = 'Subida queda';
       $('liveDrawerAsc').textContent = `+${p.remainingAscentM} m`;
-      const liveHrFollow =
-        (state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm) ? state.bleHr.currentBpm : null) ||
-        (p.point && Number.isFinite(p.point.hr) ? p.point.hr : null);
-      if (liveHrFollow) {
-        $('liveDrawerExtraLbl').textContent = 'Pulso ❤️';
-        $('liveDrawerExtra').textContent = `${liveHrFollow} lpm`;
+
+      const ghost = updateGhostTwinLive();
+      if (ghost) {
+        // Gemelo ON: replace Altitud -> Δ Vel. punto; replace Orientación/Extra -> 👥 Gemelo (±m)
+        if (eleLblEl) {
+          eleLblEl.textContent = 'Δ Vel. punto';
+          eleLblEl.setAttribute('data-help', `Diferencia entre tu velocidad actual y la velocidad de «${ghost.sourceName}» en este punto (${ghost.refSpdAtMyPos.toFixed(1)} km/h).`);
+        }
+        if (eleValEl) {
+          const sSign = ghost.deltaSpeedKmh >= 0 ? '+' : '−';
+          eleValEl.textContent = `${sSign}${Math.abs(ghost.deltaSpeedKmh).toFixed(1)} km/h`;
+          eleValEl.classList.add(ghost.deltaSpeedKmh >= 0 ? 'live-val-pos' : 'live-val-neg');
+        }
+        if (extraLblEl) {
+          extraLblEl.textContent = ghost.isExecution ? '👥 Gemelo (Rec.)' : '👥 Gemelo';
+          extraLblEl.setAttribute('data-help', `Ventaja respecto a tu gemelo virtual sobre «${ghost.sourceName}» (+ vas delante, − el gemelo va delante).`);
+        }
+        if (extraValEl) {
+          extraValEl.textContent = formatTwinDistDelta(ghost.deltaDistM);
+          extraValEl.classList.add(ghost.deltaDistM >= 0 ? 'live-val-pos' : 'live-val-neg');
+        }
       } else {
-        $('liveDrawerExtraLbl').textContent = p.nextPoi ? 'Próx. POI' : 'Cota máx.';
-        if (p.nextPoi) {
-          const dStr = p.nextPoi.distanceKm < 1 ? `${Math.round(p.nextPoi.distanceKm * 1000)} m` : `${p.nextPoi.distanceKm.toFixed(1)} km`;
-          $('liveDrawerExtra').textContent = `${dStr} · ${p.nextPoi.poi.name.slice(0, 14)}`;
+        if (eleLblEl) {
+          eleLblEl.textContent = 'Altitud';
+          eleLblEl.removeAttribute('data-help');
+        }
+        if (eleValEl) eleValEl.textContent = `${p.currentEle} m`;
+        const liveHrFollow =
+          (state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm) ? state.bleHr.currentBpm : null) ||
+          (p.point && Number.isFinite(p.point.hr) ? p.point.hr : null);
+        if (liveHrFollow) {
+          if (extraLblEl) extraLblEl.textContent = 'Pulso ❤️';
+          if (extraValEl) extraValEl.textContent = `${liveHrFollow} lpm`;
         } else {
-          $('liveDrawerExtra').textContent = `${p.remainingMaxEle} m`;
+          if (extraLblEl) extraLblEl.textContent = p.nextPoi ? 'Próx. POI' : 'Orientación';
+          if (p.nextPoi) {
+            const dStr = p.nextPoi.distanceKm < 1 ? `${Math.round(p.nextPoi.distanceKm * 1000)} m` : `${p.nextPoi.distanceKm.toFixed(1)} km`;
+            if (extraValEl) extraValEl.textContent = `${dStr} · ${p.nextPoi.poi.name.slice(0, 14)}`;
+          } else if (extraValEl) {
+            extraValEl.textContent = state.compass.mode === 'heading' ? 'Rumbo arriba' : 'Norte arriba';
+          }
         }
       }
       return;
     }
 
     // Priority 2: Active GPS Recording Mode (without following a route)
+    if (eleLblEl) eleLblEl.textContent = 'Altitud';
     if (r.active) {
       const analyzed = window.GPXEngine.analyzeTrack(r.points, 'senderismo');
       const lastPt = analyzed.points[analyzed.points.length - 1];
@@ -10095,10 +10409,14 @@
     if (state.follow.timerId) clearInterval(state.follow.timerId);
     state.follow.startTime = Date.now();
     state.follow.elapsedMs = 0;
+    state.follow.twinSimSec = 0;
     state.follow.timerId = setInterval(() => {
       if (!state.follow.active) return;
       if (state.follow.mode === 'sim' && state.follow.simPaused) return;
       state.follow.elapsedMs += 1000;
+      if (state.follow.mode === 'gps') {
+        updateGhostTwinLive();
+      }
       if (state.chartMode === 'live') renderLiveTelemetryDrawer();
     }, 1000);
   }
@@ -10113,6 +10431,7 @@
     state.follow.lastCoord = null;
     startFollowElapsedTimer();
     setTelemetryMode('live', true);
+    updateGhostTwinLive();
     toast('Activando seguimiento GPS real...');
     state.follow.watchId = navigator.geolocation.watchPosition(
       (pos) => applyFollowPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, pos.coords.heading),
@@ -10141,7 +10460,7 @@
     stepSimulation(0);
     runSimLoop();
     updateFollowUI();
-    toast('Simulación GPS iniciada: observa giros a 50 m y datos en «🧭 GPS Vivo».');
+    toast('Simulación GPS iniciada: observa giros a 50 m, Gemelo y datos en «GPS».');
   }
 
   function runSimLoop() {
@@ -10170,12 +10489,19 @@
     state.follow.simIndex = safeIdx;
     const pt = pts[safeIdx];
     $('simSlider').value = safeIdx;
+    const ref = getGhostReferenceData(route);
+    if (ref && pts.length > 1) {
+      // Advance virtual twin evenly with average reference pace so terrain/execution variations show live ±m & ±km/h
+      state.follow.twinSimSec = (safeIdx / (pts.length - 1)) * ref.totalSec;
+    }
     let simHeading = null;
     if (safeIdx < pts.length - 1) {
       const nxt = pts[safeIdx + 1];
       simHeading = window.GPXEngine.computeBearingDeg(pt.lat, pt.lon, nxt.lat, nxt.lon);
     }
-    applyFollowPosition(pt.lat, pt.lon, pt.speedKmh / 3.6, simHeading);
+    // Slight realistic ±6% pace variation in simulation so Δ Vel. punto displays live fluctuations
+    const simSpdKmh = Math.max(1.2, pt.speedKmh * (1 + 0.06 * Math.sin(safeIdx * 0.35)));
+    applyFollowPosition(pt.lat, pt.lon, simSpdKmh / 3.6, simHeading);
   }
 
   function triggerOffTrackAlert(meters) {
@@ -10327,8 +10653,11 @@
     state.follow.upcomingTurn = null;
     state.follow.lastCoord = null;
     state.follow.elapsedMs = 0;
+    state.follow.twinSimSec = 0;
+    state.follow.ghostState = null;
     state.follow.lastOffTrackAlertAt = 0;
     state.follow.announcedPoiIds = new Set();
+    clearGhostTwinMarker();
     if (userGpsMarker && !state.record.active) {
       liveLayerGroup.removeLayer(userGpsMarker);
       userGpsMarker = null;
@@ -11144,12 +11473,16 @@
       return;
     }
 
+    const detectedRecAct =
+      window.GPXEngine && window.GPXEngine.classifyActivityByMetrics
+        ? window.GPXEngine.classifyActivityByMetrics(recordedPts, { name: name.trim() })
+        : 'senderismo';
     const newRoute = {
       id: 'rec-' + Date.now().toString(36),
       name: name.trim(),
       zone: 'Mis Rutas',
       recordedAt: new Date().toISOString(),
-      activity: analyzed.stats.avgSpeedKmh > 11 ? 'bici' : 'senderismo',
+      activity: detectedRecAct,
       difficulty: analyzed.stats.ascentM > 150 || analyzed.stats.distanceKm > 12 ? 'Media' : 'Baja',
       circular: false,
       source: bleHealth ? 'Grabada con GPS + Pulso BLE' : 'Grabada con GPS',
@@ -11246,6 +11579,9 @@
       } else {
         const text = await file.text();
         route = window.GPXEngine.parseGPX(text, file.name);
+      }
+      if (route && Array.isArray(route.track) && window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
+        route.activity = window.GPXEngine.classifyActivityByMetrics(route.track, { id: route.id, name: route.name });
       }
       state.userRoutes.unshift(route);
       if (route.health) {
@@ -12556,6 +12892,15 @@
         }
       });
     }
+    if ($('chkSettingsGhostTwin')) {
+      $('chkSettingsGhostTwin').addEventListener('change', (e) => {
+        state.mapSettings.showGhostTwin = Boolean(e.target.checked);
+        savePersistedState();
+        syncMapSettingsUI();
+        updateGhostTwinLive();
+        renderLiveTelemetryDrawer();
+      });
+    }
 
     // Bottom chart up/down execution switcher (▲ / ▼) & multi-session Analytics trigger (📊)
     if ($('btnExecPrev')) $('btnExecPrev').addEventListener('click', () => cycleRouteExecution(-1));
@@ -12645,12 +12990,15 @@
   function syncMapSettingsUI() {
     const defColor = (state.mapSettings && state.mapSettings.defaultActiveRouteColor) || '#dc2626';
     const distM = (state.mapSettings && state.mapSettings.distanceMarkerMeters) || 1000;
+    const ghostOn = Boolean(state.mapSettings && state.mapSettings.showGhostTwin !== false);
     if ($('settingsDefaultRouteColor')) $('settingsDefaultRouteColor').value = defColor;
     document.querySelectorAll('[data-default-color]').forEach((btn) => {
       btn.classList.toggle('active', (btn.dataset.defaultColor || '').toLowerCase() === defColor.toLowerCase());
     });
     if ($('settingsDistMarkerMeters')) $('settingsDistMarkerMeters').value = String(distM);
     if ($('chkSettingsDirArrows')) $('chkSettingsDirArrows').checked = Boolean(state.mapSettings && state.mapSettings.showDirectionArrows);
+    if ($('chkSettingsGhostTwin')) $('chkSettingsGhostTwin').checked = ghostOn;
+    if ($('chkDetailGhostTwin')) $('chkDetailGhostTwin').checked = ghostOn;
   }
 
   /* ========================================================================

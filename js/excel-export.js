@@ -495,8 +495,8 @@
     const SA = global.SportsAnalytics;
     const list = Array.isArray(activities) ? activities : [];
     const profile = {
-      weightKg: Number(userProfile.weightKg) || 75,
-      age: Number(userProfile.age) || 40,
+      weightKg: Number(userProfile.weightKg) || 85,
+      age: Number(userProfile.age) || 57,
       gender: userProfile.gender || 'M',
       heightCm: Number(userProfile.heightCm) || 175,
       restHr: Number(userProfile.restHr) || 60

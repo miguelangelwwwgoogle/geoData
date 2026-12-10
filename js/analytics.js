@@ -312,7 +312,7 @@
     }
 
     // Advanced Indicator 4: VAM (m/h on climbs >= 3%), GAP (Minetti flat-eq pace), Power (W & W/kg), VO2max est.
-    const weightKg = Math.max(30, Math.min(220, Number(userProfile && userProfile.weightKg) || 75));
+    const weightKg = Math.max(30, Math.min(220, Number(userProfile && userProfile.weightKg) || 85));
     const restHr = Math.max(38, Math.min(110, Number(userProfile && userProfile.restHr) || 60));
     const isBike = activity === 'bici';
     const totalMassKg = isBike ? weightKg + 10 : weightKg;

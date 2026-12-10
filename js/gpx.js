@@ -46,7 +46,7 @@
       };
     }
 
-    const baseSpeed = activity === 'bici' ? 16.5 : 4.6;
+    const baseSpeed = activity === 'bici' ? 16.5 : activity === 'correr' ? 9.8 : 4.6;
     const n = rawPoints.length;
 
     // 1. Copy & normalize points
@@ -115,7 +115,7 @@
         const segM = (pts[i].distKm - pts[i - 1].distKm) * 1000;
         if (dtSec > 0.5 && segM > 0) {
           const kmh = (segM / dtSec) * 3.6;
-          pts[i].speedKmh = Math.min(activity === 'bici' ? 58 : 22, Math.max(0.8, kmh));
+          pts[i].speedKmh = Math.min(activity === 'bici' ? 62 : activity === 'correr' ? 28 : 16, Math.max(0.8, kmh));
         } else {
           pts[i].speedKmh = pts[i - 1].speedKmh || baseSpeed;
         }
@@ -124,7 +124,9 @@
         const g = pts[i].grade / 100;
         const slopeFactor = activity === 'bici'
           ? Math.max(0.45, Math.min(1.45, 1 - g * 4.5))
-          : Math.max(0.55, Math.min(1.22, Math.exp(-3.0 * Math.abs(g + 0.03))));
+          : activity === 'correr'
+            ? Math.max(0.55, Math.min(1.18, Math.exp(-2.8 * Math.abs(g + 0.02))))
+            : Math.max(0.55, Math.min(1.22, Math.exp(-3.0 * Math.abs(g + 0.03))));
         const subtleVar = 1 + 0.06 * Math.sin(i * 0.45);
         pts[i].speedKmh = Math.max(2.0, baseSpeed * slopeFactor * subtleVar);
       }
@@ -974,6 +976,92 @@ ${trkpts}
     return { climbing: false, distanceM: 0, gainM: 0, state: downRunM > 0 ? 'down' : 'flat' };
   }
 
+  /**
+   * Auto-classifies a route/track into 'senderismo' (Andar), 'correr' (Correr), or 'bici' (Bici)
+   * using real speed & distance (or distance + explicit cycling/running markers when static).
+   * Whenever there is any doubt, defaults strictly to 'senderismo' (Andar).
+   */
+  function classifyActivityByMetrics(rawPoints, opts = {}) {
+    const pts = Array.isArray(rawPoints) ? rawPoints : [];
+    const name = String(opts.name || '');
+    const id = String(opts.id || '');
+    const text = `${name} ${id}`;
+
+    let totalDistM = 0;
+    let movingDistM = 0;
+    let movingSec = 0;
+    let maxRealSpd = 0;
+    let speedSamples = 0;
+    let explicitSpdSum = 0;
+    let explicitSpdN = 0;
+
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!p) continue;
+      if (Number.isFinite(Number(p.speed)) && Number(p.speed) > 0.5 && Number(p.speed) < 85) {
+        explicitSpdSum += Number(p.speed);
+        explicitSpdN++;
+        if (Number(p.speed) > maxRealSpd) maxRealSpd = Number(p.speed);
+      }
+      if (i > 0 && pts[i - 1]) {
+        const p0 = pts[i - 1];
+        const segM = haversineMeters(Number(p0.lat), Number(p0.lon), Number(p.lat), Number(p.lon));
+        if (!Number.isFinite(segM) || segM > 3000) continue;
+        totalDistM += segM;
+
+        const t0 = p0.time ? new Date(p0.time).getTime() : NaN;
+        const t1 = p.time ? new Date(p.time).getTime() : NaN;
+        if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0) {
+          const dt = (t1 - t0) / 1000;
+          if (dt >= 0.5 && dt <= 600) {
+            const kmh = (segM / dt) * 3.6;
+            if (kmh >= 0.8 && kmh <= 80) {
+              movingDistM += segM;
+              movingSec += dt;
+              speedSamples++;
+              if (kmh > maxRealSpd) maxRealSpd = kmh;
+            }
+          }
+        }
+      }
+    }
+
+    const distKm = Number.isFinite(Number(opts.distanceKm)) ? Number(opts.distanceKm) : totalDistM / 1000;
+    const hasRealSpeed = speedSamples >= 4 && movingSec >= 60 && movingDistM >= 150;
+    let realAvgSpd = null;
+    if (hasRealSpeed) {
+      realAvgSpd = (movingDistM / movingSec) * 3.6;
+    } else if (explicitSpdN >= 4) {
+      realAvgSpd = explicitSpdSum / explicitSpdN;
+    } else if (Number.isFinite(Number(opts.realAvgSpeedKmh)) && Number(opts.realAvgSpeedKmh) > 0) {
+      realAvgSpd = Number(opts.realAvgSpeedKmh);
+    }
+
+    // 1. Primary classification when real speed data exists (GPX/TCX/recorded tracks)
+    if (realAvgSpd !== null && Number.isFinite(realAvgSpd)) {
+      if (realAvgSpd >= 14.5 || (realAvgSpd >= 11.8 && maxRealSpd >= 26) || (distKm >= 38 && realAvgSpd >= 11.0)) {
+        return 'bici';
+      }
+      if (realAvgSpd >= 7.5 && realAvgSpd < 14.5 && distKm <= 50) {
+        return 'correr';
+      }
+      return 'senderismo';
+    }
+
+    // 2. Static route classification (no real timestamps): use distance + unmistakable cues; doubt -> Andar
+    const isLongWalkGR = /\b(gr\s?\d+|camino de santiago|v[ií]a serrana|grande rota|traves[ií]a a pie)\b/i.test(text);
+    const isExplicitBike = /\b(btt|mtb|bici|bicicleta|ciclista|carril bici|eurovelo|v[ií]a verde|cima\s+hl)\b/i.test(text);
+    const isExplicitRun = /\b(running|correr|carrera|10k|21k|media marat[oó]n|marat[oó]n|trail\s*run)\b/i.test(text);
+
+    if (isExplicitBike && distKm >= 15) return 'bici';
+    if (/\bcima\s+hl\d+/i.test(text)) return 'bici';
+    if (distKm >= 35 && !isLongWalkGR) return 'bici';
+    if (isExplicitRun && distKm <= 45) return 'correr';
+
+    // Default on any doubt: Andar ('senderismo')
+    return 'senderismo';
+  }
+
   global.GPXEngine = {
     haversineMeters,
     computeBearingDeg,
@@ -981,6 +1069,7 @@ ${trkpts}
     detectUpcomingTurn,
     computeCurrentClimbAhead,
     computeCurrentClimbRecorded,
+    classifyActivityByMetrics,
     analyzeTrack,
     computeFollowProgress,
     findNearestTrackIndex,
