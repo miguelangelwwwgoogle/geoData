@@ -379,6 +379,44 @@
       }
     }
 
+    // Modern Effort Science: Intensity Factor (IF), Training Stress Score (hrTSS/rTSS),
+    // Durability Index (final third vs first third speed/EF retention) & HR Zones in minutes
+    let intensityFactor = null;
+    let tss = null;
+    if (avgHr && avgHr > restHr + 10) {
+      const lthrHrr = Math.max(25, (userMaxHr - restHr) * 0.85);
+      intensityFactor = Number(Math.max(0.35, Math.min(1.35, (avgHr - restHr) / lthrHrr)).toFixed(2));
+      tss = Math.round((movingSec / 3600) * intensityFactor * intensityFactor * 100);
+    } else if (movingSec >= 60) {
+      const baseRefKmh = isBike ? 24 : activity === 'correr' ? 11.5 : 5.5;
+      const spdRef = gapSpeedKmh || avgMovingSpeedKmh || 0;
+      intensityFactor = Number(Math.max(0.4, Math.min(1.25, spdRef / baseRefKmh)).toFixed(2));
+      tss = Math.round((movingSec / 3600) * intensityFactor * intensityFactor * 100);
+    }
+
+    let durabilityPct = null;
+    if (segments.length >= 3) {
+      const third = Math.max(1, Math.floor(segments.length / 3));
+      const sFirst = segments.slice(0, third);
+      const sLast = segments.slice(segments.length - third);
+      const avgS1 = sFirst.reduce((a, s) => a + s.speedKmh, 0) / sFirst.length;
+      const avgS3 = sLast.reduce((a, s) => a + s.speedKmh, 0) / sLast.length;
+      const hr1Arr = sFirst.filter((s) => Number.isFinite(s.avgHr) && s.avgHr > 30);
+      const hr3Arr = sLast.filter((s) => Number.isFinite(s.avgHr) && s.avgHr > 30);
+      if (hr1Arr.length && hr3Arr.length && avgS1 > 0.3) {
+        const efFirst = avgS1 / (hr1Arr.reduce((a, s) => a + s.avgHr, 0) / hr1Arr.length);
+        const efLast = avgS3 / (hr3Arr.reduce((a, s) => a + s.avgHr, 0) / hr3Arr.length);
+        if (efFirst > 0) durabilityPct = Number(Math.max(40, Math.min(130, (efLast / efFirst) * 100)).toFixed(1));
+      } else if (avgS1 > 0.3) {
+        durabilityPct = Number(Math.max(40, Math.min(130, (avgS3 / avgS1) * 100)).toFixed(1));
+      }
+    }
+
+    const zonesPctArr = (health && Array.isArray(health.zonesPct) && health.zonesPct.length >= 5) ? health.zonesPct.slice(0, 5) : null;
+    const zonesMin = zonesPctArr
+      ? zonesPctArr.map((pct) => Number((((Number(pct) || 0) / 100) * (movingSec / 60)).toFixed(1)))
+      : null;
+
     const dateLabel = exec.date
       ? new Date(exec.date).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })
       : '';
@@ -405,10 +443,14 @@
       maxHr,
       minHr,
       hasHr: Boolean(avgHr && hrPts.length >= 2),
-      zonesPct: (health && health.zonesPct) || null,
+      zonesPct: zonesPctArr,
+      zonesMin,
       avgCadence,
       calories: estCalories,
       trimp,
+      tss,
+      intensityFactor,
+      durabilityPct,
       pctMaxHr,
       userMaxHr,
       kcalPerKm,
@@ -439,7 +481,10 @@
         avgPowerW,
         wPerKg,
         estVo2Max,
-        splitPct
+        splitPct,
+        intensityFactor,
+        tss,
+        durabilityPct
       }
     };
   }
@@ -1042,6 +1087,7 @@
     const startMs = todayStart - (days - 1) * DAY_MS;
 
     const dailyTrimp = new Array(days).fill(0);
+    const totalZonesMin = [0, 0, 0, 0, 0];
     let maxDist = null;
     let maxAscent = null;
     let maxSpeed = null;
@@ -1057,6 +1103,12 @@
         if (idx >= 0 && idx < days) {
           dailyTrimp[idx] += tr > 0 ? tr : Math.round(((m.totalSec || 0) / 60) * 0.65);
         }
+      }
+
+      if (Array.isArray(m.zonesMin) && m.zonesMin.length >= 5) {
+        for (let z = 0; z < 5; z++) totalZonesMin[z] += Number(m.zonesMin[z]) || 0;
+      } else if (Array.isArray(m.zonesPct) && m.zonesPct.length >= 5 && m.movingSec > 0) {
+        for (let z = 0; z < 5; z++) totalZonesMin[z] += ((Number(m.zonesPct[z]) || 0) / 100) * (m.movingSec / 60);
       }
 
       if (m.totalDistKm > 0 && (!maxDist || m.totalDistKm > maxDist.val)) {
@@ -1078,9 +1130,51 @@
 
     let ctl = 0;
     let atl = 0;
+    const fullSeries = [];
     for (let i = 0; i < days; i++) {
       ctl = ctl + (dailyTrimp[i] - ctl) / 42;
       atl = atl + (dailyTrimp[i] - atl) / 7;
+      const d = new Date(startMs + i * DAY_MS);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const dayTsb = ctl - atl;
+      const dayAcwr = ctl >= 0.5 ? atl / ctl : atl > 0 ? 1.0 : 0;
+      fullSeries.push({
+        date: iso,
+        trimp: Math.round(dailyTrimp[i]),
+        ctl: Number(ctl.toFixed(1)),
+        atl: Number(atl.toFixed(1)),
+        tsb: Number(dayTsb.toFixed(1)),
+        acwr: Number(dayAcwr.toFixed(2))
+      });
+    }
+    const dailySeries = fullSeries.slice(days - 42); // Last 42 days
+
+    // Foster Training Monotony & Strain (last 7 days)
+    const last7 = dailyTrimp.slice(days - 7);
+    const weeklyLoad = Math.round(last7.reduce((a, b) => a + b, 0));
+    const mean7 = weeklyLoad / 7;
+    const var7 = last7.reduce((a, x) => a + Math.pow(x - mean7, 2), 0) / 6; // sample variance
+    const sd7 = Math.sqrt(Math.max(0, var7));
+    const monotony = sd7 > 0.5 ? Number(Math.min(5, mean7 / sd7).toFixed(2)) : weeklyLoad > 0 ? 2.5 : 0;
+    const strain = Math.round(weeklyLoad * monotony);
+
+    // Seiler 80/20 Polarization Index across aggregated HR zones
+    const totZMin = totalZonesMin.reduce((a, b) => a + b, 0);
+    const zonesMinRounded = totalZonesMin.map((v) => Number(v.toFixed(1)));
+    const zonesPctAgg = totZMin > 0.5 ? totalZonesMin.map((v) => Number(((v / totZMin) * 100).toFixed(1))) : [0, 0, 0, 0, 0];
+    let polarizationIndex = null;
+    let polarizationLabel = 'Sin pulso';
+    if (totZMin > 1) {
+      const zLow = zonesPctAgg[0] + zonesPctAgg[1]; // Z1 + Z2
+      const zMid = zonesPctAgg[2]; // Z3 ("Grey zone")
+      const zHigh = zonesPctAgg[3] + zonesPctAgg[4]; // Z4 + Z5
+      const ratio = ((zLow / 100) / Math.max(0.01, zMid / 100)) * Math.max(0.01, zHigh / 100) * 100;
+      polarizationIndex = Number(Math.max(0, Math.log10(Math.max(1, ratio))).toFixed(2));
+      if (zLow >= 72 && zHigh >= 10 && polarizationIndex >= 1.8) polarizationLabel = 'Polarizado (80/20)';
+      else if (zLow > zMid && zMid >= zHigh) polarizationLabel = 'Piramidal';
+      else if (zMid >= 28) polarizationLabel = 'Zona Gris (Z3)';
+      else if (zHigh >= 30) polarizationLabel = 'Alta Intensidad';
+      else polarizationLabel = 'Base Aeróbica';
     }
 
     const tsb = ctl - atl;
@@ -1111,6 +1205,14 @@
       acwr: Number(acwr.toFixed(2)),
       statusLabel,
       statusClass,
+      weeklyLoad,
+      monotony,
+      strain,
+      zonesMin: zonesMinRounded,
+      zonesPct: zonesPctAgg,
+      polarizationIndex,
+      polarizationLabel,
+      dailySeries,
       prs: { maxDist, maxAscent, maxSpeed, maxTrimp, bestVo2 }
     };
   }

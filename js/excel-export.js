@@ -1,9 +1,10 @@
 /* ==========================================================================
-   geoData GPS — Native Editable Excel (.xlsx) Workbook Exporter
+   geoData GPS — Native Editable Excel (.xlsx) Workbook + Charts Exporter
    100% client-side OOXML generator built on bundled JSZip (vendor/jszip.min.js).
-   Exports live formulas (SUM, AVERAGE, MAX, IF, IFERROR), frozen headers,
-   auto-filters, numeric formats, PMC fitness/fatigue, PRs, 10-period progress
-   and GPS segment tables editable in Excel, LibreOffice Calc & Google Sheets.
+   Creates a 6-sheet sports-science workbook with live Excel formulas AND
+   8 native embedded DrawingML interactive charts (PMC 42d, 10-Period Progress,
+   Time Comparison, Heart Rate, Speed vs HR Scatter, Effort TSS/TRIMP/Durability,
+   HR Zones Z1-Z5 Polarized 80/20, and GPS Segment Speed/HR Profile).
    ========================================================================== */
 
 (function (global) {
@@ -33,7 +34,7 @@
     return `${colLetter(colIdx0)}${row1}`;
   }
 
-  // Cell builders: { v, f, s, t }
+  // Cell builders
   function cStr(val, style = 0) {
     return { t: 'inlineStr', v: val === null || val === undefined ? '' : String(val), s: style };
   }
@@ -63,9 +64,168 @@
     };
   }
 
+  /* ========================================================================
+     OOXML DrawingML Native Charts Builder (Bar, Horizontal Bar, Line, Scatter)
+     ======================================================================== */
+
+  function chartTitleXml(titleText) {
+    return (
+      `<c:title><c:tx><c:rich>` +
+      `<a:bodyPr/><a:lstStyle/>` +
+      `<a:p><a:pPr><a:defRPr sz="1150" b="1"><a:solidFill><a:srgbClr val="18231F"/></a:solidFill></a:defRPr></a:pPr>` +
+      `<a:r><a:rPr lang="es-ES" sz="1150" b="1"><a:solidFill><a:srgbClr val="18231F"/></a:solidFill></a:rPr><a:t>${xmlEsc(titleText)}</a:t></a:r></a:p>` +
+      `</c:rich></c:tx><c:overlay val="0"/></c:title>`
+    );
+  }
+
+  function axisTitleXml(label) {
+    if (!label) return '';
+    return (
+      `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>` +
+      `<a:p><a:r><a:rPr lang="es-ES" sz="900" b="1"><a:solidFill><a:srgbClr val="475569"/></a:solidFill></a:rPr><a:t>${xmlEsc(label)}</a:t></a:r></a:p>` +
+      `</c:rich></c:tx><c:overlay val="0"/></c:title>`
+    );
+  }
+
+  function buildChartXml(cfg) {
+    const type = cfg.type || 'col'; // 'col' | 'hbar' | 'line' | 'scatter'
+    const catAxId = 100100;
+    const valAxId = 100200;
+    let plotInner = '';
+
+    if (type === 'col' || type === 'hbar') {
+      const barDir = type === 'hbar' ? 'bar' : 'col';
+      const serXml = (cfg.series || [])
+        .map(
+          (s, idx) =>
+            `<c:ser>` +
+            `<c:idx val="${idx}"/><c:order val="${idx}"/>` +
+            `<c:tx><c:v>${xmlEsc(s.name)}</c:v></c:tx>` +
+            `<c:spPr><a:solidFill><a:srgbClr val="${s.color || '1B5E4B'}"/></a:solidFill></c:spPr>` +
+            `<c:invertIfNegative val="0"/>` +
+            `<c:cat><c:strRef><c:f>${xmlEsc(s.catRef)}</c:f></c:strRef></c:cat>` +
+            `<c:val><c:numRef><c:f>${xmlEsc(s.valRef)}</c:f></c:numRef></c:val>` +
+            `</c:ser>`
+        )
+        .join('');
+
+      plotInner =
+        `<c:barChart><c:barDir val="${barDir}"/><c:grouping val="clustered"/><c:varyColors val="0"/>` +
+        serXml +
+        `<c:gapWidth val="75"/><c:axId val="${catAxId}"/><c:axId val="${valAxId}"/></c:barChart>` +
+        `<c:catAx><c:axId val="${catAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>` +
+        `<c:axPos val="${type === 'hbar' ? 'l' : 'b'}"/><c:tickLblPos val="nextTo"/><c:crossAx val="${valAxId}"/><c:crosses val="autoZero"/>` +
+        `<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>` +
+        `<c:valAx><c:axId val="${valAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>` +
+        `<c:axPos val="${type === 'hbar' ? 'b' : 'l'}"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>` +
+        axisTitleXml(cfg.yTitle) +
+        `<c:tickLblPos val="nextTo"/><c:crossAx val="${catAxId}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`;
+    } else if (type === 'line') {
+      const serXml = (cfg.series || [])
+        .map(
+          (s, idx) =>
+            `<c:ser>` +
+            `<c:idx val="${idx}"/><c:order val="${idx}"/>` +
+            `<c:tx><c:v>${xmlEsc(s.name)}</c:v></c:tx>` +
+            `<c:spPr><a:ln w="${s.width || 22225}" cap="rnd"><a:solidFill><a:srgbClr val="${s.color || '2563EB'}"/></a:solidFill></a:ln></c:spPr>` +
+            `<c:marker><c:symbol val="${s.marker || 'none'}"/></c:marker>` +
+            `<c:cat><c:strRef><c:f>${xmlEsc(s.catRef)}</c:f></c:strRef></c:cat>` +
+            `<c:val><c:numRef><c:f>${xmlEsc(s.valRef)}</c:f></c:numRef></c:val>` +
+            `<c:smooth val="1"/>` +
+            `</c:ser>`
+        )
+        .join('');
+
+      plotInner =
+        `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` +
+        serXml +
+        `<c:marker val="0"/><c:smooth val="1"/><c:axId val="${catAxId}"/><c:axId val="${valAxId}"/></c:lineChart>` +
+        `<c:catAx><c:axId val="${catAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>` +
+        `<c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="${valAxId}"/><c:crosses val="autoZero"/>` +
+        `<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>` +
+        `<c:valAx><c:axId val="${valAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>` +
+        `<c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>` +
+        axisTitleXml(cfg.yTitle) +
+        `<c:tickLblPos val="nextTo"/><c:crossAx val="${catAxId}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`;
+    } else if (type === 'scatter') {
+      const serXml = (cfg.series || [])
+        .map(
+          (s, idx) =>
+            `<c:ser>` +
+            `<c:idx val="${idx}"/><c:order val="${idx}"/>` +
+            `<c:tx><c:v>${xmlEsc(s.name)}</c:v></c:tx>` +
+            `<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>` +
+            `<c:marker><c:symbol val="circle"/><c:size val="8"/><c:spPr><a:solidFill><a:srgbClr val="${s.color || 'DC2626'}"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:marker>` +
+            `<c:xVal><c:numRef><c:f>${xmlEsc(s.xRef)}</c:f></c:numRef></c:xVal>` +
+            `<c:yVal><c:numRef><c:f>${xmlEsc(s.yRef)}</c:f></c:numRef></c:yVal>` +
+            `</c:ser>`
+        )
+        .join('');
+
+      plotInner =
+        `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>` +
+        serXml +
+        `<c:axId val="${catAxId}"/><c:axId val="${valAxId}"/></c:scatterChart>` +
+        `<c:valAx><c:axId val="${catAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>` +
+        `<c:axPos val="b"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>` +
+        axisTitleXml(cfg.xTitle) +
+        `<c:tickLblPos val="nextTo"/><c:crossAx val="${valAxId}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>` +
+        `<c:valAx><c:axId val="${valAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>` +
+        `<c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>` +
+        axisTitleXml(cfg.yTitle) +
+        `<c:tickLblPos val="nextTo"/><c:crossAx val="${catAxId}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`;
+    }
+
+    return (
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ` +
+      `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
+      `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+      `<c:roundedCorners val="1"/>` +
+      `<c:chart>` +
+      chartTitleXml(cfg.title || 'Gráfica') +
+      `<c:autoTitleDeleted val="0"/>` +
+      `<c:plotArea><c:layout/>${plotInner}</c:plotArea>` +
+      `<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>` +
+      `<c:plotVisOnly val="1"/>` +
+      `</c:chart>` +
+      `<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:ln></c:spPr>` +
+      `</c:chartSpace>`
+    );
+  }
+
+  function buildDrawingXml(chartPlacements) {
+    const anchors = chartPlacements
+      .map(
+        (p, idx) =>
+          `<xdr:twoCellAnchor>` +
+          `<xdr:from><xdr:col>${p.fromCol}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${p.fromRow}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+          `<xdr:to><xdr:col>${p.toCol}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${p.toRow}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
+          `<xdr:graphicFrame macro="">` +
+          `<xdr:nvGraphicFramePr><xdr:cNvPr id="${idx + 2}" name="Grafica ${idx + 1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
+          `<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>` +
+          `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">` +
+          `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId${idx + 1}"/>` +
+          `</a:graphicData></a:graphic>` +
+          `</xdr:graphicFrame>` +
+          `<xdr:clientData/>` +
+          `</xdr:twoCellAnchor>`
+      )
+      .join('');
+
+    return (
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ` +
+      `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+      anchors +
+      `</xdr:wsDr>`
+    );
+  }
+
   function buildWorksheetXml(rows, colWidths = [], opts = {}) {
     const freezeTop = opts.freezeTop !== false;
     const autoFilterRef = opts.autoFilterRef || '';
+    const hasDrawing = Boolean(opts.hasDrawing);
 
     const colsXml = colWidths.length
       ? `<cols>${colWidths
@@ -75,7 +235,7 @@
 
     const sheetViewsXml = freezeTop
       ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
-      : `<sheetViews><sheetView workbookViewId="0"/></sheetViews>`;
+      : `<sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>`;
 
     const rowsXml = rows
       .map((row, rIdx) => {
@@ -109,34 +269,23 @@
       .join('');
 
     const afXml = autoFilterRef ? `<autoFilter ref="${autoFilterRef}"/>` : '';
+    const drawXml = hasDrawing ? `<drawing r:id="rId1"/>` : '';
 
     return (
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-      `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+      `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ` +
+      `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
       sheetViewsXml +
       `<sheetFormatPr defaultRowHeight="19"/>` +
       colsXml +
       `<sheetData>${rowsXml}</sheetData>` +
       afXml +
+      drawXml +
       `</worksheet>`
     );
   }
 
   function buildStylesXml() {
-    // Style indices:
-    // 0 = Normal text
-    // 1 = Header (bold white on #1B5E4B pine)
-    // 2 = Section banner (bold #18231F on #DCEFE8)
-    // 3 = Totals label (bold on #E2E8F0)
-    // 4 = Integer (#,##0)
-    // 5 = Decimal 1 (0.0)
-    // 6 = Decimal 2 (0.00)
-    // 7 = Percent 1 (0.0%)
-    // 8 = Totals Integer (#,##0 bold on #E2E8F0)
-    // 9 = Totals Decimal 1 (0.0 bold on #E2E8F0)
-    // 10 = Totals Decimal 2 (0.00 bold on #E2E8F0)
-    // 11 = Totals Percent 1 (0.0% bold on #E2E8F0)
-    // 12 = Bold label (no fill)
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <numFmts count="4">
@@ -145,10 +294,11 @@
     <numFmt numFmtId="166" formatCode="0.00"/>
     <numFmt numFmtId="167" formatCode="0.0%"/>
   </numFmts>
-  <fonts count="3">
+  <fonts count="4">
     <font><sz val="10"/><color rgb="FF18231F"/><name val="Calibri"/></font>
     <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
     <font><b/><sz val="10"/><color rgb="FF18231F"/><name val="Calibri"/></font>
+    <font><b/><sz val="14"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
   </fonts>
   <fills count="5">
     <fill><patternFill patternType="none"/></fill>
@@ -175,7 +325,7 @@
     </border>
   </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="13">
+  <cellXfs count="14">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"/>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="2" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>
@@ -189,6 +339,7 @@
     <xf numFmtId="166" fontId="2" fillId="4" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>
     <xf numFmtId="167" fontId="2" fillId="4" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>
     <xf numFmtId="0" fontId="2" fillId="0" borderId="1" applyFont="1" applyBorder="1"/>
+    <xf numFmtId="0" fontId="3" fillId="2" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
   </cellXfs>
 </styleSheet>`;
   }
@@ -199,7 +350,7 @@
       .slice(0, 31);
   }
 
-  async function buildWorkbookBlob(sheets) {
+  async function buildWorkbookBlob(sheets, dashboardCharts = []) {
     if (typeof global.JSZip === 'undefined') {
       throw new Error('JSZip no está disponible para generar el archivo Excel.');
     }
@@ -208,6 +359,7 @@
     const safeSheets = sheets.map((sh, i) => ({
       id: i + 1,
       name: sanitizeSheetName(sh.name),
+      hasDrawing: Boolean(sh.opts && sh.opts.hasDrawing),
       xml: buildWorksheetXml(sh.rows, sh.colWidths || [], sh.opts || {})
     }));
 
@@ -215,6 +367,17 @@
       .map(
         (sh) =>
           `<Override PartName="/xl/worksheets/sheet${sh.id}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+      )
+      .join('');
+
+    const hasCharts = dashboardCharts.length > 0;
+    const drawingOverride = hasCharts
+      ? `<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`
+      : '';
+    const chartOverrides = dashboardCharts
+      .map(
+        (_, i) =>
+          `<Override PartName="/xl/charts/chart${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`
       )
       .join('');
 
@@ -227,6 +390,8 @@
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
   ${sheetOverrides}
+  ${drawingOverride}
+  ${chartOverrides}
 </Types>`
     );
 
@@ -246,7 +411,7 @@
       'xl/workbook.xml',
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <bookViews><workbookView xWindow="0" yWindow="0" windowWidth="22000" windowHeight="14000"/></bookViews>
+  <bookViews><workbookView xWindow="0" yWindow="0" windowWidth="24000" windowHeight="15000"/></bookViews>
   <sheets>${wbSheetsXml}</sheets>
   <calcPr calcId="191029" fullCalcOnLoad="1"/>
 </workbook>`
@@ -271,7 +436,36 @@
     zip.file('xl/styles.xml', buildStylesXml());
     safeSheets.forEach((sh) => {
       zip.file(`xl/worksheets/sheet${sh.id}.xml`, sh.xml);
+      if (sh.hasDrawing && hasCharts) {
+        zip.file(
+          `xl/worksheets/_rels/sheet${sh.id}.xml.rels`,
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
+</Relationships>`
+        );
+      }
     });
+
+    if (hasCharts) {
+      zip.file('xl/drawings/drawing1.xml', buildDrawingXml(dashboardCharts.map((c) => c.pos)));
+      const drawRels = dashboardCharts
+        .map(
+          (_, i) =>
+            `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart${i + 1}.xml"/>`
+        )
+        .join('');
+      zip.file(
+        'xl/drawings/_rels/drawing1.xml.rels',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  ${drawRels}
+</Relationships>`
+      );
+      dashboardCharts.forEach((ch, i) => {
+        zip.file(`xl/charts/chart${i + 1}.xml`, buildChartXml(ch.cfg));
+      });
+    }
 
     return zip.generateAsync({
       type: 'blob',
@@ -282,11 +476,13 @@
   }
 
   /**
-   * Build full editable Sports Analysis Excel (.xlsx) workbook with live formulas:
-   *  - Sheet 1: Resumen_PMC (editable biometric profile + KPI formulas + PMC CTL/ATL/TSB/ACWR + PRs)
-   *  - Sheet 2: Actividades (raw + formula-calculated sports indicators + TOTAL/MEDIA row)
-   *  - Sheet 3: Progreso_10_Tramos (10-period buckets + totals + 5v5 trend formulas)
-   *  - Sheet 4: Tramos_GPS (per-segment GPS velocity/HR/elevation breakdown)
+   * Generates a complete editable Sports Science Excel (.xlsx) workbook with:
+   *  - Sheet 1: Graficas_Dashboard (8 native interactive charts linked to data sheets)
+   *  - Sheet 2: Resumen_PMC (editable biometrics + KPIs + PMC + Foster Monotony/Strain + Z1-Z5 Polarized 80/20 + PRs)
+   *  - Sheet 3: Actividades (37 columns incl. TSS, IF, Durability, VAM, GAP, W/kg, VO2max, Drift, σ, Split + formulas)
+   *  - Sheet 4: PMC_42_Dias (42-day recursive live EWMA CTL/ATL/TSB/ACWR + 7d Monotony/Strain)
+   *  - Sheet 5: Progreso_10_Tramos (10-period buckets + totals + 5v5 trend formulas)
+   *  - Sheet 6: Tramos_GPS (per-segment GPS velocity/HR/elevation breakdown)
    */
   async function generateSportsAnalysisXlsx({
     title = 'Análisis Deportivo geoData',
@@ -305,27 +501,45 @@
       heightCm: Number(userProfile.heightCm) || 175,
       restHr: Number(userProfile.restHr) || 60
     };
-    const pmcData = pmc || (SA && SA.computeTrainingLoadPMC ? SA.computeTrainingLoadPMC(list) : { ctl: 0, atl: 0, tsb: 0, acwr: 0, statusLabel: 'Sin carga', prs: {} });
+    const pmcData =
+      pmc ||
+      (SA && SA.computeTrainingLoadPMC
+        ? SA.computeTrainingLoadPMC(list)
+        : {
+            ctl: 0,
+            atl: 0,
+            tsb: 0,
+            acwr: 0,
+            statusLabel: 'Sin carga',
+            weeklyLoad: 0,
+            monotony: 0,
+            strain: 0,
+            zonesMin: [0, 0, 0, 0, 0],
+            zonesPct: [0, 0, 0, 0, 0],
+            polarizationIndex: null,
+            polarizationLabel: 'Sin pulso',
+            dailySeries: [],
+            prs: {}
+          });
 
     // ------------------------------------------------------------------
-    // SHEET 2: Actividades (built first so we know exact row bounds)
+    // SHEET 3: Actividades (37 columns — A..AK)
     // ------------------------------------------------------------------
     const actHeaders = [
       'Fecha', 'Actividad', 'Tipo', 'Zona',
       'Distancia (km)', 'Tiempo total (min)', 'Tiempo mov. (min)', 'Desnivel + (m)', 'Desnivel - (m)',
       'Vel. media (km/h)', 'Vel. mov. (km/h)', 'Vel. máx (km/h)', 'GAP (min/km)', 'VAM (m/h)',
       'Potencia (W)', 'Potencia (W/kg)', 'FC media (lpm)', 'FC máx (lpm)', '% FCmáx',
-      'Cadencia', 'Calorías (kcal)', 'Kcal/km', 'TRIMP', 'VO2max est.',
-      'Vel/100 lpm', 'EF (m/lat)', 'Deriva (%)', 'FC 1ª mitad', 'FC 2ª mitad',
-      'Consist. σ (km/h)', 'CV (%)', 'Split 1ª→2ª (%)', 'Latidos/km', 'Recup. card. (lpm)'
+      'Cadencia', 'Calorías (kcal)', 'Kcal/km', 'TRIMP', 'TSS (hr/rTSS)', 'Factor Int. (IF)',
+      'VO2max est.', 'Vel/100 lpm', 'EF (m/lat)', 'Deriva (%)', 'FC 1ª mitad', 'FC 2ª mitad',
+      'Consist. σ (km/h)', 'CV (%)', 'Split 1ª→2ª (%)', 'Durabilidad (%)', 'Latidos/km', 'Recup. card. (lpm)'
     ];
 
     const actRows = [actHeaders.map((h) => cStr(h, 1))];
-
     const sportLabels = { bici: 'Bici / MTB', correr: 'Correr', senderismo: 'Senderismo' };
 
     list.forEach((it, idx) => {
-      const r = idx + 2; // 1-based Excel row
+      const r = idx + 2;
       const m = it.metrics || it;
       const ef = m.efficiency || {};
       const dtStr = it.dateMs
@@ -347,45 +561,51 @@
       const pctMaxHrDec = avgHr && estMaxHr > 0 ? Number((avgHr / estMaxHr).toFixed(4)) : null;
       const cals = Number.isFinite(m.calories) ? m.calories : null;
       const kcalKm = cals && distKm > 0 ? Number((cals / distKm).toFixed(1)) : null;
+      const tssVal = ef.tss ?? m.tss ?? null;
+      const ifVal = ef.intensityFactor ?? m.intensityFactor ?? null;
+      const durVal = ef.durabilityPct ?? m.durabilityPct ?? null;
       const vel100 = avgHr && avgHr > 0 ? Number(((movSpd / avgHr) * 100).toFixed(2)) : null;
       const efVal = avgHr && avgHr > 0 ? Number((((movSpd * 1000) / 60) / avgHr).toFixed(3)) : null;
       const beatsKm = avgHr && distKm > 0 ? Math.round((avgHr * totMin) / distKm) : null;
 
       actRows.push([
-        cStr(dtStr, 0),
-        cStr(it.name || m.name || 'Actividad', 0),
-        cStr(sportLabels[it.activity || m.activity] || (it.activity || 'Senderismo'), 0),
-        cStr(it.zone || m.zone || '', 0),
-        cNum(distKm, 6),
-        cNum(totMin, 5),
-        cNum(movMin, 5),
-        cNum(m.ascentM || 0, 4),
-        cNum(m.descentM || 0, 4),
-        cFormula(`IF(F${r}>0,E${r}/(F${r}/60),0)`, avgSpd, 5),
-        cFormula(`IF(G${r}>0,E${r}/(G${r}/60),0)`, movSpd, 5),
-        cNum(m.maxSpeedKmh, 5),
-        cNum(gapMinKm, 6),
-        cNum(ef.vamMh ?? m.vamMh, 4),
-        cNum(powW, 4),
-        powW ? cFormula(`IF(AND(O${r}>0,Resumen_PMC!$B$3>0),O${r}/Resumen_PMC!$B$3,"")`, wKgVal, 6) : cNum(null, 6),
-        cNum(avgHr, 4),
-        cNum(maxHr, 4),
-        avgHr ? cFormula(`IF(AND(Q${r}>0,Resumen_PMC!$B$8>0),Q${r}/Resumen_PMC!$B$8,"")`, pctMaxHrDec, 7) : cNum(null, 7),
-        cNum(m.avgCadence, 4),
-        cNum(cals, 4),
-        cals ? cFormula(`IF(AND(E${r}>0,U${r}>0),U${r}/E${r},"")`, kcalKm, 5) : cNum(null, 5),
-        cNum(m.trimp, 4),
-        cNum(ef.estVo2Max ?? m.estVo2Max, 4),
-        avgHr ? cFormula(`IF(Q${r}>0,K${r}/Q${r}*100,"")`, vel100, 6) : cNum(null, 6),
-        avgHr ? cFormula(`IF(Q${r}>0,(K${r}*1000/60)/Q${r},"")`, efVal, 6) : cNum(null, 6),
-        cNum(ef.cardiacDriftPct, 5),
-        cNum(ef.firstHalfHr, 4),
-        cNum(ef.secondHalfHr, 4),
-        cNum(ef.speedStdDev, 6),
-        cNum(ef.speedCvPct, 5),
-        cNum(ef.splitPct ?? m.splitPct, 5),
-        avgHr ? cFormula(`IF(AND(E${r}>0,Q${r}>0),Q${r}*F${r}/E${r},"")`, beatsKm, 4) : cNum(null, 4),
-        cNum(ef.hrRecoveryDrop, 4)
+        cStr(dtStr, 0), // A
+        cStr(it.name || m.name || 'Actividad', 0), // B
+        cStr(sportLabels[it.activity || m.activity] || (it.activity || 'Senderismo'), 0), // C
+        cStr(it.zone || m.zone || '', 0), // D
+        cNum(distKm, 6), // E
+        cNum(totMin, 5), // F
+        cNum(movMin, 5), // G
+        cNum(m.ascentM || 0, 4), // H
+        cNum(m.descentM || 0, 4), // I
+        cFormula(`IF(F${r}>0,E${r}/(F${r}/60),0)`, avgSpd, 5), // J
+        cFormula(`IF(G${r}>0,E${r}/(G${r}/60),0)`, movSpd, 5), // K
+        cNum(m.maxSpeedKmh, 5), // L
+        cNum(gapMinKm, 6), // M
+        cNum(ef.vamMh ?? m.vamMh, 4), // N
+        cNum(powW, 4), // O
+        powW ? cFormula(`IF(AND(O${r}>0,Resumen_PMC!$B$3>0),O${r}/Resumen_PMC!$B$3,"")`, wKgVal, 6) : cNum(null, 6), // P
+        cNum(avgHr, 4), // Q
+        cNum(maxHr, 4), // R
+        avgHr ? cFormula(`IF(AND(Q${r}>0,Resumen_PMC!$B$8>0),Q${r}/Resumen_PMC!$B$8,"")`, pctMaxHrDec, 7) : cNum(null, 7), // S
+        cNum(m.avgCadence, 4), // T
+        cNum(cals, 4), // U
+        cals ? cFormula(`IF(AND(E${r}>0,U${r}>0),U${r}/E${r},"")`, kcalKm, 5) : cNum(null, 5), // V
+        cNum(m.trimp, 4), // W
+        ifVal !== null ? cFormula(`ROUND((G${r}/60)*Y${r}*Y${r}*100,0)`, tssVal, 4) : cNum(tssVal, 4), // X (TSS formula from MovMin & IF!)
+        cNum(ifVal, 6), // Y (Intensity Factor IF)
+        cNum(ef.estVo2Max ?? m.estVo2Max, 4), // Z (VO2max)
+        avgHr ? cFormula(`IF(Q${r}>0,K${r}/Q${r}*100,"")`, vel100, 6) : cNum(null, 6), // AA
+        avgHr ? cFormula(`IF(Q${r}>0,(K${r}*1000/60)/Q${r},"")`, efVal, 6) : cNum(null, 6), // AB
+        cNum(ef.cardiacDriftPct, 5), // AC
+        cNum(ef.firstHalfHr, 4), // AD
+        cNum(ef.secondHalfHr, 4), // AE
+        cNum(ef.speedStdDev, 6), // AF
+        cNum(ef.speedCvPct, 5), // AG
+        cNum(ef.splitPct ?? m.splitPct, 5), // AH
+        cNum(durVal, 5), // AI (Durability %)
+        avgHr ? cFormula(`IF(AND(E${r}>0,Q${r}>0),Q${r}*F${r}/E${r},"")`, beatsKm, 4) : cNum(null, 4), // AJ
+        cNum(ef.hrRecoveryDrop, 4) // AK
       ]);
     });
 
@@ -418,32 +638,67 @@
         cFormula(`SUM(U${firstDataRow}:U${lastDataRow})`, null, 8),
         cFormula(`IFERROR(AVERAGE(V${firstDataRow}:V${lastDataRow}),0)`, null, 9),
         cFormula(`SUM(W${firstDataRow}:W${lastDataRow})`, null, 8),
-        cFormula(`IFERROR(AVERAGE(X${firstDataRow}:X${lastDataRow}),0)`, null, 8),
+        cFormula(`SUM(X${firstDataRow}:X${lastDataRow})`, null, 8),
         cFormula(`IFERROR(AVERAGE(Y${firstDataRow}:Y${lastDataRow}),0)`, null, 10),
-        cFormula(`IFERROR(AVERAGE(Z${firstDataRow}:Z${lastDataRow}),0)`, null, 10),
-        cFormula(`IFERROR(AVERAGE(AA${firstDataRow}:AA${lastDataRow}),0)`, null, 9),
-        cFormula(`IFERROR(AVERAGE(AB${firstDataRow}:AB${lastDataRow}),0)`, null, 8),
-        cFormula(`IFERROR(AVERAGE(AC${firstDataRow}:AC${lastDataRow}),0)`, null, 8),
-        cFormula(`IFERROR(AVERAGE(AD${firstDataRow}:AD${lastDataRow}),0)`, null, 10),
-        cFormula(`IFERROR(AVERAGE(AE${firstDataRow}:AE${lastDataRow}),0)`, null, 9),
-        cFormula(`IFERROR(AVERAGE(AF${firstDataRow}:AF${lastDataRow}),0)`, null, 9),
-        cFormula(`IFERROR(AVERAGE(AG${firstDataRow}:AG${lastDataRow}),0)`, null, 8),
-        cFormula(`IFERROR(AVERAGE(AH${firstDataRow}:AH${lastDataRow}),0)`, null, 8)
+        cFormula(`IFERROR(AVERAGE(Z${firstDataRow}:Z${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(AA${firstDataRow}:AA${lastDataRow}),0)`, null, 10),
+        cFormula(`IFERROR(AVERAGE(AB${firstDataRow}:AB${lastDataRow}),0)`, null, 10),
+        cFormula(`IFERROR(AVERAGE(AC${firstDataRow}:AC${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(AVERAGE(AD${firstDataRow}:AD${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(AE${firstDataRow}:AE${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(AF${firstDataRow}:AF${lastDataRow}),0)`, null, 10),
+        cFormula(`IFERROR(AVERAGE(AG${firstDataRow}:AG${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(AVERAGE(AH${firstDataRow}:AH${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(AVERAGE(AI${firstDataRow}:AI${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(AVERAGE(AJ${firstDataRow}:AJ${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(AK${firstDataRow}:AK${lastDataRow}),0)`, null, 8)
       ]);
     }
 
     const actColWidths = [
-      12, 28, 12, 18,
-      13, 14, 14, 13, 13,
+      12, 26, 12, 17,
+      13, 14, 14, 12, 12,
       14, 14, 13, 12, 11,
-      12, 13, 13, 12, 10,
-      10, 13, 10, 10, 11,
-      12, 11, 11, 11, 11,
-      13, 9, 13, 11, 13
+      12, 13, 12, 12, 10,
+      10, 13, 10, 10, 13, 13,
+      11, 12, 11, 11, 11, 11,
+      13, 9, 13, 13, 11, 13
     ];
 
     // ------------------------------------------------------------------
-    // SHEET 1: Resumen_PMC (Editable Biometrics + Live Formula Dashboard)
+    // SHEET 4: PMC_42_Dias (Live recursive EWMA CTL/ATL/TSB/ACWR + Foster 7d)
+    // ------------------------------------------------------------------
+    const pmcHeaders = ['Fecha', 'Carga TRIMP', 'CTL (Forma 42d)', 'ATL (Fatiga 7d)', 'TSB (Frescura)', 'ACWR (ATL/CTL)'];
+    const pmcRows = [pmcHeaders.map((h) => cStr(h, 1))];
+    const dSeries = Array.isArray(pmcData.dailySeries) && pmcData.dailySeries.length ? pmcData.dailySeries : [];
+    dSeries.forEach((d, idx) => {
+      const r = idx + 2;
+      if (idx === 0) {
+        pmcRows.push([
+          cStr(d.date, 0),
+          cNum(d.trimp, 4),
+          cNum(d.ctl, 5),
+          cNum(d.atl, 5),
+          cFormula(`C${r}-D${r}`, d.tsb, 5),
+          cFormula(`IF(C${r}>=0.5,D${r}/C${r},IF(D${r}>0,1,0))`, d.acwr, 6)
+        ]);
+      } else {
+        const prev = r - 1;
+        pmcRows.push([
+          cStr(d.date, 0),
+          cNum(d.trimp, 4),
+          cFormula(`C${prev}+(B${r}-C${prev})/42`, d.ctl, 5),
+          cFormula(`D${prev}+(B${r}-D${prev})/7`, d.atl, 5),
+          cFormula(`C${r}-D${r}`, d.tsb, 5),
+          cFormula(`IF(C${r}>=0.5,D${r}/C${r},IF(D${r}>0,1,0))`, d.acwr, 6)
+        ]);
+      }
+    });
+    const pmcLastRow = Math.max(2, dSeries.length + 1);
+    const pmc7Start = Math.max(2, pmcLastRow - 6);
+
+    // ------------------------------------------------------------------
+    // SHEET 2: Resumen_PMC (Biometrics + KPIs + PMC + Foster + Zones 80/20 + PRs)
     // ------------------------------------------------------------------
     const estMaxHrInit = Math.round(208 - 0.7 * profile.age);
     const rng = (col) => `Actividades!${col}${firstDataRow}:${col}${lastDataRow}`;
@@ -451,50 +706,68 @@
     const avgOr0 = (col) => (hasRows ? `IFERROR(AVERAGE(${rng(col)}),0)` : '0');
     const maxOr0 = (col) => (hasRows ? `IFERROR(MAX(${rng(col)}),0)` : '0');
 
+    const zMin = Array.isArray(pmcData.zonesMin) && pmcData.zonesMin.length >= 5 ? pmcData.zonesMin : [0, 0, 0, 0, 0];
+    const zTot = zMin.reduce((a, b) => a + b, 0);
+
     const resumenRows = [
-      [cStr(title, 1), cStr('Valor', 1), cStr('Unidad / Nota', 1)], // Row 1
-      [cStr('PERFIL BIOMÉTRICO (EDITABLE)', 2), cStr('', 2), cStr('Al editar Peso o Edad se recalculan W/kg, FCmáx y %FCmáx', 2)], // Row 2
+      [cStr(title, 1), cStr('Valor', 1), cStr('Unidad / Interpretación', 1)], // Row 1
+      [cStr('PERFIL BIOMÉTRICO (EDITABLE)', 2), cStr('', 2), cStr('Editar Peso o Edad recalcula W/kg, FCmáx y %FCmáx', 2)], // Row 2
       [cStr('Peso corporal', 12), cNum(profile.weightKg, 5), cStr('kg', 0)], // Row 3 -> B3
       [cStr('Edad', 12), cNum(profile.age, 4), cStr('años', 0)], // Row 4 -> B4
       [cStr('Género', 12), cStr(profile.gender === 'F' ? 'Mujer' : profile.gender === 'O' ? 'Otro' : 'Hombre', 0), cStr('M / F / O', 0)], // Row 5
       [cStr('Altura', 12), cNum(profile.heightCm, 4), cStr('cm', 0)], // Row 6 -> B6
       [cStr('FC en reposo', 12), cNum(profile.restHr, 4), cStr('lpm', 0)], // Row 7 -> B7
-      [cStr('FCmáx (Tanaka = 208 - 0.7*Edad)', 12), cFormula('ROUND(208-0.7*B4,0)', estMaxHrInit, 4), cStr('lpm (fórmula)', 0)], // Row 8 -> B8
+      [cStr('FCmáx (Tanaka = 208 - 0.7×Edad)', 12), cFormula('ROUND(208-0.7*B4,0)', estMaxHrInit, 4), cStr('lpm (fórmula)', 0)], // Row 8 -> B8
       [cStr('IMC', 12), cFormula('IF(B6>0,B3/((B6/100)^2),0)', Number((profile.weightKg / Math.pow(profile.heightCm / 100, 2)).toFixed(1)), 5), cStr('kg/m² (fórmula)', 0)], // Row 9
       [], // Row 10
-      [cStr('RESUMEN GLOBAL DE ACTIVIDADES (FÓRMULAS)', 2), cStr('', 2), cStr('Calculado dinámicamente desde la hoja Actividades', 2)], // Row 11
+      [cStr('RESUMEN GLOBAL DE ACTIVIDADES (FÓRMULAS)', 2), cStr('', 2), cStr('Calculado desde la hoja Actividades', 2)], // Row 11
       [cStr('Total actividades', 12), cFormula(hasRows ? `COUNTA(${rng('B')})` : '0', list.length, 4), cStr('sesiones', 0)], // Row 12
       [cStr('Distancia total', 12), cFormula(sumOr0('E'), null, 6), cStr('km', 0)], // Row 13
       [cStr('Tiempo total', 12), cFormula(sumOr0('F'), null, 5), cStr('min', 0)], // Row 14
       [cStr('Desnivel positivo acumulado', 12), cFormula(sumOr0('H'), null, 4), cStr('m', 0)], // Row 15
       [cStr('Velocidad media', 12), cFormula(avgOr0('J'), null, 5), cStr('km/h', 0)], // Row 16
       [cStr('Calorías totales', 12), cFormula(sumOr0('U'), null, 4), cStr('kcal', 0)], // Row 17
-      [cStr('Carga TRIMP total', 12), cFormula(sumOr0('W'), null, 4), cStr('pts TRIMP', 0)], // Row 18
-      [cStr('Pulso medio global', 12), cFormula(avgOr0('Q'), null, 4), cStr('lpm', 0)], // Row 19
-      [cStr('Potencia media estimada', 12), cFormula(avgOr0('O'), null, 4), cStr('W', 0)], // Row 20
-      [cStr('VO₂max estimado medio', 12), cFormula(avgOr0('X'), null, 5), cStr('ml/kg/min', 0)], // Row 21
-      [], // Row 22
-      [cStr('CONTROL DE CARGA PMC (FORMA / FATIGA)', 2), cStr('', 2), cStr('EWMA Banister/Coggan sobre carga TRIMP diaria', 2)], // Row 23
-      [cStr('CTL — Forma crónica (42 días)', 12), cNum(pmcData.ctl, 5), cStr('TRIMP/día (42d)', 0)], // Row 24 -> B24
-      [cStr('ATL — Fatiga aguda (7 días)', 12), cNum(pmcData.atl, 5), cStr('TRIMP/día (7d)', 0)], // Row 25 -> B25
-      [cStr('TSB — Equilibrio / Frescura (CTL - ATL)', 12), cFormula('B24-B25', pmcData.tsb, 5), cStr('>0 fresco · <0 fatigado', 0)], // Row 26 -> B26
-      [cStr('ACWR — Ratio Aguda / Crónica (ATL / CTL)', 12), cFormula('IF(B24>=0.5,B25/B24,IF(B25>0,1,0))', pmcData.acwr, 6), cStr('Zona dulce: 0.80 – 1.30', 0)], // Row 27 -> B27
+      [cStr('Carga TRIMP total', 12), cFormula(sumOr0('W'), null, 4), cStr('TRIMP', 0)], // Row 18
+      [cStr('Estrés total TSS (Coggan)', 12), cFormula(sumOr0('X'), null, 4), cStr('TSS (100 = 1h umbral)', 0)], // Row 19
+      [cStr('Pulso medio global', 12), cFormula(avgOr0('Q'), null, 4), cStr('lpm', 0)], // Row 20
+      [cStr('Potencia media estimada', 12), cFormula(avgOr0('O'), null, 4), cStr('W', 0)], // Row 21
+      [cStr('VO₂max estimado medio', 12), cFormula(avgOr0('Z'), null, 5), cStr('ml/kg/min', 0)], // Row 22
+      [cStr('Durabilidad media (3er tercio)', 12), cFormula(avgOr0('AI'), null, 5), cStr('% retención de rendimiento', 0)], // Row 23
+      [], // Row 24
+      [cStr('CONTROL DE CARGA PMC + FOSTER (7 DÍAS)', 2), cStr('', 2), cStr('Enlazado a la serie diaria PMC_42_Dias', 2)], // Row 25
+      [cStr('CTL — Forma crónica (42 días)', 12), dSeries.length ? cFormula(`PMC_42_Dias!C${pmcLastRow}`, pmcData.ctl, 5) : cNum(pmcData.ctl, 5), cStr('Base aeróbica crónica', 0)], // Row 26 -> B26
+      [cStr('ATL — Fatiga aguda (7 días)', 12), dSeries.length ? cFormula(`PMC_42_Dias!D${pmcLastRow}`, pmcData.atl, 5) : cNum(pmcData.atl, 5), cStr('Fatiga reciente', 0)], // Row 27 -> B27
+      [cStr('TSB — Frescura / Equilibrio (CTL - ATL)', 12), cFormula('B26-B27', pmcData.tsb, 5), cStr('>0 fresco · <0 fatigado', 0)], // Row 28 -> B28
+      [cStr('ACWR — Ratio Aguda / Crónica', 12), cFormula('IF(B26>=0.5,B27/B26,IF(B27>0,1,0))', pmcData.acwr, 6), cStr('Zona dulce: 0.80 – 1.30', 0)], // Row 29 -> B29
       [
-        cStr('Estado de forma', 12),
-        cFormulaStr('IF(AND(B24<0.5,B25<0.5),"Sin carga",IF(B27>1.5,"Sobrecarga",IF(B27>1.3,"Carga alta",IF(B27>=0.8,"Óptimo","Fresco"))))', pmcData.statusLabel, 12),
-        cStr('Evaluación automática ACWR', 0)
-      ], // Row 28
-      [], // Row 29
-      [cStr('RÉCORDS PERSONALES (PRs)', 2), cStr('', 2), cStr('Calculados con MAX() sobre Actividades', 2)], // Row 30
+        cStr('Estado de forma (ACWR)', 12),
+        cFormulaStr('IF(AND(B26<0.5,B27<0.5),"Sin carga",IF(B29>1.5,"Sobrecarga",IF(B29>1.3,"Carga alta",IF(B29>=0.8,"Óptimo","Fresco"))))', pmcData.statusLabel, 12),
+        cStr('Evaluación automática', 0)
+      ], // Row 30
+      [cStr('Carga semanal (últimos 7 días)', 12), dSeries.length ? cFormula(`SUM(PMC_42_Dias!B${pmc7Start}:B${pmcLastRow})`, pmcData.weeklyLoad, 4) : cNum(pmcData.weeklyLoad, 4), cStr('TRIMP / 7d', 0)], // Row 31 -> B31
+      [cStr('Monotonía de Foster (7d)', 12), dSeries.length ? cFormula(`IFERROR(MIN(5,AVERAGE(PMC_42_Dias!B${pmc7Start}:B${pmcLastRow})/STDEV(PMC_42_Dias!B${pmc7Start}:B${pmcLastRow})),0)`, pmcData.monotony, 6) : cNum(pmcData.monotony, 6), cStr('< 2.0 saludable · > 2.0 riesgo sobreentrenamiento', 0)], // Row 32 -> B32
+      [cStr('Strain de Foster (Carga × Monotonía)', 12), cFormula('ROUND(B31*B32,0)', pmcData.strain, 4), cStr('Índice de tensión semanal', 0)], // Row 33
+      [], // Row 34
+      [cStr('ZONAS CARDÍACAS Z1–Z5 (MODELO POLARIZADO 80/20 SEILER)', 2), cStr('Minutos', 2), cStr('% del tiempo (fórmula)', 2)], // Row 35
+      [cStr('Z1 Recuperación (<60% FCmáx)', 12), cNum(zMin[0], 5), cFormula('IF(SUM($B$36:$B$40)>0,B36/SUM($B$36:$B$40),0)', zTot > 0 ? zMin[0] / zTot : 0, 7)], // Row 36
+      [cStr('Z2 Aeróbico Base (60–70%)', 12), cNum(zMin[1], 5), cFormula('IF(SUM($B$36:$B$40)>0,B37/SUM($B$36:$B$40),0)', zTot > 0 ? zMin[1] / zTot : 0, 7)], // Row 37
+      [cStr('Z3 Tempo / Zona Gris (70–80%)', 12), cNum(zMin[2], 5), cFormula('IF(SUM($B$36:$B$40)>0,B38/SUM($B$36:$B$40),0)', zTot > 0 ? zMin[2] / zTot : 0, 7)], // Row 38
+      [cStr('Z4 Umbral Anaeróbico (80–90%)', 12), cNum(zMin[3], 5), cFormula('IF(SUM($B$36:$B$40)>0,B39/SUM($B$36:$B$40),0)', zTot > 0 ? zMin[3] / zTot : 0, 7)], // Row 39
+      [cStr('Z5 VO₂max / Máximo (>90%)', 12), cNum(zMin[4], 5), cFormula('IF(SUM($B$36:$B$40)>0,B40/SUM($B$36:$B$40),0)', zTot > 0 ? zMin[4] / zTot : 0, 7)], // Row 40
+      [cStr('Baja Intensidad (Z1+Z2 · Objetivo ~80%)', 12), cFormula('B36+B37', zMin[0] + zMin[1], 5), cFormula('C36+C37', zTot > 0 ? (zMin[0] + zMin[1]) / zTot : 0, 7)], // Row 41
+      [cStr('Alta Intensidad (Z4+Z5 · Objetivo ~20%)', 12), cFormula('B39+B40', zMin[3] + zMin[4], 5), cFormula('C39+C40', zTot > 0 ? (zMin[3] + zMin[4]) / zTot : 0, 7)], // Row 42
+      [cStr('Índice de Polarización Seiler (PI)', 12), cNum(pmcData.polarizationIndex, 6), cStr(`${pmcData.polarizationLabel} (>2.0 = Polarizado 80/20)`, 0)], // Row 43
+      [], // Row 44
+      [cStr('RÉCORDS PERSONALES (PRs)', 2), cStr('', 2), cStr('Calculados con MAX() sobre Actividades', 2)], // Row 45
       [cStr('Mayor distancia', 12), cFormula(maxOr0('E'), pmcData.prs?.maxDist?.val ?? null, 6), cStr('km', 0)],
       [cStr('Mayor desnivel +', 12), cFormula(maxOr0('H'), pmcData.prs?.maxAscent?.val ?? null, 4), cStr('m', 0)],
       [cStr('Mayor velocidad media', 12), cFormula(maxOr0('J'), pmcData.prs?.maxSpeed?.val ?? null, 5), cStr('km/h', 0)],
       [cStr('Mayor carga TRIMP', 12), cFormula(maxOr0('W'), pmcData.prs?.maxTrimp?.val ?? null, 4), cStr('TRIMP', 0)],
-      [cStr('Mejor VO₂max estimado', 12), cFormula(maxOr0('X'), pmcData.prs?.bestVo2?.val ?? null, 4), cStr('ml/kg/min', 0)]
+      [cStr('Mejor VO₂max estimado', 12), cFormula(maxOr0('Z'), pmcData.prs?.bestVo2?.val ?? null, 4), cStr('ml/kg/min', 0)]
     ];
 
     // ------------------------------------------------------------------
-    // SHEET 3: Progreso_10_Tramos (10 buckets + Totals + 5v5 Trend)
+    // SHEET 5: Progreso_10_Tramos
     // ------------------------------------------------------------------
     const progHeaders = [
       `Tramo (${periodLabel})`, 'Actividades', 'Distancia (km)', 'Tiempo (min)', 'Dur. media (min)', 'Desnivel + (m)', 'Calorías (kcal)', 'Carga TRIMP'
@@ -516,29 +789,29 @@
       ]);
     });
 
+    const progEndRow = Math.max(2, bList.length + 1);
     if (bList.length > 0) {
-      const bEnd = bList.length + 1;
-      const rTot = bEnd + 1;
-      const rAvg = bEnd + 2;
+      const rTot = progEndRow + 1;
+      const rAvg = progEndRow + 2;
       progRows.push([
         cStr('TOTAL 10 TRAMOS', 3),
-        cFormula(`SUM(B2:B${bEnd})`, null, 8),
-        cFormula(`SUM(C2:C${bEnd})`, null, 10),
-        cFormula(`SUM(D2:D${bEnd})`, null, 8),
+        cFormula(`SUM(B2:B${progEndRow})`, null, 8),
+        cFormula(`SUM(C2:C${progEndRow})`, null, 10),
+        cFormula(`SUM(D2:D${progEndRow})`, null, 8),
         cFormula(`IF(B${rTot}>0,D${rTot}/B${rTot},0)`, null, 9),
-        cFormula(`SUM(F2:F${bEnd})`, null, 8),
-        cFormula(`SUM(G2:G${bEnd})`, null, 8),
-        cFormula(`SUM(H2:H${bEnd})`, null, 8)
+        cFormula(`SUM(F2:F${progEndRow})`, null, 8),
+        cFormula(`SUM(G2:G${progEndRow})`, null, 8),
+        cFormula(`SUM(H2:H${progEndRow})`, null, 8)
       ]);
       progRows.push([
         cStr('MEDIA POR TRAMO', 3),
-        cFormula(`AVERAGE(B2:B${bEnd})`, null, 9),
-        cFormula(`AVERAGE(C2:C${bEnd})`, null, 10),
-        cFormula(`AVERAGE(D2:D${bEnd})`, null, 9),
-        cFormula(`IFERROR(AVERAGE(E2:E${bEnd}),0)`, null, 9),
-        cFormula(`AVERAGE(F2:F${bEnd})`, null, 8),
-        cFormula(`AVERAGE(G2:G${bEnd})`, null, 8),
-        cFormula(`AVERAGE(H2:H${bEnd})`, null, 8)
+        cFormula(`AVERAGE(B2:B${progEndRow})`, null, 9),
+        cFormula(`AVERAGE(C2:C${progEndRow})`, null, 10),
+        cFormula(`AVERAGE(D2:D${progEndRow})`, null, 9),
+        cFormula(`IFERROR(AVERAGE(E2:E${progEndRow}),0)`, null, 9),
+        cFormula(`AVERAGE(F2:F${progEndRow})`, null, 8),
+        cFormula(`AVERAGE(G2:G${progEndRow})`, null, 8),
+        cFormula(`AVERAGE(H2:H${progEndRow})`, null, 8)
       ]);
       if (bList.length === 10) {
         const rPrev5 = rAvg + 2;
@@ -578,7 +851,7 @@
     }
 
     // ------------------------------------------------------------------
-    // SHEET 4: Tramos_GPS (Per-segment speed/HR/elevation breakdown)
+    // SHEET 6: Tramos_GPS
     // ------------------------------------------------------------------
     const segHeaders = [
       'Sesión', 'Tramo', 'Dist. tramo (km)', 'Tiempo (s)', 'Vel. tramo (km/h)', 'Pulso medio (lpm)', 'Subida (m)', 'Bajada (m)', 'Cota (m)'
@@ -607,20 +880,181 @@
       });
     });
 
+    // ------------------------------------------------------------------
+    // SHEET 1: Graficas_Dashboard — 8 Native Embedded Interactive Excel Charts
+    // ------------------------------------------------------------------
+    const dashRows = [
+      [cStr(`📊 ${title} — Panel de Gráficas Dinámicas (Editables)`, 13)]
+    ];
+
+    const charts = [];
+    const actChartEnd = Math.min(lastDataRow, firstDataRow + 24); // keep bar charts legible (up to 25 sessions)
+    const segChartEnd = Math.min(segRows.length, 61); // first 60 GPS segments
+
+    // Chart 1 (Row 1..16, Col 0..8): PMC 42 Days — Forma (CTL), Fatiga (ATL), Frescura (TSB)
+    if (dSeries.length >= 2) {
+      charts.push({
+        pos: { fromCol: 0, fromRow: 2, toCol: 9, toRow: 17 },
+        cfg: {
+          type: 'line',
+          title: '1. Control de Carga PMC (42 días): Forma CTL · Fatiga ATL · Frescura TSB',
+          yTitle: 'Carga TRIMP/día',
+          series: [
+            { name: 'CTL Forma (42d)', color: '2563EB', catRef: `PMC_42_Dias!$A$2:$A$${pmcLastRow}`, valRef: `PMC_42_Dias!$C$2:$C$${pmcLastRow}` },
+            { name: 'ATL Fatiga (7d)', color: 'DC2626', catRef: `PMC_42_Dias!$A$2:$A$${pmcLastRow}`, valRef: `PMC_42_Dias!$D$2:$D$${pmcLastRow}` },
+            { name: 'TSB Frescura', color: '16A34A', catRef: `PMC_42_Dias!$A$2:$A$${pmcLastRow}`, valRef: `PMC_42_Dias!$E$2:$E$${pmcLastRow}` }
+          ]
+        }
+      });
+    }
+
+    // Chart 2 (Row 1..16, Col 10..18): 10-Period Progress — Distance & TRIMP
+    if (bList.length >= 2) {
+      charts.push({
+        pos: { fromCol: 10, fromRow: 2, toCol: 19, toRow: 17 },
+        cfg: {
+          type: 'col',
+          title: `2. Progreso 10 Tramos (${periodLabel}): Distancia (km) y Carga TRIMP`,
+          yTitle: 'km / TRIMP',
+          series: [
+            { name: 'Distancia (km)', color: '0EA5E9', catRef: `Progreso_10_Tramos!$A$2:$A$${progEndRow}`, valRef: `Progreso_10_Tramos!$C$2:$C$${progEndRow}` },
+            { name: 'Carga TRIMP', color: 'F97316', catRef: `Progreso_10_Tramos!$A$2:$A$${progEndRow}`, valRef: `Progreso_10_Tramos!$H$2:$H$${progEndRow}` }
+          ]
+        }
+      });
+    }
+
+    // Chart 3 (Row 18..33, Col 0..8): Total Time vs Moving Time by Activity
+    if (hasRows) {
+      charts.push({
+        pos: { fromCol: 0, fromRow: 18, toCol: 9, toRow: 33 },
+        cfg: {
+          type: 'col',
+          title: '3. Tiempo Total vs Tiempo en Movimiento por Actividad (min)',
+          yTitle: 'Minutos',
+          series: [
+            { name: 'Tiempo total (min)', color: '1B5E4B', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$F$2:$F$${actChartEnd}` },
+            { name: 'Tiempo mov. (min)', color: '34D399', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$G$2:$G$${actChartEnd}` }
+          ]
+        }
+      });
+
+      // Chart 4 (Row 18..33, Col 10..18): Average & Max Heart Rate by Session
+      charts.push({
+        pos: { fromCol: 10, fromRow: 18, toCol: 19, toRow: 33 },
+        cfg: {
+          type: 'col',
+          title: '4. Pulsaciones Medias y Máximas por Sesión (lpm)',
+          yTitle: 'lpm',
+          series: [
+            { name: 'FC media (lpm)', color: 'F43F5E', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$Q$2:$Q$${actChartEnd}` },
+            { name: 'FC máx (lpm)', color: '9F1239', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$R$2:$R$${actChartEnd}` }
+          ]
+        }
+      });
+
+      // Chart 5 (Row 34..49, Col 0..8): Scatter Speed vs Heart Rate
+      charts.push({
+        pos: { fromCol: 0, fromRow: 34, toCol: 9, toRow: 49 },
+        cfg: {
+          type: 'scatter',
+          title: '5. Dispersión: Eficiencia Velocidad (km/h) vs Pulsaciones (lpm)',
+          xTitle: 'Pulsaciones medias (lpm)',
+          yTitle: 'Vel. movimiento (km/h)',
+          series: [
+            { name: 'Sesiones (Vel vs FC)', color: 'E11D48', xRef: `Actividades!$Q$2:$Q$${actChartEnd}`, yRef: `Actividades!$K$2:$K$${actChartEnd}` }
+          ]
+        }
+      });
+
+      // Chart 6 (Row 34..49, Col 10..18): Modern Effort Metrics — TSS, TRIMP & Durability %
+      charts.push({
+        pos: { fromCol: 10, fromRow: 34, toCol: 19, toRow: 49 },
+        cfg: {
+          type: 'col',
+          title: '6. Ciencia del Esfuerzo: TSS (Coggan) · TRIMP · Durabilidad (%)',
+          yTitle: 'Índice / %',
+          series: [
+            { name: 'TRIMP', color: 'F59E0B', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$W$2:$W$${actChartEnd}` },
+            { name: 'TSS (hr/rTSS)', color: '8B5CF6', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$X$2:$X$${actChartEnd}` },
+            { name: 'Durabilidad (%)', color: '10B981', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$AI$2:$AI$${actChartEnd}` }
+          ]
+        }
+      });
+
+      // Chart 7 (Row 50..65, Col 0..8): Polarized 80/20 HR Zones Distribution (Z1–Z5)
+      charts.push({
+        pos: { fromCol: 0, fromRow: 50, toCol: 9, toRow: 65 },
+        cfg: {
+          type: 'hbar',
+          title: '7. Distribución de Zonas Cardíacas Z1–Z5 (Modelo Polarizado 80/20)',
+          yTitle: 'Minutos acumulados',
+          series: [
+            { name: 'Minutos en Zona', color: '0284C7', catRef: 'Resumen_PMC!$A$36:$A$40', valRef: 'Resumen_PMC!$B$36:$B$40' }
+          ]
+        }
+      });
+    }
+
+    // Chart 8 (Row 50..65, Col 10..18): GPS Segment Speed & HR Profile
+    if (segRows.length >= 3) {
+      charts.push({
+        pos: { fromCol: 10, fromRow: 50, toCol: 19, toRow: 65 },
+        cfg: {
+          type: 'line',
+          title: '8. Evolución por Tramos GPS: Velocidad (km/h) y Pulso (lpm)',
+          yTitle: 'km/h · lpm',
+          series: [
+            { name: 'Velocidad (km/h)', color: '0EA5E9', catRef: `Tramos_GPS!$B$2:$B$${segChartEnd}`, valRef: `Tramos_GPS!$E$2:$E$${segChartEnd}` },
+            { name: 'Pulso (lpm)', color: 'F43F5E', catRef: `Tramos_GPS!$B$2:$B$${segChartEnd}`, valRef: `Tramos_GPS!$F$2:$F$${segChartEnd}` }
+          ]
+        }
+      });
+    } else if (hasRows) {
+      // Fallback Chart 8: Power (W) & VO2max comparison across activities
+      charts.push({
+        pos: { fromCol: 10, fromRow: 50, toCol: 19, toRow: 65 },
+        cfg: {
+          type: 'col',
+          title: '8. Rendimiento Fisiológico: Potencia (W) y VO₂max Estimado',
+          yTitle: 'W / ml·kg⁻¹·min⁻¹',
+          series: [
+            { name: 'Potencia (W)', color: '7C3AED', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$O$2:$O$${actChartEnd}` },
+            { name: 'VO2max est.', color: '14B8A6', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$Z$2:$Z$${actChartEnd}` }
+          ]
+        }
+      });
+    }
+
     const sheets = [
+      {
+        name: 'Graficas_Dashboard',
+        rows: dashRows,
+        colWidths: Array(20).fill(11),
+        opts: { freezeTop: false, hasDrawing: charts.length > 0 }
+      },
       {
         name: 'Resumen_PMC',
         rows: resumenRows,
-        colWidths: [38, 18, 44],
+        colWidths: [40, 18, 46],
         opts: { freezeTop: true }
       },
       {
         name: 'Actividades',
         rows: actRows,
         colWidths: actColWidths,
-        opts: { freezeTop: true, autoFilterRef: `A1:AH${lastDataRow}` }
+        opts: { freezeTop: true, autoFilterRef: `A1:AK${lastDataRow}` }
       }
     ];
+
+    if (dSeries.length > 0) {
+      sheets.push({
+        name: 'PMC_42_Dias',
+        rows: pmcRows,
+        colWidths: [14, 14, 16, 16, 15, 16],
+        opts: { freezeTop: true }
+      });
+    }
 
     if (bList.length > 0) {
       sheets.push({
@@ -640,7 +1074,7 @@
       });
     }
 
-    return buildWorkbookBlob(sheets);
+    return buildWorkbookBlob(sheets, charts);
   }
 
   global.ExcelExporter = {

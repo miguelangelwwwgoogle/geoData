@@ -4,32 +4,32 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v17';
+const CACHE_NAME = 'geodata-pwa-v18';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './ayuda.html',
-  './manifest.json?v=20261209-excel',
-  './css/styles.css?v=20261209-excel',
+  './manifest.json?v=20261209-v120',
+  './css/styles.css?v=20261209-v120',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/jszip.min.js',
   './vendor/exifr.umd.js',
   './vendor/piexif.min.js',
-  './js/gpx.js?v=20261209-excel',
-  './js/routes-sanlucar.js?v=20261209-excel',
-  './js/routes-cadiz.js?v=20261209-excel',
-  './js/routes-huelva-portugal.js?v=20261209-excel',
-  './js/photo-exif.js?v=20261209-excel',
-  './js/kmz.js?v=20261209-excel',
-  './js/geo-services.js?v=20261209-excel',
-  './js/offline-tiles.js?v=20261209-excel',
-  './js/health.js?v=20261209-excel',
-  './js/charts.js?v=20261209-excel',
-  './js/analytics.js?v=20261209-excel',
-  './js/excel-export.js?v=20261209-excel',
-  './js/app.js?v=20261209-excel',
+  './js/gpx.js?v=20261209-v120',
+  './js/routes-sanlucar.js?v=20261209-v120',
+  './js/routes-cadiz.js?v=20261209-v120',
+  './js/routes-huelva-portugal.js?v=20261209-v120',
+  './js/photo-exif.js?v=20261209-v120',
+  './js/kmz.js?v=20261209-v120',
+  './js/geo-services.js?v=20261209-v120',
+  './js/offline-tiles.js?v=20261209-v120',
+  './js/health.js?v=20261209-v120',
+  './js/charts.js?v=20261209-v120',
+  './js/analytics.js?v=20261209-v120',
+  './js/excel-export.js?v=20261209-v120',
+  './js/app.js?v=20261209-v120',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

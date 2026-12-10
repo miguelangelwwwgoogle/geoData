@@ -6823,6 +6823,9 @@
           return `
             <tr>
               <td><span class="session-dot" style="background:${s.color};margin-right:5px"></span><strong>${escapeHtml(s.shortLabel)}</strong></td>
+              <td class="mono">${ef.tss !== null && ef.tss !== undefined ? ef.tss : '—'}</td>
+              <td class="mono">${ef.intensityFactor !== null && ef.intensityFactor !== undefined ? SA.fmtNum(ef.intensityFactor, 2) : '—'}</td>
+              <td class="mono">${ef.durabilityPct !== null && ef.durabilityPct !== undefined ? `${SA.fmtNum(ef.durabilityPct, 0)}%` : '—'}</td>
               <td class="mono">${ef.vamMh !== null ? `${ef.vamMh}` : '—'}</td>
               <td class="mono">${ef.gapSecPerKm !== null ? SA.fmtPace(ef.gapSecPerKm) : '—'}</td>
               <td class="mono">${ef.avgPowerW !== null ? `${ef.avgPowerW}W (${SA.fmtNum(ef.wPerKg, 2)})` : '—'}</td>
@@ -6843,6 +6846,9 @@
           <thead>
             <tr>
               <th>Sesión</th>
+              <th data-help="Training Stress Score (hrTSS/rTSS Coggan): 100 equivale a 1 hora al umbral funcional.">TSS</th>
+              <th data-help="Factor de Intensidad (IF): intensidad relativa frente al umbral (0.75 aeróbico, 0.90 tempo, 1.0 umbral).">IF</th>
+              <th data-help="Índice de Durabilidad: retención de velocidad/eficiencia en el último tercio respecto al primero.">Durab.</th>
               <th data-help="Velocidad Ascensional Media (m/h) en subidas ≥ 3%.">VAM</th>
               <th data-help="Grade Adjusted Pace (Minetti): ritmo equivalente en llano compensando la pendiente.">GAP</th>
               <th data-help="Potencia mecánica estimada en vatios y vatios/kg.">Pot. (W/kg)</th>
@@ -9682,7 +9688,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-excel', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-v120', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
