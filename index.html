@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261209-minimal" />
+  <link rel="manifest" href="manifest.json?v=20261209-excel" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261209-minimal" />
+  <link rel="stylesheet" href="css/styles.css?v=20261209-excel" />
 </head>
 <body>
   <div class="app-shell">
@@ -406,10 +406,15 @@
                   <span>❤️ Pulso</span>
                 </label>
               </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px">
+                <span style="font-size:10.5px;color:var(--ink-muted)" id="actCountLabel">0 actividades</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnExportActivitiesExcel" data-help="Descarga un archivo Excel (.xlsx) editable con fórmulas vivas, perfil biométrico, PMC (CTL/ATL/TSB/ACWR), récords, progreso 10 tramos, actividades y tramos GPS.">📥 Excel (.xlsx)</button>
+              </div>
               <div id="actCompareBar" class="act-compare-bar" style="display:none">
                 <span id="actCompareLabel" style="font-size:11px;font-weight:700">0 sel.</span>
                 <div style="display:flex;gap:5px">
                   <button type="button" class="btn btn-primary btn-sm" id="btnCompareSelectedActs" data-help="Compara rendimiento deportivo, pulsaciones, eficiencia, deriva, carga TRIMP y calorías entre las actividades marcadas.">📊 Comparar</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnExportCompareExcel" data-help="Descarga un Excel (.xlsx) editable solo con las actividades seleccionadas y todos sus cálculos y fórmulas.">📥 Excel</button>
                   <button type="button" class="btn btn-ghost btn-sm" id="btnClearSelectedActs">✕</button>
                 </div>
               </div>
@@ -1368,7 +1373,8 @@
       </section>
 
       <div class="form-row" style="margin-top:8px">
-        <button type="button" class="btn btn-primary btn-sm btn-block" id="btnCloseAnalyticsFooter">Cerrar</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnExportAnalyticsExcel" data-help="Descarga este análisis completo en formato Excel (.xlsx) editable con fórmulas y tramos GPS.">📥 Excel (.xlsx)</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnCloseAnalyticsFooter">Cerrar</button>
       </div>
     </div>
   </div>
@@ -1385,17 +1391,18 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261209-minimal"></script>
-  <script src="js/routes-sanlucar.js?v=20261209-minimal"></script>
-  <script src="js/routes-cadiz.js?v=20261209-minimal"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261209-minimal"></script>
-  <script src="js/photo-exif.js?v=20261209-minimal"></script>
-  <script src="js/kmz.js?v=20261209-minimal"></script>
-  <script src="js/geo-services.js?v=20261209-minimal"></script>
-  <script src="js/offline-tiles.js?v=20261209-minimal"></script>
-  <script src="js/health.js?v=20261209-minimal"></script>
-  <script src="js/charts.js?v=20261209-minimal"></script>
-  <script src="js/analytics.js?v=20261209-minimal"></script>
-  <script src="js/app.js?v=20261209-minimal"></script>
+  <script src="js/gpx.js?v=20261209-excel"></script>
+  <script src="js/routes-sanlucar.js?v=20261209-excel"></script>
+  <script src="js/routes-cadiz.js?v=20261209-excel"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261209-excel"></script>
+  <script src="js/photo-exif.js?v=20261209-excel"></script>
+  <script src="js/kmz.js?v=20261209-excel"></script>
+  <script src="js/geo-services.js?v=20261209-excel"></script>
+  <script src="js/offline-tiles.js?v=20261209-excel"></script>
+  <script src="js/health.js?v=20261209-excel"></script>
+  <script src="js/charts.js?v=20261209-excel"></script>
+  <script src="js/analytics.js?v=20261209-excel"></script>
+  <script src="js/excel-export.js?v=20261209-excel"></script>
+  <script src="js/app.js?v=20261209-excel"></script>
 </body>
 </html>

@@ -1929,9 +1929,9 @@
 
       const arrowIcon = L.divIcon({
         className: '',
-        html: `<div class="route-dir-arrow" style="transform:rotate(${cssDeg}deg)">›</div>`,
-        iconSize: [14, 14],
-        iconAnchor: [7, 7]
+        html: `<div class="route-dir-arrow" style="transform:rotate(${cssDeg}deg)"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3.5 3 L17 10 L3.5 17 L7.5 10 Z" fill="rgba(255,255,255,0.9)" stroke="rgba(15,23,42,0.88)" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10]
       });
       L.marker([hit.lat, hit.lon], { icon: arrowIcon, interactive: false, zIndexOffset: 620 }).addTo(layerGroup);
     }
@@ -4397,7 +4397,6 @@
                 <h3 class="route-card-title">${escapeHtml(r.name)}</h3>
               </div>
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-                ${tracksBadgeHtml}
                 ${isActive ? '<span class="badge badge-active-red">★ Activa</span>' : `<span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Propia' : escapeHtml(r.difficulty)}</span>`}
                 <button type="button" class="btn btn-ghost btn-sm" data-cat-route-card="${escapeAttr(r.id)}" data-help="Asignar categorías." style="padding:2px 4px;font-size:11px">🏷</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-del-route="${escapeAttr(r.id)}" data-help="${r.isUserRoute ? 'Eliminar ruta propia.' : 'Ocultar ruta original (restaurable en Ajustes).'}" style="padding:2px 5px;color:var(--accent-danger)">🗑</button>
@@ -4426,7 +4425,10 @@
             </div>
             <div class="route-card-foot">
               <span>📍 ${r.pois.length} · 📷 ${photoCount} · 💬 ${r.comments.length}</span>
-              <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-stats-route-card="${escapeAttr(r.id)}" data-help="Abre el panel completo de estadísticas de esta ruta.">📋 Ficha</button>
+              <div style="display:flex;align-items:center;gap:5px">
+                ${tracksBadgeHtml}
+                <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-stats-route-card="${escapeAttr(r.id)}" data-help="Abre el panel completo de estadísticas de esta ruta.">📋 Ficha</button>
+              </div>
             </div>
           </article>`;
       })
@@ -7239,6 +7241,14 @@
       }
     }
 
+    // Count label & Excel button state
+    if ($('actCountLabel')) {
+      $('actCountLabel').textContent = `${filtered.length} ${filtered.length === 1 ? 'actividad' : 'actividades'}`;
+    }
+    if ($('btnExportActivitiesExcel')) {
+      $('btnExportActivitiesExcel').disabled = filtered.length === 0;
+    }
+
     // Compare bar
     const cmpBar = $('actCompareBar');
     const cmpLbl = $('actCompareLabel');
@@ -7247,6 +7257,7 @@
       cmpBar.style.display = nSel > 0 ? 'flex' : 'none';
       cmpLbl.textContent = `${nSel} sel.`;
       if ($('btnCompareSelectedActs')) $('btnCompareSelectedActs').disabled = nSel < 2;
+      if ($('btnExportCompareExcel')) $('btnExportCompareExcel').disabled = nSel < 1;
     }
 
     // Vertical sports list
@@ -7338,6 +7349,98 @@
         if (window.innerWidth <= 920) closeSidebarPanel();
       });
     });
+  }
+
+  async function exportActivitiesToExcel(onlySelected = false) {
+    if (!window.ExcelExporter || !window.ExcelExporter.generateSportsAnalysisXlsx) {
+      toast('Módulo Excel no disponible.', 2500);
+      return;
+    }
+    const SA = window.SportsAnalytics;
+    const ui = state.activitiesUi;
+    const allItems = collectPerformedActivities();
+    const q = normText((ui.search || '').trim());
+    const filtered = allItems.filter((it) => {
+      if (ui.type !== 'all' && it.activity !== ui.type) return false;
+      const mins = (it.metrics.totalSec || 0) / 60;
+      if (ui.dur === 'lt30' && !(mins < 30)) return false;
+      if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
+      if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
+      if (ui.dur === 'gt120' && !(mins > 120)) return false;
+      if (ui.hrOnly && !it.metrics.avgHr) return false;
+      if (q && !normText(`${it.name} ${it.parentName} ${it.zone}`).includes(q)) return false;
+      return true;
+    });
+
+    const target = onlySelected
+      ? allItems.filter((x) => ui.selectedIds.has(x.uid))
+      : filtered;
+
+    if (!target.length) {
+      toast('No hay actividades para exportar a Excel.', 2500);
+      return;
+    }
+
+    try {
+      const periodNames = { days: 'Días', weeks: 'Semanas', months: 'Meses' };
+      const buckets = computeActivityProgressBuckets(target, ui.period);
+      const pmc = SA && SA.computeTrainingLoadPMC ? SA.computeTrainingLoadPMC(onlySelected ? target : allItems) : null;
+      const blob = await window.ExcelExporter.generateSportsAnalysisXlsx({
+        title: onlySelected ? 'Análisis Comparativo de Actividades · geoData' : 'Análisis Deportivo Completo · geoData',
+        activities: target,
+        buckets,
+        periodLabel: periodNames[ui.period] || 'Semanas',
+        userProfile: state.userProfile,
+        pmc
+      });
+      const stamp = new Date().toISOString().slice(0, 10);
+      const suffix = onlySelected ? 'seleccion' : 'actividades';
+      triggerBlobDownload(blob, `geoData_analisis_${suffix}_${stamp}.xlsx`);
+      toast(`📥 Excel generado (${target.length} actividades con fórmulas).`, 3000);
+    } catch (err) {
+      console.error('Excel export error:', err);
+      toast(`Error generando Excel: ${err.message || err}`, 3200);
+    }
+  }
+
+  async function exportAnalyticsModalToExcel() {
+    if (!window.ExcelExporter || !window.ExcelExporter.generateSportsAnalysisXlsx) {
+      toast('Módulo Excel no disponible.', 2500);
+      return;
+    }
+    const sessions = analyticsState.sessions || [];
+    if (!sessions.length) {
+      toast('No hay sesiones en el análisis actual.', 2500);
+      return;
+    }
+    try {
+      const items = sessions.map((s) => ({
+        uid: s.id,
+        name: s.name,
+        activity: s.activity || 'senderismo',
+        zone: s.zone || '',
+        dateMs: s.date ? Date.parse(s.date) || Date.now() : Date.now(),
+        metrics: s
+      }));
+      const SA = window.SportsAnalytics;
+      const pmc = SA && SA.computeTrainingLoadPMC ? SA.computeTrainingLoadPMC(items) : null;
+      const buckets = computeActivityProgressBuckets(items, state.activitiesUi.period || 'weeks');
+      const modalTitle = ($('analyticsModalTitle') && $('analyticsModalTitle').textContent.trim()) || 'Análisis Deportivo geoData';
+      const blob = await window.ExcelExporter.generateSportsAnalysisXlsx({
+        title: modalTitle,
+        activities: items,
+        buckets,
+        periodLabel: 'Semanas',
+        userProfile: state.userProfile,
+        pmc
+      });
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(blob, `geoData_analisis_sesiones_${stamp}.xlsx`);
+      toast(`📥 Excel descargado (${sessions.length} sesiones con fórmulas y tramos).`, 3000);
+    } catch (err) {
+      console.error('Analytics Excel export error:', err);
+      toast(`Error generando Excel: ${err.message || err}`, 3200);
+    }
   }
 
   /* ========================================================================
@@ -9579,7 +9682,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261209-minimal', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261209-excel', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -12257,6 +12360,12 @@
         openCrossActivityAnalyticsModal(chosen);
       });
     }
+    if ($('btnExportActivitiesExcel')) {
+      $('btnExportActivitiesExcel').addEventListener('click', () => exportActivitiesToExcel(false));
+    }
+    if ($('btnExportCompareExcel')) {
+      $('btnExportCompareExcel').addEventListener('click', () => exportActivitiesToExcel(true));
+    }
 
     // Biometric User Profile inputs (Ajustes)
     ['userWeightInput', 'userAgeInput', 'userGenderSelect', 'userHeightInput', 'userRestHrInput'].forEach((id) => {
@@ -12455,6 +12564,7 @@
     };
     if ($('btnCloseAnalyticsModal')) $('btnCloseAnalyticsModal').addEventListener('click', closeAnalyticsModal);
     if ($('btnCloseAnalyticsFooter')) $('btnCloseAnalyticsFooter').addEventListener('click', closeAnalyticsModal);
+    if ($('btnExportAnalyticsExcel')) $('btnExportAnalyticsExcel').addEventListener('click', exportAnalyticsModalToExcel);
     if ($('routeAnalyticsModal')) {
       $('routeAnalyticsModal').addEventListener('click', (e) => {
         if (e.target === $('routeAnalyticsModal')) closeAnalyticsModal();

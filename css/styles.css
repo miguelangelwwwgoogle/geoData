@@ -3114,23 +3114,25 @@ a:hover {
   font-weight: 800;
 }
 
-/* Active Route Direction Arrows (discrete, transparent chevron, optional in Ajustes) */
+/* Active Route Direction Arrows (closed crisp transparent SVG pointer, optional in Ajustes) */
 .route-dir-arrow {
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
   background: transparent !important;
   border: none !important;
   border-radius: 0;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  text-shadow: 0 0 3px rgba(0, 0, 0, 0.78), 0 0 1px rgba(0, 0, 0, 0.9);
-  opacity: 0.82;
+  opacity: 0.92;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.82));
   pointer-events: none;
+}
+
+.route-dir-arrow svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 
 .route-dist-dot {
@@ -3264,25 +3266,26 @@ a:hover {
 /* Bottom Telemetry Drawer: Execution Name Badge + Right Up/Down Switcher */
 .telemetry-exec-badge {
   position: absolute;
-  bottom: 2px;
+  bottom: 1px;
   top: auto;
   left: 50%;
   right: auto;
   transform: translateX(-50%);
   z-index: 12;
   max-width: min(68vw, 320px);
-  padding: 1px 9px;
+  padding: 1px 7px;
   border-radius: 99px;
   background: rgba(15, 23, 42, 0.86);
   color: #f8fafc;
   border: 1px solid rgba(56, 189, 248, 0.45);
-  font-size: 10px;
+  font-size: 9px;
+  line-height: 1.25;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
 .telemetry-exec-nav {

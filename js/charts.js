@@ -21,7 +21,7 @@
       this.progressIndex = null; // integer index while following
       this.hoverIndex = null;
 
-      this.pad = { top: 20, right: 48, bottom: 26, left: 46 };
+      this.pad = { top: 20, right: 48, bottom: 34, left: 46 };
       this._bindEvents();
       this._observeResize();
     }
@@ -266,7 +266,7 @@
       for (let i = 0; i <= xTicks; i++) {
         const d = (i / xTicks) * maxDist;
         const x = xOf(d);
-        ctx.fillText(d.toFixed(1) + ' km', x, pad.top + plotH + 7);
+        ctx.fillText(d.toFixed(1) + ' km', x, pad.top + plotH + 4);
       }
 
       // 2. Draw Primary Series
