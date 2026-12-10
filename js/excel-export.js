@@ -536,12 +536,27 @@
     ];
 
     const actRows = [actHeaders.map((h) => cStr(h, 1))];
-    const sportLabels = { bici: 'Bici / MTB', correr: 'Correr', senderismo: 'Senderismo' };
+    const sportLabels = { bici: 'Bici', correr: 'Correr', senderismo: 'Andar' };
+    const normSportKey = (raw) => {
+      const v = String(raw || '').toLowerCase();
+      if (v === 'bici' || v.includes('bici') || v.includes('mtb') || v.includes('cicl')) return 'bici';
+      if (v === 'correr' || v.includes('corr') || v.includes('run')) return 'correr';
+      return 'senderismo';
+    };
+
+    const sportCounts = { senderismo: 0, correr: 0, bici: 0 };
+    list.forEach((it) => {
+      const sk = normSportKey(it.activity || (it.metrics && it.metrics.activity));
+      sportCounts[sk] = (sportCounts[sk] || 0) + 1;
+    });
+    const presentSports = Object.keys(sportCounts).filter((k) => sportCounts[k] > 0);
+    const uniformSport = presentSports.length === 1 ? presentSports[0] : null;
 
     list.forEach((it, idx) => {
       const r = idx + 2;
       const m = it.metrics || it;
       const ef = m.efficiency || {};
+      const sportKey = normSportKey(it.activity || m.activity);
       const dtStr = it.dateMs
         ? new Date(it.dateMs).toISOString().slice(0, 10)
         : m.date
@@ -571,7 +586,7 @@
       actRows.push([
         cStr(dtStr, 0), // A
         cStr(it.name || m.name || 'Actividad', 0), // B
-        cStr(sportLabels[it.activity || m.activity] || (it.activity || 'Senderismo'), 0), // C
+        cStr(sportLabels[sportKey] || 'Andar', 0), // C
         cStr(it.zone || m.zone || '', 0), // D
         cNum(distKm, 6), // E
         cNum(totMin, 5), // F
@@ -592,9 +607,9 @@
         cNum(cals, 4), // U
         cals ? cFormula(`IF(AND(E${r}>0,U${r}>0),U${r}/E${r},"")`, kcalKm, 5) : cNum(null, 5), // V
         cNum(m.trimp, 4), // W
-        ifVal !== null ? cFormula(`ROUND((G${r}/60)*Y${r}*Y${r}*100,0)`, tssVal, 4) : cNum(tssVal, 4), // X (TSS formula from MovMin & IF!)
-        cNum(ifVal, 6), // Y (Intensity Factor IF)
-        cNum(ef.estVo2Max ?? m.estVo2Max, 4), // Z (VO2max)
+        ifVal !== null ? cFormula(`ROUND((G${r}/60)*Y${r}*Y${r}*100,0)`, tssVal, 4) : cNum(tssVal, 4), // X
+        cNum(ifVal, 6), // Y
+        cNum(ef.estVo2Max ?? m.estVo2Max, 4), // Z
         avgHr ? cFormula(`IF(Q${r}>0,K${r}/Q${r}*100,"")`, vel100, 6) : cNum(null, 6), // AA
         avgHr ? cFormula(`IF(Q${r}>0,(K${r}*1000/60)/Q${r},"")`, efVal, 6) : cNum(null, 6), // AB
         cNum(ef.cardiacDriftPct, 5), // AC
@@ -603,7 +618,7 @@
         cNum(ef.speedStdDev, 6), // AF
         cNum(ef.speedCvPct, 5), // AG
         cNum(ef.splitPct ?? m.splitPct, 5), // AH
-        cNum(durVal, 5), // AI (Durability %)
+        cNum(durVal, 5), // AI
         avgHr ? cFormula(`IF(AND(E${r}>0,Q${r}>0),Q${r}*F${r}/E${r},"")`, beatsKm, 4) : cNum(null, 4), // AJ
         cNum(ef.hrRecoveryDrop, 4) // AK
       ]);
@@ -617,7 +632,7 @@
       actRows.push([
         cStr('TOTAL / MEDIA', 3),
         cFormula(`COUNTA(B${firstDataRow}:B${lastDataRow})`, list.length, 8),
-        cStr('', 3),
+        cStr(uniformSport ? sportLabels[uniformSport] : 'Mixto', 3),
         cStr('', 3),
         cFormula(`SUM(E${firstDataRow}:E${lastDataRow})`, null, 10),
         cFormula(`SUM(F${firstDataRow}:F${lastDataRow})`, null, 9),
@@ -666,6 +681,231 @@
     ];
 
     // ------------------------------------------------------------------
+    // SPORT-SPECIFIC SHEET (when all exported activities share 1 type)
+    // ------------------------------------------------------------------
+    let sportSheet = null;
+    if (hasRows && uniformSport === 'senderismo') {
+      const h = [
+        'Fecha', 'Actividad', 'Distancia (km)', 'Desnivel + (m)', 'Tiempo real (min)',
+        'Ritmo marcha (min/km)', 'Tiempo Naismith (min)', 'Rend. vs Naismith (%)',
+        'Desnivel/km (m/km)', 'Km Esfuerzo (llano eq.)', 'Dureza MIDE/IBP est.',
+        'VAM ascenso (m/h)', 'Pasos estimados', 'Zancada (cm)', 'Hidratación est. (L)', 'Nivel Esfuerzo MIDE'
+      ];
+      const rows = [h.map((x) => cStr(x, 1))];
+      list.forEach((it, idx) => {
+        const r = idx + 2;
+        const m = it.metrics || it;
+        const dist = Number(m.totalDistKm) || 0;
+        const asc = Number(m.ascentM) || 0;
+        const tMin = Number(((Number(m.totalSec) || 0) / 60).toFixed(2));
+        const pace = dist > 0 ? Number((tMin / dist).toFixed(2)) : 0;
+        const naismith = Number(((dist / 5 + asc / 600) * 60).toFixed(1));
+        const rend = tMin > 0 ? Number((naismith / tMin).toFixed(4)) : 0;
+        const mPerKm = dist > 0 ? Math.round(asc / dist) : 0;
+        const kmEff = Number((dist + asc / 100).toFixed(2));
+        const hardness = Math.round(dist * 2.2 + asc * 0.045 + (dist > 0 ? (asc / dist) * 0.18 : 0));
+        const realSteps = it.health && Number.isFinite(Number(it.health.steps)) && Number(it.health.steps) > 0 ? Math.round(Number(it.health.steps)) : null;
+        const estSteps = realSteps || Math.round((dist * 1000) / ((profile.heightCm / 100) * 0.415));
+        const strideCm = estSteps > 0 ? Number(((dist * 100000) / estSteps).toFixed(1)) : 0;
+        const hydroL = Number(((tMin / 60) * 0.55 + (asc / 500) * 0.2).toFixed(2));
+        const mideLvl = hardness >= 95 ? '5 Muy Alto' : hardness >= 65 ? '4 Alto' : hardness >= 40 ? '3 Medio' : hardness >= 20 ? '2 Moderado' : '1 Suave';
+
+        rows.push([
+          cFormulaStr(`Actividades!A${r}`, '', 0),
+          cFormulaStr(`Actividades!B${r}`, it.name || 'Ruta', 0),
+          cFormula(`Actividades!E${r}`, dist, 6),
+          cFormula(`Actividades!H${r}`, asc, 4),
+          cFormula(`Actividades!F${r}`, tMin, 5),
+          cFormula(`IF(C${r}>0,E${r}/C${r},0)`, pace, 6),
+          cFormula(`ROUND((C${r}/5+D${r}/600)*60,1)`, naismith, 5),
+          cFormula(`IF(E${r}>0,G${r}/E${r},0)`, rend, 7),
+          cFormula(`IF(C${r}>0,ROUND(D${r}/C${r},0),0)`, mPerKm, 4),
+          cFormula(`ROUND(C${r}+D${r}/100,2)`, kmEff, 6),
+          cFormula(`ROUND(C${r}*2.2+D${r}*0.045+IF(C${r}>0,(D${r}/C${r})*0.18,0),0)`, hardness, 4),
+          cFormula(`IF(ISNUMBER(Actividades!N${r}),Actividades!N${r},0)`, (m.efficiency && m.efficiency.vamMh) || m.vamMh || 0, 4),
+          realSteps ? cNum(realSteps, 4) : cFormula(`ROUND((C${r}*1000)/(Resumen_PMC!$B$6/100*0.415),0)`, estSteps, 4),
+          cFormula(`IF(M${r}>0,ROUND((C${r}*100000)/M${r},1),0)`, strideCm, 5),
+          cFormula(`ROUND((E${r}/60)*0.55+(D${r}/500)*0.2,2)`, hydroL, 6),
+          cFormulaStr(`IF(K${r}>=95,"5 Muy Alto",IF(K${r}>=65,"4 Alto",IF(K${r}>=40,"3 Medio",IF(K${r}>=20,"2 Moderado","1 Suave"))))`, mideLvl, 12)
+        ]);
+      });
+      rows.push([
+        cStr('TOTAL / MEDIA', 3),
+        cFormula(`COUNTA(B2:B${lastDataRow})`, list.length, 8),
+        cFormula(`SUM(C2:C${lastDataRow})`, null, 10),
+        cFormula(`SUM(D2:D${lastDataRow})`, null, 8),
+        cFormula(`SUM(E2:E${lastDataRow})`, null, 9),
+        cFormula(`IFERROR(AVERAGE(F2:F${lastDataRow}),0)`, null, 10),
+        cFormula(`SUM(G2:G${lastDataRow})`, null, 9),
+        cFormula(`IFERROR(AVERAGE(H2:H${lastDataRow}),0)`, null, 11),
+        cFormula(`IFERROR(AVERAGE(I2:I${lastDataRow}),0)`, null, 8),
+        cFormula(`SUM(J2:J${lastDataRow})`, null, 10),
+        cFormula(`IFERROR(AVERAGE(K2:K${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(L2:L${lastDataRow}),0)`, null, 8),
+        cFormula(`SUM(M2:M${lastDataRow})`, null, 8),
+        cFormula(`IFERROR(AVERAGE(N2:N${lastDataRow}),0)`, null, 9),
+        cFormula(`SUM(O2:O${lastDataRow})`, null, 10),
+        cStr('Senderismo', 3)
+      ]);
+      sportSheet = {
+        key: 'senderismo',
+        name: 'Especifico_Andar',
+        rows,
+        colWidths: [12, 26, 13, 13, 14, 16, 16, 16, 14, 16, 15, 14, 14, 12, 15, 15],
+        opts: { freezeTop: true, autoFilterRef: `A1:P${lastDataRow}` }
+      };
+    } else if (hasRows && uniformSport === 'correr') {
+      const h = [
+        'Fecha', 'Actividad', 'Distancia (km)', 'Tiempo mov. (min)', 'Desnivel + (m)',
+        'Ritmo real (min/km)', 'GAP (min/km)', 'Ganancia GAP (s/km)',
+        'Potencia Carrera (W)', 'Potencia (W/kg)', 'Cadencia (ppm)', 'Zancada (m)',
+        'VO₂max / VDOT', 'Proy. 5K (min)', 'Proy. 10K (min)', 'Proy. 21K (min)', 'Eficiencia EF (m/lat)', 'rTSS'
+      ];
+      const rows = [h.map((x) => cStr(x, 1))];
+      list.forEach((it, idx) => {
+        const r = idx + 2;
+        const m = it.metrics || it;
+        const ef = m.efficiency || {};
+        const dist = Number(m.totalDistKm) || 0;
+        const movMin = Number(((Number(m.movingSec) || Number(m.totalSec) || 0) / 60).toFixed(2));
+        const asc = Number(m.ascentM) || 0;
+        const pace = dist > 0 ? Number((movMin / dist).toFixed(2)) : 0;
+        const gap = Number.isFinite(ef.gapSecPerKm) ? Number((ef.gapSecPerKm / 60).toFixed(2)) : pace;
+        const gapDiffSec = Math.round((pace - gap) * 60);
+        const powW = Number.isFinite(ef.avgPowerW) ? ef.avgPowerW : Number.isFinite(m.avgPowerW) ? m.avgPowerW : 0;
+        const wKg = powW && profile.weightKg > 0 ? Number((powW / profile.weightKg).toFixed(2)) : 0;
+        const cad = Number.isFinite(m.avgCadence) && m.avgCadence > 0 ? Math.round(m.avgCadence) : 168;
+        const strideM = cad > 0 && movMin > 0 ? Number(((dist * 1000) / (cad * movMin)).toFixed(2)) : 0;
+        const vo2 = ef.estVo2Max ?? m.estVo2Max ?? null;
+        const p5 = dist >= 1 && movMin > 0 ? Number((movMin * Math.pow(5 / dist, 1.06)).toFixed(1)) : null;
+        const p10 = dist >= 1 && movMin > 0 ? Number((movMin * Math.pow(10 / dist, 1.06)).toFixed(1)) : null;
+        const p21 = dist >= 3 && movMin > 0 ? Number((movMin * Math.pow(21.097 / dist, 1.06)).toFixed(1)) : null;
+
+        rows.push([
+          cFormulaStr(`Actividades!A${r}`, '', 0),
+          cFormulaStr(`Actividades!B${r}`, it.name || 'Carrera', 0),
+          cFormula(`Actividades!E${r}`, dist, 6),
+          cFormula(`Actividades!G${r}`, movMin, 5),
+          cFormula(`Actividades!H${r}`, asc, 4),
+          cFormula(`IF(C${r}>0,D${r}/C${r},0)`, pace, 6),
+          cFormula(`IF(ISNUMBER(Actividades!M${r}),Actividades!M${r},F${r})`, gap, 6),
+          cFormula(`IF(AND(F${r}>0,G${r}>0),ROUND((F${r}-G${r})*60,0),0)`, gapDiffSec, 4),
+          cFormula(`IF(ISNUMBER(Actividades!O${r}),Actividades!O${r},0)`, powW, 4),
+          cFormula(`IF(ISNUMBER(Actividades!P${r}),Actividades!P${r},0)`, wKg, 6),
+          Number.isFinite(m.avgCadence) && m.avgCadence > 0 ? cFormula(`Actividades!T${r}`, cad, 4) : cNum(cad, 4),
+          cFormula(`IF(AND(K${r}>0,D${r}>0),ROUND((C${r}*1000)/(K${r}*D${r}),2),0)`, strideM, 6),
+          cFormula(`IF(ISNUMBER(Actividades!Z${r}),Actividades!Z${r},"")`, vo2, 4),
+          p5 !== null ? cFormula(`IF(AND(C${r}>=1,D${r}>0),ROUND(D${r}*POWER(5/C${r},1.06),1),"")`, p5, 5) : cNum(null, 5),
+          p10 !== null ? cFormula(`IF(AND(C${r}>=1,D${r}>0),ROUND(D${r}*POWER(10/C${r},1.06),1),"")`, p10, 5) : cNum(null, 5),
+          p21 !== null ? cFormula(`IF(AND(C${r}>=3,D${r}>0),ROUND(D${r}*POWER(21.097/C${r},1.06),1),"")`, p21, 5) : cNum(null, 5),
+          cFormula(`IF(ISNUMBER(Actividades!AB${r}),Actividades!AB${r},"")`, null, 6),
+          cFormula(`IF(ISNUMBER(Actividades!X${r}),Actividades!X${r},0)`, ef.tss ?? m.tss ?? 0, 4)
+        ]);
+      });
+      rows.push([
+        cStr('TOTAL / MEDIA', 3),
+        cFormula(`COUNTA(B2:B${lastDataRow})`, list.length, 8),
+        cFormula(`SUM(C2:C${lastDataRow})`, null, 10),
+        cFormula(`SUM(D2:D${lastDataRow})`, null, 9),
+        cFormula(`SUM(E2:E${lastDataRow})`, null, 8),
+        cFormula(`IFERROR(AVERAGE(F2:F${lastDataRow}),0)`, null, 10),
+        cFormula(`IFERROR(AVERAGE(G2:G${lastDataRow}),0)`, null, 10),
+        cFormula(`IFERROR(AVERAGE(H2:H${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(I2:I${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(J2:J${lastDataRow}),0)`, null, 10),
+        cFormula(`IFERROR(AVERAGE(K2:K${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(L2:L${lastDataRow}),0)`, null, 10),
+        cFormula(`IFERROR(MAX(M2:M${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(MIN(N2:N${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(MIN(O2:O${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(MIN(P2:P${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(AVERAGE(Q2:Q${lastDataRow}),0)`, null, 10),
+        cFormula(`SUM(R2:R${lastDataRow})`, null, 8)
+      ]);
+      sportSheet = {
+        key: 'correr',
+        name: 'Especifico_Correr',
+        rows,
+        colWidths: [12, 26, 13, 14, 13, 15, 13, 15, 15, 13, 13, 12, 13, 13, 13, 13, 15, 10],
+        opts: { freezeTop: true, autoFilterRef: `A1:R${lastDataRow}` }
+      };
+    } else if (hasRows && uniformSport === 'bici') {
+      const h = [
+        'Fecha', 'Actividad', 'Distancia (km)', 'Tiempo mov. (min)', 'Desnivel + (m)',
+        'Vel. mov. (km/h)', 'Vel. máx (km/h)', 'Potencia (W)', 'W/kg (Coggan)',
+        'Trabajo (kJ)', 'VAM Puertos (m/h)', 'm / 100 km', 'Dureza Etapa (IBP)',
+        'Efic. (W/lpm)', 'Cadencia (rpm)', 'Vel. equiv. llano (km/h)', 'TSS Ciclista', 'Categoría Coggan'
+      ];
+      const rows = [h.map((x) => cStr(x, 1))];
+      list.forEach((it, idx) => {
+        const r = idx + 2;
+        const m = it.metrics || it;
+        const ef = m.efficiency || {};
+        const dist = Number(m.totalDistKm) || 0;
+        const movMin = Number(((Number(m.movingSec) || Number(m.totalSec) || 0) / 60).toFixed(2));
+        const asc = Number(m.ascentM) || 0;
+        const movSpd = movMin > 0 ? Number((dist / (movMin / 60)).toFixed(2)) : Number(m.avgMovingSpeedKmh) || 0;
+        const powW = Number.isFinite(ef.avgPowerW) ? ef.avgPowerW : Number.isFinite(m.avgPowerW) ? m.avgPowerW : 0;
+        const wKg = powW && profile.weightKg > 0 ? Number((powW / profile.weightKg).toFixed(2)) : 0;
+        const kj = Math.round((powW * movMin * 60) / 1000);
+        const m100 = dist > 0 ? Math.round((asc / dist) * 100) : 0;
+        const ibp = Math.round(asc * 0.04 + dist * 0.55 + (dist > 0 ? (asc / dist) * 0.5 : 0));
+        const avgHr = Number.isFinite(m.avgHr) ? m.avgHr : null;
+        const wBpm = powW > 0 && avgHr ? Number((powW / avgHr).toFixed(2)) : null;
+        const eqFlatSpd = movMin > 0 ? Number(((dist + asc / 100) / (movMin / 60)).toFixed(1)) : 0;
+        const cogganCat = wKg >= 4 ? 'Cat 1 / Élite' : wKg >= 3.2 ? 'Avanzado' : wKg >= 2.4 ? 'Intermedio' : wKg >= 1.6 ? 'Recreativo' : 'Base';
+
+        rows.push([
+          cFormulaStr(`Actividades!A${r}`, '', 0),
+          cFormulaStr(`Actividades!B${r}`, it.name || 'Ruta Bici', 0),
+          cFormula(`Actividades!E${r}`, dist, 6),
+          cFormula(`Actividades!G${r}`, movMin, 5),
+          cFormula(`Actividades!H${r}`, asc, 4),
+          cFormula(`Actividades!K${r}`, movSpd, 5),
+          cFormula(`IF(ISNUMBER(Actividades!L${r}),Actividades!L${r},0)`, m.maxSpeedKmh || 0, 5),
+          cFormula(`IF(ISNUMBER(Actividades!O${r}),Actividades!O${r},0)`, powW, 4),
+          cFormula(`IF(ISNUMBER(Actividades!P${r}),Actividades!P${r},0)`, wKg, 6),
+          cFormula(`ROUND(H${r}*D${r}*60/1000,0)`, kj, 4),
+          cFormula(`IF(ISNUMBER(Actividades!N${r}),Actividades!N${r},0)`, ef.vamMh ?? m.vamMh ?? 0, 4),
+          cFormula(`IF(C${r}>0,ROUND(E${r}/C${r}*100,0),0)`, m100, 4),
+          cFormula(`ROUND(E${r}*0.04+C${r}*0.55+IF(C${r}>0,(E${r}/C${r})*0.5,0),0)`, ibp, 4),
+          avgHr ? cFormula(`IF(AND(H${r}>0,Actividades!Q${r}>0),ROUND(H${r}/Actividades!Q${r},2),"")`, wBpm, 6) : cNum(null, 6),
+          cFormula(`IF(ISNUMBER(Actividades!T${r}),Actividades!T${r},"")`, m.avgCadence || null, 4),
+          cFormula(`IF(D${r}>0,ROUND((C${r}+E${r}/100)/(D${r}/60),1),0)`, eqFlatSpd, 5),
+          cFormula(`IF(ISNUMBER(Actividades!X${r}),Actividades!X${r},0)`, ef.tss ?? m.tss ?? 0, 4),
+          cFormulaStr(`IF(I${r}>=4,"Cat 1 / Élite",IF(I${r}>=3.2,"Avanzado",IF(I${r}>=2.4,"Intermedio",IF(I${r}>=1.6,"Recreativo","Base"))))`, cogganCat, 12)
+        ]);
+      });
+      rows.push([
+        cStr('TOTAL / MEDIA', 3),
+        cFormula(`COUNTA(B2:B${lastDataRow})`, list.length, 8),
+        cFormula(`SUM(C2:C${lastDataRow})`, null, 10),
+        cFormula(`SUM(D2:D${lastDataRow})`, null, 9),
+        cFormula(`SUM(E2:E${lastDataRow})`, null, 8),
+        cFormula(`IFERROR(AVERAGE(F2:F${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(MAX(G2:G${lastDataRow}),0)`, null, 9),
+        cFormula(`IFERROR(AVERAGE(H2:H${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(I2:I${lastDataRow}),0)`, null, 10),
+        cFormula(`SUM(J2:J${lastDataRow})`, null, 8),
+        cFormula(`IFERROR(AVERAGE(K2:K${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(L2:L${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(M2:M${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(N2:N${lastDataRow}),0)`, null, 10),
+        cFormula(`IFERROR(AVERAGE(O2:O${lastDataRow}),0)`, null, 8),
+        cFormula(`IFERROR(AVERAGE(P2:P${lastDataRow}),0)`, null, 9),
+        cFormula(`SUM(Q2:Q${lastDataRow})`, null, 8),
+        cStr('Ciclismo', 3)
+      ]);
+      sportSheet = {
+        key: 'bici',
+        name: 'Especifico_Bici',
+        rows,
+        colWidths: [12, 26, 13, 14, 13, 14, 13, 12, 13, 12, 14, 12, 15, 13, 13, 17, 12, 15],
+        opts: { freezeTop: true, autoFilterRef: `A1:R${lastDataRow}` }
+      };
+    }
+
+    // ------------------------------------------------------------------
     // SHEET 4: PMC_42_Dias (Live recursive EWMA CTL/ATL/TSB/ACWR + Foster 7d)
     // ------------------------------------------------------------------
     const pmcHeaders = ['Fecha', 'Carga TRIMP', 'CTL (Forma 42d)', 'ATL (Fatiga 7d)', 'TSB (Frescura)', 'ACWR (ATL/CTL)'];
@@ -698,7 +938,7 @@
     const pmc7Start = Math.max(2, pmcLastRow - 6);
 
     // ------------------------------------------------------------------
-    // SHEET 2: Resumen_PMC (Biometrics + KPIs + PMC + Foster + Zones 80/20 + PRs)
+    // SHEET 2: Resumen_PMC (Biometrics + KPIs + PMC + Foster + Zones 80/20 + PRs + Sport Section)
     // ------------------------------------------------------------------
     const estMaxHrInit = Math.round(208 - 0.7 * profile.age);
     const rng = (col) => `Actividades!${col}${firstDataRow}:${col}${lastDataRow}`;
@@ -721,7 +961,7 @@
       [cStr('IMC', 12), cFormula('IF(B6>0,B3/((B6/100)^2),0)', Number((profile.weightKg / Math.pow(profile.heightCm / 100, 2)).toFixed(1)), 5), cStr('kg/m² (fórmula)', 0)], // Row 9
       [], // Row 10
       [cStr('RESUMEN GLOBAL DE ACTIVIDADES (FÓRMULAS)', 2), cStr('', 2), cStr('Calculado desde la hoja Actividades', 2)], // Row 11
-      [cStr('Total actividades', 12), cFormula(hasRows ? `COUNTA(${rng('B')})` : '0', list.length, 4), cStr('sesiones', 0)], // Row 12
+      [cStr('Total actividades', 12), cFormula(hasRows ? `COUNTA(${rng('B')})` : '0', list.length, 4), cStr(uniformSport ? `sesiones · Modalidad única: ${sportLabels[uniformSport]}` : 'sesiones (modalidades mixtas)', 0)], // Row 12
       [cStr('Distancia total', 12), cFormula(sumOr0('E'), null, 6), cStr('km', 0)], // Row 13
       [cStr('Tiempo total', 12), cFormula(sumOr0('F'), null, 5), cStr('min', 0)], // Row 14
       [cStr('Desnivel positivo acumulado', 12), cFormula(sumOr0('H'), null, 4), cStr('m', 0)], // Row 15
@@ -759,12 +999,62 @@
       [cStr('Índice de Polarización Seiler (PI)', 12), cNum(pmcData.polarizationIndex, 6), cStr(`${pmcData.polarizationLabel} (>2.0 = Polarizado 80/20)`, 0)], // Row 43
       [], // Row 44
       [cStr('RÉCORDS PERSONALES (PRs)', 2), cStr('', 2), cStr('Calculados con MAX() sobre Actividades', 2)], // Row 45
-      [cStr('Mayor distancia', 12), cFormula(maxOr0('E'), pmcData.prs?.maxDist?.val ?? null, 6), cStr('km', 0)],
-      [cStr('Mayor desnivel +', 12), cFormula(maxOr0('H'), pmcData.prs?.maxAscent?.val ?? null, 4), cStr('m', 0)],
-      [cStr('Mayor velocidad media', 12), cFormula(maxOr0('J'), pmcData.prs?.maxSpeed?.val ?? null, 5), cStr('km/h', 0)],
-      [cStr('Mayor carga TRIMP', 12), cFormula(maxOr0('W'), pmcData.prs?.maxTrimp?.val ?? null, 4), cStr('TRIMP', 0)],
-      [cStr('Mejor VO₂max estimado', 12), cFormula(maxOr0('Z'), pmcData.prs?.bestVo2?.val ?? null, 4), cStr('ml/kg/min', 0)]
+      [cStr('Mayor distancia', 12), cFormula(maxOr0('E'), pmcData.prs?.maxDist?.val ?? null, 6), cStr('km', 0)], // Row 46
+      [cStr('Mayor desnivel +', 12), cFormula(maxOr0('H'), pmcData.prs?.maxAscent?.val ?? null, 4), cStr('m', 0)], // Row 47
+      [cStr('Mayor velocidad media', 12), cFormula(maxOr0('J'), pmcData.prs?.maxSpeed?.val ?? null, 5), cStr('km/h', 0)], // Row 48
+      [cStr('Mayor carga TRIMP', 12), cFormula(maxOr0('W'), pmcData.prs?.maxTrimp?.val ?? null, 4), cStr('TRIMP', 0)], // Row 49
+      [cStr('Mejor VO₂max estimado', 12), cFormula(maxOr0('Z'), pmcData.prs?.bestVo2?.val ?? null, 4), cStr('ml/kg/min', 0)] // Row 50
     ];
+
+    // Append Sport-Specific Summary Section in Resumen_PMC (Row 52+)
+    if (hasRows && uniformSport === 'senderismo') {
+      resumenRows.push([]); // Row 51
+      resumenRows.push([cStr('SECCIÓN ESPECÍFICA: 🥾 ANDAR / SENDERISMO', 2), cStr('Valor', 2), cStr('Enlazado a la hoja Especifico_Andar', 2)]);
+      resumenRows.push([cStr('Km Esfuerzo acumulados (Dist + Desn/100)', 12), cFormula(`SUM(Especifico_Andar!J2:J${lastDataRow})`, null, 6), cStr('km equivalentes en llano', 0)]);
+      resumenRows.push([cStr('Ritmo medio de marcha', 12), cFormula(`IFERROR(AVERAGE(Especifico_Andar!F2:F${lastDataRow}),0)`, null, 6), cStr('min/km', 0)]);
+      resumenRows.push([cStr('Rendimiento medio vs Regla Naismith', 12), cFormula(`IFERROR(AVERAGE(Especifico_Andar!H2:H${lastDataRow}),0)`, null, 7), cStr('>100% = más ágil que tiempo Naismith', 0)]);
+      resumenRows.push([cStr('Dureza media MIDE/IBP estimada', 12), cFormula(`IFERROR(AVERAGE(Especifico_Andar!K2:K${lastDataRow}),0)`, null, 4), cStr('índice de dificultad senderista', 0)]);
+      resumenRows.push([cStr('Pasos totales estimados', 12), cFormula(`SUM(Especifico_Andar!M2:M${lastDataRow})`, null, 4), cStr('pasos (calibrado por altura B6)', 0)]);
+      resumenRows.push([cStr('Hidratación total recomendada', 12), cFormula(`SUM(Especifico_Andar!O2:O${lastDataRow})`, null, 6), cStr('litros totales en las rutas', 0)]);
+    } else if (hasRows && uniformSport === 'correr') {
+      resumenRows.push([]); // Row 51
+      resumenRows.push([cStr('SECCIÓN ESPECÍFICA: 🏃 CORRER / RUNNING', 2), cStr('Valor', 2), cStr('Enlazado a la hoja Especifico_Correr', 2)]);
+      resumenRows.push([cStr('Ritmo real medio', 12), cFormula(`IFERROR(AVERAGE(Especifico_Correr!F2:F${lastDataRow}),0)`, null, 6), cStr('min/km', 0)]);
+      resumenRows.push([cStr('GAP medio (ajustado a pendiente)', 12), cFormula(`IFERROR(AVERAGE(Especifico_Correr!G2:G${lastDataRow}),0)`, null, 6), cStr('min/km equivalente en llano', 0)]);
+      resumenRows.push([cStr('Mejor proyección 5K (Riegel)', 12), cFormula(`IFERROR(MIN(Especifico_Correr!N2:N${lastDataRow}),0)`, null, 5), cStr('min estimados en 5 km', 0)]);
+      resumenRows.push([cStr('Mejor proyección 10K (Riegel)', 12), cFormula(`IFERROR(MIN(Especifico_Correr!O2:O${lastDataRow}),0)`, null, 5), cStr('min estimados en 10 km', 0)]);
+      resumenRows.push([cStr('Mejor proyección Media Maratón (21K)', 12), cFormula(`IFERROR(MIN(Especifico_Correr!P2:P${lastDataRow}),0)`, null, 5), cStr('min estimados en 21.1 km', 0)]);
+      resumenRows.push([cStr('Cadencia / Zancada media', 12), cFormula(`IFERROR(AVERAGE(Especifico_Correr!L2:L${lastDataRow}),0)`, null, 6), cStr('metros por zancada', 0)]);
+      resumenRows.push([cStr('Potencia relativa media', 12), cFormula(`IFERROR(AVERAGE(Especifico_Correr!J2:J${lastDataRow}),0)`, null, 6), cStr('W/kg', 0)]);
+    } else if (hasRows && uniformSport === 'bici') {
+      resumenRows.push([]); // Row 51
+      resumenRows.push([cStr('SECCIÓN ESPECÍFICA: 🚴 BICI / CICLISMO', 2), cStr('Valor', 2), cStr('Enlazado a la hoja Especifico_Bici', 2)]);
+      resumenRows.push([cStr('Trabajo mecánico total acumulado', 12), cFormula(`SUM(Especifico_Bici!J2:J${lastDataRow})`, null, 4), cStr('kJ (≈ kcal metabólicas)', 0)]);
+      resumenRows.push([cStr('Potencia relativa media (Coggan)', 12), cFormula(`IFERROR(AVERAGE(Especifico_Bici!I2:I${lastDataRow}),0)`, null, 6), cStr('W/kg', 0)]);
+      resumenRows.push([cStr('Velocidad equivalente en llano media', 12), cFormula(`IFERROR(AVERAGE(Especifico_Bici!P2:P${lastDataRow}),0)`, null, 5), cStr('km/h compensando desnivel', 0)]);
+      resumenRows.push([cStr('VAM medio en puertos', 12), cFormula(`IFERROR(AVERAGE(Especifico_Bici!K2:K${lastDataRow}),0)`, null, 4), cStr('m/h de ascensión', 0)]);
+      resumenRows.push([cStr('Desnivel medio por 100 km', 12), cFormula(`IFERROR(AVERAGE(Especifico_Bici!L2:L${lastDataRow}),0)`, null, 4), cStr('m / 100 km', 0)]);
+      resumenRows.push([cStr('Dureza media de etapa (IBP/Fiets)', 12), cFormula(`IFERROR(AVERAGE(Especifico_Bici!M2:M${lastDataRow}),0)`, null, 4), cStr('índice de etapa ciclista', 0)]);
+    } else if (hasRows) {
+      // Mixed sports: Row 52 header, Rows 53..55 = Andar / Correr / Bici
+      resumenRows.push([]); // Row 51
+      resumenRows.push([cStr('DESGLOSE POR MODALIDAD (ACTIVIDADES MIXTAS)', 2), cStr('Distancia (km)', 2), cStr('Sesiones (fórmula)', 2)]); // Row 52
+      resumenRows.push([
+        cStr('Andar', 12),
+        cFormula(`SUMIF(${rng('C')},"Andar",${rng('E')})`, null, 6),
+        cFormula(`COUNTIF(${rng('C')},"Andar")`, sportCounts.senderismo, 4)
+      ]); // Row 53
+      resumenRows.push([
+        cStr('Correr', 12),
+        cFormula(`SUMIF(${rng('C')},"Correr",${rng('E')})`, null, 6),
+        cFormula(`COUNTIF(${rng('C')},"Correr")`, sportCounts.correr, 4)
+      ]); // Row 54
+      resumenRows.push([
+        cStr('Bici', 12),
+        cFormula(`SUMIF(${rng('C')},"Bici",${rng('E')})`, null, 6),
+        cFormula(`COUNTIF(${rng('C')},"Bici")`, sportCounts.bici, 4)
+      ]); // Row 55
+    }
 
     // ------------------------------------------------------------------
     // SHEET 5: Progreso_10_Tramos
@@ -881,17 +1171,20 @@
     });
 
     // ------------------------------------------------------------------
-    // SHEET 1: Graficas_Dashboard — 8 Native Embedded Interactive Excel Charts
+    // SHEET 1: Graficas_Dashboard — 8 to 10 Native Embedded Interactive Excel Charts
     // ------------------------------------------------------------------
+    const sportBanner = uniformSport
+      ? ` · Modalidad: ${sportLabels[uniformSport].toUpperCase()}`
+      : ' · Modalidades Mixtas';
     const dashRows = [
-      [cStr(`📊 ${title} — Panel de Gráficas Dinámicas (Editables)`, 13)]
+      [cStr(`📊 ${title}${sportBanner} — Panel de Gráficas Dinámicas (Editables)`, 13)]
     ];
 
     const charts = [];
-    const actChartEnd = Math.min(lastDataRow, firstDataRow + 24); // keep bar charts legible (up to 25 sessions)
-    const segChartEnd = Math.min(segRows.length, 61); // first 60 GPS segments
+    const actChartEnd = Math.min(lastDataRow, firstDataRow + 24);
+    const segChartEnd = Math.min(segRows.length, 61);
 
-    // Chart 1 (Row 1..16, Col 0..8): PMC 42 Days — Forma (CTL), Fatiga (ATL), Frescura (TSB)
+    // Chart 1 (Row 2..17, Col 0..9): PMC 42 Days
     if (dSeries.length >= 2) {
       charts.push({
         pos: { fromCol: 0, fromRow: 2, toCol: 9, toRow: 17 },
@@ -908,7 +1201,7 @@
       });
     }
 
-    // Chart 2 (Row 1..16, Col 10..18): 10-Period Progress — Distance & TRIMP
+    // Chart 2 (Row 2..17, Col 10..19): 10-Period Progress
     if (bList.length >= 2) {
       charts.push({
         pos: { fromCol: 10, fromRow: 2, toCol: 19, toRow: 17 },
@@ -924,8 +1217,8 @@
       });
     }
 
-    // Chart 3 (Row 18..33, Col 0..8): Total Time vs Moving Time by Activity
     if (hasRows) {
+      // Chart 3: Total vs Moving Time
       charts.push({
         pos: { fromCol: 0, fromRow: 18, toCol: 9, toRow: 33 },
         cfg: {
@@ -939,7 +1232,7 @@
         }
       });
 
-      // Chart 4 (Row 18..33, Col 10..18): Average & Max Heart Rate by Session
+      // Chart 4: Average & Max Heart Rate
       charts.push({
         pos: { fromCol: 10, fromRow: 18, toCol: 19, toRow: 33 },
         cfg: {
@@ -953,7 +1246,7 @@
         }
       });
 
-      // Chart 5 (Row 34..49, Col 0..8): Scatter Speed vs Heart Rate
+      // Chart 5: Scatter Speed vs HR
       charts.push({
         pos: { fromCol: 0, fromRow: 34, toCol: 9, toRow: 49 },
         cfg: {
@@ -967,7 +1260,7 @@
         }
       });
 
-      // Chart 6 (Row 34..49, Col 10..18): Modern Effort Metrics — TSS, TRIMP & Durability %
+      // Chart 6: Modern Effort Metrics — TSS, TRIMP & Durability %
       charts.push({
         pos: { fromCol: 10, fromRow: 34, toCol: 19, toRow: 49 },
         cfg: {
@@ -982,7 +1275,7 @@
         }
       });
 
-      // Chart 7 (Row 50..65, Col 0..8): Polarized 80/20 HR Zones Distribution (Z1–Z5)
+      // Chart 7: Polarized 80/20 HR Zones Distribution
       charts.push({
         pos: { fromCol: 0, fromRow: 50, toCol: 9, toRow: 65 },
         cfg: {
@@ -996,7 +1289,7 @@
       });
     }
 
-    // Chart 8 (Row 50..65, Col 10..18): GPS Segment Speed & HR Profile
+    // Chart 8: GPS Segment Speed & HR Profile
     if (segRows.length >= 3) {
       charts.push({
         pos: { fromCol: 10, fromRow: 50, toCol: 19, toRow: 65 },
@@ -1011,7 +1304,6 @@
         }
       });
     } else if (hasRows) {
-      // Fallback Chart 8: Power (W) & VO2max comparison across activities
       charts.push({
         pos: { fromCol: 10, fromRow: 50, toCol: 19, toRow: 65 },
         cfg: {
@@ -1021,6 +1313,98 @@
           series: [
             { name: 'Potencia (W)', color: '7C3AED', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$O$2:$O$${actChartEnd}` },
             { name: 'VO2max est.', color: '14B8A6', catRef: `Actividades!$B$2:$B$${actChartEnd}`, valRef: `Actividades!$Z$2:$Z$${actChartEnd}` }
+          ]
+        }
+      });
+    }
+
+    // Charts 9 & 10 (Row 66..81): Sport-Specific Discipline Charts (or Modality Breakdown if Mixed)
+    if (hasRows && uniformSport === 'senderismo') {
+      charts.push({
+        pos: { fromCol: 0, fromRow: 66, toCol: 9, toRow: 81 },
+        cfg: {
+          type: 'col',
+          title: '9. 🥾 Andar: Tiempo Real vs Regla de Naismith (min)',
+          yTitle: 'Minutos',
+          series: [
+            { name: 'Tiempo real (min)', color: '1B5E4B', catRef: `Especifico_Andar!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Andar!$E$2:$E$${actChartEnd}` },
+            { name: 'Tiempo Naismith (min)', color: 'D97706', catRef: `Especifico_Andar!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Andar!$G$2:$G$${actChartEnd}` }
+          ]
+        }
+      });
+      charts.push({
+        pos: { fromCol: 10, fromRow: 66, toCol: 19, toRow: 81 },
+        cfg: {
+          type: 'col',
+          title: '10. 🥾 Andar: Km Reales vs Km Esfuerzo y Dureza MIDE/IBP',
+          yTitle: 'km / Índice',
+          series: [
+            { name: 'Distancia (km)', color: '0284C7', catRef: `Especifico_Andar!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Andar!$C$2:$C$${actChartEnd}` },
+            { name: 'Km Esfuerzo', color: '0D9488', catRef: `Especifico_Andar!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Andar!$J$2:$J$${actChartEnd}` },
+            { name: 'Dureza MIDE/IBP', color: 'EA580C', catRef: `Especifico_Andar!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Andar!$K$2:$K$${actChartEnd}` }
+          ]
+        }
+      });
+    } else if (hasRows && uniformSport === 'correr') {
+      charts.push({
+        pos: { fromCol: 0, fromRow: 66, toCol: 9, toRow: 81 },
+        cfg: {
+          type: 'col',
+          title: '9. 🏃 Correr: Ritmo Real vs GAP Ajustado a Pendiente (min/km)',
+          yTitle: 'min/km',
+          series: [
+            { name: 'Ritmo real (min/km)', color: '2563EB', catRef: `Especifico_Correr!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Correr!$F$2:$F$${actChartEnd}` },
+            { name: 'GAP llano eq. (min/km)', color: '16A34A', catRef: `Especifico_Correr!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Correr!$G$2:$G$${actChartEnd}` }
+          ]
+        }
+      });
+      charts.push({
+        pos: { fromCol: 10, fromRow: 66, toCol: 19, toRow: 81 },
+        cfg: {
+          type: 'col',
+          title: '10. 🏃 Correr: Proyección Riegel 5K y 10K (min)',
+          yTitle: 'Minutos estimados',
+          series: [
+            { name: 'Proyección 5K (min)', color: '0EA5E9', catRef: `Especifico_Correr!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Correr!$N$2:$N$${actChartEnd}` },
+            { name: 'Proyección 10K (min)', color: '7C3AED', catRef: `Especifico_Correr!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Correr!$O$2:$O$${actChartEnd}` }
+          ]
+        }
+      });
+    } else if (hasRows && uniformSport === 'bici') {
+      charts.push({
+        pos: { fromCol: 0, fromRow: 66, toCol: 9, toRow: 81 },
+        cfg: {
+          type: 'col',
+          title: '9. 🚴 Bici: Potencia Media (W) y Trabajo Mecánico (kJ)',
+          yTitle: 'W / kJ',
+          series: [
+            { name: 'Potencia media (W)', color: '7C3AED', catRef: `Especifico_Bici!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Bici!$H$2:$H$${actChartEnd}` },
+            { name: 'Trabajo (kJ)', color: 'EA580C', catRef: `Especifico_Bici!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Bici!$J$2:$J$${actChartEnd}` }
+          ]
+        }
+      });
+      charts.push({
+        pos: { fromCol: 10, fromRow: 66, toCol: 19, toRow: 81 },
+        cfg: {
+          type: 'col',
+          title: '10. 🚴 Bici: Vel. Movimiento vs Vel. Equivalente en Llano (km/h)',
+          yTitle: 'km/h',
+          series: [
+            { name: 'Vel. mov. (km/h)', color: '0284C7', catRef: `Especifico_Bici!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Bici!$F$2:$F$${actChartEnd}` },
+            { name: 'Vel. equiv. llano (km/h)', color: '16A34A', catRef: `Especifico_Bici!$B$2:$B$${actChartEnd}`, valRef: `Especifico_Bici!$P$2:$P$${actChartEnd}` }
+          ]
+        }
+      });
+    } else if (hasRows) {
+      charts.push({
+        pos: { fromCol: 0, fromRow: 66, toCol: 9, toRow: 81 },
+        cfg: {
+          type: 'col',
+          title: '9. Desglose por Modalidad: Distancia Total (km) y Sesiones',
+          yTitle: 'km / sesiones',
+          series: [
+            { name: 'Distancia total (km)', color: '1B5E4B', catRef: 'Resumen_PMC!$A$53:$A$55', valRef: 'Resumen_PMC!$B$53:$B$55' },
+            { name: 'Sesiones', color: 'F59E0B', catRef: 'Resumen_PMC!$A$53:$A$55', valRef: 'Resumen_PMC!$C$53:$C$55' }
           ]
         }
       });
@@ -1036,7 +1420,7 @@
       {
         name: 'Resumen_PMC',
         rows: resumenRows,
-        colWidths: [40, 18, 46],
+        colWidths: [42, 18, 48],
         opts: { freezeTop: true }
       },
       {
@@ -1046,6 +1430,15 @@
         opts: { freezeTop: true, autoFilterRef: `A1:AK${lastDataRow}` }
       }
     ];
+
+    if (sportSheet) {
+      sheets.push({
+        name: sportSheet.name,
+        rows: sportSheet.rows,
+        colWidths: sportSheet.colWidths,
+        opts: sportSheet.opts
+      });
+    }
 
     if (dSeries.length > 0) {
       sheets.push({

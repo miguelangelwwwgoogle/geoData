@@ -4,32 +4,32 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v19';
+const CACHE_NAME = 'geodata-pwa-v20';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './ayuda.html',
-  './manifest.json?v=20261210-twin',
-  './css/styles.css?v=20261210-twin',
+  './manifest.json?v=20261210-sport2',
+  './css/styles.css?v=20261210-sport2',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/jszip.min.js',
   './vendor/exifr.umd.js',
   './vendor/piexif.min.js',
-  './js/gpx.js?v=20261210-twin',
-  './js/routes-sanlucar.js?v=20261210-twin',
-  './js/routes-cadiz.js?v=20261210-twin',
-  './js/routes-huelva-portugal.js?v=20261210-twin',
-  './js/photo-exif.js?v=20261210-twin',
-  './js/kmz.js?v=20261210-twin',
-  './js/geo-services.js?v=20261210-twin',
-  './js/offline-tiles.js?v=20261210-twin',
-  './js/health.js?v=20261210-twin',
-  './js/charts.js?v=20261210-twin',
-  './js/analytics.js?v=20261210-twin',
-  './js/excel-export.js?v=20261210-twin',
-  './js/app.js?v=20261210-twin',
+  './js/gpx.js?v=20261210-sport2',
+  './js/routes-sanlucar.js?v=20261210-sport2',
+  './js/routes-cadiz.js?v=20261210-sport2',
+  './js/routes-huelva-portugal.js?v=20261210-sport2',
+  './js/photo-exif.js?v=20261210-sport2',
+  './js/kmz.js?v=20261210-sport2',
+  './js/geo-services.js?v=20261210-sport2',
+  './js/offline-tiles.js?v=20261210-sport2',
+  './js/health.js?v=20261210-sport2',
+  './js/charts.js?v=20261210-sport2',
+  './js/analytics.js?v=20261210-sport2',
+  './js/excel-export.js?v=20261210-sport2',
+  './js/app.js?v=20261210-sport2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

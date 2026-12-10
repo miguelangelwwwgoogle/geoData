@@ -7,7 +7,7 @@
   <meta name="description" content="Aplicación web GPS para GitHub Pages basada en Sanlúcar &amp; Doñana GPS: biblioteca local y pública de rutas, importación/exportación GPX y KMZ con miniaturas y comentarios, fotos con metadatos EXIF completos, geoetiquetado masivo por ruta, buscador de lugares y enrutador peatonal sobre OpenStreetMap." />
 
   <!-- PWA Manifest & Standalone Mobile Icons -->
-  <link rel="manifest" href="manifest.json?v=20261210-twin" />
+  <link rel="manifest" href="manifest.json?v=20261210-sport2" />
   <meta name="theme-color" content="#1b5e4b" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261210-twin" />
+  <link rel="stylesheet" href="css/styles.css?v=20261210-sport2" />
 </head>
 <body>
   <div class="app-shell">
@@ -260,7 +260,7 @@
 
             <!-- Local Library Search + Advanced Rule Filter Toggle -->
             <div class="search-row" style="gap:5px;margin-bottom:6px">
-              <input class="input" id="routeSearch" type="search" placeholder="Buscar rutas..." aria-label="Filtrar rutas" data-help="Filtra rutas por nombre, localidad, zona o comentarios." />
+              <input class="input" id="routeSearch" type="search" placeholder="Buscar rutas o &quot;frase exacta&quot;..." aria-label="Filtrar rutas" data-help="Busca en título, zona, descripción, puntos, descripción de puntos y comentarios. Usa &quot;comillas&quot; para buscar una frase íntegra." />
               <button type="button" class="btn btn-secondary btn-sm" id="btnToggleAdvFilters" data-help="Abre el panel de filtros por características (distancia mayor/menor, circular sí/no, desnivel, POIs, tracks, pulso, dificultad).">
                 🎛 Filtros <span id="advFilterCountBadge" class="adv-count-pill" style="display:none">0</span>
               </button>
@@ -321,13 +321,19 @@
             <div id="proxAssignBar" style="display:none;margin-bottom:6px"></div>
             <div id="mapSelectionBar" style="display:none;margin-bottom:6px"></div>
 
-            <!-- Select All / Sort -->
+            <!-- Select All / Type Filter / Sort -->
             <div class="cat-list-toolbar" id="categoryListToolbar">
               <label class="cat-select-all" data-help="Marca o desmarca todas las rutas filtradas para visualizarlas juntas en el mapa.">
                 <input type="checkbox" id="chkSelectAllCategory" />
                 <span id="lblSelectAllCategory">Todas (0)</span>
               </label>
               <div class="cat-sort-controls">
+                <select class="select cat-type-select" id="routeActivityFilter" aria-label="Tipo de ruta" data-help="Filtra la lista de rutas por tipo (Andar, Correr o Bici).">
+                  <option value="all">Tipo</option>
+                  <option value="senderismo">🥾 Andar</option>
+                  <option value="correr">🏃 Correr</option>
+                  <option value="bici">🚴 Bici</option>
+                </select>
                 <select class="select cat-sort-select" id="routeSortBy" aria-label="Ordenar" data-help="Criterio de ordenación de la lista.">
                   <option value="default">Defecto</option>
                   <option value="length">Distancia</option>
@@ -400,7 +406,7 @@
                   <option value="60to120">1–2 h</option>
                   <option value="gt120">&gt; 2 h</option>
                 </select>
-                <input class="input" id="actFilterSearch" type="search" placeholder="Buscar..." aria-label="Buscar actividad" />
+                <input class="input" id="actFilterSearch" type="search" placeholder="Buscar o &quot;frase&quot;..." aria-label="Buscar actividad" data-help="Busca por nombre, zona, descripción, puntos y comentarios. Usa &quot;comillas&quot; para frase exacta." />
                 <label class="check-row" style="margin:0;font-size:11px;justify-content:center" data-help="Mostrar únicamente actividades con datos de frecuencia cardíaca.">
                   <input type="checkbox" id="actFilterHrOnly" />
                   <span>❤️ Pulso</span>
@@ -1399,18 +1405,18 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261210-twin"></script>
-  <script src="js/routes-sanlucar.js?v=20261210-twin"></script>
-  <script src="js/routes-cadiz.js?v=20261210-twin"></script>
-  <script src="js/routes-huelva-portugal.js?v=20261210-twin"></script>
-  <script src="js/photo-exif.js?v=20261210-twin"></script>
-  <script src="js/kmz.js?v=20261210-twin"></script>
-  <script src="js/geo-services.js?v=20261210-twin"></script>
-  <script src="js/offline-tiles.js?v=20261210-twin"></script>
-  <script src="js/health.js?v=20261210-twin"></script>
-  <script src="js/charts.js?v=20261210-twin"></script>
-  <script src="js/analytics.js?v=20261210-twin"></script>
-  <script src="js/excel-export.js?v=20261210-twin"></script>
-  <script src="js/app.js?v=20261210-twin"></script>
+  <script src="js/gpx.js?v=20261210-sport2"></script>
+  <script src="js/routes-sanlucar.js?v=20261210-sport2"></script>
+  <script src="js/routes-cadiz.js?v=20261210-sport2"></script>
+  <script src="js/routes-huelva-portugal.js?v=20261210-sport2"></script>
+  <script src="js/photo-exif.js?v=20261210-sport2"></script>
+  <script src="js/kmz.js?v=20261210-sport2"></script>
+  <script src="js/geo-services.js?v=20261210-sport2"></script>
+  <script src="js/offline-tiles.js?v=20261210-sport2"></script>
+  <script src="js/health.js?v=20261210-sport2"></script>
+  <script src="js/charts.js?v=20261210-sport2"></script>
+  <script src="js/analytics.js?v=20261210-sport2"></script>
+  <script src="js/excel-export.js?v=20261210-sport2"></script>
+  <script src="js/app.js?v=20261210-sport2"></script>
 </body>
 </html>

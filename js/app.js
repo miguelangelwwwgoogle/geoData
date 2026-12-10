@@ -158,6 +158,7 @@
     activeFilter: 'Todas',    // 'Todas' | 'Mis Rutas' | '__group_cadiz' | '__group_huelva' | '__group_portugal' | category.id
     sortBy: 'default',        // 'default' | 'length' | 'ascent' | 'circular' | 'difficulty' | 'name' | 'pois' | 'activity'
     sortDir: 'asc',           // 'asc' | 'desc'
+    routeActivityFilter: 'all', // 'all' | 'senderismo' | 'correr' | 'bici'
     searchQuery: '',
     activeTab: 'library',
     chartMode: 'both',
@@ -605,15 +606,82 @@
     return raw ? hydrateRoute(raw) : null;
   }
 
+  function normSearchText(str) {
+    return normText(str).replace(/\s+/g, ' ').trim();
+  }
+
   function getRouteSearchHaystack(route) {
+    if (!route) return '';
     const actWord =
       route.activity === 'bici'
-        ? 'bici ciclista btt mtb'
+        ? 'bici bicicleta ciclista btt mtb ciclismo'
         : route.activity === 'correr'
           ? 'correr running trail carrera'
-          : 'andar senderismo peatonal';
-    const poisTxt = (route.pois || []).map((p) => `${p.name} ${p.description || ''}`).join(' ');
-    return normText(`${route.name} ${route.zone} ${route.description} ${route.source} ${actWord} ${poisTxt}`);
+          : 'andar senderismo caminata peatonal';
+
+    const parts = [
+      route.name,
+      route.zone,
+      route.description,
+      route.tips,
+      route.source,
+      actWord
+    ];
+
+    (route.pois || []).forEach((p) => {
+      if (!p) return;
+      parts.push(p.name, p.category, p.description, p.author);
+      (p.comments || []).forEach((c) => {
+        if (!c) return;
+        parts.push(c.text, c.author);
+      });
+    });
+
+    (route.comments || []).forEach((c) => {
+      if (!c) return;
+      parts.push(c.text, c.tag, c.author);
+    });
+
+    return parts
+      .map((s) => normSearchText(s))
+      .filter(Boolean)
+      .join(' | ');
+  }
+
+  function parseSearchQuery(rawQuery) {
+    const normalized = String(rawQuery || '')
+      .replace(/[“”«»]/g, '"')
+      .trim();
+    if (!normalized) return [];
+
+    const terms = [];
+    let i = 0;
+    const len = normalized.length;
+    while (i < len) {
+      while (i < len && /\s/.test(normalized[i])) i += 1;
+      if (i >= len) break;
+      if (normalized[i] === '"') {
+        i += 1;
+        const start = i;
+        while (i < len && normalized[i] !== '"') i += 1;
+        const phrase = normSearchText(normalized.slice(start, i));
+        if (phrase) terms.push({ phrase: true, value: phrase });
+        if (i < len && normalized[i] === '"') i += 1;
+      } else {
+        const start = i;
+        while (i < len && !/\s/.test(normalized[i]) && normalized[i] !== '"') i += 1;
+        const tok = normSearchText(normalized.slice(start, i));
+        if (tok) terms.push({ phrase: false, value: tok });
+      }
+    }
+    return terms;
+  }
+
+  function matchesTextSearch(haystack, rawQuery) {
+    const terms = parseSearchQuery(rawQuery);
+    if (!terms.length) return true;
+    const hay = String(haystack || '');
+    return terms.every((t) => hay.includes(t.value));
   }
 
   function routeMatchesKeywords(route, keywords) {
@@ -2828,12 +2896,14 @@
     // 1. Clear text filter, category filter & sort
     state.searchQuery = '';
     if ($('routeSearch')) $('routeSearch').value = '';
+    state.routeActivityFilter = 'all';
+    if ($('routeActivityFilter')) $('routeActivityFilter').value = 'all';
     state.activeCategoryGroup = 'general';
     state.activeFilter = 'Todas';
     state.sortBy = 'default';
     state.sortDir = 'asc';
     if ($('routeSortBy')) $('routeSortBy').value = 'default';
-    if ($('btnSortDir')) $('btnSortDir').textContent = '↑';
+    if ($('btnRouteSortDir')) $('btnRouteSortDir').textContent = '↑';
 
     // 2. Clear reference point & place search
     state.refPoint = null;
@@ -3706,7 +3776,7 @@
 
   function getCatModalFilteredRoutes() {
     const all = getAllRoutes();
-    const txt = normText($('catFilterText') ? $('catFilterText').value : '').trim();
+    const txtRaw = ($('catFilterText') ? $('catFilterText').value : '').trim();
     const maxDistRefRaw = $('catFilterMaxDistRef') ? $('catFilterMaxDistRef').value : '';
     const maxDistRef = maxDistRefRaw !== '' ? Number(maxDistRefRaw) : null;
     const act = $('catFilterActivity') ? $('catFilterActivity').value : '';
@@ -3722,7 +3792,7 @@
         return { route: r, distFromRef };
       })
       .filter(({ route: r, distFromRef }) => {
-        if (txt && !getRouteSearchHaystack(r).includes(txt)) return false;
+        if (txtRaw && !matchesTextSearch(getRouteSearchHaystack(r), txtRaw)) return false;
         if (maxDistRef !== null && Number.isFinite(maxDistRef) && maxDistRef >= 0 && distFromRef !== null && distFromRef > maxDistRef) {
           return false;
         }
@@ -4320,7 +4390,8 @@
     const container = $('routesList');
     const proxBar = $('proxAssignBar');
     const all = getAllRoutes();
-    const q = normText(state.searchQuery.trim());
+    const rawQuery = (state.searchQuery || '').trim();
+    const actFilter = state.routeActivityFilter || 'all';
     const isGroupFilter = typeof state.activeFilter === 'string' && state.activeFilter.startsWith('__group_');
     const groupFilterKey = isGroupFilter ? state.activeFilter.replace('__group_', '') : null;
     const activeCat =
@@ -4346,6 +4417,7 @@
       }
       if (groupFilterKey && !isRouteInRegionGroup(r, groupFilterKey)) return false;
       if (activeCat && !isRouteInCategory(r, activeCat)) return false;
+      if (actFilter !== 'all' && r.activity !== actFilter) return false;
       if (state.refPoint && proxKm !== null && proxKm > state.proxRadiusKm) {
         return false;
       }
@@ -4353,7 +4425,7 @@
       if (dist < state.minDistKm || dist > state.maxDistKm) {
         return false;
       }
-      if (q && !getRouteSearchHaystack(r).includes(q)) {
+      if (rawQuery && !matchesTextSearch(getRouteSearchHaystack(r), rawQuery)) {
         return false;
       }
       if (!matchesAdvFilters(r)) {
@@ -4369,7 +4441,7 @@
 
     // Show quick "Assign found routes to category / new category" bar when searching by point or query
     if (proxBar) {
-      if ((state.refPoint || q || state.advFilters.length > 0) && filtered.length > 0) {
+      if ((state.refPoint || rawQuery || actFilter !== 'all' || state.advFilters.length > 0) && filtered.length > 0) {
         const desc = state.refPoint
           ? `${filtered.length} en ${state.proxRadiusKm} km`
           : `${filtered.length} ruta(s)`;
@@ -4410,7 +4482,7 @@
         const multiCol = isActive ? '#dc2626' : isMultiVis ? getMultiRouteColor(r.id) : '';
         const cardStyle = !isActive && isMultiVis ? `style="--route-multi-color:${multiCol}"` : '';
         const diffCls = r.difficulty === 'Alta' ? 'badge-hard' : r.difficulty === 'Media' ? 'badge-mod' : 'badge-easy';
-        const actIcon = getActivityMeta(r.activity).icon;
+        const actMeta = getActivityMeta(r.activity);
         const typePill = r.circular ? '<span class="route-type-pill">🔁 Circular</span>' : '<span class="route-type-pill">↔ Lineal</span>';
         const photoCount = r.pois.filter((p) => p.photo).length;
         const execCount = Array.isArray(state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id].length : 0;
@@ -4440,7 +4512,7 @@
                   <input type="checkbox" data-map-vis="${escapeAttr(r.id)}" ${isMultiVis ? 'checked' : ''} />
                   <span class="route-color-dot" style="background:${multiCol || '#2563eb'};display:${isActive || isMultiVis ? 'inline-block' : 'none'}"></span>
                 </label>
-                <h3 class="route-card-title">${escapeHtml(r.name)}</h3>
+                <h3 class="route-card-title"><span class="act-mini-icon" title="${escapeAttr(actMeta.label)}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.icon}</span>${escapeHtml(r.name)}</h3>
               </div>
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
                 ${isActive ? '<span class="badge badge-active-red">★ Activa</span>' : `<span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Propia' : escapeHtml(r.difficulty)}</span>`}
@@ -4449,7 +4521,6 @@
               </div>
             </div>
             <div class="route-card-zone">
-              <span>${actIcon}</span>
               ${typePill}
               <span>${escapeHtml(r.zone)}</span>
               ${proxKm !== null ? `<span class="prox-pill mono">a ${proxKm} km</span>` : ''}
@@ -4877,10 +4948,11 @@
             const maxHr = hl.maxHr || st.maxHr;
             const cals = hl.calories;
             const steps = hl.steps;
+            const exActMeta = getActivityMeta(ex.activity || route.activity);
             return `
               <div class="exec-card ${isViewing ? 'is-viewing' : ''}" data-exec-id="${escapeAttr(ex.id)}">
                 <div class="exec-head">
-                  <div class="exec-title">${isViewing ? '🔵 ' : '🏃 '}${escapeHtml(ex.name || 'Recorrido seguido')}</div>
+                  <div class="exec-title">${isViewing ? '🔵 ' : `<span class="act-mini-icon" title="${escapeAttr(exActMeta.label)}">${exActMeta.icon}</span>`}${escapeHtml(ex.name || 'Recorrido seguido')}</div>
                   <span class="exec-date mono">${escapeHtml(dtStr)}</span>
                 </div>
                 <div style="font-size:10.5px;color:var(--ink-muted);margin-top:2px">
@@ -5009,22 +5081,20 @@
       <div class="detail-header">
         <h2 class="detail-title" ${routeDetailHelp ? `data-help="${escapeAttr(routeDetailHelp)}"` : ''}>${escapeHtml(route.name)}</h2>
         <div class="detail-meta">
-          <span>${actMeta.full}</span>
+          ${
+            isEditing
+              ? `<span>${actMeta.full}</span>`
+              : `<select class="select detail-act-select" id="detailRouteActivitySelect" aria-label="Tipo de ruta" data-help="Cambia el tipo de ruta (Andar, Correr o Bici). Recalcula velocidades, calorías y potencia.">
+                  <option value="senderismo" ${actMeta.key === 'senderismo' ? 'selected' : ''}>🥾 Andar</option>
+                  <option value="correr" ${actMeta.key === 'correr' ? 'selected' : ''}>🏃 Correr</option>
+                  <option value="bici" ${actMeta.key === 'bici' ? 'selected' : ''}>🚴 Bici</option>
+                </select>`
+          }
           <span>·</span>
           <span>${(route.track || []).length} pts</span>
           <span>·</span>
           <span>${escapeHtml(route.source)}</span>
         </div>
-        ${
-          isEditing
-            ? ''
-            : `
-        <div class="activity-type-pills" role="group" aria-label="Tipo de ruta" data-help="Cambia el tipo de ruta (Andar, Correr o Bici). Recalcula velocidades, calorías y potencia.">
-          <button type="button" class="act-type-pill ${actMeta.key === 'senderismo' ? 'active' : ''}" data-set-route-act="senderismo">🥾 Andar</button>
-          <button type="button" class="act-type-pill ${actMeta.key === 'correr' ? 'active' : ''}" data-set-route-act="correr">🏃 Correr</button>
-          <button type="button" class="act-type-pill ${actMeta.key === 'bici' ? 'active' : ''}" data-set-route-act="bici">🚴 Bici</button>
-        </div>`
-        }
         ${isEditing ? '' : detailCatsHtml}
         ${
           isEditing
@@ -5280,9 +5350,10 @@
           toast('Color restaurado al color por defecto de Ajustes.');
         });
       }
-      el.querySelectorAll('[data-set-route-act]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const nextAct = btn.dataset.setRouteAct;
+      const detailActSel = $('detailRouteActivitySelect');
+      if (detailActSel) {
+        detailActSel.addEventListener('change', (ev) => {
+          const nextAct = ev.target.value;
           if (!['senderismo', 'correr', 'bici'].includes(nextAct)) return;
           if (!state.routeActivityOverrides) state.routeActivityOverrides = {};
           state.routeActivityOverrides[route.id] = nextAct;
@@ -5302,7 +5373,7 @@
           if (state.activeTab === 'activities') renderActivitiesTab();
           toast(`Tipo cambiado a ${getActivityMeta(nextAct).full}`, 1800);
         });
-      });
+      }
 
       const distMkChk = $('chkDetailDistMarkers');
       if (distMkChk) {
@@ -7071,6 +7142,19 @@
     return 'senderismo';
   }
 
+  function resolveActivitySport(route, ex = null, avgSpeedKmh = 0) {
+    if (route && state.routeActivityOverrides && state.routeActivityOverrides[route.id]) {
+      return state.routeActivityOverrides[route.id];
+    }
+    if (ex && (ex.activity === 'bici' || ex.activity === 'correr' || ex.activity === 'senderismo')) {
+      return ex.activity;
+    }
+    if (route && (route.activity === 'bici' || route.activity === 'correr' || route.activity === 'senderismo')) {
+      return route.activity;
+    }
+    return detectActivitySport(route ? route.activity : '', avgSpeedKmh, `${(ex && ex.name) || ''} ${(route && route.name) || ''}`);
+  }
+
   function collectPerformedActivities() {
     const items = [];
     const allRoutes = getAllRoutes();
@@ -7078,15 +7162,17 @@
 
     // 1. All followed/imported executions attached to any route
     allRoutes.forEach((route) => {
+      const routeHay = getRouteSearchHaystack(route);
       const execs = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
       execs.forEach((ex) => {
         const track = Array.isArray(ex.track) ? ex.track : [];
         if (track.length < 2) return;
         const dateMs = extractActivityDateMs(track, ex.date);
         if (!dateMs) return;
-        const m = SA ? SA.analyzeExecutionMetrics(ex, route.activity || 'senderismo', 500, 0, state.userProfile) : null;
+        const sport = resolveActivitySport(route, ex, 0);
+        const m = SA ? SA.analyzeExecutionMetrics(ex, sport, 500, 0, state.userProfile) : null;
         if (!m) return;
-        const sport = detectActivitySport(route.activity, m.avgSpeedKmh, `${ex.name} ${route.name}`);
+        const exPoisTxt = (ex.pois || []).map((p) => `${p.name || ''} ${p.description || ''}`).join(' | ');
         items.push({
           uid: `exec:${route.id}:${ex.id}`,
           kind: 'exec',
@@ -7099,6 +7185,7 @@
           dateMs,
           date: new Date(dateMs).toISOString(),
           activity: sport,
+          searchHaystack: `${normSearchText(ex.name)} | ${normSearchText(exPoisTxt)} | ${routeHay}`,
           track,
           health: ex.health || null,
           stats: ex.stats || null,
@@ -7120,9 +7207,9 @@
             health: route.health || null,
             zone: route.zone
           };
-          const m = SA ? SA.analyzeExecutionMetrics(synthExec, route.activity || 'senderismo', 500, 0, state.userProfile) : null;
+          const sport = resolveActivitySport(route, null, 0);
+          const m = SA ? SA.analyzeExecutionMetrics(synthExec, sport, 500, 0, state.userProfile) : null;
           if (m) {
-            const sport = detectActivitySport(route.activity, m.avgSpeedKmh, route.name);
             items.push({
               uid: `route:${route.id}`,
               kind: 'route',
@@ -7135,6 +7222,7 @@
               dateMs,
               date: new Date(dateMs).toISOString(),
               activity: sport,
+              searchHaystack: routeHay,
               track: route.track,
               health: route.health || null,
               stats: null,
@@ -7216,7 +7304,7 @@
     const allItems = collectPerformedActivities();
 
     // Filter activities
-    const q = normText((ui.search || '').trim());
+    const qRaw = (ui.search || '').trim();
     const filtered = allItems.filter((it) => {
       if (ui.type !== 'all' && it.activity !== ui.type) return false;
       const mins = (it.metrics.totalSec || 0) / 60;
@@ -7225,7 +7313,7 @@
       if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
       if (ui.dur === 'gt120' && !(mins > 120)) return false;
       if (ui.hrOnly && !it.metrics.avgHr) return false;
-      if (q && !normText(`${it.name} ${it.parentName} ${it.zone}`).includes(q)) return false;
+      if (qRaw && !matchesTextSearch(it.searchHaystack || normSearchText(`${it.name} ${it.parentName} ${it.zone}`), qRaw)) return false;
       return true;
     });
 
@@ -7372,10 +7460,10 @@
       return;
     }
 
-    const sportIcon = { bici: '🚴', correr: '🏃', senderismo: '🥾' };
     listEl.innerHTML = filtered
       .map((it) => {
         const m = it.metrics;
+        const actMeta = getActivityMeta(it.activity);
         const checked = ui.selectedIds.has(it.uid);
         const dtStr = new Date(it.dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: '2-digit' });
         return `
@@ -7383,7 +7471,7 @@
             <div class="act-card-head">
               <label style="display:flex;align-items:flex-start;gap:6px;cursor:pointer;min-width:0;flex:1">
                 <input type="checkbox" data-act-chk="${escapeAttr(it.uid)}" ${checked ? 'checked' : ''} style="margin-top:2px" />
-                <span class="act-card-title">${sportIcon[it.activity] || '🥾'} ${escapeHtml(it.name)}</span>
+                <span class="act-card-title"><span class="act-mini-icon" title="${escapeAttr(actMeta.label)}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.icon}</span>${escapeHtml(it.name)}</span>
               </label>
               <span class="mono" style="font-size:10px;color:var(--ink-muted);flex-shrink:0">${escapeHtml(dtStr)}</span>
             </div>
@@ -7460,7 +7548,7 @@
     const SA = window.SportsAnalytics;
     const ui = state.activitiesUi;
     const allItems = collectPerformedActivities();
-    const q = normText((ui.search || '').trim());
+    const qRaw = (ui.search || '').trim();
     const filtered = allItems.filter((it) => {
       if (ui.type !== 'all' && it.activity !== ui.type) return false;
       const mins = (it.metrics.totalSec || 0) / 60;
@@ -7469,7 +7557,7 @@
       if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
       if (ui.dur === 'gt120' && !(mins > 120)) return false;
       if (ui.hrOnly && !it.metrics.avgHr) return false;
-      if (q && !normText(`${it.name} ${it.parentName} ${it.zone}`).includes(q)) return false;
+      if (qRaw && !matchesTextSearch(it.searchHaystack || normSearchText(`${it.name} ${it.parentName} ${it.zone}`), qRaw)) return false;
       return true;
     });
 
@@ -9783,7 +9871,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261210-twin', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261210-sport2', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -12055,7 +12143,14 @@
       });
     }
 
-    // Route Sorting inside Active Category
+    // Route Type Filter & Sorting inside Active Category
+    const actFilterSel = $('routeActivityFilter');
+    if (actFilterSel) {
+      actFilterSel.addEventListener('change', (e) => {
+        state.routeActivityFilter = e.target.value || 'all';
+        renderRoutesList();
+      });
+    }
     const sortSel = $('routeSortBy');
     const sortDirBtn = $('btnRouteSortDir');
     const updateSortDirBtn = () => {
