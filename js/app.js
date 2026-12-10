@@ -10579,7 +10579,7 @@
     const tip = $('chartTooltip');
     const livePanel = $('liveTelemetryPanel');
     if (canvas) canvas.style.display = isLive ? 'none' : 'block';
-    if (tip && isLive) tip.style.display = 'none';
+    if (tip) tip.style.display = isLive ? 'none' : '';
     if (livePanel) livePanel.style.display = isLive ? 'flex' : 'none';
     syncChartZoomUI(chart && chart.getZoomLevel ? chart.getZoomLevel() : 1);
 
