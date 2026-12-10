@@ -40,17 +40,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.1.0 (Última versión)
+          name: geoData GPS · Android APK v1.3.0 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.1.0`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.3.0`).
 
-            Novedades e incluido:
-            - **Dashboard de Análisis de Rendimiento Deportivo** (4 apartados: Comparación temporal, Análisis cardíaco + zonas Z1–Z5, Mapa geográfico Δ velocidad/pulso y Rendimiento avanzado: eficiencia, deriva cardíaca, consistencia y dispersión)
-            - **Panel de Estadísticas completo (`📋 Ficha`)**, gráfica de pulsaciones (`❤️`), coloreado de ruta por pulso/pendiente/velocidad y selector `▲ / ▼` entre recorridos seguidos
-            - **Creador y editor interactivo de rutas** (añadir, deslizar, borrar tramos, invertir sentido, integrar POIs de otras rutas y de búsqueda de monumentos)
-            - **Catálogo HD** (rutas de Cádiz, Sanlúcar, Huelva y Portugal con ≥ 500 puntos, POIs e historia), búsqueda pública y local sobre el mapa, visualización de rutas en pantalla y descarga automática de altitud (DEM)
-            - **100 % offline** + **Grabación GPS nativa en segundo plano** (Foreground Service + modos Ahorro máx. 1/5/10 min)
-            - **Google Health Connect** (pulsaciones, pasos, calorías y SpO₂) + importación de GPX ricos / TCX (Mi Fitness, Garmin, Strava)
+            Novedades en `v1.3.0`:
+            - **Modalidades de ruta (`🥾 Andar` / `🏃 Correr` / `🚴 Bici`)** con desplegable directo en `Ruta`, etiquetas visibles y filtro rápido en `Biblioteca` y `Activ.`, y reclasificación automática de catálogo y nuevas cargas
+            - **👥 Gemelo virtual en tiempo real** al seguir una ruta (o el recorrido seleccionado) con marcador en mapa, distancia `+/-` y `Δ Vel. punto` en el panel GPS vivo
+            - **Zoom `+` / `−` a la izquierda de las gráficas** centrado en el cursor + desplazamiento automático continuo al arrastrar hasta los bordes
+            - **Panel nativo `🔍 Elegir BLE` + Bluetooth antiguos (relojes y cintas pectorales BLE y Clásico SPP)** con estado en vivo y desconexión directa en `Ajustes`
+            - **Búsqueda textual completa** (descripción, POIs, descripciones de POIs y comentarios) con soporte de `"frases exactas"` y botón explícito `🔍`
+            - **Exportación Excel (`.xlsx`) editable con hasta 10 gráficas nativas** y hojas/secciones específicas según modalidad (`Especifico_Andar`, `Especifico_Correr`, `Especifico_Bici`), PMC 42d, Foster Monotony/Strain y Zonas 80/20
+            - **100 % offline**, **Grabación GPS nativa en segundo plano** (Ahorro máx. 1/5/10 min) y **Google Health Connect**
           files: |
             android/app/build/outputs/apk/release/geoData-gps-android.apk
           make_latest: true

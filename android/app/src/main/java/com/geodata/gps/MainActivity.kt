@@ -254,9 +254,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Clear stale WebView cache whenever the APK is upgraded so bundled HD routes load immediately
+        // Clear stale WebView cache whenever the APK is upgraded so bundled HD routes & new features load immediately
         val prefs = getSharedPreferences("geodata_app_meta", MODE_PRIVATE)
-        val currentBuild = "1.0.3"
+        val currentBuild = "1.3.0"
         if (prefs.getString("last_web_version", "") != currentBuild) {
             webView.clearCache(true)
             prefs.edit().putString("last_web_version", currentBuild).apply()
@@ -285,6 +285,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         GpsRecordingService.onLivePoint = null
         GpsRecordingService.onSleepStateChanged = null
+        BluetoothHrBridge.disconnect()
         mainScope.cancel()
         super.onDestroy()
     }
@@ -299,6 +300,14 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             toRequest.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                toRequest.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                toRequest.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
         }
         if (toRequest.isNotEmpty()) {
             locationPermLauncher.launch(toRequest.toTypedArray())
@@ -319,7 +328,64 @@ class MainActivity : AppCompatActivity() {
         fun isNativeApp(): Boolean = true
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.0.3"
+        fun getAppVersion(): String = "1.3.0"
+
+        // --- Native Bluetooth Heart Rate (BLE + Legacy Classic Watches & Chest Straps) ---
+
+        @JavascriptInterface
+        fun isNativeBleAvailable(): Boolean = BluetoothHrBridge.isAvailable(this@MainActivity)
+
+        @JavascriptInterface
+        fun requestNativeBlePermissions() {
+            runOnUiThread { requestRuntimePermissionsIfNeeded() }
+        }
+
+        @JavascriptInterface
+        fun scanNativeBluetooth(includeLegacy: Boolean, callbackId: String) {
+            runOnUiThread {
+                if (!BluetoothHrBridge.hasScanPermissions(this@MainActivity)) {
+                    requestRuntimePermissionsIfNeeded()
+                }
+                BluetoothHrBridge.scanDevices(this@MainActivity, includeLegacy) { json ->
+                    deliverNativeCallback(callbackId, json)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun connectNativeBluetooth(address: String, callbackId: String) {
+            runOnUiThread {
+                BluetoothHrBridge.connect(
+                    context = this@MainActivity,
+                    address = address,
+                    onBpm = { bpm, batteryPct ->
+                        runOnUiThread {
+                            webView.evaluateJavascript(
+                                "window.__onNativeBleBpm && window.__onNativeBleBpm($bpm, $batteryPct);",
+                                null
+                            )
+                        }
+                    },
+                    onDisconnected = { name ->
+                        runOnUiThread {
+                            val nq = JSONObject.quote(name)
+                            webView.evaluateJavascript(
+                                "window.__onNativeBleDisconnected && window.__onNativeBleDisconnected($nq);",
+                                null
+                            )
+                        }
+                    },
+                    onResult = { json ->
+                        deliverNativeCallback(callbackId, json)
+                    }
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun disconnectNativeBluetooth() {
+            BluetoothHrBridge.disconnect()
+        }
 
         // --- Foreground GPS Service Controls ---
 

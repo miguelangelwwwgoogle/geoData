@@ -9486,6 +9486,10 @@
         const recBtn = $('btnReconnectSavedBle');
         if (recBtn) {
           recBtn.addEventListener('click', async () => {
+            if (isNativeBleAvailable() && sd.id) {
+              await connectNativeBleAddress(sd.id, sd.name);
+              return;
+            }
             const known = window.HealthEngine && window.HealthEngine.getAvailableBleDevices
               ? await window.HealthEngine.getAvailableBleDevices()
               : [];
@@ -9537,6 +9541,42 @@
     });
   }
 
+  function isNativeBleAvailable() {
+    const b = getNativeBridge();
+    return Boolean(b && typeof b.isNativeBleAvailable === 'function' && b.isNativeBleAvailable());
+  }
+
+  window.__onNativeBleBpm = (bpm, batteryPct) => {
+    const val = Number(bpm);
+    if (!Number.isFinite(val) || val < 30 || val > 240) return;
+    state.bleHr.connected = true;
+    state.bleHr.currentBpm = Math.round(val);
+    state.bleHr.lastBpmAt = Date.now();
+    if (Number.isFinite(Number(batteryPct)) && Number(batteryPct) >= 0) {
+      state.bleHr.batteryPct = Math.round(Number(batteryPct));
+    }
+    updateBleHrUI();
+    renderLiveTelemetryDrawer();
+  };
+
+  window.__onNativeBleDisconnected = (devName) => {
+    const keepSaved = state.bleHr.savedDevice;
+    state.bleHr = {
+      connected: false,
+      deviceName: '',
+      deviceId: '',
+      protocol: '',
+      batteryPct: null,
+      currentBpm: null,
+      lastBpmAt: 0,
+      savedDevice: keepSaved
+    };
+    updateBleHrUI();
+    refreshBleDevicesList();
+    renderLiveTelemetryDrawer();
+    toast(`Sensor Bluetooth «${devName || 'BLE'}» desconectado.`);
+  };
+
   async function disconnectBleHeartRate(forgetSaved = false) {
     const prevSaved = forgetSaved ? null : state.bleHr.savedDevice;
     state.bleHr = {
@@ -9552,6 +9592,10 @@
     if (forgetSaved) savePersistedState();
     updateBleHrUI();
     renderLiveTelemetryDrawer();
+    const nb = getNativeBridge();
+    if (nb && typeof nb.disconnectNativeBluetooth === 'function') {
+      try { nb.disconnectNativeBluetooth(); } catch (_) {}
+    }
     if (window.HealthEngine && window.HealthEngine.disconnectHeartRateMonitor) {
       await window.HealthEngine.disconnectHeartRateMonitor();
     }
@@ -9559,7 +9603,39 @@
     toast(forgetSaved ? 'Sensor Bluetooth eliminado.' : 'Sensor Bluetooth desconectado.');
   }
 
+  async function connectNativeBleAddress(address, fallbackName = 'Sensor Bluetooth') {
+    const nb = getNativeBridge();
+    if (!nb || typeof nb.connectNativeBluetooth !== 'function') return false;
+    toast(`Conectando con «${fallbackName}»…`, 2500);
+    const res = await callNativeAsync((cbId) => nb.connectNativeBluetooth(String(address || ''), cbId), 15000);
+    if (!res || !res.ok) {
+      toast('Error Bluetooth: ' + ((res && res.error) || 'No se pudo conectar'), 3800);
+      return false;
+    }
+    state.bleHr.connected = true;
+    state.bleHr.deviceName = res.name || fallbackName;
+    state.bleHr.deviceId = res.id || address;
+    state.bleHr.protocol = res.protocol || 'Bluetooth';
+    state.bleHr.batteryPct = Number.isFinite(Number(res.batteryPct)) ? Number(res.batteryPct) : null;
+    state.bleHr.savedDevice = {
+      name: state.bleHr.deviceName,
+      id: state.bleHr.deviceId,
+      protocol: state.bleHr.protocol
+    };
+    savePersistedState();
+    updateBleHrUI();
+    toast(`❤️ Conectado a «${state.bleHr.deviceName}» (${state.bleHr.protocol}).`);
+    return true;
+  }
+
   async function connectBleHeartRateWithOptions(options = {}) {
+    if (isNativeBleAvailable()) {
+      if (options.nativeAddress) {
+        return connectNativeBleAddress(options.nativeAddress, options.nativeName || 'Sensor Bluetooth');
+      }
+      await openBlePickerModal();
+      return false;
+    }
     if (!window.HealthEngine) return false;
     if (!window.HealthEngine.isBleSupported()) {
       toast('Tu navegador no soporta Web Bluetooth (usa Chrome en Android o importa GPX/TCX).', 3200);
@@ -9665,11 +9741,19 @@
   }
 
   async function toggleBleHeartRate() {
-    if (!window.HealthEngine) return;
     if (state.bleHr.connected) {
       await disconnectBleHeartRate(false);
       return;
     }
+    if (isNativeBleAvailable()) {
+      if (state.bleHr.savedDevice && state.bleHr.savedDevice.id) {
+        const ok = await connectNativeBleAddress(state.bleHr.savedDevice.id, state.bleHr.savedDevice.name);
+        if (ok) return;
+      }
+      await openBlePickerModal();
+      return;
+    }
+    if (!window.HealthEngine) return;
     await connectBleHeartRateWithOptions({ acceptAll: false, includeLegacy: false });
   }
 
@@ -9678,8 +9762,9 @@
     const listEl = $('blePickerList');
     const serialBtn = $('btnBlePickerSerial');
     const chooseBtn = $('btnBlePickerChoose');
-    const bleSupported = Boolean(window.HealthEngine && window.HealthEngine.isBleSupported && window.HealthEngine.isBleSupported());
-    const serialSupported = Boolean(window.HealthEngine && window.HealthEngine.isSerialSupported && window.HealthEngine.isSerialSupported());
+    const nativeBle = isNativeBleAvailable();
+    const bleSupported = nativeBle || Boolean(window.HealthEngine && window.HealthEngine.isBleSupported && window.HealthEngine.isBleSupported());
+    const serialSupported = !nativeBle && Boolean(window.HealthEngine && window.HealthEngine.isSerialSupported && window.HealthEngine.isSerialSupported());
 
     if (serialBtn) serialBtn.style.display = serialSupported ? '' : 'none';
 
@@ -9688,7 +9773,9 @@
         const bpmTxt = Number.isFinite(state.bleHr.currentBpm) ? ` · ${state.bleHr.currentBpm} lpm` : '';
         statusEl.innerHTML = `❤️ Conectado ahora: <strong>${escapeHtml(state.bleHr.deviceName)}</strong>${bpmTxt}`;
       } else if (!bleSupported) {
-        statusEl.innerHTML = `⚠️ Este navegador no expone Web Bluetooth directamente (disponible en Chrome / Samsung Internet).`;
+        statusEl.innerHTML = `⚠️ Este navegador no expone Web Bluetooth directamente (disponible en Chrome / Samsung Internet o APK Android).`;
+      } else if (nativeBle) {
+        statusEl.innerHTML = `📡 Bluetooth Android activo (BLE + relojes/cintas Clásico emparejados). Pulsa <strong>Buscar nuevos</strong> o elige uno.`;
       } else {
         statusEl.innerHTML = `📡 Selecciona un sensor de la lista o pulsa <strong>Buscar nuevos</strong> para escanear BLE y relojes/cintas antiguos.`;
       }
@@ -9743,7 +9830,7 @@
     };
 
     // 1. Previously authorized Web Bluetooth devices
-    if (window.HealthEngine && window.HealthEngine.getAvailableBleDevices) {
+    if (!isNativeBleAvailable() && window.HealthEngine && window.HealthEngine.getAvailableBleDevices) {
       const known = await window.HealthEngine.getAvailableBleDevices();
       known.forEach((d, idx) => {
         pushItem({
@@ -9759,7 +9846,7 @@
 
     // 2. Keep any session-scanned devices
     blePickerState.devices.forEach((d) => {
-      if (d.deviceObj) pushItem(d);
+      if (d.deviceObj || d.isNative) pushItem(d);
     });
 
     // 3. Include currently connected or saved device
@@ -9770,6 +9857,7 @@
         id: state.bleHr.deviceId || '',
         protocol: state.bleHr.protocol || 'BLE',
         deviceObj: null,
+        isNative: isNativeBleAvailable(),
         isSavedOnly: false
       });
     } else if (state.bleHr.savedDevice && state.bleHr.savedDevice.name) {
@@ -9779,6 +9867,7 @@
         id: state.bleHr.savedDevice.id || '',
         protocol: state.bleHr.savedDevice.protocol || 'BLE',
         deviceObj: null,
+        isNative: isNativeBleAvailable() && Boolean(state.bleHr.savedDevice.id),
         isSavedOnly: true
       });
     }
@@ -9790,6 +9879,11 @@
 
     renderBlePickerModal();
     modal.classList.add('open');
+
+    // Inside native Android APK, automatically scan paired & nearby BLE/Classic sensors upon opening!
+    if (isNativeBleAvailable()) {
+      scanNewBleDeviceForPicker();
+    }
   }
 
   function closeBlePickerModal() {
@@ -9798,11 +9892,50 @@
   }
 
   async function scanNewBleDeviceForPicker() {
+    const includeLegacy = $('chkBleLegacyCompat') ? Boolean($('chkBleLegacyCompat').checked) : true;
+    const scanBtn = $('btnBlePickerScan');
+
+    if (isNativeBleAvailable()) {
+      const nb = getNativeBridge();
+      if (scanBtn) {
+        scanBtn.disabled = true;
+        scanBtn.textContent = '⏳ Buscando…';
+      }
+      try {
+        const res = await callNativeAsync((cbId) => nb.scanNativeBluetooth(includeLegacy, cbId), 12000);
+        if (!res || !res.ok) {
+          toast((res && res.error) || 'No se pudo escanear Bluetooth.', 3200);
+          return;
+        }
+        const list = Array.isArray(res.devices) ? res.devices : [];
+        const next = list.map((d, idx) => ({
+          key: d.id || `nat-${idx}-${d.name}`,
+          name: d.name || 'Sensor Bluetooth',
+          id: d.id || '',
+          protocol: d.protocol || 'Bluetooth',
+          deviceObj: null,
+          isNative: true,
+          isSavedOnly: false
+        }));
+        blePickerState.devices = next;
+        if (!blePickerState.pickedKey || !next.some((x) => x.key === blePickerState.pickedKey)) {
+          blePickerState.pickedKey = next.length > 0 ? next[0].key : null;
+        }
+        renderBlePickerModal();
+        toast(next.length ? `📡 ${next.length} dispositivo(s) Bluetooth encontrados.` : 'Sin dispositivos Bluetooth detectados.');
+      } finally {
+        if (scanBtn) {
+          scanBtn.disabled = false;
+          scanBtn.textContent = '🔍 Buscar nuevos';
+        }
+      }
+      return;
+    }
+
     if (!window.HealthEngine || !window.HealthEngine.isBleSupported()) {
       toast('Este navegador no soporta escaneo Web Bluetooth. Usa Chrome en Android.', 3200);
       return;
     }
-    const includeLegacy = $('chkBleLegacyCompat') ? Boolean($('chkBleLegacyCompat').checked) : true;
     try {
       const dev = await window.HealthEngine.requestBleDevice({ acceptAll: true, includeLegacy });
       if (!dev) return;
@@ -9836,13 +9969,22 @@
     const picked = blePickerState.devices.find((d) => d.key === blePickerState.pickedKey);
     const includeLegacy = $('chkBleLegacyCompat') ? Boolean($('chkBleLegacyCompat').checked) : true;
 
+    if (isNativeBleAvailable()) {
+      if (picked && picked.id) {
+        const ok = await connectNativeBleAddress(picked.id, picked.name);
+        if (ok) closeBlePickerModal();
+        return;
+      }
+      await scanNewBleDeviceForPicker();
+      return;
+    }
+
     if (picked && picked.deviceObj) {
       const ok = await connectBleHeartRateWithOptions({ existingDevice: picked.deviceObj, includeLegacy });
       if (ok) closeBlePickerModal();
       return;
     }
 
-    // No live BluetoothDevice handle yet (empty list or saved-only device): open system BLE chooser directly
     if (!window.HealthEngine || !window.HealthEngine.isBleSupported()) {
       toast('Sin acceso a Web Bluetooth en este navegador. Pulsa Cancelar o importa GPX/TCX.', 3200);
       return;
