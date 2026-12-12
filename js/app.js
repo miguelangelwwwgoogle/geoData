@@ -1152,18 +1152,13 @@
     updateCompassHeadingLine();
   }
 
-  function createGpsUserIcon(headingDeg) {
-    const rot = Number.isFinite(headingDeg) ? headingDeg : 0;
-    return L.divIcon({
-      className: 'gps-user-arrow-wrap',
-      html: `<svg class="gps-user-arrow-svg" viewBox="0 0 24 24" width="20" height="20" style="transform:rotate(${rot.toFixed(1)}deg);display:block;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.45))"><polygon points="12,2 20,21 12,16.5 4,21" fill="#2563eb" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg>`,
-      iconSize: [20, 20],
-      iconAnchor: [10, 10]
-    });
+  function createGpsUserIcon() {
+    return L.divIcon({ className: '', html: '<div class="gps-user-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
   }
 
-  async function ensureCompassSensor() {
-    if (state.compass.sensorActive) return;
+  async function ensureCompassSensor(force = false) {
+    // Solo se activa al pulsar el botón de brújula (modo Rumbo), como al principio.
+    if (!force || state.compass.sensorActive) return;
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
       try {
         const perm = await DeviceOrientationEvent.requestPermission();
@@ -1172,21 +1167,22 @@
           state.compass.sensorActive = true;
         }
       } catch (_) {}
-    } else if (typeof window !== 'undefined' && 'ondeviceorientationabsolute' in window) {
+    } else if ('ondeviceorientationabsolute' in window) {
       window.addEventListener('deviceorientationabsolute', onDeviceOrientation, true);
       state.compass.sensorActive = true;
-    } else if (typeof window !== 'undefined' && 'ondeviceorientation' in window) {
+    } else if ('ondeviceorientation' in window) {
       window.addEventListener('deviceorientation', onDeviceOrientation, true);
       state.compass.sensorActive = true;
     }
   }
 
   function updateCompassHeadingLine() {
+    if (compassHeadingLine && liveLayerGroup) {
+      liveLayerGroup.removeLayer(compassHeadingLine);
+      compassHeadingLine = null;
+    }
+    if (true) return;
     if (!map || !liveLayerGroup || !userGpsMarker) {
-      if (compassHeadingLine && liveLayerGroup) {
-        liveLayerGroup.removeLayer(compassHeadingLine);
-        compassHeadingLine = null;
-      }
       return;
     }
     const heading = Number.isFinite(state.compass.headingDeg)
@@ -1231,7 +1227,7 @@
       heading = ev.webkitCompassHeading;
     } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
       const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
-      heading = (360 - ev.alpha + screenAngle + 150) % 360;
+      heading = (360 - ev.alpha + screenAngle) % 360;
     }
     if (heading === null) return;
     if (state.compass.mode === 'heading') {
@@ -1253,7 +1249,7 @@
   async function toggleCompassMode() {
     if (state.compass.mode === 'north') {
       state.compass.mode = 'heading';
-      await ensureCompassSensor();
+      await ensureCompassSensor(true);
 
       if (state.follow.active && state.follow.upcomingTurn && Number.isFinite(state.follow.upcomingTurn.bearingDeg)) {
         applyMapHeading(state.follow.upcomingTurn.bearingDeg, false);
