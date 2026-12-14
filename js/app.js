@@ -1111,7 +1111,9 @@
         setRotatorTransitionEnabled(true);
         if (disabledForRot && map) {
           if (map.touchZoom) map.touchZoom.enable();
-          if (map.dragging) map.dragging.enable();
+          if (map.dragging && !(state.editor && state.editor.active && state.editor.tool === 'slide')) {
+            map.dragging.enable();
+          }
           disabledForRot = false;
         }
         rotStartAngle = null;
@@ -1212,26 +1214,45 @@
 
     // Single-finger slide drawing in editor 'slide' tool (2+ fingers ALWAYS pan & pinch-zoom natively!)
     const mapContainer = map.getContainer();
+    mapContainer.addEventListener(
+      'touchmove',
+      (ev) => {
+        if (!state.editor.active || state.editor.tool !== 'slide' || state.mapPickMode) return;
+        if (ev.touches && ev.touches.length === 1) {
+          ev.preventDefault();
+        }
+      },
+      { passive: false }
+    );
     mapContainer.addEventListener('pointerdown', (ev) => {
       if (!state.editor.active || state.editor.tool !== 'slide' || state.mapPickMode) return;
       if (
         ev.target &&
         ev.target.closest &&
-        ev.target.closest('.leaflet-popup, .leaflet-marker-icon, .leaflet-control, .route-editor-bar, button, a, input')
+        ev.target.closest('.leaflet-popup, .leaflet-marker-icon, .leaflet-control, .route-editor-bar, .map-floating-top, .map-floating-left, .map-floating-right, button, a, input')
       ) {
         return;
       }
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
       state.editor.activePointers.add(ev.pointerId);
       if (state.editor.activePointers.size >= 2) {
         // Multi-touch detected: abort slide draw and let Leaflet pan/pinch-zoom cleanly
         state.editor.isSliding = false;
+        try {
+          if (state.editor.slidePointerId != null) mapContainer.releasePointerCapture(state.editor.slidePointerId);
+        } catch (_) {}
+        state.editor.slidePointerId = null;
         if (map && !map.dragging.enabled()) map.dragging.enable();
         return;
       }
-      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      ev.preventDefault();
       const ll = map.mouseEventToLatLng(ev);
       if (!ll) return;
       state.editor.isSliding = true;
+      state.editor.slidePointerId = ev.pointerId;
+      try {
+        mapContainer.setPointerCapture(ev.pointerId);
+      } catch (_) {}
       pushEditorUndo();
       appendEditorSlidePoint(ll.lat, ll.lng, true);
     });
@@ -1242,24 +1263,37 @@
         if (map && !map.dragging.enabled()) map.dragging.enable();
         return;
       }
+      if (state.editor.slidePointerId != null && ev.pointerId !== state.editor.slidePointerId) return;
+      ev.preventDefault();
       const ll = map.mouseEventToLatLng(ev);
       if (!ll) return;
       appendEditorSlidePoint(ll.lat, ll.lng, false);
     });
     const endSlideDraw = (ev) => {
-      state.editor.activePointers.delete(ev.pointerId);
+      if (ev && ev.pointerId != null) {
+        state.editor.activePointers.delete(ev.pointerId);
+        try {
+          if (state.editor.slidePointerId === ev.pointerId) {
+            mapContainer.releasePointerCapture(ev.pointerId);
+          }
+        } catch (_) {}
+      } else {
+        state.editor.activePointers.clear();
+      }
       if (state.editor.activePointers.size === 0) {
+        state.editor.slidePointerId = null;
         if (state.editor.isSliding) {
           state.editor.isSliding = false;
           renderEditorLayer();
+          renderRouteDetail(getEditorWorkingRoute());
         }
         if (state.editor.active && state.editor.tool === 'slide' && map && map.dragging.enabled()) {
           map.dragging.disable();
         }
       }
     };
-    mapContainer.addEventListener('pointerup', endSlideDraw);
-    mapContainer.addEventListener('pointercancel', endSlideDraw);
+    window.addEventListener('pointerup', endSlideDraw);
+    window.addEventListener('pointercancel', endSlideDraw);
   }
 
   function handleMapCoordinatePick(lat, lon) {
@@ -1925,10 +1959,30 @@
           iconAnchor: [12, 24],
           popupAnchor: [0, -22]
         });
-        L.marker([poi.lat, poi.lon], { icon, zIndexOffset: 540 })
+        const multiPoiMk = L.marker([poi.lat, poi.lon], { icon, zIndexOffset: 540 })
           .bindTooltip(`${poi.name} (${route.name.slice(0, 26)})`, { direction: 'top' })
-          .bindPopup(() => buildPoiPopupHtml(route, poi, pts, false), { maxWidth: 280 })
-          .addTo(multiRouteLayerGroup);
+          .bindPopup(() => buildPoiPopupHtml(route, poi, pts, false), { maxWidth: 280 });
+        multiPoiMk.on('click', (ev) => {
+          if (state.editor && state.editor.active && !state.mapPickMode && state.editor.tool !== 'delete') {
+            L.DomEvent.stopPropagation(ev);
+            addReferencePointToEditor({
+              id: poi.id,
+              libraryPoiId: poi.libraryPoiId || null,
+              name: poi.name,
+              category: poi.category,
+              lat: poi.lat,
+              lon: poi.lon,
+              description: poi.description,
+              author: poi.author,
+              photo: poi.photo,
+              exif: poi.exif,
+              comments: poi.comments,
+              ensureLibrary: true
+            });
+            setTimeout(() => multiPoiMk.closePopup(), 0);
+          }
+        });
+        multiPoiMk.addTo(multiRouteLayerGroup);
       });
     }
   }
@@ -2532,8 +2586,27 @@
       });
 
       const marker = L.marker([poi.lat, poi.lon], { icon }).bindPopup(() => buildPoiPopupHtml(route, poi, pts, true), { maxWidth: 280 });
-      marker.on('click', () => {
+      marker.on('click', (ev) => {
         if (state.mapPickMode) return;
+        if (state.editor && state.editor.active && state.editor.tool !== 'delete') {
+          L.DomEvent.stopPropagation(ev);
+          addReferencePointToEditor({
+            id: poi.id,
+            libraryPoiId: poi.libraryPoiId || null,
+            name: poi.name,
+            category: poi.category,
+            lat: poi.lat,
+            lon: poi.lon,
+            description: poi.description,
+            author: poi.author,
+            photo: poi.photo,
+            exif: poi.exif,
+            comments: poi.comments,
+            ensureLibrary: true
+          });
+          setTimeout(() => marker.closePopup(), 0);
+          return;
+        }
         highlightPoiInList(poi.id);
       });
       marker.addTo(poiLayerGroup);
@@ -3736,8 +3809,25 @@
         zIndexOffset: c.selected ? 780 : 730
       })
         .bindTooltip(`${c.selected ? '✓ ' : ''}${c.name}`, { direction: 'top' })
-        .bindPopup(() => buildTourCandidatePopupHtml(state.tourCandidates[idx] || c, idx), { maxWidth: 290 })
-        .addTo(tourCandidateLayerGroup);
+        .bindPopup(() => buildTourCandidatePopupHtml(state.tourCandidates[idx] || c, idx), { maxWidth: 290 });
+      marker.on('click', (ev) => {
+        if (state.editor && state.editor.active && !state.mapPickMode && state.editor.tool !== 'delete') {
+          L.DomEvent.stopPropagation(ev);
+          const item = state.tourCandidates[idx] || c;
+          addReferencePointToEditor({
+            name: item.name,
+            category: item.category || 'monumento',
+            lat: item.lat,
+            lon: item.lon,
+            description: item.description || item.summary || '',
+            author: getDefaultAuthorName(),
+            photo: item.photo || null,
+            ensureLibrary: true
+          });
+          setTimeout(() => marker.closePopup(), 0);
+        }
+      });
+      marker.addTo(tourCandidateLayerGroup);
       tourCandidateMarkers[idx] = marker;
     });
 
@@ -9086,7 +9176,13 @@
     ed.cutPickB = null;
     ed.cutLongArc = false;
     ed.undoStack = [];
-    if (map && !map.dragging.enabled()) map.dragging.enable();
+    ed.isSliding = false;
+    ed.slidePointerId = null;
+    if (ed.activePointers) ed.activePointers.clear();
+    if (map) {
+      if (!map.dragging.enabled()) map.dragging.enable();
+      if (map.getContainer()) map.getContainer().style.touchAction = '';
+    }
     if (editorLayerGroup) editorLayerGroup.clearLayers();
     if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'none';
     if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
@@ -9111,14 +9207,22 @@
     if (!ed.active) return;
     ed.tool = tool;
     ed.isSliding = false;
+    ed.slidePointerId = null;
+    if (ed.activePointers) ed.activePointers.clear();
     if (tool !== 'delete') {
       ed.cutPickA = null;
       ed.cutPickB = null;
       ed.cutLongArc = false;
     }
     if (map) {
-      if (tool === 'slide') map.dragging.disable();
-      else map.dragging.enable();
+      const container = map.getContainer();
+      if (tool === 'slide') {
+        map.dragging.disable();
+        if (container) container.style.touchAction = 'none';
+      } else {
+        map.dragging.enable();
+        if (container) container.style.touchAction = '';
+      }
     }
     if ($('btnEdAdd')) $('btnEdAdd').classList.toggle('active', tool === 'add');
     if ($('btnEdSlide')) $('btnEdSlide').classList.toggle('active', tool === 'slide');
@@ -9224,7 +9328,7 @@
     if (ed.segments.length === 1 && ed.segments[0].length >= 3) {
       const startP = ed.segments[0][0];
       const startPx = map.latLngToContainerPoint([startP.lat, startP.lon]);
-      if (Math.hypot(clickPt.x - startPx.x, clickPt.y - startPx.y) <= 28) {
+      if (Math.hypot(clickPt.x - startPx.x, clickPt.y - startPx.y) <= 32) {
         pushEditorUndo();
         ed.circular = true;
         renderEditorLayer();
@@ -9237,7 +9341,7 @@
     if (ed.segments.length >= 2 && ed.segments[1].length >= 1) {
       const nextStart = ed.segments[1][0];
       const nextPx = map.latLngToContainerPoint([nextStart.lat, nextStart.lon]);
-      if (Math.hypot(clickPt.x - nextPx.x, clickPt.y - nextPx.y) <= 28) {
+      if (Math.hypot(clickPt.x - nextPx.x, clickPt.y - nextPx.y) <= 32) {
         pushEditorUndo();
         ed.segments[0] = ed.segments[0].concat(ed.segments[1]);
         ed.segments.splice(1, 1);
@@ -9258,6 +9362,137 @@
     }
     renderEditorLayer();
     renderRouteDetail(getEditorWorkingRoute());
+  }
+
+  function addReferencePointToEditor(ref) {
+    const ed = state.editor;
+    if (!ed || !ed.active || state.mapPickMode || ed.tool === 'delete') return false;
+    if (!ref || !Number.isFinite(Number(ref.lat)) || !Number.isFinite(Number(ref.lon))) return false;
+    const lat = Number(ref.lat);
+    const lon = Number(ref.lon);
+
+    if (ed.circular && ed.segments.length === 1) {
+      toast('La ruta está cerrada (circular). Abre primero un tramo con ➖ Tramo.', 2400);
+      return true;
+    }
+
+    // Returning to the start point closes the route as circular
+    if (ed.segments.length === 1 && ed.segments[0].length >= 3 && map) {
+      const startP = ed.segments[0][0];
+      const clickPx = map.latLngToContainerPoint([lat, lon]);
+      const startPx = map.latLngToContainerPoint([startP.lat, startP.lon]);
+      const distM = window.GPXEngine.haversineMeters(lat, lon, startP.lat, startP.lon);
+      if (Math.hypot(clickPx.x - startPx.x, clickPx.y - startPx.y) <= 32 || distM <= 18) {
+        pushEditorUndo();
+        ed.circular = true;
+        ed.isSliding = false;
+        if (map) map.closePopup();
+        renderEditorLayer();
+        renderRouteDetail(getEditorWorkingRoute());
+        toast('🔄 Ruta cerrada (circular).');
+        return true;
+      }
+    }
+
+    pushEditorUndo();
+    if (ed.segments.length === 0) {
+      ed.segments.push([{ lat, lon, ele: 15 }]);
+    } else {
+      const seg = ed.segments[0];
+      const lastEle = seg.length > 0 ? (seg[seg.length - 1].ele || 15) : 15;
+      seg.push({ lat, lon, ele: lastEle });
+    }
+
+    // Resolve or ensure a Library POI so the route stores a clean reference
+    let libPoiId = ref.libraryPoiId || null;
+    if (!libPoiId) {
+      const existing = (state.libraryPois || []).find(
+        (lp) =>
+          (ref.id && lp.id === ref.id) ||
+          (Math.abs(lp.lat - lat) < 0.00015 && Math.abs(lp.lon - lon) < 0.00015 && (lp.name || '') === (ref.name || ''))
+      );
+      if (existing) {
+        libPoiId = existing.id;
+      } else if (ref.ensureLibrary) {
+        const created = addPoiToLibrary({
+          name: ref.name || 'Punto de referencia',
+          category: ref.category || 'naturaleza',
+          lat,
+          lon,
+          description: ref.description || '',
+          author: ref.author || getDefaultAuthorName(),
+          photo: ref.photo || null,
+          exif: ref.exif || null,
+          comments: Array.isArray(ref.comments) ? ref.comments.map((c) => ({ ...c })) : []
+        });
+        libPoiId = created ? created.id : null;
+      }
+    }
+
+    if (!Array.isArray(ed.workingPois)) ed.workingPois = [];
+    const alreadyInWorking = ed.workingPois.some(
+      (wp) =>
+        (libPoiId && wp.libraryPoiId === libPoiId) ||
+        (Math.abs(wp.lat - lat) < 0.0001 && Math.abs(wp.lon - lon) < 0.0001 && (wp.name || '') === (ref.name || ''))
+    );
+    if (!alreadyInWorking) {
+      if (libPoiId) {
+        ed.workingPois.push({
+          id: 'ed-ref-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
+          libraryPoiId: libPoiId,
+          isLibRef: true,
+          name: ref.name || 'Punto de referencia',
+          category: ref.category || 'naturaleza',
+          lat,
+          lon,
+          photo: ref.photo || null,
+          isUserPoi: true
+        });
+      } else {
+        ed.workingPois.push({
+          id: 'ed-poi-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
+          name: ref.name || 'Punto de referencia',
+          category: ref.category || 'naturaleza',
+          lat,
+          lon,
+          description: ref.description || '',
+          author: ref.author || getDefaultAuthorName(),
+          photo: ref.photo || null,
+          exif: ref.exif || null,
+          isUserPoi: true,
+          comments: []
+        });
+      }
+    }
+
+    ed.suppressMapClickUntil = Date.now() + 260;
+    if (map) map.closePopup();
+    renderEditorLayer();
+    renderRouteDetail(getEditorWorkingRoute());
+    toast(`📍 «${ref.name || 'Punto'}» incluido como referencia en la ruta.`, 1800);
+    return true;
+  }
+
+  function addGalleryPhotoRefToEditor(photo) {
+    if (!photo || !state.editor || !state.editor.active || state.mapPickMode || state.editor.tool === 'delete') return false;
+    const placeTxt = (photo.placeName || '').trim();
+    const baseName = placeTxt
+      ? `__${placeTxt}`
+      : `__${(photo.name || 'Foto galería').replace(/\.[^.]+$/, '')}`;
+    const desc = placeTxt
+      ? `__${placeTxt}${photo.dateFormatted ? ` (${photo.dateFormatted})` : ''}`
+      : `__${photo.name || 'Foto galería'}${photo.dateFormatted ? ` (${photo.dateFormatted})` : ''}`;
+    return addReferencePointToEditor({
+      name: baseName,
+      category: 'mirador',
+      lat: photo.lat,
+      lon: photo.lon,
+      description: desc,
+      author: getDefaultAuthorName(),
+      photo: photo.viewThumb || photo.pinThumb || null,
+      exif: photo.dateFormatted ? { dateFormatted: photo.dateFormatted, lat: photo.lat, lon: photo.lon, hasGps: true } : null,
+      ensureLibrary: true
+    });
   }
 
   function appendEditorSlidePoint(lat, lon, isNewStroke = false) {
@@ -9288,7 +9523,7 @@
     if (ed.segments.length >= 2 && ed.segments[1].length > 0 && map) {
       const pCur = map.latLngToContainerPoint([lat, lon]);
       const pNext = map.latLngToContainerPoint([ed.segments[1][0].lat, ed.segments[1][0].lon]);
-      if (Math.hypot(pCur.x - pNext.x, pCur.y - pNext.y) <= 22) {
+      if (Math.hypot(pCur.x - pNext.x, pCur.y - pNext.y) <= 28) {
         ed.segments[0] = ed.segments[0].concat(ed.segments[1]);
         ed.segments.splice(1, 1);
         ed.isSliding = false;
@@ -9299,11 +9534,11 @@
       }
     }
 
-    // Snap-close circular loop if sliding back to start after ≥ 6 points
-    if (ed.segments.length === 1 && seg.length >= 6 && !isNewStroke && map) {
+    // Snap-close circular loop if sliding back near the start point
+    if (ed.segments.length === 1 && seg.length >= 4 && map) {
       const pCur = map.latLngToContainerPoint([lat, lon]);
       const pStart = map.latLngToContainerPoint([seg[0].lat, seg[0].lon]);
-      if (Math.hypot(pCur.x - pStart.x, pCur.y - pStart.y) <= 22) {
+      if (Math.hypot(pCur.x - pStart.x, pCur.y - pStart.y) <= 30) {
         ed.circular = true;
         ed.isSliding = false;
         renderEditorLayer();
@@ -9456,8 +9691,8 @@
       if (!ed.circular) {
         const first = seg[0];
         const last = seg[seg.length - 1];
-        const isClosableStart = segIdx === 0 && ed.segments.length === 1 && seg.length >= 3 && ed.tool === 'add';
-        const isBridgeTarget = segIdx === 1 && ed.tool === 'add';
+        const isClosableStart = segIdx === 0 && ed.segments.length === 1 && seg.length >= 3 && (ed.tool === 'add' || ed.tool === 'slide');
+        const isBridgeTarget = segIdx === 1 && (ed.tool === 'add' || ed.tool === 'slide');
 
         const startPin = L.divIcon({
           className: '',
@@ -16090,6 +16325,26 @@
       const mk = L.marker([it.lat, it.lon], { icon, zIndexOffset: 560 });
       mk.bindTooltip(it.name, { direction: 'top' });
       mk.bindPopup(() => buildUnifiedPoiPopupHtml(it), { maxWidth: 280 });
+      mk.on('click', (ev) => {
+        if (state.editor && state.editor.active && !state.mapPickMode && state.editor.tool !== 'delete') {
+          L.DomEvent.stopPropagation(ev);
+          addReferencePointToEditor({
+            id: it.id,
+            libraryPoiId: it.source === 'library' ? it.id : it.libraryPoiId || null,
+            name: it.name,
+            category: it.category,
+            lat: it.lat,
+            lon: it.lon,
+            description: it.description,
+            author: it.author,
+            photo: it.photo,
+            exif: it.exif,
+            comments: it.comments,
+            ensureLibrary: true
+          });
+          setTimeout(() => mk.closePopup(), 0);
+        }
+      });
       mk.addTo(unifiedPoiLayerGroup);
     });
   }
@@ -16849,6 +17104,10 @@
   window.__previewGalleryPhoto = (encId) => {
     const photo = findGalleryPhotoByEncodedId(encId);
     if (!photo) return;
+    if (state.editor && state.editor.active && !state.mapPickMode && state.editor.tool !== 'delete') {
+      addGalleryPhotoRefToEditor(photo);
+      return;
+    }
     let overlay = document.getElementById('galleryLocalPreviewOverlay');
     if (!overlay) {
       overlay = document.createElement('div');
