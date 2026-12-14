@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261214-poi13" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-poi14" />
 </head>
 <body>
   <div class="app-shell">
@@ -314,15 +314,9 @@
                 Centro: centro del mapa
               </div>
 
-              <div class="form-row" style="margin-bottom:5px">
-                <div class="form-group" style="margin-bottom:0">
-                  <label class="form-label" for="tourRadiusRange" data-help="Radio de búsqueda de puntos públicos alrededor del centro actual.">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
-                  <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="10" step="0.5" value="2.5" />
-                </div>
-                <div class="form-group" style="margin-bottom:0">
-                  <label class="form-label" for="tourMaxStops" data-help="Número máximo de paradas premarcadas para ruta corta al buscar públicos.">Paradas</label>
-                  <input class="input mono" id="tourMaxStops" type="number" min="2" max="25" value="8" />
-                </div>
+              <div class="form-group" style="margin-bottom:6px">
+                <label class="form-label" for="tourRadiusRange" data-help="Radio usado para filtrar los puntos existentes y para buscar puntos públicos alrededor del centro actual.">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
+                <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="25" step="0.5" value="2.5" />
               </div>
 
               <div class="form-row" style="margin-bottom:4px">
@@ -1565,19 +1559,19 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261214-poi13"></script>
-  <script src="js/routes-sanlucar.js?v=20261214-poi13"></script>
+  <script src="js/gpx.js?v=20261214-poi14"></script>
+  <script src="js/routes-sanlucar.js?v=20261214-poi14"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261214-poi13"></script>
+  <script src="js/photo-gallery.js?v=20261214-poi14"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261214-poi13"></script>
+  <script src="js/geo-services.js?v=20261214-poi14"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/app.js?v=20261214-poi13"></script>
+  <script src="js/app.js?v=20261214-poi14"></script>
 </body>
 </html>

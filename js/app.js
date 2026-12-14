@@ -750,7 +750,7 @@
   function matchesTextSearch(haystack, rawQuery) {
     const terms = parseSearchQuery(rawQuery);
     if (!terms.length) return true;
-    const hay = String(haystack || '');
+    const hay = normSearchText(haystack);
     return terms.every((t) => hay.includes(t.value));
   }
 
@@ -3799,7 +3799,7 @@
     const startPt = getEffectiveTourStart();
     updateTourStartIndicator();
     const radiusKm = Number($('tourRadiusRange') ? $('tourRadiusRange').value : 2.5) || 2.5;
-    const maxStops = Math.min(25, Math.max(2, Number($('tourMaxStops') ? $('tourMaxStops').value : 8) || 8));
+    const maxStops = 10;
     const groups = getTourSelectedGroups();
     const box = $('tourResultsBox');
 
@@ -13424,6 +13424,7 @@
     if ($('tourRadiusRange')) {
       $('tourRadiusRange').addEventListener('input', (e) => {
         if ($('tourRadiusVal')) $('tourRadiusVal').textContent = `${e.target.value} km`;
+        if (state.activeTab === 'pois') renderPoisTab();
       });
     }
     if ($('tourMaxStops')) {
@@ -15051,11 +15052,13 @@
     });
 
     const selectedCats = new Set(getSelectedPoiCategories());
+    const radiusKm = Number($('tourRadiusRange') ? $('tourRadiusRange').value : 2.5) || 2.5;
     list = list.filter((it) => {
       if (ui.source === 'library' && it.source !== 'library') return false;
       if (ui.source === 'routes' && it.source !== 'routes') return false;
       if (ui.source === 'public' && it.source !== 'public') return false;
       if (!selectedCats.has(it.category || 'naturaleza')) return false;
+      if (Number.isFinite(it.distKm) && it.distKm > radiusKm) return false;
       if (bounds && !bounds.contains([it.lat, it.lon])) return false;
       if (q) {
         const cmtsText = (it.comments || []).map((c) => `${c.author || ''} ${c.text || ''}`).join(' ');
