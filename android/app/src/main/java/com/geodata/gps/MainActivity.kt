@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingCameraPhotoUri: Uri? = null
     private var pendingHealthPermCallbackId: String? = null
     private var lastBackPressAt: Long = 0L
 
@@ -77,8 +78,20 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val cb = pendingFileChooserCallback
+        val camUri = pendingCameraPhotoUri
         pendingFileChooserCallback = null
+        pendingCameraPhotoUri = null
         if (cb == null) return@registerForActivityResult
+
+        if (camUri != null) {
+            if (result.resultCode == RESULT_OK) {
+                cb.onReceiveValue(arrayOf(camUri))
+            } else {
+                try { contentResolver.delete(camUri, null, null) } catch (_: Exception) {}
+                cb.onReceiveValue(null)
+            }
+            return@registerForActivityResult
+        }
 
         val uris: Array<Uri>? = when {
             result.resultCode != RESULT_OK || result.data == null -> null
@@ -184,6 +197,27 @@ class MainActivity : AppCompatActivity() {
                     pendingFileChooserCallback = filePathCallback
                     return try {
                         val accept = fileChooserParams.acceptTypes ?: emptyArray()
+                        val isImageCapture = fileChooserParams.isCaptureEnabled &&
+                            accept.any { it.contains("image", ignoreCase = true) }
+                        if (isImageCapture) {
+                            val values = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, "geoData_${System.currentTimeMillis()}.jpg")
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/geoData")
+                                }
+                            }
+                            val photoUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                            if (photoUri != null) {
+                                pendingCameraPhotoUri = photoUri
+                                val camIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                                    putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+                                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                fileChooserLauncher.launch(camIntent)
+                                return true
+                            }
+                        }
                         val needsAnyType = accept.any {
                             it.contains("gpx", ignoreCase = true) ||
                                 it.contains("tcx", ignoreCase = true) ||

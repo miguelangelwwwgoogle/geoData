@@ -6046,21 +6046,52 @@
     state.editingPoiTarget = null;
     state.pendingPoiPhoto = null;
     state.pendingPoiPhotoRemoved = false;
+    const activeRoute = getActiveRoute();
+    const zone = guessZoneLabelForCoords(lat, lon);
+    const stamp = formatAutoPhotoStamp(Date.now());
+    const author = getDefaultAuthorName();
+    const routeRef = activeRoute ? ` · Ruta: ${activeRoute.name}` : '';
+    const autoName = `__${zone} · ${stamp}`;
+    const autoDesc = `__${zone}${routeRef} · ${lat.toFixed(5)}, ${lon.toFixed(5)} (${stamp})`;
+
     $('poiModalTitle').textContent = '📍 Nuevo Punto de Interés';
     $('poiLatInput').value = lat.toFixed(6);
     $('poiLonInput').value = lon.toFixed(6);
-    $('poiNameInput').value = '';
-    $('poiDescInput').value = '';
-    $('poiAuthorInput').value = '';
+    $('poiCatInput').value = 'naturaleza';
+    $('poiNameInput').value = autoName;
+    $('poiDescInput').value = autoDesc;
+    $('poiAuthorInput').value = author;
     $('poiPhotoInput').value = '';
+    if ($('poiCameraInput')) $('poiCameraInput').value = '';
     $('poiPhotoPreviewBox').style.display = 'none';
     $('btnUsePhotoGps').style.display = 'none';
     if ($('btnDeletePoiFromModal')) $('btnDeletePoiFromModal').style.display = 'none';
 
+    // Async reverse-geocode street/place name to refine __ defaults if user hasn't edited yet
+    try {
+      const revUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&zoom=17&addressdetails=1`;
+      fetch(revUrl, { headers: { Accept: 'application/json' } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data || !data.address || !$('poiModal').classList.contains('open') || state.editingPoiTarget) return;
+          const a = data.address;
+          const road = a.road || a.pedestrian || a.footway || a.path || a.square || a.suburb || a.neighbourhood || '';
+          const city = a.city || a.town || a.village || a.municipality || '';
+          const streetLbl = [road, city].filter(Boolean).join(', ') || data.name || '';
+          if (!streetLbl) return;
+          if ($('poiNameInput') && $('poiNameInput').value === autoName) {
+            $('poiNameInput').value = `__${streetLbl} · ${stamp}`;
+          }
+          if ($('poiDescInput') && $('poiDescInput').value === autoDesc) {
+            $('poiDescInput').value = `__${streetLbl}${routeRef} · ${lat.toFixed(5)}, ${lon.toFixed(5)} (${stamp})`;
+          }
+        })
+        .catch(() => {});
+    } catch (_) {}
+
     const targetBox = $('poiTargetBox');
     const alsoChk = $('chkPoiAlsoActiveRoute');
     const alsoLbl = $('lblPoiAlsoActiveRoute');
-    const activeRoute = getActiveRoute();
     if (state.record.active) {
       targetBox.style.display = 'flex';
       alsoChk.checked = false;
@@ -13708,10 +13739,9 @@
       );
     });
 
-    // New / Edit POI Modal + Photo EXIF auto-extraction
+    // New / Edit POI Modal + Photo EXIF auto-extraction + Direct Camera auto-save
     $('btnClosePoiModal').addEventListener('click', closePoiModal);
-    $('poiPhotoInput').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
+    const handlePoiPhotoFileSelected = async (file, autoSaveAfter = false) => {
       if (!file) return;
       try {
         const res = await window.PhotoExifEngine.extractPhotoData(file);
@@ -13724,15 +13754,32 @@
         if (res.exif.hasGps) {
           $('btnUsePhotoGps').style.display = 'inline-flex';
           $('btnUsePhotoGps').textContent = `🛰 Usar GPS de la foto (${res.exif.lat.toFixed(5)}, ${res.exif.lon.toFixed(5)})`;
-          toast('Metadatos EXIF y GPS extraídos de la foto.');
+          if (!autoSaveAfter) toast('Metadatos EXIF y GPS extraídos de la foto.');
         } else {
           $('btnUsePhotoGps').style.display = 'none';
-          toast(`Metadatos EXIF extraídos (${res.exif.tagCount} campos).`);
+          if (!autoSaveAfter) toast(`Metadatos EXIF extraídos (${res.exif.tagCount} campos).`);
+        }
+        if (autoSaveAfter && $('poiForm')) {
+          const form = $('poiForm');
+          if (typeof form.requestSubmit === 'function') form.requestSubmit();
+          else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         }
       } catch (err) {
         toast('Error leyendo la foto: ' + err.message);
       }
+    };
+    $('poiPhotoInput').addEventListener('change', async (e) => {
+      await handlePoiPhotoFileSelected(e.target.files[0], false);
     });
+    if ($('btnPoiDirectCamera') && $('poiCameraInput')) {
+      $('btnPoiDirectCamera').addEventListener('click', () => {
+        $('poiCameraInput').value = '';
+        $('poiCameraInput').click();
+      });
+      $('poiCameraInput').addEventListener('change', async (e) => {
+        await handlePoiPhotoFileSelected(e.target.files[0], true);
+      });
+    }
 
     $('btnUsePhotoGps').addEventListener('click', () => {
       if (state.pendingPoiPhoto && state.pendingPoiPhoto.exif.hasGps) {
