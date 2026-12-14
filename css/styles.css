@@ -199,26 +199,43 @@ a:hover {
 .topbar-gps-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
-  padding-left: 5px;
-  border-left: 1px solid var(--border-subtle);
+}
+
+.map-floating-right.topbar-gps-group {
+  position: absolute;
+  top: 52px;
+  right: 10px;
+  z-index: 410;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border-left: none;
+  pointer-events: none;
+}
+
+.map-floating-right.topbar-gps-group > * {
+  pointer-events: auto;
 }
 
 .topbar-gps-btn {
-  width: 32px;
-  height: 32px;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
   padding: 0;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 800;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
+  box-shadow: var(--shadow-md);
   transition: transform 110ms ease, filter 110ms ease, background 140ms ease;
 }
 
@@ -227,8 +244,8 @@ a:hover {
 }
 
 .topbar-map-btn {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -241,8 +258,8 @@ a:hover {
 }
 
 .topbar-map-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 20px;
+  height: 20px;
 }
 
 .topbar-map-btn:hover {
@@ -1837,8 +1854,8 @@ a:hover {
   }
 
   .tab-btn {
-    font-size: 9.5px;
-    padding: 3px 1px;
+    font-size: 10.5px;
+    padding: 3px 2px;
     gap: 2px;
     min-width: 0;
     overflow: hidden;
@@ -1852,30 +1869,31 @@ a:hover {
   }
 
   .tab-btn svg {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
   }
 
-  .topbar-gps-group {
-    gap: 3px;
-    padding-left: 4px;
+  .map-floating-right.topbar-gps-group {
+    top: 46px;
+    right: 8px;
+    gap: 7px;
   }
 
   .topbar-gps-btn {
-    width: 28px;
-    height: 28px;
-    font-size: 13px;
-    border-radius: 6px;
+    width: 40px;
+    height: 40px;
+    font-size: 19px;
+    border-radius: 11px;
   }
 
   .topbar-map-btn {
-    width: 28px;
-    height: 28px;
+    width: 36px;
+    height: 36px;
   }
 
   .topbar-map-btn svg {
-    width: 15px;
-    height: 15px;
+    width: 19px;
+    height: 19px;
   }
 
   .sidebar {
@@ -1959,7 +1977,7 @@ a:hover {
   .map-hud {
     left: 8px;
     top: 44px;
-    max-width: calc(100% - 16px);
+    max-width: calc(100% - 60px);
     gap: 8px;
     flex-wrap: wrap;
     padding: 6px 8px;
@@ -4674,25 +4692,25 @@ a:hover {
 /* --- Compact 5-Tab Topbar (Bib., Ruta, POI, Activ., Ajust.) --- */
 @media (max-width: 560px) {
   .topbar-tabs {
-    gap: 1px;
+    gap: 2px;
   }
   .topbar-tabs .tab-btn {
-    padding: 4px 5px;
-    font-size: 9.5px;
+    padding: 4px 4px;
+    font-size: 10.5px;
     gap: 2px;
     min-width: 0;
   }
   .topbar-tabs .tab-btn svg {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
   }
-  .topbar-gps-group {
-    gap: 2px;
+  .map-floating-right.topbar-gps-group {
+    gap: 7px;
   }
   .topbar-gps-btn {
-    width: 28px;
-    height: 28px;
-    font-size: 13px;
+    width: 40px;
+    height: 40px;
+    font-size: 19px;
   }
 }
 

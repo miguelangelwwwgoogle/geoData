@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261214-poi17" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-poi18" />
 </head>
 <body>
   <div class="app-shell">
@@ -53,13 +53,6 @@
           <span>Ajust.</span>
         </button>
       </nav>
-      <div class="topbar-gps-group" id="topbarGpsGroup" role="toolbar" aria-label="Controles GPS">
-        <button type="button" class="topbar-gps-btn gps-dock-follow" id="btnMapFollowToggle" aria-label="Seguir ruta" data-help="Inicia o detiene el seguimiento GPS sobre la ruta activa.">🧭</button>
-        <button type="button" class="topbar-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
-        <button type="button" class="topbar-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
-        <button type="button" class="topbar-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
-        <button type="button" class="topbar-gps-btn gps-dock-poi" id="btnMapQuickAddPoi" aria-label="Añadir punto" data-help="Añade un punto de interés en tu GPS actual o tocando el mapa.">📍</button>
-      </div>
       <button type="button" class="topbar-map-btn" id="btnReturnToMap" data-help="Vuelve al mapa y centra en tu posición GPS actual." aria-label="Centrar en GPS">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
       </button>
@@ -847,6 +840,15 @@
             </button>
           </div>
 
+          <!-- Vertical Floating Right GPS Controls (Follow, Record, Pause, Save, Add POI) -->
+          <div class="map-floating-right topbar-gps-group" id="topbarGpsGroup" role="toolbar" aria-label="Controles GPS">
+            <button type="button" class="topbar-gps-btn gps-dock-follow" id="btnMapFollowToggle" aria-label="Seguir ruta" data-help="Inicia o detiene el seguimiento GPS sobre la ruta activa.">🧭</button>
+            <button type="button" class="topbar-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
+            <button type="button" class="topbar-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
+            <button type="button" class="topbar-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
+            <button type="button" class="topbar-gps-btn gps-dock-poi" id="btnMapQuickAddPoi" aria-label="Añadir punto" data-help="Añade un punto de interés en tu GPS actual o tocando el mapa.">📍</button>
+          </div>
+
           <!-- Floating On-Map Route Info Box -->
           <div class="map-route-info-card" id="mapRouteInfoCard" style="display:none" role="region" aria-label="Info ruta"></div>
 
@@ -1563,19 +1565,19 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261214-poi17"></script>
-  <script src="js/routes-sanlucar.js?v=20261214-poi17"></script>
+  <script src="js/gpx.js?v=20261214-poi18"></script>
+  <script src="js/routes-sanlucar.js?v=20261214-poi18"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261214-poi17"></script>
+  <script src="js/photo-gallery.js?v=20261214-poi18"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261214-poi17"></script>
+  <script src="js/geo-services.js?v=20261214-poi18"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/app.js?v=20261214-poi17"></script>
+  <script src="js/app.js?v=20261214-poi18"></script>
 </body>
 </html>
