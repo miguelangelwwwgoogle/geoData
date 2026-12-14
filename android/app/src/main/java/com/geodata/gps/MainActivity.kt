@@ -261,7 +261,7 @@ class MainActivity : AppCompatActivity() {
 
         // Clear stale WebView cache whenever the APK is upgraded so bundled HD routes & new features load immediately
         val prefs = getSharedPreferences("geodata_app_meta", MODE_PRIVATE)
-        val currentBuild = "1.4.0"
+        val currentBuild = "1.4.1"
         if (prefs.getString("last_web_version", "") != currentBuild) {
             webView.clearCache(true)
             prefs.edit().putString("last_web_version", currentBuild).apply()
@@ -333,7 +333,7 @@ class MainActivity : AppCompatActivity() {
         fun isNativeApp(): Boolean = true
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.4.0"
+        fun getAppVersion(): String = "1.4.1"
 
         // --- Native Bluetooth Heart Rate (BLE + Legacy Classic Watches & Chest Straps) ---
 
@@ -521,10 +521,16 @@ class MainActivity : AppCompatActivity() {
         fun openGalleryPhoto(contentUriStr: String): Boolean {
             return try {
                 val uri = Uri.parse(contentUriStr)
+                val mime = contentResolver.getType(uri) ?: "image/jpeg"
                 val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "image/*")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    setDataAndType(uri, mime)
+                    clipData = android.content.ClipData.newRawUri("", uri)
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    )
                 }
                 startActivity(intent)
                 true
@@ -543,12 +549,17 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Manifest.permission.READ_EXTERNAL_STORAGE
             }
+            val missingPerms = mutableListOf<String>()
             if (ContextCompat.checkSelfPermission(this@MainActivity, needPerm) != PackageManager.PERMISSION_GRANTED) {
-                val perms = mutableListOf(needPerm)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    perms.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
-                }
-                runOnUiThread { locationPermLauncher.launch(perms.toTypedArray()) }
+                missingPerms.add(needPerm)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED
+            ) {
+                missingPerms.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            }
+            if (missingPerms.isNotEmpty()) {
+                runOnUiThread { locationPermLauncher.launch(missingPerms.toTypedArray()) }
                 deliverNativeCallback(callbackId, JSONObject().apply {
                     put("ok", false)
                     put("error", "Permiso de galería solicitado.")
@@ -591,15 +602,20 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Manifest.permission.READ_EXTERNAL_STORAGE
             }
+            val missingPerms = mutableListOf<String>()
             if (ContextCompat.checkSelfPermission(this@MainActivity, needPerm) != PackageManager.PERMISSION_GRANTED) {
-                val perms = mutableListOf(needPerm)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    perms.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
-                }
-                runOnUiThread { locationPermLauncher.launch(perms.toTypedArray()) }
+                missingPerms.add(needPerm)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED
+            ) {
+                missingPerms.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            }
+            if (missingPerms.isNotEmpty()) {
+                runOnUiThread { locationPermLauncher.launch(missingPerms.toTypedArray()) }
                 deliverNativeCallback(callbackId, JSONObject().apply {
                     put("ok", false)
-                    put("error", "Permiso de galería solicitado. Pulsa de nuevo tras aceptarlo.")
+                    put("error", "Permiso de galería y ubicación EXIF solicitado. Pulsa de nuevo tras aceptarlo.")
                 }.toString())
                 return
             }
@@ -651,16 +667,22 @@ class MainActivity : AppCompatActivity() {
 
                             val latLon = FloatArray(2)
                             var hasGps = false
+                            var orientation = ExifInterface.ORIENTATION_NORMAL
                             try {
                                 contentResolver.openInputStream(readUri)?.use { ins ->
                                     val exif = ExifInterface(ins)
                                     hasGps = exif.getLatLong(latLon)
+                                    orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
                                 }
                             } catch (_: Exception) {}
                             if (!hasGps) continue
+                            val lat = latLon[0].toDouble()
+                            val lon = latLon[1].toDouble()
+                            if (lat.isNaN() || lon.isNaN() || kotlin.math.abs(lat) > 90.0 || kotlin.math.abs(lon) > 180.0) continue
+                            if (kotlin.math.abs(lat) < 0.0001 && kotlin.math.abs(lon) < 0.0001) continue
 
-                            val pinThumb = decodeThumbDataUrl(baseUri, 52, 62)
-                            val viewThumb = decodeThumbDataUrl(baseUri, 420, 72)
+                            val pinThumb = decodeThumbDataUrl(baseUri, 52, 62, orientation)
+                            val viewThumb = decodeThumbDataUrl(baseUri, 420, 74, orientation)
                             if (pinThumb == null) continue
 
                             val obj = JSONObject().apply {
@@ -668,8 +690,8 @@ class MainActivity : AppCompatActivity() {
                                 put("name", name)
                                 put("folder", folder)
                                 put("uri", baseUri.toString())
-                                put("lat", latLon[0].toDouble())
-                                put("lon", latLon[1].toDouble())
+                                put("lat", lat)
+                                put("lon", lon)
                                 put("dateMs", dateMs)
                                 put("pinThumb", pinThumb)
                                 put("viewThumb", viewThumb ?: pinThumb)
@@ -691,7 +713,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        private fun decodeThumbDataUrl(uri: Uri, maxDim: Int, quality: Int): String? {
+        private fun decodeThumbDataUrl(uri: Uri, maxDim: Int, quality: Int, orientation: Int): String? {
             return try {
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
@@ -708,8 +730,19 @@ class MainActivity : AppCompatActivity() {
                 val tw = maxOf(16, (bmp.width * scale).toInt())
                 val th = maxOf(16, (bmp.height * scale).toInt())
                 val scaled = if (tw != bmp.width || th != bmp.height) Bitmap.createScaledBitmap(bmp, tw, th, true) else bmp
+                val rotDeg = when (orientation) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+                val finalBmp = if (rotDeg != 0f) {
+                    val m = android.graphics.Matrix().apply { postRotate(rotDeg) }
+                    Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, m, true)
+                } else scaled
                 val baos = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                finalBmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                if (finalBmp != scaled) finalBmp.recycle()
                 if (scaled != bmp) scaled.recycle()
                 bmp.recycle()
                 "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)

@@ -13857,12 +13857,17 @@
     document.querySelectorAll('[data-settings-color-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.settingsColorMode || 'solid';
-        state.routeColorMode = mode;
+        state.mapSettings.routeColorMode = mode === 'grade' || mode === 'speed' || mode === 'hr' ? mode : 'solid';
         savePersistedState();
         syncMapSettingsUI();
         const active = getActiveRoute();
         if (active && !(state.editor && state.editor.active)) {
           renderRouteOnMap(active, false);
+          if (state.activeExecutionId) {
+            const exList = state.routeExecutionsByRoute[active.id] || [];
+            const ex = exList.find((x) => x.id === state.activeExecutionId);
+            if (ex) renderExecutionOnMap(ex, false);
+          }
         }
       });
     });
@@ -15018,11 +15023,46 @@
     toast(`📌 Foto añadida a la ruta activa «${active.name}».`);
   };
 
+  window.__previewGalleryPhoto = (encId) => {
+    const photo = findGalleryPhotoByEncodedId(encId);
+    if (!photo) return;
+    let overlay = document.getElementById('galleryLocalPreviewOverlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'galleryLocalPreviewOverlay';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9500';
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.classList.remove('open');
+      });
+      document.body.appendChild(overlay);
+    }
+    const img = photo.viewThumb || photo.pinThumb || '';
+    const hasActive = Boolean(getActiveRoute());
+    overlay.innerHTML = `<div class="modal" style="max-width:420px;padding:12px">
+      <div class="modal-head" style="margin-bottom:8px">
+        <h3 class="modal-title" style="font-size:13px;word-break:break-word">🖼 ${escapeHtml(photo.name)}</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('galleryLocalPreviewOverlay').classList.remove('open')">✕</button>
+      </div>
+      ${img ? `<img src="${img}" alt="${escapeAttr(photo.name)}" style="width:100%;max-height:58vh;object-fit:contain;border-radius:8px;background:#0f172a;display:block;margin-bottom:8px"/>` : ''}
+      <div class="mono" style="font-size:11px;color:var(--ink-muted);margin-bottom:8px">
+        ${escapeHtml(photo.dateFormatted || '')}${photo.folder ? ` · ${escapeHtml(photo.folder)}` : ''}<br/>
+        GPS: ${Number(photo.lat).toFixed(5)}, ${Number(photo.lon).toFixed(5)}
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        <button type="button" class="btn btn-secondary btn-sm" style="flex:1" onclick="window.__openGalleryPhoto('${encId}')">🖼 Ir a galería</button>
+        <button type="button" class="btn btn-primary btn-sm" style="flex:1" onclick="window.__addGalleryPhotoToLib('${encId}')">⭐ Biblioteca</button>
+        ${hasActive ? `<button type="button" class="btn btn-ochre btn-sm" style="width:100%" onclick="window.__addGalleryPhotoToRoute('${encId}')">📌 Añadir a ruta activa</button>` : ''}
+      </div>
+    </div>`;
+    overlay.classList.add('open');
+  };
+
   function syncMapSettingsUI() {
     const defColor = (state.mapSettings && state.mapSettings.defaultActiveRouteColor) || '#dc2626';
     const distM = (state.mapSettings && state.mapSettings.distanceMarkerMeters) || 1000;
     const ghostOn = Boolean(state.mapSettings && state.mapSettings.showGhostTwin !== false);
-    const curMode = state.routeColorMode || 'solid';
+    const curMode = (state.mapSettings && state.mapSettings.routeColorMode) || 'solid';
     document.querySelectorAll('[data-settings-color-mode]').forEach((btn) => {
       btn.classList.toggle('active', (btn.dataset.settingsColorMode || 'solid') === curMode);
     });

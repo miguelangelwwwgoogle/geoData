@@ -280,7 +280,13 @@
           iconAnchor: [16, 16]
         });
         const mk = L.marker([first.lat, first.lon], { icon, zIndexOffset: 610 });
-        mk.bindPopup(() => buildSinglePhotoPopupHtml(first, handlers.hasActiveRoute ? handlers.hasActiveRoute() : false), { maxWidth: 290 });
+        mk.on('click', () => {
+          if (typeof global.__previewGalleryPhoto === 'function') {
+            global.__previewGalleryPhoto(encodeURIComponent(first.id));
+          } else {
+            mk.bindPopup(buildSinglePhotoPopupHtml(first, handlers.hasActiveRoute ? handlers.hasActiveRoute() : false), { maxWidth: 290 }).openPopup();
+          }
+        });
         mk.addTo(layerGroup);
       }
     }
@@ -291,7 +297,7 @@
     const safeId = encodeURIComponent(photo.id);
     const img = photo.viewThumb || photo.pinThumb || '';
     return `<div class="gallery-photo-popup" style="min-width:210px">
-      ${img ? `<img src="${img}" alt="${escapeHtml(photo.name)}" style="width:100%;max-height:175px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block"/>` : ''}
+      ${img ? `<img src="${img}" alt="${escapeHtml(photo.name)}" style="width:100%;max-height:175px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block;cursor:pointer" onclick="window.__previewGalleryPhoto('${safeId}')"/>` : ''}
       <div style="font-size:11.5px;font-weight:700;color:var(--ink-primary);word-break:break-word">${escapeHtml(photo.name)}</div>
       <div class="mono" style="font-size:10.5px;color:var(--ink-muted);margin:2px 0 7px">${escapeHtml(photo.dateFormatted || '')}${photo.folder ? ` · ${escapeHtml(photo.folder)}` : ''}</div>
       <div style="display:flex;flex-wrap:wrap;gap:4px">
@@ -308,14 +314,13 @@
       .map((p) => {
         const safeId = encodeURIComponent(p.id);
         const img = p.pinThumb || p.viewThumb || '';
-        return `<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--border-subtle)">
-          ${img ? `<img src="${img}" style="width:34px;height:34px;object-fit:cover;border-radius:4px;flex-shrink:0"/>` : ''}
+        return `<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--border-subtle);cursor:pointer" onclick="window.__previewGalleryPhoto('${safeId}')">
+          ${img ? `<img src="${img}" style="width:36px;height:36px;object-fit:cover;border-radius:4px;flex-shrink:0"/>` : ''}
           <div style="min-width:0;flex:1">
             <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.name)}</div>
             <div class="mono" style="font-size:10px;color:var(--ink-muted)">${escapeHtml(p.dateFormatted || '')}</div>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px;font-size:10.5px" onclick="window.__openGalleryPhoto('${safeId}')">🖼</button>
-          <button type="button" class="btn btn-primary btn-sm" style="padding:2px 6px;font-size:10.5px" onclick="window.__addGalleryPhotoToLib('${safeId}')">⭐</button>
+          <button type="button" class="btn btn-primary btn-sm" style="padding:2px 6px;font-size:10.5px" onclick="event.stopPropagation();window.__previewGalleryPhoto('${safeId}')">🔍</button>
         </div>`;
       })
       .join('');
