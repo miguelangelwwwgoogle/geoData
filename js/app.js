@@ -15084,7 +15084,7 @@
         if (f && (/^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.name || ''))) {
           out.push(f);
         }
-      } else if (entry.kind === 'directory' && out.length < 1200) {
+      } else if (entry.kind === 'directory') {
         await collectFilesFromDirHandle(entry, out);
       }
     }
@@ -15142,31 +15142,64 @@
     const dirFilter = ($('settingsGalleryDirInput') ? $('settingsGalleryDirInput').value : (state.mapSettings.galleryDir || '')).trim();
     const { fromMs, toMs } = getGalleryDateFilterMs();
     if (bridge && bridge.scanAndroidGalleryPhotos) {
-      if (statusEl) statusEl.textContent = '⏳ Escaneando galería Android y generando miniaturas...';
+      if (statusEl) statusEl.textContent = '⏳ Iniciando escaneo completo de toda la galería Android...';
+      let pendingWrites = Promise.resolve();
+      let streamedCount = 0;
+      let activeScanCbId = null;
+
+      window.__onNativeGalleryBatch = (cbId, payloadJson) => {
+        if (activeScanCbId && cbId !== activeScanCbId) return;
+        try {
+          const b = JSON.parse(payloadJson || '{}');
+          const rawPhotos = Array.isArray(b.photos) ? b.photos : [];
+          if (rawPhotos.length > 0) {
+            const mapped = rawPhotos.map((p) => ({
+              ...p,
+              dateIso: p.dateMs ? new Date(p.dateMs).toISOString() : new Date().toISOString(),
+              dateFormatted: formatAutoPhotoStamp(p.dateMs || Date.now())
+            }));
+            streamedCount += mapped.length;
+            pendingWrites = pendingWrites.then(() => window.PhotoGalleryEngine.putPhotosBatch(mapped)).catch(() => {});
+          }
+          if (statusEl) {
+            statusEl.textContent = `⏳ Revisadas ${b.scanned || 0} / ${b.total || '?'} · ${b.found || streamedCount} con GPS...`;
+          }
+        } catch (_) {}
+      };
+
       try {
-        const data = await callNativeAsync(
-          (cbId) => bridge.scanAndroidGalleryPhotos(dirFilter, fromMs || 0, toMs || 0, cbId),
-          120000
-        );
+        const data = await callNativeAsync((cbId) => {
+          activeScanCbId = cbId;
+          bridge.scanAndroidGalleryPhotos(dirFilter, fromMs || 0, toMs || 0, cbId);
+        }, 900000);
+        await pendingWrites;
+        window.__onNativeGalleryBatch = null;
         if (!data || !data.ok) {
-          if (statusEl) statusEl.textContent = `⚠ ${data.error || 'Error escaneando galería'}`;
-          toast(data.error || 'Error escaneando galería Android');
+          if (statusEl) statusEl.textContent = `⚠ ${(data && data.error) || 'Error escaneando galería'}`;
+          toast((data && data.error) || 'Error escaneando galería Android');
           return;
         }
-        const photos = (data.photos || []).map((p) => ({
-          ...p,
-          dateIso: p.dateMs ? new Date(p.dateMs).toISOString() : new Date().toISOString(),
-          dateFormatted: formatAutoPhotoStamp(p.dateMs || Date.now())
-        }));
-        await window.PhotoGalleryEngine.putPhotosBatch(photos);
+        if (!data.streamed && Array.isArray(data.photos) && data.photos.length > 0) {
+          const photos = data.photos.map((p) => ({
+            ...p,
+            dateIso: p.dateMs ? new Date(p.dateMs).toISOString() : new Date().toISOString(),
+            dateFormatted: formatAutoPhotoStamp(p.dateMs || Date.now())
+          }));
+          await window.PhotoGalleryEngine.putPhotosBatch(photos);
+          streamedCount = photos.length;
+        }
         state.mapSettings.galleryLastIndexedMs = Date.now();
         savePersistedState();
         state.photoGalleryCache = await window.PhotoGalleryEngine.getAllPhotos();
         refreshPhotoGalleryDbCount();
         if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
-        if (statusEl) statusEl.textContent = `✓ ${photos.length} fotos con GPS indexadas (${data.scanned || photos.length} revisadas).`;
-        toast(`🖼 Galería indexada: ${photos.length} fotos con GPS.`);
+        const foundTotal = Number.isFinite(data.found) ? data.found : streamedCount;
+        if (statusEl) {
+          statusEl.textContent = `✓ ${foundTotal} fotos con GPS indexadas (${data.scanned || 0} de ${data.total || data.scanned || 0} revisadas).`;
+        }
+        toast(`🖼 Galería completa indexada: ${foundTotal} fotos con GPS.`);
       } catch (err) {
+        window.__onNativeGalleryBatch = null;
         if (statusEl) statusEl.textContent = `⚠ ${err.message}`;
       }
       return;

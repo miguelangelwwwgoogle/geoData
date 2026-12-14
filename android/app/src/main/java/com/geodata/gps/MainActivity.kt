@@ -261,7 +261,7 @@ class MainActivity : AppCompatActivity() {
 
         // Clear stale WebView cache whenever the APK is upgraded so bundled HD routes & new features load immediately
         val prefs = getSharedPreferences("geodata_app_meta", MODE_PRIVATE)
-        val currentBuild = "1.4.1"
+        val currentBuild = "1.4.2"
         if (prefs.getString("last_web_version", "") != currentBuild) {
             webView.clearCache(true)
             prefs.edit().putString("last_web_version", currentBuild).apply()
@@ -333,7 +333,7 @@ class MainActivity : AppCompatActivity() {
         fun isNativeApp(): Boolean = true
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.4.1"
+        fun getAppVersion(): String = "1.4.2"
 
         // --- Native Bluetooth Heart Rate (BLE + Legacy Classic Watches & Chest Straps) ---
 
@@ -622,12 +622,12 @@ class MainActivity : AppCompatActivity() {
 
             mainScope.launch(Dispatchers.IO) {
                 try {
-                    val out = JSONArray()
                     val filterLow = folderFilter.trim().lowercase()
                     val proj = mutableListOf(
                         MediaStore.Images.Media._ID,
                         MediaStore.Images.Media.DISPLAY_NAME,
-                        MediaStore.Images.Media.DATE_TAKEN
+                        MediaStore.Images.Media.DATE_TAKEN,
+                        MediaStore.Images.Media.DATE_MODIFIED
                     )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         proj.add(MediaStore.Images.Media.RELATIVE_PATH)
@@ -637,27 +637,56 @@ class MainActivity : AppCompatActivity() {
                         proj.toTypedArray(),
                         null,
                         null,
-                        "${MediaStore.Images.Media.DATE_TAKEN} DESC"
+                        "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
                     )
                     var scanned = 0
-                    val maxPhotos = 300
+                    var totalFound = 0
+                    val totalCursor = cursor?.count ?: 0
+                    var batch = JSONArray()
+
+                    fun flushBatch(isProgressOnly: Boolean = false) {
+                        if (batch.length() == 0 && !isProgressOnly) return
+                        val payload = JSONObject().apply {
+                            put("scanned", scanned)
+                            put("total", totalCursor)
+                            put("found", totalFound)
+                            put("photos", batch)
+                        }.toString()
+                        batch = JSONArray()
+                        runOnUiThread {
+                            val idQ = JSONObject.quote(callbackId)
+                            val payQ = JSONObject.quote(payload)
+                            webView.evaluateJavascript("window.__onNativeGalleryBatch && window.__onNativeGalleryBatch($idQ, $payQ);", null)
+                        }
+                    }
+
                     cursor?.use { c ->
                         val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                         val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                         val dateCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+                        val modCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
                         val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
                         } else -1
 
-                        while (c.moveToNext() && out.length() < maxPhotos) {
+                        while (c.moveToNext()) {
                             scanned++
                             val id = c.getLong(idCol)
                             val name = c.getString(nameCol) ?: "foto_$id.jpg"
-                            val dateMs = c.getLong(dateCol)
-                            if (fromMs > 0 && dateMs > 0 && dateMs < fromMs) continue
-                            if (toMs > 0 && dateMs > 0 && dateMs > toMs) continue
+                            val rawTaken = c.getLong(dateCol)
+                            val rawModMs = c.getLong(modCol) * 1000L
+                            val dateMs = if (rawTaken > 0) rawTaken else rawModMs
+                            if (fromMs > 0 && dateMs > 0 && dateMs < fromMs) {
+                                if (scanned % 100 == 0) flushBatch(true)
+                                continue
+                            }
+                            if (toMs > 0 && dateMs > 0 && dateMs > toMs) {
+                                if (scanned % 100 == 0) flushBatch(true)
+                                continue
+                            }
                             val folder = if (relCol >= 0) (c.getString(relCol) ?: "Galería").trimEnd('/') else "Galería"
                             if (filterLow.isNotEmpty() && !folder.lowercase().contains(filterLow) && !name.lowercase().contains(filterLow)) {
+                                if (scanned % 100 == 0) flushBatch(true)
                                 continue
                             }
                             val baseUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
@@ -675,7 +704,19 @@ class MainActivity : AppCompatActivity() {
                                     orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
                                 }
                             } catch (_: Exception) {}
-                            if (!hasGps) continue
+                            if (!hasGps && readUri != baseUri) {
+                                try {
+                                    contentResolver.openInputStream(baseUri)?.use { ins ->
+                                        val exif = ExifInterface(ins)
+                                        hasGps = exif.getLatLong(latLon)
+                                        orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                                    }
+                                } catch (_: Exception) {}
+                            }
+                            if (!hasGps) {
+                                if (scanned % 100 == 0) flushBatch(true)
+                                continue
+                            }
                             val lat = latLon[0].toDouble()
                             val lon = latLon[1].toDouble()
                             if (lat.isNaN() || lon.isNaN() || kotlin.math.abs(lat) > 90.0 || kotlin.math.abs(lon) > 180.0) continue
@@ -696,13 +737,20 @@ class MainActivity : AppCompatActivity() {
                                 put("pinThumb", pinThumb)
                                 put("viewThumb", viewThumb ?: pinThumb)
                             }
-                            out.put(obj)
+                            batch.put(obj)
+                            totalFound++
+                            if (batch.length() >= 35) {
+                                flushBatch(false)
+                            }
                         }
                     }
+                    flushBatch(false)
                     deliverNativeCallback(callbackId, JSONObject().apply {
                         put("ok", true)
                         put("scanned", scanned)
-                        put("photos", out)
+                        put("total", totalCursor)
+                        put("found", totalFound)
+                        put("streamed", true)
                     }.toString())
                 } catch (e: Exception) {
                     deliverNativeCallback(callbackId, JSONObject().apply {
