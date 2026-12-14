@@ -254,12 +254,26 @@
 
     // User Biometric Profile (default: 57 años, Hombre, 85 kg)
     userProfile: {
+      name: '',
       weightKg: 85,
       age: 57,
       gender: 'M',
       heightCm: 175,
       restHr: 60
     },
+
+    // Unified POI Library (standalone & merged POIs) + Recent Active Routes (max 10)
+    libraryPois: [],
+    recentRouteIds: [],
+    poiUi: {
+      search: '',
+      source: 'all',
+      sort: 'distance',
+      onlyVisible: false,
+      showAllOnMap: false
+    },
+    photoGalleryVisible: false,
+    photoGalleryCache: [],
 
     // Sports Activities Tab State
     activitiesUi: {
@@ -284,10 +298,12 @@
       routeId: null
     },
 
-    // Map Compass & Orientation ('north' = Norte arriba | 'heading' = Rumbo arriba)
+    // Map Orientation ('north' = Norte arriba | 'heading' = Rumbo por últimos puntos | manual 2-finger rotation)
     compass: {
       mode: 'north',
       headingDeg: 0,
+      movementHeadingDeg: null,
+      manualAngleDeg: null,
       sensorActive: false,
       lastSensorTime: 0
     },
@@ -381,6 +397,9 @@
   let publicRouteMapRefs = [];
   let executionLayerGroup = null; // highlighted followed/imported execution track on map
   let editorLayerGroup = null; // interactive route creator / editor layer
+  let unifiedPoiLayerGroup = null; // POIs shown on map from POI tab
+  let photoGalleryLayerGroup = null; // clustered photo gallery thumbnails on map
+  let lastUserMapDragAt = 0;
   let hoverMarker = null;
   let userGpsMarker = null;
   let compassHeadingLine = null;
@@ -507,9 +526,14 @@
           showDistanceMarkers: Boolean(parsed.mapSettings.showDistanceMarkers),
           distanceMarkerMeters: Math.max(50, Math.min(50000, Number(parsed.mapSettings.distanceMarkerMeters) || 1000)),
           showDirectionArrows: Boolean(parsed.mapSettings.showDirectionArrows),
-          showGhostTwin: parsed.mapSettings.showGhostTwin !== undefined ? Boolean(parsed.mapSettings.showGhostTwin) : true
+          showGhostTwin: parsed.mapSettings.showGhostTwin !== undefined ? Boolean(parsed.mapSettings.showGhostTwin) : true,
+          gpsArrowCursor: Boolean(parsed.mapSettings.gpsArrowCursor),
+          showHeadingLine: Boolean(parsed.mapSettings.showHeadingLine),
+          galleryDir: String(parsed.mapSettings.galleryDir || '')
         };
       }
+      if (Array.isArray(parsed.libraryPois)) state.libraryPois = parsed.libraryPois;
+      if (Array.isArray(parsed.recentRouteIds)) state.recentRouteIds = parsed.recentRouteIds.slice(0, 10);
       if (parsed.routeDemCache && typeof parsed.routeDemCache === 'object') {
         state.routeDemCache = parsed.routeDemCache;
       }
@@ -519,11 +543,13 @@
         const pg = parsed.userProfile.gender === 'F' || parsed.userProfile.gender === 'O' ? parsed.userProfile.gender : 'M';
         const ph = Number(parsed.userProfile.heightCm) || 175;
         const pr = Number(parsed.userProfile.restHr) || 60;
+        const pname = String(parsed.userProfile.name || '').slice(0, 40);
         // Migrate untouched legacy default (75 kg, 40 años, M) -> new default (85 kg, 57 años, M)
         const isLegacyDefault = !parsed.profileDefaultV2 && pw === 75 && pa === 40 && pg === 'M' && ph === 175 && pr === 60;
         state.userProfile = isLegacyDefault
-          ? { weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 }
+          ? { name: pname, weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 }
           : {
+              name: pname,
               weightKg: Math.max(30, Math.min(220, pw || 85)),
               age: Math.max(12, Math.min(95, pa || 57)),
               gender: pg,
@@ -562,6 +588,8 @@
         userPoiPhotos: state.userPoiPhotos,
         userPoiEdits: state.userPoiEdits,
         deletedPoiIds: state.deletedPoiIds,
+        libraryPois: state.libraryPois,
+        recentRouteIds: (state.recentRouteIds || []).slice(0, 10),
         routeExecutionsByRoute: state.routeExecutionsByRoute,
         userRouteHealth: state.userRouteHealth,
         routeColorsByRoute: state.routeColorsByRoute,
@@ -588,10 +616,30 @@
      Route Data & Dynamic Multi-Category Helpers
      ======================================================================== */
 
+  function getDefaultAuthorName() {
+    return (state.userProfile && state.userProfile.name && state.userProfile.name.trim()) || 'Usuario';
+  }
+
   function getActivityMeta(act) {
-    if (act === 'bici') return { key: 'bici', icon: '🚴', twinIcon: '🚴', label: 'Bici', full: '🚴 Bici' };
-    if (act === 'correr') return { key: 'correr', icon: '🏃', twinIcon: '🏃', label: 'Correr', full: '🏃 Correr' };
-    return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar' };
+    if (act === 'bici') return { key: 'bici', icon: '🚴', twinIcon: '🚴', label: 'Bici', full: '🚴 Bici', maxSpeedKmh: 70 };
+    if (act === 'correr') return { key: 'correr', icon: '🏃', twinIcon: '🏃', label: 'Correr', full: '🏃 Correr', maxSpeedKmh: 20 };
+    if (act === 'otros') return { key: 'otros', icon: '🚗', twinIcon: '🚗', label: 'Otros', full: '🚗 Otros', maxSpeedKmh: 120 };
+    return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar', maxSpeedKmh: 20 };
+  }
+
+  function getMaxLogicalSpeedKmh(act) {
+    return getActivityMeta(act).maxSpeedKmh || 20;
+  }
+
+  function isSpuriousGpsJump(prevCoord, lat, lon, nowMs, activity) {
+    if (!prevCoord || !Number.isFinite(prevCoord.lat) || !Number.isFinite(prevCoord.lon)) return false;
+    const dtS = (nowMs - (prevCoord.time || 0)) / 1000;
+    if (dtS <= 0 || dtS > 60) return false; // Allow recovery after long gap (> 60 s)
+    const distM = window.GPXEngine.haversineMeters(prevCoord.lat, prevCoord.lon, lat, lon);
+    if (distM < 18) return false; // Ignore tiny GPS jitter under 18 m
+    const impliedKmh = (distM / Math.max(0.5, dtS)) * 3.6;
+    const maxKmh = getMaxLogicalSpeedKmh(activity);
+    return impliedKmh > maxKmh;
   }
 
   function normText(str) {
@@ -968,25 +1016,64 @@
     routeLayerGroup = L.layerGroup().addTo(map);
     poiLayerGroup = L.layerGroup().addTo(map);
     liveLayerGroup = L.layerGroup().addTo(map);
-    map.on('zoomend moveend', updateCompassHeadingLine);
+    unifiedPoiLayerGroup = L.layerGroup().addTo(map);
+    photoGalleryLayerGroup = L.layerGroup().addTo(map);
+    map.on('dragstart', () => { lastUserMapDragAt = Date.now(); });
+    map.on('zoomend moveend', () => {
+      updateCompassHeadingLine();
+      if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
+      if (state.activeTab === 'pois' && state.poiUi && state.poiUi.onlyVisible) renderPoisTab();
+    });
     if (map.dragging && map.dragging._draggable) {
       const drag = map.dragging._draggable;
       const origOnMove = drag._onMove.bind(drag);
       drag._onMove = function (e) {
         origOnMove(e);
-        if (state.compass.mode === 'heading' && this._startPos && this._newPos) {
-          const deg = state.compass.headingDeg || 0;
-          if (deg) {
-            const dx = this._newPos.x - this._startPos.x;
-            const dy = this._newPos.y - this._startPos.y;
-            const rad = (deg * Math.PI) / 180;
-            const cos = Math.cos(rad);
-            const sin = Math.sin(rad);
-            this._newPos.x = this._startPos.x + (dx * cos - dy * sin);
-            this._newPos.y = this._startPos.y + (dx * sin + dy * cos);
-          }
+        const deg = getEffectiveMapRotationDeg();
+        if (deg && this._startPos && this._newPos) {
+          const dx = this._newPos.x - this._startPos.x;
+          const dy = this._newPos.y - this._startPos.y;
+          const rad = (deg * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          this._newPos.x = this._startPos.x + (dx * cos - dy * sin);
+          this._newPos.y = this._startPos.y + (dx * sin + dy * cos);
         }
       };
+    }
+
+    // Two-finger manual map rotation (stays rotated until user presses Norte)
+    const mapEl = $('map');
+    if (mapEl) {
+      let rotStartAngle = null;
+      let rotBaseDeg = 0;
+      let rotCommitted = false;
+      const touchAngleDeg = (t0, t1) => (Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX) * 180) / Math.PI;
+      mapEl.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length === 2) {
+          rotStartAngle = touchAngleDeg(e.touches[0], e.touches[1]);
+          rotBaseDeg = getEffectiveMapRotationDeg();
+          rotCommitted = false;
+        } else {
+          rotStartAngle = null;
+        }
+      }, { passive: true });
+      mapEl.addEventListener('touchmove', (e) => {
+        if (rotStartAngle === null || !e.touches || e.touches.length !== 2) return;
+        const cur = touchAngleDeg(e.touches[0], e.touches[1]);
+        let delta = cur - rotStartAngle;
+        while (delta > 180) delta -= 360;
+        while (delta < -180) delta += 360;
+        if (!rotCommitted && Math.abs(delta) < 10) return;
+        rotCommitted = true;
+        // Rotating fingers clockwise (delta > 0) rotates screen clockwise => headingDeg decreases
+        const nextDeg = ((rotBaseDeg - delta) % 360 + 360) % 360;
+        applyManualMapRotation(nextDeg);
+      }, { passive: true });
+      mapEl.addEventListener('touchend', () => {
+        rotStartAngle = null;
+        rotCommitted = false;
+      }, { passive: true });
     }
     overlayLayerGroup = L.layerGroup().addTo(map);
     publicRoutesLayerGroup = L.layerGroup().addTo(map);
@@ -1117,15 +1204,68 @@
     return dirs[idx];
   }
 
-  function applyMapHeading(headingDeg, fromSensor = false) {
+  const gpsHeadingHistory = [];
+
+  function recordGpsHeadingPoint(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const prev = gpsHeadingHistory.length ? gpsHeadingHistory[gpsHeadingHistory.length - 1] : null;
+    if (prev && window.GPXEngine && window.GPXEngine.haversineMeters(prev.lat, prev.lon, lat, lon) < 2) return;
+    gpsHeadingHistory.push({ lat, lon });
+    if (gpsHeadingHistory.length > 6) gpsHeadingHistory.shift();
+    if (gpsHeadingHistory.length >= 2) {
+      const a = gpsHeadingHistory[0];
+      const b = gpsHeadingHistory[gpsHeadingHistory.length - 1];
+      const dM = window.GPXEngine ? window.GPXEngine.haversineMeters(a.lat, a.lon, b.lat, b.lon) : 10;
+      if (dM >= 3) {
+        state.compass.movementHeadingDeg = window.GPXEngine.computeBearingDeg(a.lat, a.lon, b.lat, b.lon);
+      }
+    }
+  }
+
+  function getMovementHeadingDeg() {
+    if (Number.isFinite(state.compass.movementHeadingDeg)) return state.compass.movementHeadingDeg;
+    if (state.record && Number.isFinite(state.record.lastBearing)) return state.record.lastBearing;
+    if (state.follow && state.follow.upcomingTurn && Number.isFinite(state.follow.upcomingTurn.bearingDeg)) {
+      return state.follow.upcomingTurn.bearingDeg;
+    }
+    return null;
+  }
+
+  function getEffectiveMapRotationDeg() {
+    if (Number.isFinite(state.compass.manualAngleDeg)) return state.compass.manualAngleDeg;
+    if (state.compass.mode === 'heading') return state.compass.headingDeg || 0;
+    return 0;
+  }
+
+  function applyManualMapRotation(deg) {
+    if (!Number.isFinite(deg)) return;
+    const norm = ((deg % 360) + 360) % 360;
+    state.compass.manualAngleDeg = norm;
+    state.compass.mode = 'north';
+    const rotator = $('mapRotator');
+    const needle = $('compassNeedleSvg');
+    const lbl = $('compassLabel');
+    const btn = $('btnMapCompass');
+    if (rotator) {
+      rotator.classList.add('heading-active');
+      rotator.style.transform = `rotate(${-norm.toFixed(1)}deg)`;
+    }
+    if (needle) needle.style.transform = `rotate(${-norm.toFixed(1)}deg)`;
+    if (lbl) lbl.textContent = `↺ ${Math.round(norm)}°`;
+    if (btn) btn.classList.add('heading-mode');
+    updateCompassHeadingLine();
+  }
+
+  function applyMapHeading(headingDeg) {
     if (!Number.isFinite(headingDeg)) return;
     const norm = ((headingDeg % 360) + 360) % 360;
-    if (fromSensor) {
-      state.compass.lastSensorTime = Date.now();
-    } else if (state.compass.sensorActive && Date.now() - state.compass.lastSensorTime < 4000) {
+    state.compass.headingDeg = norm;
+
+    // If user manually rotated with 2 fingers, keep that rotation until they press Norte
+    if (Number.isFinite(state.compass.manualAngleDeg)) {
+      updateCompassHeadingLine();
       return;
     }
-    state.compass.headingDeg = norm;
 
     const rotator = $('mapRotator');
     const needle = $('compassNeedleSvg');
@@ -1152,52 +1292,45 @@
     updateCompassHeadingLine();
   }
 
-  function createGpsUserIcon() {
+  function createGpsUserIcon(headingDeg) {
+    if (state.mapSettings && state.mapSettings.gpsArrowCursor) {
+      const rot = Number.isFinite(headingDeg) ? headingDeg : (getMovementHeadingDeg() || 0);
+      return L.divIcon({
+        className: 'gps-user-arrow-wrap',
+        html: `<svg class="gps-user-arrow-svg" viewBox="0 0 24 24" width="20" height="20" style="transform:rotate(${rot.toFixed(1)}deg);display:block;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.45))"><polygon points="12,2 20,21 12,16.5 4,21" fill="#2563eb" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10]
+      });
+    }
     return L.divIcon({ className: '', html: '<div class="gps-user-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
   }
 
-  async function ensureCompassSensor(force = false) {
-    // Solo se activa al pulsar el botón de brújula (modo Rumbo), como al principio.
-    if (!force || state.compass.sensorActive) return;
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      try {
-        const perm = await DeviceOrientationEvent.requestPermission();
-        if (perm === 'granted') {
-          window.addEventListener('deviceorientation', onDeviceOrientation, true);
-          state.compass.sensorActive = true;
-        }
-      } catch (_) {}
-    } else if ('ondeviceorientationabsolute' in window) {
-      window.addEventListener('deviceorientationabsolute', onDeviceOrientation, true);
-      state.compass.sensorActive = true;
-    } else if ('ondeviceorientation' in window) {
-      window.addEventListener('deviceorientation', onDeviceOrientation, true);
-      state.compass.sensorActive = true;
-    }
+  async function ensureCompassSensor() {
+    // Desactivado intencionalmente: no usar brújula magnética (evita fallos en grabación GPS).
   }
 
   function updateCompassHeadingLine() {
-    if (compassHeadingLine && liveLayerGroup) {
-      liveLayerGroup.removeLayer(compassHeadingLine);
-      compassHeadingLine = null;
-    }
-    if (true) return;
     if (!map || !liveLayerGroup || !userGpsMarker) {
+      if (compassHeadingLine && liveLayerGroup) {
+        liveLayerGroup.removeLayer(compassHeadingLine);
+        compassHeadingLine = null;
+      }
       return;
     }
-    const heading = Number.isFinite(state.compass.headingDeg)
-      ? state.compass.headingDeg
-      : (state.record && Number.isFinite(state.record.lastBearing) ? state.record.lastBearing : null);
-    if (heading === null) {
+    const heading = getMovementHeadingDeg();
+    if (heading !== null) {
+      const markerEl = userGpsMarker.getElement && userGpsMarker.getElement();
+      const arrowSvg = markerEl && markerEl.querySelector ? markerEl.querySelector('.gps-user-arrow-svg') : null;
+      if (arrowSvg) arrowSvg.style.transform = `rotate(${heading.toFixed(1)}deg)`;
+    }
+    const showLine = Boolean(state.mapSettings && state.mapSettings.showHeadingLine);
+    if (!showLine || heading === null) {
       if (compassHeadingLine) {
         liveLayerGroup.removeLayer(compassHeadingLine);
         compassHeadingLine = null;
       }
       return;
     }
-    const markerEl = userGpsMarker.getElement && userGpsMarker.getElement();
-    const arrowSvg = markerEl && markerEl.querySelector ? markerEl.querySelector('.gps-user-arrow-svg') : null;
-    if (arrowSvg) arrowSvg.style.transform = `rotate(${heading.toFixed(1)}deg)`;
 
     const startLatLng = userGpsMarker.getLatLng();
     const startPt = map.latLngToContainerPoint(startLatLng);
@@ -1221,49 +1354,30 @@
     }
   }
 
-  function onDeviceOrientation(ev) {
-    let heading = null;
-    if (typeof ev.webkitCompassHeading === 'number' && Number.isFinite(ev.webkitCompassHeading)) {
-      heading = ev.webkitCompassHeading;
-    } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
-      const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
-      heading = (360 - ev.alpha + screenAngle) % 360;
-    }
-    if (heading === null) return;
-    if (state.compass.mode === 'heading') {
-      applyMapHeading(heading, true);
-    } else if (userGpsMarker) {
-      state.compass.headingDeg = ((heading % 360) + 360) % 360;
-      updateCompassHeadingLine();
-    }
-  }
-
   function stopCompassSensor() {
-    if (!state.compass.sensorActive) return;
-    if (userGpsMarker && (state.follow.active || state.record.active)) return;
-    window.removeEventListener('deviceorientationabsolute', onDeviceOrientation, true);
-    window.removeEventListener('deviceorientation', onDeviceOrientation, true);
     state.compass.sensorActive = false;
   }
 
   async function toggleCompassMode() {
+    // If map was manually rotated with 2 fingers, first press returns cleanly to Norte (0°)
+    if (Number.isFinite(state.compass.manualAngleDeg)) {
+      state.compass.manualAngleDeg = null;
+      state.compass.mode = 'north';
+      applyMapHeading(0);
+      setTimeout(() => map && map.invalidateSize(), 230);
+      toast('🧭 Orientación restaurada a Norte arriba.', 2000);
+      return;
+    }
     if (state.compass.mode === 'north') {
       state.compass.mode = 'heading';
-      await ensureCompassSensor(true);
-
-      if (state.follow.active && state.follow.upcomingTurn && Number.isFinite(state.follow.upcomingTurn.bearingDeg)) {
-        applyMapHeading(state.follow.upcomingTurn.bearingDeg, false);
-      } else if (state.record.active && Number.isFinite(state.record.lastBearing)) {
-        applyMapHeading(state.record.lastBearing, false);
-      } else {
-        applyMapHeading(state.compass.headingDeg || 0, false);
-      }
+      const mv = getMovementHeadingDeg();
+      applyMapHeading(mv !== null ? mv : (state.compass.headingDeg || 0));
       setTimeout(() => map && map.invalidateSize(), 230);
-      toast('🧭 Modo Rumbo arriba: el mapa gira según tu brújula o sentido de marcha.', 2600);
+      toast('🧭 Modo Rumbo arriba (calculado con tus últimos puntos GPS).', 2400);
     } else {
       state.compass.mode = 'north';
-      stopCompassSensor();
-      applyMapHeading(0, false);
+      state.compass.manualAngleDeg = null;
+      applyMapHeading(0);
       setTimeout(() => map && map.invalidateSize(), 230);
       toast('🧭 Modo Norte arriba activado.', 2000);
     }
@@ -1930,16 +2044,14 @@
   }
 
   function clearAllRoutesSelection() {
-    if (state.follow.active) stopFollow();
     state.selectedMapRouteIds.clear();
     state.nearbyLibRouteIds.clear();
-    state.activeRouteId = null;
-    state.activeExecutionId = null;
     hideMapRouteInfoCard();
     if (multiRouteLayerGroup) multiRouteLayerGroup.clearLayers();
-    if (routeLayerGroup) routeLayerGroup.clearLayers();
-    if (poiLayerGroup) poiLayerGroup.clearLayers();
-    if (executionLayerGroup) executionLayerGroup.clearLayers();
+    if (unifiedPoiLayerGroup) {
+      unifiedPoiLayerGroup.clearLayers();
+      if (state.poiUi) state.poiUi.showAllOnMap = false;
+    }
     if (state.publicResults && state.publicResults.length) {
       clearPublicRoutesFromMap();
     }
@@ -1955,17 +2067,14 @@
     if (zoneBtn) zoneBtn.classList.remove('has-zone-routes');
 
     renderRoutesList();
-    renderRouteDetail(null);
-    if (!state.record.active) {
-      renderTelemetryBar(null, null);
-      if (chart) chart.setData(null, [], null);
-    }
-    renderFollowPanel(null);
-    renderPhotoBatchPanel(null);
-    if ($('shareUrlInput')) $('shareUrlInput').value = '';
     updateMapSelectionBar();
     renderMapHud();
-    toast('🧹 Mapa limpiado: sin rutas ni trazados activos.');
+    if (state.activeTab === 'pois') renderPoisTab();
+    toast(
+      state.activeRouteId
+        ? '🧹 Limpiadas rutas y puntos no activos (pulsa sobre la ruta activa para desactivarla).'
+        : '🧹 Mapa limpiado.'
+    );
   }
 
   function selectRoute(routeId, fitBounds = true) {
@@ -1976,6 +2085,11 @@
     if (executionLayerGroup) executionLayerGroup.clearLayers();
     const route = getActiveRoute();
     if (!route) return;
+
+    // Automatically track the 10 most recent active routes
+    if (!Array.isArray(state.recentRouteIds)) state.recentRouteIds = [];
+    state.recentRouteIds = [routeId, ...state.recentRouteIds.filter((id) => id !== routeId)].slice(0, 10);
+    savePersistedState();
 
     hideMapRouteInfoCard();
     renderCategoryChips();
@@ -3392,15 +3506,22 @@
       : '';
 
     const isEditing = Boolean(state.editor && state.editor.active);
+    const hasActiveRoute = Boolean(getActiveRoute());
     const btnClass = c.selected ? 'btn btn-secondary btn-sm btn-block' : 'btn btn-primary btn-sm btn-block';
-    const btnText = c.selected ? '✓ Seleccionado en la ruta (Quitar)' : '➕ Seleccionar para la ruta';
-    const actionBtnHtml = isEditing
-      ? `<button type="button" class="btn btn-primary btn-sm btn-block" onclick="event.stopPropagation(); window.__useTourCandidateInEditor(${idx})">
-          ➕ Utilizar para ruta (añadir tramo)
-        </button>`
-      : `<button type="button" class="${btnClass}" onclick="event.stopPropagation(); window.__toggleTourCandidate(${idx})">
-          ${btnText}
-        </button>`;
+    const btnText = c.selected ? '✓ En ruta corta (Quitar)' : '🚶 Añadir a ruta corta';
+    const actionBtnHtml = `<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">
+      ${
+        isEditing
+          ? `<button type="button" class="btn btn-primary btn-sm btn-block" onclick="event.stopPropagation(); window.__useTourCandidateInEditor(${idx})">➕ Asignar a ruta en edición</button>`
+          : `<button type="button" class="${btnClass}" onclick="event.stopPropagation(); window.__toggleTourCandidate(${idx})">${btnText}</button>`
+      }
+      ${
+        hasActiveRoute && !isEditing
+          ? `<button type="button" class="btn btn-ochre btn-sm btn-block" onclick="event.stopPropagation(); window.__addTourCandidateToActiveRoute(${idx})">📌 Añadir a ruta activa</button>`
+          : ''
+      }
+      <button type="button" class="btn btn-secondary btn-sm btn-block" onclick="event.stopPropagation(); window.__addTourCandidateToLibrary(${idx})">⭐ Añadir a biblioteca POI</button>
+    </div>`;
 
     return `
       <div class="popup-card">
@@ -3555,6 +3676,7 @@
       // Auto-select top maxStops candidates by default (e.g. first 8)
       state.tourCandidates = found.map((p, idx) => ({ ...p, selected: idx < maxStops }));
       renderTourCandidates();
+      if (state.activeTab === 'pois') renderPoisTab();
       renderTourCandidateMarkers(true);
       return state.tourCandidates;
     } catch (err) {
@@ -3785,6 +3907,8 @@
     const all = getAllRoutes();
     const userCount = all.filter((r) => r.isUserRoute).length;
     const tracksCount = all.filter((r) => Array.isArray(state.routeExecutionsByRoute[r.id]) && state.routeExecutionsByRoute[r.id].length > 0).length;
+    const allById = new Set(all.map((r) => r.id));
+    const recentCount = (state.recentRouteIds || []).filter((id) => allById.has(id)).length;
 
     // Sync active visual state on the 4 group tabs
     const tabsWrap = $('categoryGroupTabs');
@@ -3807,6 +3931,7 @@
       state.activeFilter !== 'Todas' &&
       state.activeFilter !== 'Mis Rutas' &&
       state.activeFilter !== '__tracks' &&
+      state.activeFilter !== '__recent' &&
       !isGroupSummaryFilter &&
       !state.categories.some((c) => c.id === state.activeFilter)
     ) {
@@ -3819,6 +3944,7 @@
     if (grp === 'general') {
       chips = [
         { id: 'Todas', label: `Todas (${all.length})` },
+        { id: '__recent', label: `🕒 Recientes (${recentCount})` },
         { id: '__tracks', label: `🏃 Tracks (${tracksCount})` },
         { id: 'Mis Rutas', label: `⭐ Mis Rutas (${userCount})` },
         ...groupCats.map((cat) => ({
@@ -3857,6 +3983,7 @@
       state.activeFilter !== 'Todas' &&
       state.activeFilter !== 'Mis Rutas' &&
       state.activeFilter !== '__tracks' &&
+      state.activeFilter !== '__recent' &&
       !state.activeFilter.startsWith('__group_');
     if ($('btnEditActiveCat')) $('btnEditActiveCat').style.display = isEditableCat ? 'inline-flex' : 'none';
     if ($('btnDeleteActiveCat')) $('btnDeleteActiveCat').style.display = isEditableCat ? 'inline-flex' : 'none';
@@ -4332,7 +4459,8 @@
       options: [
         { v: 'senderismo', l: 'Andar' },
         { v: 'correr', l: 'Correr' },
-        { v: 'bici', l: 'Bici' }
+        { v: 'bici', l: 'Bici' },
+        { v: 'otros', l: 'Otros' }
       ]
     },
     difficulty: {
@@ -4494,6 +4622,7 @@
       state.activeFilter !== 'Todas' &&
       state.activeFilter !== 'Mis Rutas' &&
       state.activeFilter !== '__tracks' &&
+      state.activeFilter !== '__recent' &&
       !isGroupFilter
         ? state.categories.find((c) => c.id === state.activeFilter)
         : null;
@@ -4505,8 +4634,12 @@
       return { route: r, proxKm };
     });
 
+    const recentList = Array.isArray(state.recentRouteIds) ? state.recentRouteIds : [];
+    const recentSet = new Set(recentList);
+
     filtered = filtered.filter(({ route: r, proxKm }) => {
       if (state.activeFilter === 'Mis Rutas' && !r.isUserRoute) return false;
+      if (state.activeFilter === '__recent' && !recentSet.has(r.id)) return false;
       if (state.activeFilter === '__tracks') {
         const execs = state.routeExecutionsByRoute[r.id];
         if (!Array.isArray(execs) || execs.length === 0) return false;
@@ -4530,7 +4663,11 @@
       return true;
     });
 
-    sortFilteredRoutes(filtered);
+    if (state.activeFilter === '__recent' && state.sortBy === 'default') {
+      filtered.sort((a, b) => recentList.indexOf(a.route.id) - recentList.indexOf(b.route.id));
+    } else {
+      sortFilteredRoutes(filtered);
+    }
 
     state.lastFilteredRouteIds = filtered.map((x) => x.route.id);
     syncSelectAllCategoryCheckbox();
@@ -5154,10 +5291,11 @@
           ${
             isEditing
               ? `<span>${actMeta.full}</span>`
-              : `<select class="select detail-act-select" id="detailRouteActivitySelect" aria-label="Tipo de ruta" data-help="Cambia el tipo de ruta (Andar, Correr o Bici). Recalcula velocidades, calorías y potencia.">
+              : `<select class="select detail-act-select" id="detailRouteActivitySelect" aria-label="Tipo de ruta" data-help="Cambia el tipo de ruta (Andar, Correr, Bici u Otros). Recalcula velocidades, calorías y potencia.">
                   <option value="senderismo" ${actMeta.key === 'senderismo' ? 'selected' : ''}>🥾 Andar</option>
                   <option value="correr" ${actMeta.key === 'correr' ? 'selected' : ''}>🏃 Correr</option>
                   <option value="bici" ${actMeta.key === 'bici' ? 'selected' : ''}>🚴 Bici</option>
+                  <option value="otros" ${actMeta.key === 'otros' ? 'selected' : ''}>🚗 Otros</option>
                 </select>`
           }
           <span>·</span>
@@ -5181,7 +5319,7 @@
               <div class="form-row">
                 <div class="form-group">
                   <label class="form-label" for="cmtAuthor">Nombre</label>
-                  <input class="input" id="cmtAuthor" type="text" placeholder="Nombre" required maxlength="40" />
+                  <input class="input" id="cmtAuthor" type="text" placeholder="Nombre" value="${escapeAttr(getDefaultAuthorName())}" required maxlength="40" />
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="cmtTag">Etiqueta</label>
@@ -5431,7 +5569,7 @@
       if (detailActSel) {
         detailActSel.addEventListener('change', (ev) => {
           const nextAct = ev.target.value;
-          if (!['senderismo', 'correr', 'bici'].includes(nextAct)) return;
+          if (!['senderismo', 'correr', 'bici', 'otros'].includes(nextAct)) return;
           if (!state.routeActivityOverrides) state.routeActivityOverrides = {};
           state.routeActivityOverrides[route.id] = nextAct;
           const userR = state.userRoutes.find((ur) => ur.id === route.id);
@@ -7720,7 +7858,8 @@
      Biometric User Profile Controller (Ajustes)
      ======================================================================== */
   function syncUserProfileUI() {
-    const p = state.userProfile || { weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 };
+    const p = state.userProfile || { name: '', weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 };
+    if ($('userNameInput')) $('userNameInput').value = String(p.name || '');
     if ($('userWeightInput')) $('userWeightInput').value = String(p.weightKg);
     if ($('userAgeInput')) $('userAgeInput').value = String(p.age);
     if ($('userGenderSelect')) $('userGenderSelect').value = p.gender || 'M';
@@ -7740,7 +7879,8 @@
   }
 
   function updateUserProfileFromInputs(commit = false) {
-    const cur = state.userProfile || { weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 };
+    const cur = state.userProfile || { name: '', weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 };
+    const rawName = $('userNameInput') ? String($('userNameInput').value || '').slice(0, 40) : (cur.name || '');
     const rawW = $('userWeightInput')?.value;
     const rawA = $('userAgeInput')?.value;
     const rawG = $('userGenderSelect')?.value;
@@ -7754,6 +7894,7 @@
 
     if (commit) {
       state.userProfile = {
+        name: rawName.trim(),
         weightKg: Number.isFinite(parsedW) ? Math.max(30, Math.min(220, parsedW)) : cur.weightKg,
         age: Number.isFinite(parsedA) ? Math.max(12, Math.min(95, parsedA)) : cur.age,
         gender: rawG === 'F' || rawG === 'O' ? rawG : 'M',
@@ -7764,6 +7905,7 @@
       syncUserProfileUI();
       if (state.activeTab === 'activities') renderActivitiesTab();
     } else {
+      state.userProfile.name = rawName.trim();
       // Live keystroke: only update valid in-range numbers without rewriting input.value!
       let changed = false;
       if (Number.isFinite(parsedW) && parsedW >= 30 && parsedW <= 220) {
@@ -10648,7 +10790,7 @@
     const livePanel = $('liveTelemetryPanel');
     if (canvas) canvas.style.display = isLive ? 'none' : 'block';
     if (tip) tip.style.display = isLive ? 'none' : '';
-    if (livePanel) livePanel.style.display = isLive ? 'flex' : 'none';
+    if (livePanel) livePanel.style.display = isLive ? 'grid' : 'none';
     syncChartZoomUI(chart && chart.getZoomLevel ? chart.getZoomLevel() : 1);
 
     // When clicking ❤️ HR tab while NOT following/recording: if base route has no HR but an execution inside it does, load that HR execution automatically!
@@ -11234,6 +11376,10 @@
   function applyFollowPosition(lat, lon, speedMs, gpsHeading = null) {
     const route = getActiveRoute();
     if (!route) return;
+    const nowMs = Date.now();
+    if (state.follow.mode === 'gps' && state.follow.lastCoord && isSpuriousGpsJump(state.follow.lastCoord, lat, lon, nowMs, route.activity)) {
+      return; // Ignore physically impossible GPS jump
+    }
     const progress = window.GPXEngine.computeFollowProgress(route.analyzed, route.pois, lat, lon);
     if (!progress) return;
     progress.isOffTrack = progress.offTrackMeters > 50;
@@ -11246,21 +11392,18 @@
     const turnInfo = window.GPXEngine.detectUpcomingTurn(route.analyzed.points, progress.index, 50, 35);
     state.follow.upcomingTurn = turnInfo;
 
-    // Compute movement heading for "Rumbo arriba" map rotation
-    let moveHeading = Number.isFinite(gpsHeading) ? gpsHeading : null;
-    if (moveHeading === null && state.follow.lastCoord) {
-      const movedM = window.GPXEngine.haversineMeters(state.follow.lastCoord.lat, state.follow.lastCoord.lon, lat, lon);
-      if (movedM > 3) {
-        moveHeading = window.GPXEngine.computeBearingDeg(state.follow.lastCoord.lat, state.follow.lastCoord.lon, lat, lon);
-      }
-    }
-    if (moveHeading === null && Number.isFinite(turnInfo.bearingDeg)) {
-      moveHeading = turnInfo.bearingDeg;
-    }
-    state.follow.lastCoord = { lat, lon };
+    // Record smoothed movement direction from last GPS points (no magnetic compass)
+    recordGpsHeadingPoint(lat, lon);
+    let moveHeading = getMovementHeadingDeg();
+    if (moveHeading === null && Number.isFinite(gpsHeading)) moveHeading = gpsHeading;
+    if (moveHeading === null && Number.isFinite(turnInfo.bearingDeg)) moveHeading = turnInfo.bearingDeg;
+    state.follow.lastCoord = { lat, lon, time: nowMs };
     if (state.compass.mode === 'heading' && Number.isFinite(moveHeading)) {
-      applyMapHeading(moveHeading, false);
-      if (map) map.panTo([lat, lon], { animate: true, duration: 0.25 });
+      applyMapHeading(moveHeading);
+    }
+    // Keep position indicator roughly centered while following (unless user just panned manually)
+    if (map && Date.now() - lastUserMapDragAt > 4000) {
+      map.panTo([lat, lon], { animate: true, duration: 0.25 });
     }
 
     if (progress.isOffTrack) {
@@ -11987,6 +12130,13 @@
     const r = state.record;
     const pts = r.points;
     const nowMs = timestamp || Date.now();
+    const activeRouteForLimit = (r.linkedRouteId && getRouteById(r.linkedRouteId)) || getActiveRoute();
+    const recActType = activeRouteForLimit ? activeRouteForLimit.activity : 'otros';
+
+    // Protect against spurious GPS jumps / impossible velocities for this activity type
+    if (!bypassSampling && !r.isDemo && r.lastRawCoord && isSpuriousGpsJump(r.lastRawCoord, lat, lon, nowMs, recActType)) {
+      return;
+    }
 
     // Compute instantaneous speed & bearing from raw GPS ticks
     let speedKmh = Number.isFinite(gpsSpeedMs) && gpsSpeedMs >= 0 ? gpsSpeedMs * 3.6 : null;
@@ -12002,21 +12152,26 @@
       }
     }
     if (speedKmh === null) speedKmh = 0;
+    const maxLogicalKmh = getMaxLogicalSpeedKmh(recActType);
+    if (!bypassSampling && !r.isDemo && speedKmh > maxLogicalKmh) {
+      return;
+    }
     r.lastSpeedKmh = speedKmh;
     r.lastRawCoord = { lat, lon, time: nowMs };
+    recordGpsHeadingPoint(lat, lon);
 
-    // Always update live blue marker & heading-up map even if point is skipped by sampling
+    // Always update live marker & heading-up map even if point is skipped by sampling
     if (!userGpsMarker) {
-      const icon = createGpsUserIcon(state.compass.headingDeg);
+      const icon = createGpsUserIcon(getMovementHeadingDeg());
       userGpsMarker = L.marker([lat, lon], { icon, zIndexOffset: 900 }).addTo(liveLayerGroup);
-      ensureCompassSensor();
     } else {
       userGpsMarker.setLatLng([lat, lon]);
     }
     updateCompassHeadingLine();
-    if (state.compass.mode === 'heading' && !state.follow.active && Number.isFinite(r.lastBearing)) {
-      applyMapHeading(r.lastBearing, false);
-      if (map) map.panTo([lat, lon], { animate: true, duration: 0.25 });
+    const mvHeading = getMovementHeadingDeg();
+    if (state.compass.mode === 'heading' && !state.follow.active && Number.isFinite(mvHeading)) {
+      applyMapHeading(mvHeading);
+      if (map && Date.now() - lastUserMapDragAt > 4000) map.panTo([lat, lon], { animate: true, duration: 0.25 });
     }
 
     // Auto-Pause logic (< 0.5 km/h)
@@ -12617,8 +12772,11 @@
       syncUserProfileUI();
       refreshBleDevicesList();
       updateHiddenOriginInfo();
+      refreshPhotoGalleryDbCount();
     } else if (tabName === 'activities') {
       renderActivitiesTab();
+    } else if (tabName === 'pois') {
+      renderPoisTab();
     }
   }
 
@@ -12670,9 +12828,12 @@
       });
     });
 
-    // Return-to-map small icon on right of topbar + tap outside sidebar backdrop
+    // Topbar GPS locate button (closes sidebar on mobile and centers map on current GPS)
     if ($('btnReturnToMap')) {
-      $('btnReturnToMap').addEventListener('click', closeSidebarPanel);
+      $('btnReturnToMap').addEventListener('click', () => {
+        closeSidebarPanel();
+        centerMapOnCurrentGps(false);
+      });
     }
     if ($('sidebarBackdrop')) {
       $('sidebarBackdrop').addEventListener('click', closeSidebarPanel);
@@ -13511,8 +13672,8 @@
       $('btnExportCompareExcel').addEventListener('click', () => exportActivitiesToExcel(true));
     }
 
-    // Biometric User Profile inputs (Ajustes)
-    ['userWeightInput', 'userAgeInput', 'userGenderSelect', 'userHeightInput', 'userRestHrInput'].forEach((id) => {
+    // Biometric User Profile & Author Name inputs (Ajustes)
+    ['userNameInput', 'userWeightInput', 'userAgeInput', 'userGenderSelect', 'userHeightInput', 'userRestHrInput'].forEach((id) => {
       const el = $(id);
       if (!el) return;
       el.addEventListener('input', () => updateUserProfileFromInputs(false));
@@ -13825,7 +13986,870 @@
         renderRouteStatsModal(statsModalRouteId, e.target.value || null);
       });
     }
+
+    // Ajustes: GPS Solid Arrow & 1/4 Heading Line (movement-based, no magnetic compass)
+    if ($('chkSettingsGpsArrow')) {
+      $('chkSettingsGpsArrow').addEventListener('change', (e) => {
+        state.mapSettings.gpsArrowCursor = Boolean(e.target.checked);
+        savePersistedState();
+        if (userGpsMarker) {
+          userGpsMarker.setIcon(createGpsUserIcon(getMovementHeadingDeg()));
+          updateCompassHeadingLine();
+        }
+      });
+    }
+    if ($('chkSettingsHeadingLine')) {
+      $('chkSettingsHeadingLine').addEventListener('change', (e) => {
+        state.mapSettings.showHeadingLine = Boolean(e.target.checked);
+        savePersistedState();
+        updateCompassHeadingLine();
+      });
+    }
+
+    // Ajustes: Photo Gallery DB directory, manual indexer & clear
+    if ($('settingsGalleryDirInput')) {
+      $('settingsGalleryDirInput').addEventListener('change', (e) => {
+        state.mapSettings.galleryDir = String(e.target.value || '').trim();
+        savePersistedState();
+      });
+    }
+    if ($('btnIndexPhotoGallery')) {
+      $('btnIndexPhotoGallery').addEventListener('click', handleIndexPhotoGalleryClick);
+    }
+    if ($('galleryFolderInput')) {
+      $('galleryFolderInput').addEventListener('change', async (e) => {
+        const files = e.target.files;
+        if (files && files.length > 0) await indexWebPhotoGalleryFiles(files);
+        e.target.value = '';
+      });
+    }
+    if ($('btnClearPhotoGallery')) {
+      $('btnClearPhotoGallery').addEventListener('click', async () => {
+        if (!window.PhotoGalleryEngine) return;
+        if (!confirm('¿Vaciar la base de datos local de miniaturas de galería?')) return;
+        await window.PhotoGalleryEngine.clearAllPhotos();
+        state.photoGalleryCache = [];
+        if (photoGalleryLayerGroup) photoGalleryLayerGroup.clearLayers();
+        refreshPhotoGalleryDbCount();
+        toast('🗑 Base de datos de galería vaciada.');
+      });
+    }
+    if ($('btnTogglePhotoGalleryMap')) {
+      $('btnTogglePhotoGalleryMap').addEventListener('click', togglePhotoGalleryOnMap);
+    }
+
+    // POI Tab Controls
+    const runPoiSearch = () => {
+      state.poiUi.search = $('poiSearchInput') ? $('poiSearchInput').value.trim() : '';
+      renderPoisTab();
+    };
+    if ($('btnPoiSearchGo')) $('btnPoiSearchGo').addEventListener('click', runPoiSearch);
+    if ($('poiSearchInput')) {
+      $('poiSearchInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runPoiSearch();
+        }
+      });
+    }
+    if ($('poiSourceFilter')) {
+      $('poiSourceFilter').addEventListener('change', (e) => {
+        state.poiUi.source = e.target.value || 'all';
+        renderPoisTab();
+      });
+    }
+    if ($('poiSortBy')) {
+      $('poiSortBy').addEventListener('change', (e) => {
+        state.poiUi.sort = e.target.value || 'distance';
+        renderPoisTab();
+      });
+    }
+    if ($('chkPoiOnlyVisibleMap')) {
+      $('chkPoiOnlyVisibleMap').addEventListener('change', (e) => {
+        state.poiUi.onlyVisible = Boolean(e.target.checked);
+        renderPoisTab();
+      });
+    }
+    if ($('btnPoiAddPhotos') && $('poiAddPhotosInput')) {
+      $('btnPoiAddPhotos').addEventListener('click', () => $('poiAddPhotosInput').click());
+      $('poiAddPhotosInput').addEventListener('change', async (e) => {
+        const files = e.target.files;
+        if (files && files.length > 0) await handlePoiAddPhotos(files);
+        e.target.value = '';
+      });
+    }
+    if ($('btnPoiShowAllOnMap')) {
+      $('btnPoiShowAllOnMap').addEventListener('click', () => {
+        state.poiUi.showAllOnMap = !state.poiUi.showAllOnMap;
+        $('btnPoiShowAllOnMap').classList.toggle('btn-primary', state.poiUi.showAllOnMap);
+        $('btnPoiShowAllOnMap').classList.toggle('btn-secondary', !state.poiUi.showAllOnMap);
+        if (state.poiUi.showAllOnMap) {
+          renderUnifiedPoisOnMap();
+          if (window.innerWidth <= 920) closeSidebarPanel();
+        } else if (unifiedPoiLayerGroup) {
+          unifiedPoiLayerGroup.clearLayers();
+        }
+      });
+    }
+    if ($('btnPoiToggleGallery')) {
+      $('btnPoiToggleGallery').addEventListener('click', togglePhotoGalleryOnMap);
+    }
+    if ($('btnPoiOpenMerge')) {
+      $('btnPoiOpenMerge').addEventListener('click', () => openMergePoisModal(null));
+    }
+    if ($('btnCloseMergePoisModal')) $('btnCloseMergePoisModal').addEventListener('click', closeMergePoisModal);
+    if ($('btnCancelMergePois')) $('btnCancelMergePois').addEventListener('click', closeMergePoisModal);
+    if ($('mergePoisModal')) {
+      $('mergePoisModal').addEventListener('click', (e) => {
+        if (e.target === $('mergePoisModal')) closeMergePoisModal();
+      });
+    }
+    if ($('mergeAnchorPoiSelect')) $('mergeAnchorPoiSelect').addEventListener('change', refreshMergeCandidatesList);
+    if ($('mergeRadiusInput')) $('mergeRadiusInput').addEventListener('input', refreshMergeCandidatesList);
+    if ($('btnConfirmMergePois')) $('btnConfirmMergePois').addEventListener('click', confirmMergePois);
   }
+
+  /* ========================================================================
+     Unified POI Tab, Public POI 3-Action Handlers, Auto-Photos & Merge POIs
+     ======================================================================== */
+
+  function guessZoneLabelForCoords(lat, lon) {
+    const routes = getAllRoutes();
+    let bestZone = '';
+    let bestD = Infinity;
+    for (const r of routes) {
+      if (!r.track || !r.track.length) continue;
+      const d = window.GPXEngine.haversineMeters(lat, lon, r.track[0].lat, r.track[0].lon);
+      if (d < bestD) {
+        bestD = d;
+        bestZone = r.zone || r.name || '';
+      }
+    }
+    if (bestZone && bestD < 25000) return bestZone;
+    return `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  }
+
+  function formatAutoPhotoStamp(dateVal) {
+    const d = dateVal ? new Date(dateVal) : new Date();
+    const valid = !isNaN(d.getTime()) ? d : new Date();
+    return `${valid.toLocaleDateString('es-ES')} ${valid.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+  }
+
+  function addPoiToRouteDirect(route, poiData) {
+    if (!route) return false;
+    if (!state.userPoisByRoute[route.id]) state.userPoisByRoute[route.id] = [];
+    const newPoi = {
+      id: poiData.id || ('poi-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)),
+      name: poiData.name || 'Punto de interés',
+      category: poiData.category || 'naturaleza',
+      lat: Number(poiData.lat),
+      lon: Number(poiData.lon),
+      description: poiData.description || '',
+      author: poiData.author || getDefaultAuthorName(),
+      photo: poiData.photo || null,
+      exif: poiData.exif || null,
+      comments: Array.isArray(poiData.comments) ? [...poiData.comments] : []
+    };
+    state.userPoisByRoute[route.id].push(newPoi);
+    savePersistedState();
+    const updated = getRouteById(route.id);
+    if (updated && state.activeRouteId === route.id) {
+      renderRouteOnMap(updated, false);
+      renderRouteDetail(updated);
+    }
+    return true;
+  }
+
+  function addPoiToLibrary(poiData) {
+    if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
+    const newLibPoi = {
+      id: poiData.id || ('libpoi-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)),
+      name: poiData.name || 'Punto de biblioteca',
+      category: poiData.category || 'naturaleza',
+      lat: Number(poiData.lat),
+      lon: Number(poiData.lon),
+      description: poiData.description || '',
+      author: poiData.author || getDefaultAuthorName(),
+      photo: poiData.photo || null,
+      photos: Array.isArray(poiData.photos) ? poiData.photos : (poiData.photo ? [poiData.photo] : []),
+      exif: poiData.exif || null,
+      comments: Array.isArray(poiData.comments) ? [...poiData.comments] : [],
+      linkedRouteIds: Array.isArray(poiData.linkedRouteIds) ? [...poiData.linkedRouteIds] : [],
+      createdAt: Date.now()
+    };
+    state.libraryPois.unshift(newLibPoi);
+    savePersistedState();
+    if (state.activeTab === 'pois') renderPoisTab();
+    return newLibPoi;
+  }
+
+  window.__addTourCandidateToActiveRoute = (idx) => {
+    const c = (state.tourCandidates || [])[idx];
+    const active = getActiveRoute();
+    if (!c) return;
+    if (!active) {
+      toast('No hay ninguna ruta activa seleccionada.');
+      return;
+    }
+    addPoiToRouteDirect(active, {
+      name: c.name,
+      category: c.category || 'historia',
+      lat: c.lat,
+      lon: c.lon,
+      description: c.description || c.subType || '',
+      author: getDefaultAuthorName(),
+      photo: c.photo || null,
+      comments: Array.isArray(c.extraComments) ? c.extraComments : []
+    });
+    toast(`📌 «${c.name}» añadido a la ruta activa «${active.name}».`);
+    if (state.activeTab === 'pois') renderPoisTab();
+  };
+
+  window.__addTourCandidateToLibrary = (idx) => {
+    const c = (state.tourCandidates || [])[idx];
+    if (!c) return;
+    addPoiToLibrary({
+      name: c.name,
+      category: c.category || 'historia',
+      lat: c.lat,
+      lon: c.lon,
+      description: c.description || c.subType || '',
+      author: getDefaultAuthorName(),
+      photo: c.photo || null,
+      comments: Array.isArray(c.extraComments) ? c.extraComments : []
+    });
+    toast(`⭐ «${c.name}» guardado en tu biblioteca de POIs.`);
+  };
+
+  function getUnifiedPoisList() {
+    const items = [];
+    const routes = getAllRoutes();
+    const routeNameById = new Map(routes.map((r) => [r.id, r.name]));
+
+    // 1. Standalone / unified Library POIs
+    (state.libraryPois || []).forEach((lp) => {
+      if (!lp || !Number.isFinite(lp.lat) || !Number.isFinite(lp.lon)) return;
+      const extraCmts = state.userPoiComments[lp.id] || [];
+      const comments = [...(lp.comments || []), ...extraCmts];
+      const linkedRoutes = (lp.linkedRouteIds || [])
+        .map((rid) => ({ id: rid, name: routeNameById.get(rid) }))
+        .filter((x) => x.name);
+      items.push({
+        uid: `lib:${lp.id}`,
+        id: lp.id,
+        source: 'library',
+        name: lp.name || 'POI Biblioteca',
+        category: lp.category || 'naturaleza',
+        lat: lp.lat,
+        lon: lp.lon,
+        description: lp.description || '',
+        author: lp.author || getDefaultAuthorName(),
+        photo: lp.photo || (lp.photos && lp.photos[0]) || null,
+        photos: lp.photos || (lp.photo ? [lp.photo] : []),
+        comments,
+        linkedRoutes,
+        createdAt: lp.createdAt || 0,
+        raw: lp
+      });
+    });
+
+    // 2. All POIs belonging to routes (also visible in unified library)
+    routes.forEach((r) => {
+      (r.pois || []).forEach((p) => {
+        if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
+        items.push({
+          uid: `route:${r.id}:${p.id}`,
+          id: p.id,
+          source: 'routes',
+          routeId: r.id,
+          routeName: r.name,
+          name: p.name || 'Punto de ruta',
+          category: p.category || 'naturaleza',
+          lat: p.lat,
+          lon: p.lon,
+          description: p.description || '',
+          author: p.author || '',
+          photo: p.photo || null,
+          photos: p.photo ? [p.photo] : [],
+          comments: Array.isArray(p.comments) ? p.comments : [],
+          linkedRoutes: [{ id: r.id, name: r.name }],
+          createdAt: 0,
+          raw: p
+        });
+      });
+    });
+
+    // 3. Public POIs from active search (tourCandidates)
+    (state.tourCandidates || []).forEach((c, idx) => {
+      if (!c || !Number.isFinite(c.lat) || !Number.isFinite(c.lon)) return;
+      items.push({
+        uid: `pub:${idx}`,
+        id: `pub-${idx}`,
+        pubIdx: idx,
+        source: 'public',
+        name: c.name || 'Punto público',
+        category: c.category || 'historia',
+        lat: c.lat,
+        lon: c.lon,
+        description: c.description || c.subType || '',
+        author: c.source || 'OSM',
+        photo: c.photo || null,
+        photos: c.photo ? [c.photo] : [],
+        comments: Array.isArray(c.extraComments) ? c.extraComments : [],
+        linkedRoutes: [],
+        selected: Boolean(c.selected),
+        createdAt: 0,
+        raw: c
+      });
+    });
+
+    return items;
+  }
+
+  function getFilteredUnifiedPois() {
+    const ui = state.poiUi || { search: '', source: 'all', sort: 'distance', onlyVisible: false };
+    const refCenter = userGpsMarker ? userGpsMarker.getLatLng() : (map ? map.getCenter() : { lat: 36.77, lng: -6.35 });
+    const bounds = ui.onlyVisible && map ? map.getBounds() : null;
+    const q = (ui.search || '').trim();
+
+    let list = getUnifiedPoisList().map((it) => {
+      const distKm = window.GPXEngine.haversineMeters(refCenter.lat, refCenter.lng, it.lat, it.lon) / 1000;
+      return { ...it, distKm };
+    });
+
+    list = list.filter((it) => {
+      if (ui.source === 'library' && it.source !== 'library') return false;
+      if (ui.source === 'routes' && it.source !== 'routes') return false;
+      if (ui.source === 'public' && it.source !== 'public') return false;
+      if (bounds && !bounds.contains([it.lat, it.lon])) return false;
+      if (q) {
+        const cmtsText = (it.comments || []).map((c) => `${c.author || ''} ${c.text || ''}`).join(' ');
+        const rNames = (it.linkedRoutes || []).map((lr) => lr.name).join(' ');
+        const hay = `${it.name} ${it.description} ${it.author} ${rNames} ${cmtsText}`;
+        if (!matchesTextSearch(hay, q)) return false;
+      }
+      return true;
+    });
+
+    if (ui.sort === 'name') {
+      list.sort((a, b) => normText(a.name).localeCompare(normText(b.name), 'es'));
+    } else if (ui.sort === 'routes') {
+      list.sort((a, b) => (b.linkedRoutes.length - a.linkedRoutes.length) || (a.distKm - b.distKm));
+    } else if (ui.sort === 'recent') {
+      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    } else {
+      list.sort((a, b) => a.distKm - b.distKm);
+    }
+    return list;
+  }
+
+  function renderPoisTab() {
+    const listEl = $('poiTabList');
+    const cntEl = $('poiTabCountLabel');
+    if (!listEl) return;
+    const items = getFilteredUnifiedPois();
+    if (cntEl) cntEl.textContent = `${items.length} punto${items.length === 1 ? '' : 's'}`;
+    if (state.poiUi && state.poiUi.showAllOnMap) renderUnifiedPoisOnMap(items);
+
+    if (items.length === 0) {
+      listEl.innerHTML = `<div class="panel-card" style="text-align:center;color:var(--ink-muted);font-size:12px">No hay puntos que coincidan con el filtro actual.</div>`;
+      return;
+    }
+
+    const activeRoute = getActiveRoute();
+    const isEditing = Boolean(state.editor && state.editor.active);
+    const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+
+    listEl.innerHTML = items
+      .slice(0, 150)
+      .map((it) => {
+        const cat = cats[it.category] || { icon: '📍', label: 'POI' };
+        const srcBadge =
+          it.source === 'library'
+            ? '<span class="badge badge-easy" style="font-size:9.5px">⭐ Bib.</span>'
+            : it.source === 'public'
+              ? '<span class="badge badge-mod" style="font-size:9.5px">🏛 Público</span>'
+              : '<span class="badge" style="font-size:9.5px;background:var(--accent-teal-soft);color:var(--accent-teal)">🗺 Ruta</span>';
+        const distTxt = it.distKm < 1 ? `${Math.round(it.distKm * 1000)} m` : `${it.distKm.toFixed(1)} km`;
+        const routesHtml = it.linkedRoutes.length
+          ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${it.linkedRoutes
+              .map(
+                (lr) =>
+                  `<button type="button" class="poi-route-chip" data-poi-open-route="${escapeAttr(lr.id)}" title="Ir a la ruta">🗺 ${escapeHtml(lr.name.slice(0, 26))}</button>`
+              )
+              .join('')}</div>`
+          : '';
+        const cmtsHtml =
+          it.comments && it.comments.length > 0
+            ? `<div style="font-size:10.5px;color:var(--ink-secondary);background:var(--bg-surface);border-radius:6px;padding:4px 6px;border:1px solid var(--border-subtle)">
+                ${it.comments
+                  .slice(0, 3)
+                  .map((c) => `<div><strong>${escapeHtml(c.author || 'Nota')}:</strong> ${escapeHtml((c.text || '').slice(0, 110))}</div>`)
+                  .join('')}
+                ${it.comments.length > 3 ? `<div style="color:var(--ink-muted)">+${it.comments.length - 3} comentarios más</div>` : ''}
+              </div>`
+            : '';
+
+        let actionsHtml = `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-focus="${escapeAttr(it.uid)}">📍 Ver</button>`;
+        if (it.source === 'public') {
+          actionsHtml += isEditing
+            ? `<button type="button" class="btn btn-primary btn-sm" style="padding:3px 7px;font-size:10.5px" onclick="window.__useTourCandidateInEditor(${it.pubIdx})">➕ A edición</button>`
+            : `<button type="button" class="btn ${it.selected ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:3px 7px;font-size:10.5px" onclick="window.__toggleTourCandidate(${it.pubIdx})">${it.selected ? '✓ Corta' : '🚶 Corta'}</button>`;
+          if (activeRoute && !isEditing) {
+            actionsHtml += `<button type="button" class="btn btn-ochre btn-sm" style="padding:3px 7px;font-size:10.5px" onclick="window.__addTourCandidateToActiveRoute(${it.pubIdx})">📌 Activa</button>`;
+          }
+          actionsHtml += `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:10.5px" onclick="window.__addTourCandidateToLibrary(${it.pubIdx})">⭐ Bib.</button>`;
+        } else {
+          if (activeRoute && !it.linkedRoutes.some((lr) => lr.id === activeRoute.id)) {
+            actionsHtml += `<button type="button" class="btn btn-ochre btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-assign-active="${escapeAttr(it.uid)}">📌 A activa</button>`;
+          }
+          if (it.source === 'library') {
+            actionsHtml += `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-comment-lib="${escapeAttr(it.id)}">💬 Nota</button>`;
+            actionsHtml += `<button type="button" class="btn btn-ghost btn-sm" style="padding:3px 6px;font-size:10.5px;color:var(--accent-danger)" data-poi-del-lib="${escapeAttr(it.id)}">🗑</button>`;
+          }
+        }
+
+        return `<div class="poi-unified-card">
+          <div class="poi-unified-head">
+            ${it.photo ? `<img class="poi-unified-thumb" src="${escapeAttr(it.photo)}" alt="${escapeAttr(it.name)}" />` : `<div class="poi-unified-thumb" style="display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--bg-surface)">${cat.icon}</div>`}
+            <div style="min-width:0;flex:1">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
+                <strong style="font-size:12px;color:var(--ink-primary);word-break:break-word">${escapeHtml(it.name)}</strong>
+                ${srcBadge}
+              </div>
+              <div class="mono" style="font-size:10px;color:var(--ink-muted)">${distTxt}${it.photos.length > 1 ? ` · 📷 ${it.photos.length}` : ''}${it.comments.length ? ` · 💬 ${it.comments.length}` : ''}</div>
+              ${it.description ? `<div style="font-size:11px;color:var(--ink-secondary);margin-top:2px">${escapeHtml(it.description.slice(0, 120))}</div>` : ''}
+            </div>
+          </div>
+          ${routesHtml}
+          ${cmtsHtml}
+          <div style="display:flex;gap:4px;flex-wrap:wrap">${actionsHtml}</div>
+        </div>`;
+      })
+      .join('');
+
+    // Wire dynamic buttons
+    const byUid = new Map(items.map((x) => [x.uid, x]));
+    listEl.querySelectorAll('[data-poi-focus]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = byUid.get(btn.dataset.poiFocus);
+        if (!it || !map) return;
+        map.flyTo([it.lat, it.lon], Math.max(map.getZoom(), 16), { duration: 0.4 });
+        if (window.innerWidth <= 920) closeSidebarPanel();
+      });
+    });
+    listEl.querySelectorAll('[data-poi-open-route]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rid = btn.dataset.poiOpenRoute;
+        if (!rid) return;
+        selectRoute(rid, true);
+        switchTab('detail', true);
+      });
+    });
+    listEl.querySelectorAll('[data-poi-assign-active]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = byUid.get(btn.dataset.poiAssignActive);
+        const active = getActiveRoute();
+        if (!it || !active) return;
+        addPoiToRouteDirect(active, {
+          name: it.name,
+          category: it.category,
+          lat: it.lat,
+          lon: it.lon,
+          description: it.description,
+          author: it.author || getDefaultAuthorName(),
+          photo: it.photo,
+          comments: it.comments
+        });
+        if (it.source === 'library' && it.raw) {
+          if (!Array.isArray(it.raw.linkedRouteIds)) it.raw.linkedRouteIds = [];
+          if (!it.raw.linkedRouteIds.includes(active.id)) it.raw.linkedRouteIds.push(active.id);
+          savePersistedState();
+        }
+        toast(`📌 «${it.name}» asignado a «${active.name}».`);
+        renderPoisTab();
+      });
+    });
+    listEl.querySelectorAll('[data-poi-comment-lib]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lp = (state.libraryPois || []).find((x) => x.id === btn.dataset.poiCommentLib);
+        if (!lp) return;
+        const txt = prompt(`Añadir comentario a «${lp.name}»:`, '');
+        if (!txt || !txt.trim()) return;
+        if (!Array.isArray(lp.comments)) lp.comments = [];
+        lp.comments.unshift({
+          author: getDefaultAuthorName(),
+          date: formatAutoPhotoStamp(Date.now()),
+          text: txt.trim()
+        });
+        savePersistedState();
+        renderPoisTab();
+        toast('💬 Comentario guardado.');
+      });
+    });
+    listEl.querySelectorAll('[data-poi-del-lib]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.poiDelLib;
+        if (!confirm('¿Eliminar este punto de tu biblioteca de POIs?')) return;
+        state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== id);
+        savePersistedState();
+        renderPoisTab();
+        toast('🗑 Punto eliminado de la biblioteca.');
+      });
+    });
+  }
+
+  function renderUnifiedPoisOnMap(preFiltered) {
+    if (!unifiedPoiLayerGroup || !map) return;
+    unifiedPoiLayerGroup.clearLayers();
+    const items = preFiltered || getFilteredUnifiedPois();
+    items.slice(0, 200).forEach((it) => {
+      if (it.source === 'public') return; // already rendered by tourCandidateLayerGroup
+      const color = it.source === 'library' ? '#f59e0b' : '#0ea5e9';
+      const mk = L.circleMarker([it.lat, it.lon], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: color,
+        fillOpacity: 0.92
+      });
+      const routesBtns = it.linkedRoutes
+        .map((lr) => `<button type="button" class="btn btn-primary btn-sm" style="font-size:11px;padding:3px 7px;margin-top:4px" onclick="window.__openRouteFromPoi('${escapeAttr(lr.id)}')">🗺 Ir a ${escapeHtml(lr.name.slice(0, 22))}</button>`)
+        .join(' ');
+      mk.bindPopup(
+        `<div style="min-width:180px">
+          ${it.photo ? `<img src="${escapeAttr(it.photo)}" style="width:100%;max-height:130px;object-fit:cover;border-radius:6px;margin-bottom:5px"/>` : ''}
+          <strong>${escapeHtml(it.name)}</strong>
+          ${it.description ? `<div style="font-size:11px;margin-top:3px">${escapeHtml(it.description)}</div>` : ''}
+          <div style="display:flex;flex-wrap:wrap;gap:4px">${routesBtns}</div>
+        </div>`,
+        { maxWidth: 260 }
+      );
+      mk.addTo(unifiedPoiLayerGroup);
+    });
+  }
+
+  window.__openRouteFromPoi = (rid) => {
+    if (!rid) return;
+    selectRoute(rid, true);
+    switchTab('detail', true);
+  };
+
+  async function handlePoiAddPhotos(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && (/^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.name || '')));
+    if (!files.length) return;
+    const author = getDefaultAuthorName();
+    let created = 0;
+    const fallbackCenter = userGpsMarker ? userGpsMarker.getLatLng() : (map ? map.getCenter() : { lat: 36.778, lng: -6.351 });
+
+    for (const file of files) {
+      try {
+        const exif = window.PhotoExifEngine ? await window.PhotoExifEngine.extractExif(file) : null;
+        const thumb = window.PhotoExifEngine ? await window.PhotoExifEngine.createThumbnailDataUrl(file, 480, 0.78) : null;
+        const lat = exif && exif.hasGps && Number.isFinite(exif.lat) ? exif.lat : fallbackCenter.lat;
+        const lon = exif && exif.hasGps && Number.isFinite(exif.lon) ? exif.lon : fallbackCenter.lng;
+        const stamp = (exif && exif.dateFormatted) || formatAutoPhotoStamp((exif && exif.dateOriginal) || file.lastModified || Date.now());
+        const zone = guessZoneLabelForCoords(lat, lon);
+        const autoName = `__${zone} · ${stamp}`;
+        const autoComment = `__Foto en ${zone} (${stamp})`;
+        addPoiToLibrary({
+          name: autoName,
+          category: 'naturaleza',
+          lat: Number(lat.toFixed(6)),
+          lon: Number(lon.toFixed(6)),
+          description: autoComment,
+          author,
+          photo: thumb,
+          exif,
+          comments: [{ author, date: stamp, text: autoComment }]
+        });
+        created++;
+      } catch (_) {}
+    }
+    if (created > 0) {
+      renderPoisTab();
+      toast(`📷 ${created} foto(s) añadidas a Biblioteca POI con prefijo «__» (autor: ${author}).`);
+    }
+  }
+
+  /* --- Merge Nearby POIs Modal --- */
+  function openMergePoisModal(anchorUid) {
+    const modal = $('mergePoisModal');
+    const sel = $('mergeAnchorPoiSelect');
+    if (!modal || !sel) return;
+    const all = getUnifiedPoisList().filter((x) => x.source !== 'public');
+    if (all.length < 2) {
+      toast('Necesitas al menos 2 puntos en biblioteca o rutas para fusionar.');
+      return;
+    }
+    sel.innerHTML = all
+      .map((it) => `<option value="${escapeAttr(it.uid)}">${escapeHtml(it.name)} (${it.source === 'library' ? 'Bib.' : it.routeName})</option>`)
+      .join('');
+    if (anchorUid && all.some((x) => x.uid === anchorUid)) sel.value = anchorUid;
+    modal.classList.add('open');
+    refreshMergeCandidatesList();
+  }
+
+  function closeMergePoisModal() {
+    if ($('mergePoisModal')) $('mergePoisModal').classList.remove('open');
+  }
+
+  function refreshMergeCandidatesList() {
+    const sel = $('mergeAnchorPoiSelect');
+    const radInp = $('mergeRadiusInput');
+    const box = $('mergeCandidatesList');
+    const nameInp = $('mergeResultNameInput');
+    if (!sel || !box) return;
+    const all = getUnifiedPoisList().filter((x) => x.source !== 'public');
+    const anchor = all.find((x) => x.uid === sel.value) || all[0];
+    if (!anchor) return;
+    if (nameInp && !nameInp.value.trim()) nameInp.value = anchor.name.replace(/^__/, '');
+    const radM = Math.max(10, Number(radInp ? radInp.value : 150) || 150);
+    const nearby = all
+      .filter((x) => x.uid !== anchor.uid)
+      .map((x) => ({ ...x, dM: window.GPXEngine.haversineMeters(anchor.lat, anchor.lon, x.lat, x.lon) }))
+      .filter((x) => x.dM <= radM)
+      .sort((a, b) => a.dM - b.dM);
+
+    if (nearby.length === 0) {
+      box.innerHTML = `<div style="font-size:11.5px;color:var(--ink-muted);padding:8px">No hay otros puntos a menos de ${radM} m. Aumenta el radio.</div>`;
+      return;
+    }
+    box.innerHTML = nearby
+      .map(
+        (n) => `<label class="check-row" style="margin:0;padding:5px 7px;border:1px solid var(--border-subtle);border-radius:7px;font-size:11.5px">
+          <input type="checkbox" class="merge-cand-chk" value="${escapeAttr(n.uid)}" checked />
+          <span><strong>${escapeHtml(n.name)}</strong> <span class="mono" style="color:var(--ink-muted)">(${Math.round(n.dM)} m · ${escapeHtml(n.source === 'library' ? 'Bib.' : n.routeName)})</span></span>
+        </label>`
+      )
+      .join('');
+  }
+
+  function confirmMergePois() {
+    const sel = $('mergeAnchorPoiSelect');
+    const nameInp = $('mergeResultNameInput');
+    if (!sel) return;
+    const all = getUnifiedPoisList().filter((x) => x.source !== 'public');
+    const byUid = new Map(all.map((x) => [x.uid, x]));
+    const anchor = byUid.get(sel.value);
+    if (!anchor) return;
+    const pickedUids = Array.from(document.querySelectorAll('.merge-cand-chk:checked')).map((c) => c.value);
+    if (pickedUids.length === 0) {
+      toast('Selecciona al menos un punto cercano para fusionar.');
+      return;
+    }
+    const group = [anchor, ...pickedUids.map((u) => byUid.get(u)).filter(Boolean)];
+    const routeIdsSet = new Set();
+    const photos = [];
+    const comments = [];
+    const seenPhotos = new Set();
+    const seenComments = new Set();
+
+    group.forEach((g) => {
+      (g.linkedRoutes || []).forEach((lr) => routeIdsSet.add(lr.id));
+      (g.photos || []).forEach((ph) => {
+        if (ph && !seenPhotos.has(ph)) {
+          seenPhotos.add(ph);
+          photos.push(ph);
+        }
+      });
+      (g.comments || []).forEach((cm) => {
+        const key = `${cm.author || ''}|${cm.text || ''}`;
+        if (cm && cm.text && !seenComments.has(key)) {
+          seenComments.add(key);
+          comments.push(cm);
+        }
+      });
+      if (g.description && !seenComments.has(`desc|${g.description}`)) {
+        seenComments.add(`desc|${g.description}`);
+        comments.push({ author: g.author || getDefaultAuthorName(), date: '', text: g.description });
+      }
+    });
+
+    // Remove old libraryPois that were merged into the new unified generic library POI
+    const mergedLibIds = new Set(group.filter((g) => g.source === 'library').map((g) => g.id));
+    state.libraryPois = (state.libraryPois || []).filter((lp) => !mergedLibIds.has(lp.id));
+
+    const finalName = (nameInp && nameInp.value.trim()) || anchor.name;
+    addPoiToLibrary({
+      name: finalName,
+      category: anchor.category || 'naturaleza',
+      lat: anchor.lat,
+      lon: anchor.lon,
+      description: `Punto unificado (${group.length} puntos · ${routeIdsSet.size} rutas).`,
+      author: getDefaultAuthorName(),
+      photo: photos[0] || null,
+      photos,
+      comments,
+      linkedRouteIds: Array.from(routeIdsSet)
+    });
+
+    closeMergePoisModal();
+    renderPoisTab();
+    toast(`🔗 Fusionados ${group.length} puntos en «${finalName}» (Biblioteca POI).`);
+  }
+
+  /* ========================================================================
+     Photo Gallery Map Layer (IndexedDB Thumbnails + Zoom Clustering)
+     ======================================================================== */
+
+  async function refreshPhotoGalleryDbCount() {
+    if (!window.PhotoGalleryEngine) return;
+    try {
+      const n = await window.PhotoGalleryEngine.countPhotos();
+      if ($('galleryDbCountBadge')) $('galleryDbCountBadge').textContent = `${n} fotos`;
+    } catch (_) {}
+  }
+
+  async function renderPhotoGalleryOnMap() {
+    if (!window.PhotoGalleryEngine || !photoGalleryLayerGroup || !map) return;
+    if (!state.photoGalleryVisible) {
+      photoGalleryLayerGroup.clearLayers();
+      return;
+    }
+    if (!state.photoGalleryCache || state.photoGalleryCache.length === 0) {
+      try {
+        state.photoGalleryCache = await window.PhotoGalleryEngine.getAllPhotos();
+      } catch (_) {
+        state.photoGalleryCache = [];
+      }
+    }
+    window.PhotoGalleryEngine.renderClustersOnLayer(L, map, photoGalleryLayerGroup, state.photoGalleryCache, {
+      hasActiveRoute: () => Boolean(getActiveRoute())
+    });
+  }
+
+  async function togglePhotoGalleryOnMap() {
+    state.photoGalleryVisible = !state.photoGalleryVisible;
+    const mapBtn = $('btnTogglePhotoGalleryMap');
+    const poiBtn = $('btnPoiToggleGallery');
+    if (mapBtn) mapBtn.classList.toggle('is-active', state.photoGalleryVisible);
+    if (poiBtn) {
+      poiBtn.classList.toggle('btn-primary', state.photoGalleryVisible);
+      poiBtn.classList.toggle('btn-secondary', !state.photoGalleryVisible);
+    }
+    if (!state.photoGalleryVisible) {
+      if (photoGalleryLayerGroup) photoGalleryLayerGroup.clearLayers();
+      toast('🖼 Galería de fotos oculta en el mapa.', 1600);
+      return;
+    }
+    state.photoGalleryCache = window.PhotoGalleryEngine ? await window.PhotoGalleryEngine.getAllPhotos() : [];
+    if (state.photoGalleryCache.length === 0) {
+      toast('🖼 Aún no hay fotos indexadas. Ve a Ajustes → Galería de fotos → Indexar miniaturas.');
+      state.photoGalleryVisible = false;
+      if (mapBtn) mapBtn.classList.remove('is-active');
+      if (poiBtn) {
+        poiBtn.classList.remove('btn-primary');
+        poiBtn.classList.add('btn-secondary');
+      }
+      return;
+    }
+    renderPhotoGalleryOnMap();
+    if (window.innerWidth <= 920) closeSidebarPanel();
+    toast(`🖼 Mostrando ${state.photoGalleryCache.length} fotos de galería en el mapa.`);
+  }
+
+  async function handleIndexPhotoGalleryClick() {
+    const bridge = getNativeBridge();
+    const statusEl = $('galleryIndexStatus');
+    const dirFilter = ($('settingsGalleryDirInput') ? $('settingsGalleryDirInput').value : (state.mapSettings.galleryDir || '')).trim();
+    if (bridge && bridge.scanAndroidGalleryPhotos) {
+      if (statusEl) statusEl.textContent = '⏳ Escaneando galería Android y generando miniaturas...';
+      try {
+        const data = await callNativeAsync((cbId) => bridge.scanAndroidGalleryPhotos(dirFilter, cbId), 120000);
+        if (!data || !data.ok) {
+          if (statusEl) statusEl.textContent = `⚠ ${data.error || 'Error escaneando galería'}`;
+          toast(data.error || 'Error escaneando galería Android');
+          return;
+        }
+        const photos = (data.photos || []).map((p) => ({
+          ...p,
+          dateIso: p.dateMs ? new Date(p.dateMs).toISOString() : new Date().toISOString(),
+          dateFormatted: formatAutoPhotoStamp(p.dateMs || Date.now())
+        }));
+        await window.PhotoGalleryEngine.putPhotosBatch(photos);
+        state.photoGalleryCache = await window.PhotoGalleryEngine.getAllPhotos();
+        refreshPhotoGalleryDbCount();
+        if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
+        if (statusEl) statusEl.textContent = `✓ ${photos.length} fotos con GPS indexadas (${data.scanned || photos.length} revisadas).`;
+        toast(`🖼 Galería indexada: ${photos.length} fotos con GPS.`);
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `⚠ ${err.message}`;
+      }
+      return;
+    }
+    // Web browser fallback: pick a directory or multiple images
+    if ($('galleryFolderInput')) $('galleryFolderInput').click();
+  }
+
+  async function indexWebPhotoGalleryFiles(fileList) {
+    if (!window.PhotoGalleryEngine) return;
+    const statusEl = $('galleryIndexStatus');
+    if (statusEl) statusEl.textContent = '⏳ Procesando imágenes y extrayendo GPS EXIF...';
+    const res = await window.PhotoGalleryEngine.indexWebFiles(fileList, (prog) => {
+      if (statusEl) statusEl.textContent = `⏳ ${prog.processed}/${prog.total} · ${prog.indexed} con GPS...`;
+    });
+    state.photoGalleryCache = await window.PhotoGalleryEngine.getAllPhotos();
+    refreshPhotoGalleryDbCount();
+    if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
+    if (statusEl) statusEl.textContent = `✓ ${res.indexed} fotos con GPS indexadas (${res.skippedNoGps} sin GPS).`;
+    toast(`🖼 Indexadas ${res.indexed} fotos con GPS en la BD local.`);
+  }
+
+  function findGalleryPhotoByEncodedId(encId) {
+    const id = decodeURIComponent(encId || '');
+    return (state.photoGalleryCache || []).find((p) => p.id === id) || null;
+  }
+
+  window.__openGalleryPhoto = (encId) => {
+    const photo = findGalleryPhotoByEncodedId(encId);
+    if (!photo) return;
+    const bridge = getNativeBridge();
+    if (bridge && bridge.openGalleryPhoto && photo.uri && photo.uri.startsWith('content://')) {
+      bridge.openGalleryPhoto(photo.uri);
+      return;
+    }
+    toast(`🖼 ${photo.folder ? photo.folder + '/' : ''}${photo.name} (${photo.dateFormatted || ''})`, 4000);
+  };
+
+  window.__addGalleryPhotoToLib = (encId) => {
+    const photo = findGalleryPhotoByEncodedId(encId);
+    if (!photo) return;
+    const zone = guessZoneLabelForCoords(photo.lat, photo.lon);
+    const stamp = photo.dateFormatted || formatAutoPhotoStamp(photo.dateIso);
+    const author = getDefaultAuthorName();
+    addPoiToLibrary({
+      name: `__${zone} · ${stamp}`,
+      category: 'naturaleza',
+      lat: photo.lat,
+      lon: photo.lon,
+      description: `__Foto galería (${photo.name}) · ${stamp}`,
+      author,
+      photo: photo.viewThumb || photo.pinThumb || null,
+      comments: [{ author, date: stamp, text: `__Foto en ${zone} (${stamp})` }]
+    });
+    toast(`⭐ Foto añadida a Biblioteca POI como «__${zone} · ${stamp}».`);
+  };
+
+  window.__addGalleryPhotoToRoute = (encId) => {
+    const photo = findGalleryPhotoByEncodedId(encId);
+    const active = getActiveRoute();
+    if (!photo || !active) return;
+    const zone = guessZoneLabelForCoords(photo.lat, photo.lon);
+    const stamp = photo.dateFormatted || formatAutoPhotoStamp(photo.dateIso);
+    const author = getDefaultAuthorName();
+    addPoiToRouteDirect(active, {
+      name: `__${zone} · ${stamp}`,
+      category: 'naturaleza',
+      lat: photo.lat,
+      lon: photo.lon,
+      description: `__Foto galería (${photo.name}) · ${stamp}`,
+      author,
+      photo: photo.viewThumb || photo.pinThumb || null,
+      comments: [{ author, date: stamp, text: `__Foto en ${zone} (${stamp})` }]
+    });
+    toast(`📌 Foto añadida a la ruta activa «${active.name}».`);
+  };
 
   function syncMapSettingsUI() {
     const defColor = (state.mapSettings && state.mapSettings.defaultActiveRouteColor) || '#dc2626';
@@ -13846,6 +14870,9 @@
     if ($('chkSettingsDirArrows')) $('chkSettingsDirArrows').checked = Boolean(state.mapSettings && state.mapSettings.showDirectionArrows);
     if ($('chkSettingsGhostTwin')) $('chkSettingsGhostTwin').checked = ghostOn;
     if ($('chkDetailGhostTwin')) $('chkDetailGhostTwin').checked = ghostOn;
+    if ($('chkSettingsGpsArrow')) $('chkSettingsGpsArrow').checked = Boolean(state.mapSettings && state.mapSettings.gpsArrowCursor);
+    if ($('chkSettingsHeadingLine')) $('chkSettingsHeadingLine').checked = Boolean(state.mapSettings && state.mapSettings.showHeadingLine);
+    if ($('settingsGalleryDirInput')) $('settingsGalleryDirInput').value = String((state.mapSettings && state.mapSettings.galleryDir) || '');
   }
 
   /* ========================================================================

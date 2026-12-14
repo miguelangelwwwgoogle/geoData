@@ -2,16 +2,21 @@ package com.geodata.gps
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
@@ -507,6 +512,159 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 }
                 false
+            }
+        }
+
+        // --- Native Android Photo Gallery Scanner & Viewer ---
+
+        @JavascriptInterface
+        fun openGalleryPhoto(contentUriStr: String): Boolean {
+            return try {
+                val uri = Uri.parse(contentUriStr)
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "image/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                true
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "No se pudo abrir en galería: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun scanAndroidGalleryPhotos(folderFilter: String, callbackId: String) {
+            val needPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, needPerm) != PackageManager.PERMISSION_GRANTED) {
+                val perms = mutableListOf(needPerm)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    perms.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                }
+                runOnUiThread { locationPermLauncher.launch(perms.toTypedArray()) }
+                deliverNativeCallback(callbackId, JSONObject().apply {
+                    put("ok", false)
+                    put("error", "Permiso de galería solicitado. Pulsa de nuevo tras aceptarlo.")
+                }.toString())
+                return
+            }
+
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val out = JSONArray()
+                    val filterLow = folderFilter.trim().lowercase()
+                    val proj = mutableListOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.DATE_TAKEN
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        proj.add(MediaStore.Images.Media.RELATIVE_PATH)
+                    }
+                    val cursor = contentResolver.query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        proj.toTypedArray(),
+                        null,
+                        null,
+                        "${MediaStore.Images.Media.DATE_TAKEN} DESC"
+                    )
+                    var scanned = 0
+                    val maxPhotos = 300
+                    cursor?.use { c ->
+                        val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                        val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                        val dateCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+                        val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                        } else -1
+
+                        while (c.moveToNext() && out.length() < maxPhotos) {
+                            scanned++
+                            val id = c.getLong(idCol)
+                            val name = c.getString(nameCol) ?: "foto_$id.jpg"
+                            val dateMs = c.getLong(dateCol)
+                            val folder = if (relCol >= 0) (c.getString(relCol) ?: "Galería").trimEnd('/') else "Galería"
+                            if (filterLow.isNotEmpty() && !folder.lowercase().contains(filterLow) && !name.lowercase().contains(filterLow)) {
+                                continue
+                            }
+                            val baseUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                            val readUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                try { MediaStore.setRequireOriginal(baseUri) } catch (_: Exception) { baseUri }
+                            } else baseUri
+
+                            val latLon = FloatArray(2)
+                            var hasGps = false
+                            try {
+                                contentResolver.openInputStream(readUri)?.use { ins ->
+                                    val exif = ExifInterface(ins)
+                                    hasGps = exif.getLatLong(latLon)
+                                }
+                            } catch (_: Exception) {}
+                            if (!hasGps) continue
+
+                            val pinThumb = decodeThumbDataUrl(baseUri, 52, 62)
+                            val viewThumb = decodeThumbDataUrl(baseUri, 420, 72)
+                            if (pinThumb == null) continue
+
+                            val obj = JSONObject().apply {
+                                put("id", "android_$id")
+                                put("name", name)
+                                put("folder", folder)
+                                put("uri", baseUri.toString())
+                                put("lat", latLon[0].toDouble())
+                                put("lon", latLon[1].toDouble())
+                                put("dateMs", dateMs)
+                                put("pinThumb", pinThumb)
+                                put("viewThumb", viewThumb ?: pinThumb)
+                            }
+                            out.put(obj)
+                        }
+                    }
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", true)
+                        put("scanned", scanned)
+                        put("photos", out)
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error escaneando galería")
+                    }.toString())
+                }
+            }
+        }
+
+        private fun decodeThumbDataUrl(uri: Uri, maxDim: Int, quality: Int): String? {
+            return try {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                val w = opts.outWidth
+                val h = opts.outHeight
+                if (w <= 0 || h <= 0) return null
+                var sample = 1
+                while (w / (sample * 2) >= maxDim && h / (sample * 2) >= maxDim) {
+                    sample *= 2
+                }
+                val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decOpts) } ?: return null
+                val scale = minOf(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height).toFloat())
+                val tw = maxOf(16, (bmp.width * scale).toInt())
+                val th = maxOf(16, (bmp.height * scale).toInt())
+                val scaled = if (tw != bmp.width || th != bmp.height) Bitmap.createScaledBitmap(bmp, tw, th, true) else bmp
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                if (scaled != bmp) scaled.recycle()
+                bmp.recycle()
+                "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            } catch (_: Exception) {
+                null
             }
         }
     }

@@ -25,28 +25,32 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261210-zoomble" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-poi1" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Unified Top Navigation Bar (4 Compact Tabs + Compact GPS Icons + Map Icon) -->
+    <!-- Unified Top Navigation Bar (5 Compact Tabs + Compact GPS Icons + Center GPS Icon) -->
     <header class="topbar">
       <nav class="topbar-tabs" role="tablist" aria-label="Secciones principales">
         <button class="tab-btn active" data-tab="library" role="tab" aria-selected="true" data-help="Biblioteca local y pública de rutas, buscador de lugares, cercanía, A→B y filtros avanzados.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          <span>Biblioteca</span>
+          <span>Bib.</span>
         </button>
         <button class="tab-btn" data-tab="detail" role="tab" aria-selected="false" data-help="Detalle de la ruta activa, editor de trazado, recorridos, GeoTag de fotos, POIs y comentarios.">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><polyline points="17 7 21 7 21 11"/></svg>
           <span>Ruta</span>
+        </button>
+        <button class="tab-btn" data-tab="pois" role="tab" aria-selected="false" data-help="Puntos de interés (POIs): búsqueda en biblioteca, rutas y públicos, fotos con EXIF, galería en mapa y fusión de puntos.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span>POI</span>
         </button>
         <button class="tab-btn" data-tab="activities" role="tab" aria-selected="false" data-help="Historial deportivo, forma/fatiga PMC (CTL/ATL/TSB/ACWR), progreso 10 tramos, récords y comparativa.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
           <span>Activ.</span>
         </button>
-        <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" data-help="Perfil biométrico, ajustes GPS y sensores BLE, flechas, mapas offline, importar/exportar y ayuda.">
+        <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" data-help="Perfil biométrico, nombre de usuario, ajustes GPS/cursor/BLE, galería de fotos, mapas offline, importar/exportar y ayuda.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span>Ajustes</span>
+          <span>Ajust.</span>
         </button>
       </nav>
       <div class="topbar-gps-group" id="topbarGpsGroup" role="toolbar" aria-label="Controles GPS">
@@ -56,8 +60,8 @@
         <button type="button" class="topbar-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
         <button type="button" class="topbar-gps-btn gps-dock-poi" id="btnMapQuickAddPoi" aria-label="Añadir punto" data-help="Añade un punto de interés en tu GPS actual o tocando el mapa.">📍</button>
       </div>
-      <button type="button" class="topbar-map-btn" id="btnReturnToMap" data-help="Volver al mapa ocultando el panel lateral." aria-label="Volver al mapa">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+      <button type="button" class="topbar-map-btn" id="btnReturnToMap" data-help="Vuelve al mapa y centra en tu posición GPS actual." aria-label="Centrar en GPS">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
       </button>
     </header>
 
@@ -192,73 +196,6 @@
               </div>
             </div>
 
-            <!-- Sightseeing & Shortest Pedestrian Tour -->
-            <div class="accordion-card" id="accSightseeingTour">
-              <button class="accordion-head" type="button" data-acc="accSightseeingTour" data-help="Combina OpenStreetMap, Wikipedia, Wikidata, Wikimedia Commons y biblioteca local (+ Google Maps opcional) para localizar monumentos y trazar la ruta peatonal más corta.">
-                <span>🏛 Monumentos</span>
-                <span>▾</span>
-              </button>
-              <div class="accordion-body">
-                <div class="form-row" style="margin-bottom:5px">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartGps" data-help="Fija tu posición GPS como punto de salida.">🛰 GPS</button>
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartMap" data-help="Elige la salida tocando el mapa.">📍 Mapa</button>
-                </div>
-                <div id="tourStartStatus" class="mono" style="font-size:10.5px;color:var(--accent-pine);margin-bottom:6px">
-                  Salida: centro mapa
-                </div>
-
-                <div class="form-row">
-                  <div class="form-group" style="margin-bottom:6px">
-                    <label class="form-label" for="tourRadiusRange" data-help="Radio de búsqueda de monumentos y vistas.">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
-                    <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="10" step="0.5" value="2.5" />
-                  </div>
-                  <div class="form-group" style="margin-bottom:6px">
-                    <label class="form-label" for="tourMaxStops" data-help="Número máximo de paradas preseleccionadas al buscar.">Paradas</label>
-                    <input class="input mono" id="tourMaxStops" type="number" min="2" max="25" value="8" />
-                  </div>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 6px;margin-bottom:4px">
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourEspecial" checked />
-                    <span>⭐ Singular</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourMonumentos" checked />
-                    <span>🏛 Histórico</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourMuseos" checked />
-                    <span>🏺 Museos</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourMirador" checked />
-                    <span>🔭 Miradores</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourNaturaleza" checked />
-                    <span>🌿 Naturaleza</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px" data-help="Volver al punto de salida cerrando un circuito circular.">
-                    <input type="checkbox" id="chkTourCircular" checked />
-                    <span>🔁 Circular</span>
-                  </label>
-                </div>
-
-                <details style="margin:4px 0 6px;font-size:11px;color:var(--ink-secondary);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 7px">
-                  <summary style="cursor:pointer;font-weight:600;color:var(--ink-primary)" data-help="Opcional: añade tu clave de Google Maps Places API (New) para sumar fotos y horarios (se guarda solo en tu navegador).">🗺 API Google Maps</summary>
-                  <input class="input mono" id="tourGoogleApiKey" type="password" autocomplete="off" placeholder="AIza..." style="font-size:11px;margin-top:5px" />
-                </details>
-
-                <div class="form-row">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover" data-help="Muestra todos los puntos de interés encontrados sobre el mapa.">🔍 Puntos</button>
-                  <button class="btn btn-primary btn-sm" type="button" id="btnTourBuildShort" data-help="Genera la ruta peatonal más corta por los puntos seleccionados.">🚶 Ruta corta</button>
-                </div>
-
-                <div id="tourResultsBox" style="margin-top:6px"></div>
-              </div>
-            </div>
-
             <!-- Local Library Search + Explicit Search Button + Advanced Rule Filter Toggle -->
             <div class="search-row" style="gap:4px;margin-bottom:6px">
               <input class="input" id="routeSearch" type="search" placeholder="Buscar rutas o &quot;frase&quot;..." aria-label="Filtrar rutas" data-help="Busca en título, zona, descripción, puntos, descripción de puntos y comentarios. Usa &quot;comillas&quot; para frase íntegra y pulsa 🔍 o Enter." />
@@ -330,11 +267,12 @@
                 <span id="lblSelectAllCategory">Todas (0)</span>
               </label>
               <div class="cat-sort-controls">
-                <select class="select cat-type-select" id="routeActivityFilter" aria-label="Tipo de ruta" data-help="Filtra la lista de rutas por tipo (Andar, Correr o Bici).">
+                <select class="select cat-type-select" id="routeActivityFilter" aria-label="Tipo de ruta" data-help="Filtra la lista de rutas por tipo (Andar, Correr, Bici u Otros).">
                   <option value="all">Tipo</option>
                   <option value="senderismo">🥾 Andar</option>
                   <option value="correr">🏃 Correr</option>
                   <option value="bici">🚴 Bici</option>
+                  <option value="otros">🚗 Otros</option>
                 </select>
                 <select class="select cat-sort-select" id="routeSortBy" aria-label="Ordenar" data-help="Criterio de ordenación de la lista.">
                   <option value="default">Defecto</option>
@@ -361,7 +299,117 @@
           </section>
 
           <!-- ============================================================
-               TAB 3: Actividades Deportivas (Progreso 10 tramos + Comparador)
+               TAB 3: POI (Biblioteca unificada, Rutas, Públicos, Fotos y Galería)
+               ============================================================ -->
+          <section class="tab-panel" id="panel-pois">
+            <!-- Búsqueda (antes Monumentos): públicos OSM/Wiki/Google + tour peatonal -->
+            <div class="accordion-card" id="accSightseeingTour">
+              <button class="accordion-head" type="button" data-acc="accSightseeingTour" data-help="Busca puntos públicos (OSM, Wikipedia, Wikidata, Wikimedia Commons + Google Maps opcional) y traza la ruta peatonal más corta.">
+                <span>🔍 Búsqueda pública / Tour</span>
+                <span>▾</span>
+              </button>
+              <div class="accordion-body">
+                <div class="form-row" style="margin-bottom:5px">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartGps" data-help="Fija tu posición GPS como punto de salida.">🛰 GPS</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartMap" data-help="Elige la salida tocando el mapa.">📍 Mapa</button>
+                </div>
+                <div id="tourStartStatus" class="mono" style="font-size:10.5px;color:var(--accent-pine);margin-bottom:6px">
+                  Salida: centro mapa
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group" style="margin-bottom:6px">
+                    <label class="form-label" for="tourRadiusRange" data-help="Radio de búsqueda de puntos públicos.">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
+                    <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="10" step="0.5" value="2.5" />
+                  </div>
+                  <div class="form-group" style="margin-bottom:6px">
+                    <label class="form-label" for="tourMaxStops" data-help="Número máximo de paradas preseleccionadas al buscar.">Paradas</label>
+                    <input class="input mono" id="tourMaxStops" type="number" min="2" max="25" value="8" />
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 6px;margin-bottom:4px">
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
+                    <input type="checkbox" id="chkTourEspecial" checked />
+                    <span>⭐ Singular</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
+                    <input type="checkbox" id="chkTourMonumentos" checked />
+                    <span>🏛 Histórico</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
+                    <input type="checkbox" id="chkTourMuseos" checked />
+                    <span>🏺 Museos</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
+                    <input type="checkbox" id="chkTourMirador" checked />
+                    <span>🔭 Miradores</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11px">
+                    <input type="checkbox" id="chkTourNaturaleza" checked />
+                    <span>🌿 Naturaleza</span>
+                  </label>
+                  <label class="check-row" style="margin:2px 0;font-size:11px" data-help="Volver al punto de salida cerrando un circuito circular.">
+                    <input type="checkbox" id="chkTourCircular" checked />
+                    <span>🔁 Circular</span>
+                  </label>
+                </div>
+
+                <details style="margin:4px 0 6px;font-size:11px;color:var(--ink-secondary);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 7px">
+                  <summary style="cursor:pointer;font-weight:600;color:var(--ink-primary)" data-help="Opcional: añade tu clave de Google Maps Places API (New) para sumar fotos y horarios (se guarda solo en tu navegador).">🗺 API Google Maps</summary>
+                  <input class="input mono" id="tourGoogleApiKey" type="password" autocomplete="off" placeholder="AIza..." style="font-size:11px;margin-top:5px" />
+                </details>
+
+                <div class="form-row">
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover" data-help="Busca puntos públicos y los muestra en el mapa y en la lista de POIs.">🔍 Públicos</button>
+                  <button class="btn btn-primary btn-sm" type="button" id="btnTourBuildShort" data-help="Genera la ruta peatonal más corta por los puntos seleccionados.">🚶 Ruta corta</button>
+                </div>
+
+                <div id="tourResultsBox" style="margin-top:6px"></div>
+              </div>
+            </div>
+
+            <!-- Unified POI Search, Filter, Sort & Quick Actions -->
+            <div class="panel-card" style="padding:8px 10px;margin-bottom:8px">
+              <div class="search-row" style="gap:4px;margin-bottom:6px">
+                <input class="input" id="poiSearchInput" type="search" placeholder="Buscar POI, __ o comentarios..." aria-label="Buscar POIs" data-help="Busca en nombre, descripción, zona y contenido de comentarios. Busca «__» para localizar fotos importadas automáticamente." />
+                <button type="button" class="btn btn-primary btn-sm" id="btnPoiSearchGo" style="padding:5px 9px;flex-shrink:0" data-help="Filtrar POIs." aria-label="Buscar POIs">🔍</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:6px">
+                <select class="select" id="poiSourceFilter" style="font-size:11.5px" data-help="Filtra el origen: Todos, Biblioteca (sin ruta/unificados), De rutas o Públicos.">
+                  <option value="all">Origen: Todos</option>
+                  <option value="library">⭐ Biblioteca</option>
+                  <option value="routes">🗺 De rutas</option>
+                  <option value="public">🏛 Públicos</option>
+                </select>
+                <select class="select" id="poiSortBy" style="font-size:11.5px" data-help="Ordenar lista de puntos.">
+                  <option value="distance">Orden: Cercanía</option>
+                  <option value="name">Orden: Nombre</option>
+                  <option value="routes">Orden: Nº rutas</option>
+                  <option value="recent">Orden: Recientes</option>
+                </select>
+              </div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">
+                <button type="button" class="btn btn-primary btn-sm" id="btnPoiAddPhotos" style="flex:1;font-size:11px" data-help="Selecciona fotos del dispositivo para crear POIs en biblioteca con miniatura, fecha/hora y prefijo __.">📷 + Fotos</button>
+                <input type="file" id="poiAddPhotosInput" accept="image/*" multiple hidden />
+                <button type="button" class="btn btn-secondary btn-sm" id="btnPoiShowAllOnMap" style="font-size:11px" data-help="Muestra u oculta en el mapa todos los POIs filtrados.">🗺 En mapa</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnPoiToggleGallery" style="font-size:11px" data-help="Muestra u oculta en el mapa las miniaturas de la galería indexada.">🖼 Galería</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnPoiOpenMerge" style="font-size:11px" data-help="Fusiona puntos cercanos en un punto genérico de biblioteca con todas sus rutas, fotos y comentarios.">🔗 Fusionar</button>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--ink-muted)">
+                <span id="poiTabCountLabel">0 puntos</span>
+                <label class="check-row" style="margin:0;font-size:10.5px" data-help="Muestra solo los puntos dentro del área visible actual del mapa.">
+                  <input type="checkbox" id="chkPoiOnlyVisibleMap" />
+                  <span>Solo en pantalla</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="poi-list" id="poiTabList"></div>
+          </section>
+
+          <!-- ============================================================
+               TAB 4: Actividades Deportivas (Progreso 10 tramos + Comparador)
                ============================================================ -->
           <section class="tab-panel" id="panel-activities">
             <!-- Top Sports Progress Summary (Last 10 Days / Weeks / Months) -->
@@ -395,11 +443,12 @@
             <!-- Compact Sports Activity Filters -->
             <div class="panel-card" style="padding:8px 10px">
               <div class="act-filter-grid">
-                <select class="select" id="actFilterType" aria-label="Tipo" data-help="Filtra por deporte (Andar, Correr o Bici).">
+                <select class="select" id="actFilterType" aria-label="Tipo" data-help="Filtra por deporte (Andar, Correr, Bici u Otros).">
                   <option value="all">Tipo: Todos</option>
                   <option value="senderismo">🥾 Andar</option>
                   <option value="correr">🏃 Correr</option>
                   <option value="bici">🚴 Bici</option>
+                  <option value="otros">🚗 Otros</option>
                 </select>
                 <select class="select" id="actFilterDur" aria-label="Duración" data-help="Filtra por duración de la actividad.">
                   <option value="all">Duración</option>
@@ -462,6 +511,10 @@
               <div class="panel-card-title">
                 <span data-help="Datos fisiológicos usados para calcular calorías reales (Keytel/METs), zonas cardíacas personalizadas (Tanaka FCmáx) y carga deportiva TRIMP en Actividades y Análisis.">👤 Perfil deportivo</span>
                 <span class="mono" id="profileComputedBadge" style="font-size:10.5px;color:var(--accent-pine)">FCmáx 168</span>
+              </div>
+              <div class="form-group" style="margin-bottom:6px">
+                <label class="form-label" for="userNameInput" data-help="Nombre de autor por defecto al crear comentarios, POIs y fotos.">Nombre usuario</label>
+                <input class="input" id="userNameInput" type="text" maxlength="40" placeholder="Tu nombre (autor por defecto)" />
               </div>
               <div class="profile-grid">
                 <div class="form-group" style="margin-bottom:0">
@@ -603,7 +656,33 @@
                   <input type="checkbox" id="chkSettingsGhostTwin" checked />
                   <span>👥 Gemelo virtual</span>
                 </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Usa una flecha sólida como cursor GPS apuntando según tus últimos puntos de avance (sin brújula).">
+                  <input type="checkbox" id="chkSettingsGpsArrow" />
+                  <span>➤ Flecha GPS</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Dibuja una línea fina de 1/4 del ancho de pantalla desde tu posición GPS según tus últimos puntos de avance (sin brújula).">
+                  <input type="checkbox" id="chkSettingsHeadingLine" />
+                  <span>📏 Línea rumbo</span>
+                </label>
               </div>
+            </div>
+
+            <!-- Photo Gallery Map Thumbnail Database -->
+            <div class="panel-card">
+              <div class="panel-card-title">
+                <span data-help="Genera manualmente una base de datos ligera de miniaturas con ubicación GPS y fecha para ver tus fotos agrupadas sobre el mapa.">🖼 Galería de fotos en mapa</span>
+                <span class="mono" id="galleryDbCountBadge" style="font-size:10.5px;color:var(--accent-pine)">0 fotos</span>
+              </div>
+              <div class="form-group" style="margin-bottom:6px">
+                <label class="form-label" for="settingsGalleryDirInput" data-help="Carpeta o filtro de galería (en Android por defecto usa la librería completa de imágenes; puedes poner ej. DCIM/Camera).">Directorio / Galería</label>
+                <input class="input" id="settingsGalleryDirInput" type="text" placeholder="Galería de imágenes (por defecto)" />
+              </div>
+              <div class="form-row" style="margin-bottom:4px">
+                <button type="button" class="btn btn-primary btn-sm" id="btnIndexPhotoGallery" data-help="Escanea las fotos con GPS y genera las miniaturas ligeras en la base de datos local.">🔄 Indexar miniaturas</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnClearPhotoGallery" style="color:var(--accent-danger)" data-help="Vacía la base de datos local de miniaturas de galería.">🗑 Vaciar BD</button>
+              </div>
+              <input type="file" id="galleryFolderInput" accept="image/*" webkitdirectory multiple hidden />
+              <div id="galleryIndexStatus" class="mono" style="font-size:10.5px;color:var(--ink-muted)"></div>
             </div>
 
             <!-- Native Android Health Connect (only inside APK) -->
@@ -715,20 +794,20 @@
             <div id="map"></div>
           </div>
 
-          <!-- Floating Horizontal Zoom Controls (+ / -) & Show Visible-Area Routes Button -->
+          <!-- Floating Horizontal Zoom Controls (+ / -) & Compact Icon-Only Map Actions -->
           <div class="map-floating-left">
             <div class="map-zoom-pill" role="group" aria-label="Zoom del mapa">
               <button type="button" class="map-zoom-btn" id="btnMapZoomIn" data-help="Acercar mapa." aria-label="Acercar">+</button>
               <button type="button" class="map-zoom-btn" id="btnMapZoomOut" data-help="Alejar mapa." aria-label="Alejar">−</button>
             </div>
-            <button type="button" class="map-zone-btn" id="btnShowVisibleAreaRoutes" data-help="Dibuja todas las rutas presentes en la zona visible del mapa." aria-label="Ver zona">
-              👁 <span class="map-zone-lbl">Zona</span>
+            <button type="button" class="map-zone-btn map-icon-only-btn" id="btnShowVisibleAreaRoutes" data-help="Visualiza todas las rutas presentes en la zona visible del mapa." aria-label="Visualizar zona">
+              👁
             </button>
-            <button type="button" class="map-clear-btn" id="btnFloatingClearMap" data-help="Quita todas las rutas visibles y la ruta activa." style="display:none">
-              🧹 <span class="hide-xs">Limpiar</span>
+            <button type="button" class="map-clear-btn map-icon-only-btn" id="btnFloatingClearMap" data-help="Limpia rutas y puntos no activos del mapa (mantiene la ruta activa)." aria-label="Limpiar no activos" style="display:none">
+              🧹
             </button>
-            <button type="button" class="map-zone-btn" id="btnCenterOnGps" data-help="Centra el mapa en tu posición GPS actual." aria-label="Centrar en GPS" style="padding:0 8px">
-              🎯
+            <button type="button" class="map-zone-btn map-icon-only-btn" id="btnTogglePhotoGalleryMap" data-help="Muestra u oculta en el mapa las miniaturas agrupadas de tu galería de fotos." aria-label="Galería en mapa">
+              🖼
             </button>
           </div>
 
@@ -851,39 +930,39 @@
               <button type="button" class="telemetry-exec-arrow telemetry-exec-analysis-btn" id="btnExecAnalysis" style="display:none" title="Análisis comparativo de rendimiento entre recorridos">📊</button>
             </div>
 
-            <!-- Live GPS Telemetry + 50m Continuous Turn Assistant Panel -->
+            <!-- Live GPS Telemetry + Large Center Turn Arrow (no verbose text comments) -->
             <div class="live-drawer-panel" id="liveTelemetryPanel" style="display:none">
-              <div class="live-turn-card" id="liveTurnCard">
-                <div class="live-turn-arrow" id="liveTurnArrow" aria-hidden="true">⬆</div>
-                <div class="live-turn-info">
-                  <div class="live-turn-dist mono" id="liveTurnDist">—</div>
-                  <div class="live-turn-title" id="liveTurnTitle">Sin navegación activa</div>
-                  <div class="live-turn-sub" id="liveTurnSub">Inicia «Seguir ruta» o «Grabar GPS» para ver giros a 50 m y datos en vivo</div>
+              <div class="live-drawer-col">
+                <div class="live-drawer-cell">
+                  <span class="live-drawer-lbl">Vel</span>
+                  <span class="live-drawer-val mono" id="liveDrawerSpeed">0.0</span>
+                </div>
+                <div class="live-drawer-cell">
+                  <span class="live-drawer-lbl" id="liveDrawerDistLbl">Dist</span>
+                  <span class="live-drawer-val mono" id="liveDrawerDist">0.00</span>
+                </div>
+                <div class="live-drawer-cell">
+                  <span class="live-drawer-lbl">Tpo</span>
+                  <span class="live-drawer-val mono" id="liveDrawerTime">00:00</span>
                 </div>
               </div>
-              <div class="live-drawer-grid">
+              <div class="live-turn-card live-turn-center" id="liveTurnCard">
+                <div class="live-turn-arrow" id="liveTurnArrow" aria-hidden="true">⬆</div>
+                <div class="live-turn-dist mono" id="liveTurnDist">—</div>
+                <span id="liveTurnTitle" style="display:none"></span>
+                <span id="liveTurnSub" style="display:none"></span>
+              </div>
+              <div class="live-drawer-col">
                 <div class="live-drawer-cell">
-                  <span class="live-drawer-lbl">Velocidad</span>
-                  <span class="live-drawer-val mono" id="liveDrawerSpeed">0.0 km/h</span>
-                </div>
-                <div class="live-drawer-cell">
-                  <span class="live-drawer-lbl" id="liveDrawerDistLbl">Distancia</span>
-                  <span class="live-drawer-val mono" id="liveDrawerDist">0.00 km</span>
-                </div>
-                <div class="live-drawer-cell">
-                  <span class="live-drawer-lbl">Tiempo</span>
-                  <span class="live-drawer-val mono" id="liveDrawerTime">00:00:00</span>
-                </div>
-                <div class="live-drawer-cell">
-                  <span class="live-drawer-lbl" id="liveDrawerEleLbl">Altitud</span>
+                  <span class="live-drawer-lbl" id="liveDrawerEleLbl">Alt</span>
                   <span class="live-drawer-val mono" id="liveDrawerEle">0 m</span>
                 </div>
                 <div class="live-drawer-cell">
-                  <span class="live-drawer-lbl" id="liveDrawerAscLbl">Desnivel +</span>
+                  <span class="live-drawer-lbl" id="liveDrawerAscLbl">Des+</span>
                   <span class="live-drawer-val mono" id="liveDrawerAsc">+0 m</span>
                 </div>
                 <div class="live-drawer-cell">
-                  <span class="live-drawer-lbl" id="liveDrawerExtraLbl">Cota / Estado</span>
+                  <span class="live-drawer-lbl" id="liveDrawerExtraLbl">Est</span>
                   <span class="live-drawer-val mono" id="liveDrawerExtra">—</span>
                 </div>
               </div>
@@ -1445,6 +1524,35 @@
     </div>
   </div>
 
+  <!-- Modal: Fusionar POIs cercanos en un punto genérico de biblioteca -->
+  <div class="modal-backdrop" id="mergePoisModal" role="dialog" aria-modal="true" aria-labelledby="mergePoisTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="mergePoisTitle">🔗 Fusionar puntos cercanos</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseMergePoisModal">✕</button>
+      </div>
+      <div class="form-row" style="margin-bottom:8px">
+        <div class="form-group" style="margin-bottom:0;flex:2">
+          <label class="form-label" for="mergeAnchorPoiSelect">Punto base</label>
+          <select class="select" id="mergeAnchorPoiSelect"></select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;flex:1">
+          <label class="form-label" for="mergeRadiusInput">Radio (m)</label>
+          <input class="input mono" id="mergeRadiusInput" type="number" min="10" max="5000" step="10" value="150" />
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:8px">
+        <label class="form-label" for="mergeResultNameInput">Nombre del punto unificado en biblioteca</label>
+        <input class="input" id="mergeResultNameInput" type="text" maxlength="80" placeholder="Nombre del lugar" />
+      </div>
+      <div id="mergeCandidatesList" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;margin-bottom:10px"></div>
+      <div class="form-row">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnCancelMergePois">Cancelar</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnConfirmMergePois">✓ Fusionar seleccionados</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Long-Press Floating Help Speech Bubble (Bocadillo explicativo) -->
   <div id="helpPopoverBubble" class="help-popover-bubble" role="tooltip" aria-hidden="true"></div>
 
@@ -1462,6 +1570,7 @@
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
+  <script src="js/photo-gallery.js?v=20261214-poi1"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
   <script src="js/geo-services.js?v=20261210-zoomble"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
@@ -1469,6 +1578,6 @@
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/app.js?v=20261210-compass5"></script>
+  <script src="js/app.js?v=20261214-poi1"></script>
 </body>
 </html>
