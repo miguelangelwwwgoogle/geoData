@@ -1068,28 +1068,41 @@
     const mapEl = $('map');
     if (mapEl) {
       let rotStartAngle = null;
+      let rotPrevAngle = null;
+      let rotAccumDelta = 0;
       let rotStartDist = null;
       let rotBaseDeg = 0;
       let rotMode = null; // null | 'rotate' | 'zoom'
       let disabledForRot = false;
       const touchAngleDeg = (t0, t1) => (Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX) * 180) / Math.PI;
       const touchDistPx = (t0, t1) => Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const setRotatorTransitionEnabled = (enabled) => {
+        const rotator = $('mapRotator');
+        const needle = $('compassNeedleSvg');
+        if (rotator) rotator.style.transition = enabled ? '' : 'none';
+        if (needle) needle.style.transition = enabled ? '' : 'none';
+      };
       const endRotGesture = () => {
         const wasRotating = rotMode === 'rotate';
+        setRotatorTransitionEnabled(true);
         if (disabledForRot && map) {
           if (map.touchZoom) map.touchZoom.enable();
           if (map.dragging) map.dragging.enable();
           disabledForRot = false;
         }
         rotStartAngle = null;
+        rotPrevAngle = null;
+        rotAccumDelta = 0;
         rotStartDist = null;
         rotMode = null;
         isMapRotGestureActive = false;
-        if (wasRotating) scheduleUprightPopups(240);
+        if (wasRotating) scheduleUprightPopups(80);
       };
       mapEl.addEventListener('touchstart', (e) => {
         if (e.touches && e.touches.length === 2) {
           rotStartAngle = touchAngleDeg(e.touches[0], e.touches[1]);
+          rotPrevAngle = rotStartAngle;
+          rotAccumDelta = 0;
           rotStartDist = touchDistPx(e.touches[0], e.touches[1]);
           rotBaseDeg = getEffectiveMapRotationDeg();
           rotMode = null;
@@ -1101,15 +1114,18 @@
         if (rotStartAngle === null || !e.touches || e.touches.length !== 2) return;
         const curAngle = touchAngleDeg(e.touches[0], e.touches[1]);
         const curDist = touchDistPx(e.touches[0], e.touches[1]);
-        let delta = curAngle - rotStartAngle;
-        while (delta > 180) delta -= 360;
-        while (delta < -180) delta += 360;
+        let step = curAngle - (rotPrevAngle !== null ? rotPrevAngle : rotStartAngle);
+        while (step > 180) step -= 360;
+        while (step < -180) step += 360;
+        rotPrevAngle = curAngle;
+        rotAccumDelta += step;
         const distDelta = Math.abs(curDist - (rotStartDist || curDist));
 
         if (!rotMode) {
-          if (Math.abs(delta) >= 9 && distDelta < 34) {
+          if (Math.abs(rotAccumDelta) >= 9 && distDelta < 34) {
             rotMode = 'rotate';
             isMapRotGestureActive = true;
+            setRotatorTransitionEnabled(false);
             if (uprightPopupTimer) {
               clearTimeout(uprightPopupTimer);
               uprightPopupTimer = null;
@@ -1129,7 +1145,7 @@
         if (rotMode !== 'rotate') return;
         e.preventDefault();
         e.stopPropagation();
-        const nextDeg = ((rotBaseDeg - delta) % 360 + 360) % 360;
+        const nextDeg = ((rotBaseDeg - rotAccumDelta) % 360 + 360) % 360;
         applyManualMapRotation(nextDeg);
       }, { passive: false, capture: true });
       mapEl.addEventListener('touchend', (e) => {
@@ -1327,20 +1343,29 @@
     }, delayMs);
   }
 
+  let renderedMapAngleDeg = 0;
+
+  function setMapRotatorVisualAngle(targetHeadingDeg, activeClass) {
+    const targetCss = -targetHeadingDeg;
+    const delta = (((targetCss - renderedMapAngleDeg) % 360) + 540) % 360 - 180;
+    renderedMapAngleDeg += delta;
+    const rotator = $('mapRotator');
+    const needle = $('compassNeedleSvg');
+    if (rotator) {
+      rotator.classList.toggle('heading-active', Boolean(activeClass));
+      rotator.style.transform = `rotate(${renderedMapAngleDeg.toFixed(1)}deg)`;
+    }
+    if (needle) needle.style.transform = `rotate(${renderedMapAngleDeg.toFixed(1)}deg)`;
+  }
+
   function applyManualMapRotation(deg) {
     if (!Number.isFinite(deg)) return;
     const norm = ((deg % 360) + 360) % 360;
     state.compass.manualAngleDeg = norm;
     state.compass.mode = 'north';
-    const rotator = $('mapRotator');
-    const needle = $('compassNeedleSvg');
     const lbl = $('compassLabel');
     const btn = $('btnMapCompass');
-    if (rotator) {
-      rotator.classList.add('heading-active');
-      rotator.style.transform = `rotate(${-norm.toFixed(1)}deg)`;
-    }
-    if (needle) needle.style.transform = `rotate(${-norm.toFixed(1)}deg)`;
+    setMapRotatorVisualAngle(norm, true);
     if (lbl) lbl.textContent = `↺ ${Math.round(norm)}°`;
     if (btn) btn.classList.add('heading-mode');
     updateCompassHeadingLine();
@@ -1359,25 +1384,15 @@
       return;
     }
 
-    const rotator = $('mapRotator');
-    const needle = $('compassNeedleSvg');
     const lbl = $('compassLabel');
     const btn = $('btnMapCompass');
 
     if (state.compass.mode === 'heading') {
-      if (rotator) {
-        rotator.classList.add('heading-active');
-        rotator.style.transform = `rotate(${-norm.toFixed(1)}deg)`;
-      }
-      if (needle) needle.style.transform = `rotate(${-norm.toFixed(1)}deg)`;
+      setMapRotatorVisualAngle(norm, true);
       if (lbl) lbl.textContent = `Rumbo ${formatCardinal(norm)}`;
       if (btn) btn.classList.add('heading-mode');
     } else {
-      if (rotator) {
-        rotator.classList.remove('heading-active');
-        rotator.style.transform = 'rotate(0deg)';
-      }
-      if (needle) needle.style.transform = 'rotate(0deg)';
+      setMapRotatorVisualAngle(0, false);
       if (lbl) lbl.textContent = 'Norte';
       if (btn) btn.classList.remove('heading-mode');
     }
