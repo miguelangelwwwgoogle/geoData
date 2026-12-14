@@ -15548,7 +15548,10 @@
       createdAt: Date.now()
     };
     state.libraryPois.unshift(newLibPoi);
+    if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
+    state.selectedMapPoiUids.add(`lib:${newLibPoi.id}`);
     savePersistedState();
+    updateFloatingClearMapBtn();
     if (state.activeTab === 'pois') renderPoisTab();
     return newLibPoi;
   }
@@ -16312,6 +16315,19 @@
     lastUnifiedPoisByUid = new Map(allItems.map((x) => [x.uid, x]));
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
     const toDraw = showAll ? allItems.slice(0, 200) : allItems.filter((it) => selSet.has(it.uid));
+    if (selSet.size > 0) {
+      const drawnUids = new Set(toDraw.map((x) => x.uid));
+      const missingSel = Array.from(selSet).filter((u) => !drawnUids.has(u));
+      if (missingSel.length > 0) {
+        const missingSet = new Set(missingSel);
+        getUnifiedPoisList().forEach((it) => {
+          if (missingSet.has(it.uid)) {
+            toDraw.push(it);
+            lastUnifiedPoisByUid.set(it.uid, it);
+          }
+        });
+      }
+    }
     toDraw.forEach((it) => {
       if (it.source === 'public') return; // already rendered by tourCandidateLayerGroup
       const cat = cats[it.category] || cats.naturaleza || { icon: '📍', color: '#0ea5e9' };
@@ -16623,6 +16639,8 @@
         $('btnConfirmPhotoPois').onclick = () => {
           const alsoActive = Boolean(activeRoute && $('chkAddPhotosAlsoActiveRoute') && $('chkAddPhotosAlsoActiveRoute').checked);
           let created = 0;
+          const createdLatLngs = [];
+          if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
           staged.filter((x) => x.checked).forEach((it) => {
             const lp = addPoiToLibrary({
               name: it.name,
@@ -16636,7 +16654,10 @@
               comments: [{ author: it.author, date: it.stamp, text: it.comment }],
               linkedRouteIds: alsoActive && activeRoute ? [activeRoute.id] : []
             });
-            if (lp && state.selectedMapPoiUids) state.selectedMapPoiUids.add(`lib:${lp.id}`);
+            if (lp) {
+              state.selectedMapPoiUids.add(`lib:${lp.id}`);
+              createdLatLngs.push([lp.lat, lp.lon]);
+            }
             if (alsoActive && activeRoute && lp) {
               if (!state.userPoisByRoute[activeRoute.id]) state.userPoisByRoute[activeRoute.id] = [];
               state.userPoisByRoute[activeRoute.id].push({
@@ -16656,8 +16677,14 @@
           closeAndClear();
           renderPoisTab();
           renderUnifiedPoisOnMap();
+          updateFloatingClearMapBtn();
           if (alsoActive && activeRoute) refreshActiveRouteViews();
-          toast(`📷 ${created} punto(s) creados en Biblioteca con «__» y ubicación.`);
+          if (map && createdLatLngs.length === 1) {
+            map.setView(createdLatLngs[0], Math.max(map.getZoom(), 15));
+          } else if (map && createdLatLngs.length > 1) {
+            map.fitBounds(L.latLngBounds(createdLatLngs), { padding: [40, 40], maxZoom: 16 });
+          }
+          toast(`📷 ${created} punto(s) creados, seleccionados y visibles en el mapa.`);
         };
       }
     };
