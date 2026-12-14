@@ -14330,12 +14330,7 @@
           deleteExecPoi(target.poiId);
         } else if (target.scope === 'library') {
           if (!confirm('¿Eliminar este punto de tu biblioteca de POIs?')) return;
-          state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== target.poiId);
-          if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${target.poiId}`);
-          savePersistedState();
-          renderPoisTab();
-          renderUnifiedPoisOnMap();
-          toast('🗑 Punto eliminado de la biblioteca.');
+          deleteLibraryPoiById(target.poiId);
         } else {
           deletePoi(target.poiId);
         }
@@ -16265,13 +16260,32 @@
       btn.addEventListener('click', () => {
         const id = btn.dataset.poiDelLib;
         if (!confirm('¿Eliminar este punto de tu biblioteca de POIs?')) return;
-        state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== id);
-        if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${id}`);
-        savePersistedState();
-        renderPoisTab();
-        toast('🗑 Punto eliminado de la biblioteca.');
+        deleteLibraryPoiById(id);
       });
     });
+  }
+
+  function deleteLibraryPoiById(id) {
+    if (!id) return;
+    state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== id);
+    if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${id}`);
+    let routeRefChanged = false;
+    Object.keys(state.userPoisByRoute || {}).forEach((rid) => {
+      const arr = state.userPoisByRoute[rid];
+      if (!Array.isArray(arr)) return;
+      const before = arr.length;
+      state.userPoisByRoute[rid] = arr.filter((p) => !(p && p.libraryPoiId === id && p.isLibRef));
+      if (state.userPoisByRoute[rid].length !== before) routeRefChanged = true;
+    });
+    savePersistedState();
+    if (map) map.closePopup();
+    renderPoisTab();
+    renderUnifiedPoisOnMap();
+    updateFloatingClearMapBtn();
+    if (routeRefChanged && getActiveRoute()) {
+      refreshActiveRouteViews();
+    }
+    toast('🗑 Punto eliminado de la biblioteca.');
   }
 
   let lastUnifiedPoisByUid = new Map();
