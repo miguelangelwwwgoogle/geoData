@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261214-poi11" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-poi12" />
 </head>
 <body>
   <div class="app-shell">
@@ -302,71 +302,39 @@
                TAB 3: POI (Biblioteca unificada, Rutas, Públicos, Fotos y Galería)
                ============================================================ -->
           <section class="tab-panel" id="panel-pois">
-            <!-- Búsqueda (antes Monumentos): públicos OSM/Wiki/Google + tour peatonal -->
-            <div class="accordion-card" id="accSightseeingTour">
-              <button class="accordion-head" type="button" data-acc="accSightseeingTour" data-help="Busca puntos públicos (OSM, Wikipedia, Wikidata, Wikimedia Commons + Google Maps opcional) y traza la ruta peatonal más corta.">
-                <span>🔍 Búsqueda pública / Tour</span>
-                <span>▾</span>
-              </button>
-              <div class="accordion-body">
-                <div class="form-row" style="margin-bottom:5px">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartGps" data-help="Fija tu posición GPS como punto de salida.">🛰 GPS</button>
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourStartMap" data-help="Elige la salida tocando el mapa.">📍 Mapa</button>
-                </div>
-                <div id="tourStartStatus" class="mono" style="font-size:10.5px;color:var(--accent-pine);margin-bottom:6px">
-                  Salida: centro mapa
-                </div>
-
-                <div class="form-row">
-                  <div class="form-group" style="margin-bottom:6px">
-                    <label class="form-label" for="tourRadiusRange" data-help="Radio de búsqueda de puntos públicos.">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
-                    <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="10" step="0.5" value="2.5" />
-                  </div>
-                  <div class="form-group" style="margin-bottom:6px">
-                    <label class="form-label" for="tourMaxStops" data-help="Número máximo de paradas preseleccionadas al buscar.">Paradas</label>
-                    <input class="input mono" id="tourMaxStops" type="number" min="2" max="25" value="8" />
-                  </div>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 6px;margin-bottom:4px">
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourEspecial" checked />
-                    <span>⭐ Singular</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourMonumentos" checked />
-                    <span>🏛 Histórico</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourMuseos" checked />
-                    <span>🏺 Museos</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourMirador" checked />
-                    <span>🔭 Miradores</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px">
-                    <input type="checkbox" id="chkTourNaturaleza" checked />
-                    <span>🌿 Naturaleza</span>
-                  </label>
-                  <label class="check-row" style="margin:2px 0;font-size:11px" data-help="Volver al punto de salida cerrando un circuito circular.">
-                    <input type="checkbox" id="chkTourCircular" checked />
-                    <span>🔁 Circular</span>
-                  </label>
-                </div>
-
-                <details style="margin:4px 0 6px;font-size:11px;color:var(--ink-secondary);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 7px">
-                  <summary style="cursor:pointer;font-weight:600;color:var(--ink-primary)" data-help="Opcional: añade tu clave de Google Maps Places API (New) para sumar fotos y horarios (se guarda solo en tu navegador).">🗺 API Google Maps</summary>
-                  <input class="input mono" id="tourGoogleApiKey" type="password" autocomplete="off" placeholder="AIza..." style="font-size:11px;margin-top:5px" />
-                </details>
-
-                <div class="form-row">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover" data-help="Busca puntos públicos y los muestra en el mapa y en la lista de POIs.">🔍 Públicos</button>
-                  <button class="btn btn-primary btn-sm" type="button" id="btnTourBuildShort" data-help="Genera la ruta peatonal más corta por los puntos seleccionados.">🚶 Ruta corta</button>
-                </div>
-
-                <div id="tourResultsBox" style="margin-top:6px"></div>
+            <!-- Centro de búsqueda (buscar lugar + ir a Google Maps) y búsqueda pública -->
+            <div class="panel-card" style="padding:8px 10px;margin-bottom:8px">
+              <div class="search-row" style="gap:4px;margin-bottom:5px">
+                <input class="input" id="poiPlaceSearchInput" type="search" placeholder="Centrar mapa en lugar o calle..." aria-label="Centrar mapa en lugar" data-help="Busca una ciudad, calle o lugar para centrar el mapa antes de buscar puntos." />
+                <button type="button" class="btn btn-secondary btn-sm" id="btnPoiPlaceSearch" style="padding:5px 8px;flex-shrink:0" data-help="Centrar mapa en el lugar indicado.">📍</button>
+                <a class="btn btn-secondary btn-sm" id="btnPoiCenterGmaps" href="#" target="_blank" rel="noopener" style="padding:5px 8px;flex-shrink:0;text-decoration:none" data-help="Abrir en Google Maps el punto central actual de búsqueda.">🗺 Maps ↗</a>
               </div>
+              <div id="poiPlaceResults" style="display:none;margin-bottom:5px"></div>
+              <div id="tourStartStatus" class="mono" style="font-size:10.5px;color:var(--accent-pine);margin-bottom:6px">
+                Centro: centro del mapa
+              </div>
+
+              <div class="form-row" style="margin-bottom:5px">
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="tourRadiusRange" data-help="Radio de búsqueda de puntos públicos alrededor del centro actual.">Radio: <strong class="mono" id="tourRadiusVal">2.5 km</strong></label>
+                  <input class="range-slider" id="tourRadiusRange" type="range" min="0.5" max="10" step="0.5" value="2.5" />
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="tourMaxStops" data-help="Número máximo de paradas premarcadas para ruta corta al buscar públicos.">Paradas</label>
+                  <input class="input mono" id="tourMaxStops" type="number" min="2" max="25" value="8" />
+                </div>
+              </div>
+
+              <div class="form-row" style="margin-bottom:4px">
+                <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover" data-help="Busca puntos públicos (OSM, Wikipedia, Wikidata, Commons) del tipo elegido alrededor del centro actual y los añade a la lista unificada.">🔍 Buscar públicos</button>
+                <button class="btn btn-primary btn-sm" type="button" id="btnTourBuildShort" data-help="Genera una ruta peatonal corta con todos los puntos marcados como «Ruta» en la lista.">🚶 Generar ruta (<span id="poiRoutePlanCount">0</span>)</button>
+              </div>
+              <div id="tourResultsBox" style="margin-top:4px"></div>
+
+              <details style="margin-top:4px;font-size:10.5px;color:var(--ink-secondary);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--radius-sm);padding:3px 7px">
+                <summary style="cursor:pointer;font-weight:600;color:var(--ink-primary)" data-help="Opcional: clave de Google Maps Places API (New) para enriquecer resultados públicos.">🗺 API Google Maps (opcional)</summary>
+                <input class="input mono" id="tourGoogleApiKey" type="password" autocomplete="off" placeholder="AIza..." style="font-size:11px;margin-top:4px" />
+              </details>
             </div>
 
             <!-- Unified POI Search, Filter, Sort & Quick Actions -->
@@ -375,24 +343,38 @@
                 <input class="input" id="poiSearchInput" type="search" placeholder="Buscar POI, __ o comentarios..." aria-label="Buscar POIs" data-help="Busca en nombre, descripción, zona y contenido de comentarios. Busca «__» para localizar fotos importadas automáticamente." />
                 <button type="button" class="btn btn-primary btn-sm" id="btnPoiSearchGo" style="padding:5px 9px;flex-shrink:0" data-help="Filtrar POIs." aria-label="Buscar POIs">🔍</button>
               </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:6px">
-                <select class="select" id="poiSourceFilter" style="font-size:11.5px" data-help="Filtra el origen: Todos, Biblioteca (sin ruta/unificados), De rutas o Públicos.">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:5px">
+                <select class="select" id="poiSourceFilter" style="font-size:11px" data-help="Filtra el origen: Todos, Biblioteca, De rutas o Públicos.">
                   <option value="all">Origen: Todos</option>
                   <option value="library">⭐ Biblioteca</option>
                   <option value="routes">🗺 De rutas</option>
                   <option value="public">🏛 Públicos</option>
                 </select>
-                <select class="select" id="poiSortBy" style="font-size:11.5px" data-help="Ordenar lista de puntos.">
+                <select class="select" id="poiCategoryFilter" style="font-size:11px" data-help="Filtra por tipo unificado (también se usa al buscar puntos públicos).">
+                  <option value="all">Tipo: Todos</option>
+                  <option value="historia">🏰 Historia / Patrimonio</option>
+                  <option value="museos">🏺 Museos / Cultura</option>
+                  <option value="mirador">🔭 Mirador / Paisaje</option>
+                  <option value="naturaleza">🌲 Naturaleza / Pinar</option>
+                  <option value="playa">🌊 Playa / Costa</option>
+                  <option value="aves">🦩 Observatorio / Aves</option>
+                  <option value="gastronomia">🍷 Gastronomía / Bodega</option>
+                  <option value="fuente">💧 Acceso / Servicio</option>
+                </select>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr auto;gap:5px;margin-bottom:6px">
+                <select class="select" id="poiSortBy" style="font-size:11px" data-help="Ordenar lista de puntos.">
                   <option value="distance">Orden: Cercanía</option>
+                  <option value="category">Orden: Tipo</option>
                   <option value="name">Orden: Nombre</option>
                   <option value="routes">Orden: Nº rutas</option>
                   <option value="recent">Orden: Recientes</option>
                 </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnPoiClearRoutePlan" style="font-size:10.5px;padding:4px 7px" data-help="Desmarca todos los puntos elegidos para generar ruta corta.">✕ Ruta</button>
               </div>
-              <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">
+              <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:5px">
                 <button type="button" class="btn btn-primary btn-sm" id="btnPoiAddPhotos" style="flex:1;font-size:11px" data-help="Selecciona fotos del dispositivo para crear POIs en biblioteca con miniatura, fecha/hora y prefijo __.">📷 + Fotos</button>
                 <input type="file" id="poiAddPhotosInput" accept="image/*" multiple hidden />
-                <button type="button" class="btn btn-secondary btn-sm" id="btnPoiShowAllOnMap" style="font-size:11px" data-help="Muestra u oculta en el mapa todos los POIs filtrados.">🗺 En mapa</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnPoiToggleGallery" style="font-size:11px" data-help="Muestra u oculta en el mapa las miniaturas de la galería indexada.">🖼 Galería</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnPoiOpenMerge" style="font-size:11px" data-help="Fusiona puntos cercanos en un punto genérico de biblioteca con todas sus rutas, fotos y comentarios.">🔗 Fusionar</button>
               </div>
@@ -1049,13 +1031,14 @@
           <div class="form-group">
             <label class="form-label" for="poiCatInput">Categoría</label>
             <select class="select" id="poiCatInput">
-              <option value="aves">🦩 Observatorio / Aves</option>
+              <option value="historia">🏰 Historia / Patrimonio</option>
+              <option value="museos">🏺 Museos / Cultura</option>
               <option value="mirador">🔭 Mirador / Paisaje</option>
               <option value="naturaleza">🌲 Naturaleza / Pinar</option>
-              <option value="historia">🏰 Historia / Patrimonio</option>
               <option value="playa">🌊 Playa / Costa</option>
+              <option value="aves">🦩 Observatorio / Aves</option>
               <option value="gastronomia">🍷 Gastronomía / Bodega</option>
-              <option value="fuente">💧 Acceso / Agua / Parking</option>
+              <option value="fuente">💧 Acceso / Servicio</option>
             </select>
           </div>
           <div class="form-group">
@@ -1590,19 +1573,19 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261210-zoomble"></script>
-  <script src="js/routes-sanlucar.js?v=20261210-zoomble"></script>
+  <script src="js/gpx.js?v=20261214-poi12"></script>
+  <script src="js/routes-sanlucar.js?v=20261214-poi12"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261214-poi11"></script>
+  <script src="js/photo-gallery.js?v=20261214-poi12"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261210-zoomble"></script>
+  <script src="js/geo-services.js?v=20261214-poi12"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/app.js?v=20261214-poi11"></script>
+  <script src="js/app.js?v=20261214-poi12"></script>
 </body>
 </html>

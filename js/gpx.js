@@ -420,13 +420,14 @@
   }
 
   function inferPoiCategory(text) {
-    const t = text.toLowerCase();
-    if (/ave|flamenco|observ|laguna|pájaro|bird/.test(t)) return 'aves';
-    if (/mirador|vista|faro|duna|panor/.test(t)) return 'mirador';
-    if (/castillo|palacio|iglesia|historia|santuario|pozo|romano/.test(t)) return 'historia';
-    if (/playa|mar|río|costa|corral/.test(t)) return 'playa';
-    if (/bar|bodega|venta|gastro|restaurante|tapa/.test(t)) return 'gastronomia';
-    if (/fuente|agua|parking|aparcamiento/.test(t)) return 'fuente';
+    const t = String(text || '').toLowerCase();
+    if (/museo|museum|galer[ií]a|teatro|exposic|centro cultural|centro de interpret|visitor_centre|arts_centre|gallery|artwork/.test(t)) return 'museos';
+    if (/ave|flamenco|observat|laguna|p[aá]jaro|bird|ornitolog|bird_hide|humedal|marisma/.test(t)) return 'aves';
+    if (/mirador|viewpoint|vista|faro|lighthouse|duna|panor|pico|peak|cumbre|cerro|acantilado|cliff/.test(t)) return 'mirador';
+    if (/castillo|castle|palacio|palace|iglesia|church|ermita|capilla|convento|monaster|historia|historic|monumento|monument|ruina|ruins|santuario|arqueol|romano|torre|tower|muralla|fort|puerta|plaza|molino|patrimonio|heritage/.test(t)) return 'historia';
+    if (/playa|beach|caleta|bah[ií]a|mar\b|costa|corral|puerto|marina|embarcadero|r[ií]o|desembocadura/.test(t)) return 'playa';
+    if (/bar\b|bodega|winery|venta|gastro|restaurante|restaurant|caf[eé]|tapa|mes[oó]n|taberna|chiringuito|enoteca|mercado/.test(t)) return 'gastronomia';
+    if (/fuente|fountain|agua|water|parking|aparcamiento|acceso|inicio|salida|aseo|toilet|picnic|merendero|camping|refugio|shelter|estaci[oó]n/.test(t)) return 'fuente';
     return 'naturaleza';
   }
 

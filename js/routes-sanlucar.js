@@ -7,13 +7,14 @@
   'use strict';
 
   const POI_CATEGORIES = {
-    aves:        { label: 'Observatorio / Aves', icon: '🦩', color: '#0e7490' },
-    mirador:     { label: 'Mirador / Paisaje',   icon: '🔭', color: '#1b5e4b' },
-    historia:    { label: 'Historia / Patrimonio', icon: '🏰', color: '#9a3412' },
-    naturaleza:  { label: 'Naturaleza / Pinar',  icon: '🌲', color: '#2f7a4f' },
-    playa:       { label: 'Playa / Costa',       icon: '🌊', color: '#0369a1' },
-    gastronomia: { label: 'Gastronomía / Bodega', icon: '🍷', color: '#b45309' },
-    fuente:      { label: 'Acceso / Servicio',   icon: '💧', color: '#475569' }
+    historia:    { label: 'Historia / Patrimonio', icon: '🏰', color: '#9a3412', publicSupported: true },
+    museos:      { label: 'Museos / Cultura',      icon: '🏺', color: '#7c3aed', publicSupported: true },
+    mirador:     { label: 'Mirador / Paisaje',     icon: '🔭', color: '#1b5e4b', publicSupported: true },
+    naturaleza:  { label: 'Naturaleza / Pinar',    icon: '🌲', color: '#2f7a4f', publicSupported: true },
+    playa:       { label: 'Playa / Costa',         icon: '🌊', color: '#0369a1', publicSupported: true },
+    aves:        { label: 'Observatorio / Aves',   icon: '🦩', color: '#0e7490', publicSupported: true },
+    gastronomia: { label: 'Gastronomía / Bodega',  icon: '🍷', color: '#b45309', publicSupported: true },
+    fuente:      { label: 'Acceso / Servicio',     icon: '💧', color: '#475569', publicSupported: true }
   };
 
   function decodeTrack3D(str) {
