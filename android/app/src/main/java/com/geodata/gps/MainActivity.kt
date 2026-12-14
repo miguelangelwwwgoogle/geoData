@@ -261,7 +261,7 @@ class MainActivity : AppCompatActivity() {
 
         // Clear stale WebView cache whenever the APK is upgraded so bundled HD routes & new features load immediately
         val prefs = getSharedPreferences("geodata_app_meta", MODE_PRIVATE)
-        val currentBuild = "1.3.0"
+        val currentBuild = "1.4.0"
         if (prefs.getString("last_web_version", "") != currentBuild) {
             webView.clearCache(true)
             prefs.edit().putString("last_web_version", currentBuild).apply()
@@ -333,7 +333,7 @@ class MainActivity : AppCompatActivity() {
         fun isNativeApp(): Boolean = true
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.3.0"
+        fun getAppVersion(): String = "1.4.0"
 
         // --- Native Bluetooth Heart Rate (BLE + Legacy Classic Watches & Chest Straps) ---
 
