@@ -272,6 +272,7 @@
       onlyVisible: false,
       showAllOnMap: false
     },
+    selectedMapPoiUids: new Set(),
     photoGalleryVisible: false,
     photoGalleryCache: [],
 
@@ -1863,8 +1864,9 @@
       (id) => id !== state.activeRouteId && Boolean(getRouteById(id))
     ).length;
     const publicCount = Array.isArray(state.publicResults) ? state.publicResults.length : 0;
+    const poiVisCount = (state.selectedMapPoiUids ? state.selectedMapPoiUids.size : 0) + (state.poiUi && state.poiUi.showAllOnMap ? 1 : 0);
 
-    const anyShown = hasActive || extraVisibleCount > 0 || publicCount > 0;
+    const anyShown = hasActive || extraVisibleCount > 0 || publicCount > 0 || poiVisCount > 0;
     if (floatClear) {
       floatClear.style.display = anyShown ? 'inline-flex' : 'none';
     }
@@ -2086,6 +2088,7 @@
     if (unifiedPoiLayerGroup) {
       unifiedPoiLayerGroup.clearLayers();
       if (state.poiUi) state.poiUi.showAllOnMap = false;
+      if (state.selectedMapPoiUids) state.selectedMapPoiUids.clear();
     }
     if (state.publicResults && state.publicResults.length) {
       clearPublicRoutesFromMap();
@@ -14262,6 +14265,7 @@
       exif: poiData.exif || null,
       comments: Array.isArray(poiData.comments) ? [...poiData.comments] : [],
       linkedRouteIds: Array.isArray(poiData.linkedRouteIds) ? [...poiData.linkedRouteIds] : [],
+      relatedItems: Array.isArray(poiData.relatedItems) ? [...poiData.relatedItems] : [],
       createdAt: Date.now()
     };
     state.libraryPois.unshift(newLibPoi);
@@ -14321,6 +14325,7 @@
       const linkedRoutes = (lp.linkedRouteIds || [])
         .map((rid) => ({ id: rid, name: routeNameById.get(rid) }))
         .filter((x) => x.name);
+      const relatedItems = Array.isArray(lp.relatedItems) ? lp.relatedItems : [];
       items.push({
         uid: `lib:${lp.id}`,
         id: lp.id,
@@ -14335,16 +14340,18 @@
         photos: lp.photos || (lp.photo ? [lp.photo] : []),
         comments,
         linkedRoutes,
+        relatedItems,
         createdAt: lp.createdAt || 0,
         raw: lp
       });
     });
 
     // 2. All POIs belonging to routes (also visible in unified library)
+    const routePoiItems = [];
     routes.forEach((r) => {
       (r.pois || []).forEach((p) => {
         if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
-        items.push({
+        routePoiItems.push({
           uid: `route:${r.id}:${p.id}`,
           id: p.id,
           source: 'routes',
@@ -14360,11 +14367,36 @@
           photos: p.photo ? [p.photo] : [],
           comments: Array.isArray(p.comments) ? p.comments : [],
           linkedRoutes: [{ id: r.id, name: r.name }],
+          relatedItems: [],
           createdAt: 0,
           raw: p
         });
       });
     });
+
+    // Auto-link nearby route POIs (<= 60 m across different routes) so related points & routes are visible
+    for (let i = 0; i < routePoiItems.length; i++) {
+      const a = routePoiItems[i];
+      for (let j = i + 1; j < routePoiItems.length; j++) {
+        const b = routePoiItems[j];
+        if (a.routeId === b.routeId) continue;
+        if (Math.abs(a.lat - b.lat) > 0.0008 || Math.abs(a.lon - b.lon) > 0.0008) continue;
+        const d = window.GPXEngine.haversineMeters(a.lat, a.lon, b.lat, b.lon);
+        if (d <= 60) {
+          a.relatedItems.push({
+            id: b.id, name: b.name, routeId: b.routeId, routeName: b.routeName,
+            lat: b.lat, lon: b.lon, photo: b.photo, description: b.description,
+            comments: b.comments, author: b.author
+          });
+          b.relatedItems.push({
+            id: a.id, name: a.name, routeId: a.routeId, routeName: a.routeName,
+            lat: a.lat, lon: a.lon, photo: a.photo, description: a.description,
+            comments: a.comments, author: a.author
+          });
+        }
+      }
+    }
+    items.push(...routePoiItems);
 
     // 3. Public POIs from active search (tourCandidates)
     (state.tourCandidates || []).forEach((c, idx) => {
@@ -14384,6 +14416,7 @@
         photos: c.photo ? [c.photo] : [],
         comments: Array.isArray(c.extraComments) ? c.extraComments : [],
         linkedRoutes: [],
+        relatedItems: [],
         selected: Boolean(c.selected),
         createdAt: 0,
         raw: c
@@ -14412,7 +14445,8 @@
       if (q) {
         const cmtsText = (it.comments || []).map((c) => `${c.author || ''} ${c.text || ''}`).join(' ');
         const rNames = (it.linkedRoutes || []).map((lr) => lr.name).join(' ');
-        const hay = `${it.name} ${it.description} ${it.author} ${rNames} ${cmtsText}`;
+        const relText = (it.relatedItems || []).map((ri) => `${ri.name || ''} ${ri.description || ''} ${ri.routeName || ''}`).join(' ');
+        const hay = `${it.name} ${it.description} ${it.author} ${rNames} ${cmtsText} ${relText}`;
         if (!matchesTextSearch(hay, q)) return false;
       }
       return true;
@@ -14430,13 +14464,119 @@
     return list;
   }
 
+  function handlePoiActivateOrContext(it) {
+    if (!it) return;
+    const hasRelated = Array.isArray(it.relatedItems) && it.relatedItems.length > 0;
+    if (hasRelated) {
+      openPoiContextModal(it);
+      return;
+    }
+    if (it.linkedRoutes && it.linkedRoutes.length === 1) {
+      selectRoute(it.linkedRoutes[0].id, true);
+      if (window.innerWidth <= 920) closeSidebarPanel();
+      toast(`🗺 Ruta activa: «${it.linkedRoutes[0].name}».`, 2200);
+      return;
+    }
+    openPoiContextModal(it);
+  }
+
+  function openPoiContextModal(it) {
+    if (!it) return;
+    let overlay = document.getElementById('poiContextOverlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'poiContextOverlay';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9400';
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.classList.remove('open');
+      });
+      document.body.appendChild(overlay);
+    }
+
+    const photos = (it.photos && it.photos.length ? it.photos : (it.photo ? [it.photo] : [])).filter(Boolean);
+    const photosHtml = photos.length
+      ? `<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px">
+          ${photos.map((ph) => `<img src="${escapeAttr(ph)}" style="height:130px;max-width:220px;object-fit:cover;border-radius:7px;flex-shrink:0;border:1px solid var(--border-subtle)"/>`).join('')}
+        </div>`
+      : '';
+
+    const routesHtml = it.linkedRoutes && it.linkedRoutes.length
+      ? `<div style="margin-bottom:8px">
+          <div style="font-size:11px;font-weight:700;color:var(--ink-muted);margin-bottom:4px">Rutas asociadas (${it.linkedRoutes.length})</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap">
+            ${it.linkedRoutes.map((lr) => `<button type="button" class="poi-route-chip" onclick="document.getElementById('poiContextOverlay').classList.remove('open');window.__openRouteFromPoi('${escapeAttr(lr.id)}')">🗺 ${escapeHtml(lr.name)}</button>`).join('')}
+          </div>
+        </div>`
+      : '';
+
+    const relItems = Array.isArray(it.relatedItems) ? it.relatedItems : [];
+    const relatedHtml = relItems.length
+      ? `<div style="margin-bottom:8px">
+          <div style="font-size:11px;font-weight:700;color:var(--ink-muted);margin-bottom:4px">Puntos asociados (${relItems.length})</div>
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto">
+            ${relItems
+              .map((ri, rIdx) => {
+                const riCmts = Array.isArray(ri.comments) && ri.comments.length ? ri.comments[0].text : (ri.description || '');
+                return `<div style="display:flex;gap:7px;align-items:flex-start;padding:6px;border-radius:7px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+                  ${ri.photo ? `<img src="${escapeAttr(ri.photo)}" style="width:48px;height:48px;object-fit:cover;border-radius:6px;flex-shrink:0"/>` : `<div style="width:48px;height:48px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:var(--bg-surface);font-size:18px;flex-shrink:0">📍</div>`}
+                  <div style="min-width:0;flex:1">
+                    <div style="font-size:11.5px;font-weight:700;color:var(--ink-primary)">${escapeHtml(ri.name || 'Punto')}</div>
+                    ${riCmts ? `<div style="font-size:10.5px;color:var(--ink-secondary);margin-top:2px">${escapeHtml(String(riCmts).slice(0, 130))}</div>` : ''}
+                    ${ri.routeId && ri.routeName ? `<button type="button" class="poi-route-chip" style="margin-top:4px" onclick="document.getElementById('poiContextOverlay').classList.remove('open');window.__openRouteFromPoi('${escapeAttr(ri.routeId)}')">🗺 ${escapeHtml(ri.routeName)}</button>` : ''}
+                  </div>
+                </div>`;
+              })
+              .join('')}
+          </div>
+        </div>`
+      : '';
+
+    const cmtsHtml = it.comments && it.comments.length
+      ? `<div style="margin-bottom:8px">
+          <div style="font-size:11px;font-weight:700;color:var(--ink-muted);margin-bottom:4px">Comentarios (${it.comments.length})</div>
+          <div style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto">
+            ${it.comments.map((c) => `<div style="font-size:11px;padding:5px 7px;border-radius:6px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)"><strong>${escapeHtml(c.author || 'Nota')}</strong>${c.date ? ` <span class="mono" style="font-size:10px;color:var(--ink-muted)">(${escapeHtml(c.date)})</span>` : ''}: ${escapeHtml(c.text || '')}</div>`).join('')}
+          </div>
+        </div>`
+      : '';
+
+    overlay.innerHTML = `<div class="modal" style="max-width:440px;max-height:85vh;overflow-y:auto">
+      <div class="modal-head" style="margin-bottom:8px">
+        <h3 class="modal-title" style="font-size:13.5px;word-break:break-word">📍 ${escapeHtml(it.name)}</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('poiContextOverlay').classList.remove('open')">✕</button>
+      </div>
+      ${photosHtml}
+      ${it.description ? `<div style="font-size:12px;color:var(--ink-secondary);margin-bottom:8px">${escapeHtml(it.description)}</div>` : ''}
+      ${routesHtml}
+      ${relatedHtml}
+      ${cmtsHtml}
+      <div class="form-row">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('poiContextOverlay').classList.remove('open')">Cerrar</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnPoiCtxFly">📍 Centrar en mapa</button>
+      </div>
+    </div>`;
+    overlay.classList.add('open');
+    const flyBtn = document.getElementById('btnPoiCtxFly');
+    if (flyBtn) {
+      flyBtn.addEventListener('click', () => {
+        overlay.classList.remove('open');
+        if (state.selectedMapPoiUids) state.selectedMapPoiUids.add(it.uid);
+        renderUnifiedPoisOnMap();
+        updateMapSelectionBar();
+        if (map) map.flyTo([it.lat, it.lon], Math.max(map.getZoom(), 16), { duration: 0.4 });
+        if (window.innerWidth <= 920) closeSidebarPanel();
+      });
+    }
+  }
+
   function renderPoisTab() {
     const listEl = $('poiTabList');
     const cntEl = $('poiTabCountLabel');
     if (!listEl) return;
     const items = getFilteredUnifiedPois();
     if (cntEl) cntEl.textContent = `${items.length} punto${items.length === 1 ? '' : 's'}`;
-    if (state.poiUi && state.poiUi.showAllOnMap) renderUnifiedPoisOnMap(items);
+    renderUnifiedPoisOnMap(items);
 
     if (items.length === 0) {
       listEl.innerHTML = `<div class="panel-card" style="text-align:center;color:var(--ink-muted);font-size:12px">No hay puntos que coincidan con el filtro actual.</div>`;
@@ -14451,6 +14591,7 @@
       .slice(0, 150)
       .map((it) => {
         const cat = cats[it.category] || { icon: '📍', label: 'POI' };
+        const isChecked = Boolean((state.selectedMapPoiUids && state.selectedMapPoiUids.has(it.uid)) || (state.poiUi && state.poiUi.showAllOnMap));
         const srcBadge =
           it.source === 'library'
             ? '<span class="badge badge-easy" style="font-size:9.5px">⭐ Bib.</span>'
@@ -14462,22 +14603,44 @@
           ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${it.linkedRoutes
               .map(
                 (lr) =>
-                  `<button type="button" class="poi-route-chip" data-poi-open-route="${escapeAttr(lr.id)}" title="Ir a la ruta">🗺 ${escapeHtml(lr.name.slice(0, 26))}</button>`
+                  `<button type="button" class="poi-route-chip" data-poi-open-route="${escapeAttr(lr.id)}" title="Cargar y activar esta ruta">🗺 ${escapeHtml(lr.name.slice(0, 26))}</button>`
               )
               .join('')}</div>`
+          : '';
+        const relItems = Array.isArray(it.relatedItems) ? it.relatedItems : [];
+        const relatedHtml = relItems.length
+          ? `<details style="font-size:10.5px;background:var(--bg-surface);border-radius:6px;padding:4px 6px;border:1px solid var(--border-subtle)">
+              <summary style="cursor:pointer;font-weight:700;color:var(--accent-pine)">🔗 Puntos asociados (${relItems.length})</summary>
+              <div style="display:flex;flex-direction:column;gap:4px;margin-top:5px">
+                ${relItems
+                  .map(
+                    (ri) => `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-top:1px solid var(--border-subtle)">
+                      ${ri.photo ? `<img src="${escapeAttr(ri.photo)}" style="width:30px;height:30px;object-fit:cover;border-radius:4px;flex-shrink:0"/>` : ''}
+                      <div style="min-width:0;flex:1">
+                        <div style="font-weight:700;color:var(--ink-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(ri.name || 'Punto')}</div>
+                        ${ri.routeId && ri.routeName ? `<button type="button" class="poi-route-chip" style="font-size:9.5px;padding:1px 5px;margin-top:2px" data-poi-open-route="${escapeAttr(ri.routeId)}">🗺 ${escapeHtml(ri.routeName.slice(0, 24))}</button>` : ''}
+                      </div>
+                    </div>`
+                  )
+                  .join('')}
+              </div>
+            </details>`
           : '';
         const cmtsHtml =
           it.comments && it.comments.length > 0
             ? `<div style="font-size:10.5px;color:var(--ink-secondary);background:var(--bg-surface);border-radius:6px;padding:4px 6px;border:1px solid var(--border-subtle)">
                 ${it.comments
-                  .slice(0, 3)
+                  .slice(0, 2)
                   .map((c) => `<div><strong>${escapeHtml(c.author || 'Nota')}:</strong> ${escapeHtml((c.text || '').slice(0, 110))}</div>`)
                   .join('')}
-                ${it.comments.length > 3 ? `<div style="color:var(--ink-muted)">+${it.comments.length - 3} comentarios más</div>` : ''}
+                ${it.comments.length > 2 ? `<div style="color:var(--ink-muted)">+${it.comments.length - 2} comentarios más</div>` : ''}
               </div>`
             : '';
 
         let actionsHtml = `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-focus="${escapeAttr(it.uid)}">📍 Ver</button>`;
+        if (relItems.length > 0 || it.photos.length > 0 || it.comments.length > 0) {
+          actionsHtml += `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-context="${escapeAttr(it.uid)}">🔎 Detalle</button>`;
+        }
         if (it.source === 'public') {
           actionsHtml += isEditing
             ? `<button type="button" class="btn btn-primary btn-sm" style="padding:3px 7px;font-size:10.5px" onclick="window.__useTourCandidateInEditor(${it.pubIdx})">➕ A edición</button>`
@@ -14498,29 +14661,69 @@
 
         return `<div class="poi-unified-card">
           <div class="poi-unified-head">
-            ${it.photo ? `<img class="poi-unified-thumb" src="${escapeAttr(it.photo)}" alt="${escapeAttr(it.name)}" />` : `<div class="poi-unified-thumb" style="display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--bg-surface)">${cat.icon}</div>`}
-            <div style="min-width:0;flex:1">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
-                <strong style="font-size:12px;color:var(--ink-primary);word-break:break-word">${escapeHtml(it.name)}</strong>
-                ${srcBadge}
+            <label style="display:flex;align-items:center;padding-top:2px;cursor:pointer" data-help="Mostrar u ocultar este punto en el mapa.">
+              <input type="checkbox" class="poi-vis-chk" data-poi-vis="${escapeAttr(it.uid)}" ${isChecked ? 'checked' : ''} />
+            </label>
+            <div style="display:flex;gap:8px;flex:1;min-width:0;cursor:pointer" data-poi-tap="${escapeAttr(it.uid)}">
+              ${it.photo ? `<img class="poi-unified-thumb" src="${escapeAttr(it.photo)}" alt="${escapeAttr(it.name)}" />` : `<div class="poi-unified-thumb" style="display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--bg-surface)">${cat.icon}</div>`}
+              <div style="min-width:0;flex:1">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
+                  <strong style="font-size:12px;color:var(--ink-primary);word-break:break-word">${escapeHtml(it.name)}</strong>
+                  ${srcBadge}
+                </div>
+                <div class="mono" style="font-size:10px;color:var(--ink-muted)">${distTxt}${relItems.length ? ` · 🔗 ${relItems.length}` : ''}${it.photos.length > 1 ? ` · 📷 ${it.photos.length}` : ''}${it.comments.length ? ` · 💬 ${it.comments.length}` : ''}</div>
+                ${it.description ? `<div style="font-size:11px;color:var(--ink-secondary);margin-top:2px">${escapeHtml(it.description.slice(0, 120))}</div>` : ''}
               </div>
-              <div class="mono" style="font-size:10px;color:var(--ink-muted)">${distTxt}${it.photos.length > 1 ? ` · 📷 ${it.photos.length}` : ''}${it.comments.length ? ` · 💬 ${it.comments.length}` : ''}</div>
-              ${it.description ? `<div style="font-size:11px;color:var(--ink-secondary);margin-top:2px">${escapeHtml(it.description.slice(0, 120))}</div>` : ''}
             </div>
           </div>
           ${routesHtml}
+          ${relatedHtml}
           ${cmtsHtml}
           <div style="display:flex;gap:4px;flex-wrap:wrap">${actionsHtml}</div>
         </div>`;
       })
       .join('');
 
-    // Wire dynamic buttons
+    // Wire dynamic controls
     const byUid = new Map(items.map((x) => [x.uid, x]));
+    listEl.querySelectorAll('.poi-vis-chk').forEach((chk) => {
+      chk.addEventListener('change', (e) => {
+        e.stopPropagation();
+        const uid = chk.dataset.poiVis;
+        if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
+        if (chk.checked) {
+          state.selectedMapPoiUids.add(uid);
+        } else {
+          state.selectedMapPoiUids.delete(uid);
+          if (state.poiUi) state.poiUi.showAllOnMap = false;
+        }
+        renderUnifiedPoisOnMap(items);
+        updateMapSelectionBar();
+      });
+    });
+    listEl.querySelectorAll('[data-poi-tap]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const it = byUid.get(el.dataset.poiTap);
+        if (it) handlePoiActivateOrContext(it);
+      });
+    });
+    listEl.querySelectorAll('[data-poi-context]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = byUid.get(btn.dataset.poiContext);
+        if (it) openPoiContextModal(it);
+      });
+    });
     listEl.querySelectorAll('[data-poi-focus]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const it = byUid.get(btn.dataset.poiFocus);
         if (!it || !map) return;
+        // Automatically check visibility checkbox for this POI
+        if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
+        state.selectedMapPoiUids.add(it.uid);
+        const chk = listEl.querySelector(`.poi-vis-chk[data-poi-vis="${CSS.escape(it.uid)}"]`);
+        if (chk) chk.checked = true;
+        renderUnifiedPoisOnMap(items);
+        updateMapSelectionBar();
         map.flyTo([it.lat, it.lon], Math.max(map.getZoom(), 16), { duration: 0.4 });
         if (window.innerWidth <= 920) closeSidebarPanel();
       });
@@ -14530,7 +14733,7 @@
         const rid = btn.dataset.poiOpenRoute;
         if (!rid) return;
         selectRoute(rid, true);
-        switchTab('detail', true);
+        if (window.innerWidth <= 920) closeSidebarPanel();
       });
     });
     listEl.querySelectorAll('[data-poi-assign-active]').forEach((btn) => {
@@ -14579,6 +14782,7 @@
         const id = btn.dataset.poiDelLib;
         if (!confirm('¿Eliminar este punto de tu biblioteca de POIs?')) return;
         state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== id);
+        if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${id}`);
         savePersistedState();
         renderPoisTab();
         toast('🗑 Punto eliminado de la biblioteca.');
@@ -14589,29 +14793,24 @@
   function renderUnifiedPoisOnMap(preFiltered) {
     if (!unifiedPoiLayerGroup || !map) return;
     unifiedPoiLayerGroup.clearLayers();
-    const items = preFiltered || getFilteredUnifiedPois();
-    items.slice(0, 200).forEach((it) => {
+    const showAll = Boolean(state.poiUi && state.poiUi.showAllOnMap);
+    const selSet = state.selectedMapPoiUids || new Set();
+    if (!showAll && selSet.size === 0) return;
+
+    const allItems = preFiltered || getFilteredUnifiedPois();
+    const toDraw = showAll ? allItems.slice(0, 200) : allItems.filter((it) => selSet.has(it.uid));
+    toDraw.forEach((it) => {
       if (it.source === 'public') return; // already rendered by tourCandidateLayerGroup
       const color = it.source === 'library' ? '#f59e0b' : '#0ea5e9';
       const mk = L.circleMarker([it.lat, it.lon], {
-        radius: 7,
+        radius: 8,
         color: '#ffffff',
         weight: 2,
         fillColor: color,
-        fillOpacity: 0.92
+        fillOpacity: 0.94
       });
-      const routesBtns = it.linkedRoutes
-        .map((lr) => `<button type="button" class="btn btn-primary btn-sm" style="font-size:11px;padding:3px 7px;margin-top:4px" onclick="window.__openRouteFromPoi('${escapeAttr(lr.id)}')">🗺 Ir a ${escapeHtml(lr.name.slice(0, 22))}</button>`)
-        .join(' ');
-      mk.bindPopup(
-        `<div style="min-width:180px">
-          ${it.photo ? `<img src="${escapeAttr(it.photo)}" style="width:100%;max-height:130px;object-fit:cover;border-radius:6px;margin-bottom:5px"/>` : ''}
-          <strong>${escapeHtml(it.name)}</strong>
-          ${it.description ? `<div style="font-size:11px;margin-top:3px">${escapeHtml(it.description)}</div>` : ''}
-          <div style="display:flex;flex-wrap:wrap;gap:4px">${routesBtns}</div>
-        </div>`,
-        { maxWidth: 260 }
-      );
+      mk.bindTooltip(it.name, { direction: 'top' });
+      mk.on('click', () => handlePoiActivateOrContext(it));
       mk.addTo(unifiedPoiLayerGroup);
     });
   }
@@ -14619,7 +14818,7 @@
   window.__openRouteFromPoi = (rid) => {
     if (!rid) return;
     selectRoute(rid, true);
-    switchTab('detail', true);
+    if (window.innerWidth <= 920) closeSidebarPanel();
   };
 
   async function handlePoiAddPhotos(fileList) {
@@ -14729,8 +14928,10 @@
     const routeIdsSet = new Set();
     const photos = [];
     const comments = [];
+    const relatedItems = [];
     const seenPhotos = new Set();
     const seenComments = new Set();
+    const seenRelated = new Set();
 
     group.forEach((g) => {
       (g.linkedRoutes || []).forEach((lr) => routeIdsSet.add(lr.id));
@@ -14751,6 +14952,33 @@
         seenComments.add(`desc|${g.description}`);
         comments.push({ author: g.author || getDefaultAuthorName(), date: '', text: g.description });
       }
+      // Preserve child relatedItems if already merged, or add this point itself
+      if (Array.isArray(g.relatedItems) && g.relatedItems.length > 0 && g.source === 'library') {
+        g.relatedItems.forEach((ri) => {
+          const rk = `${ri.id || ri.name}|${ri.routeId || ''}`;
+          if (!seenRelated.has(rk)) {
+            seenRelated.add(rk);
+            relatedItems.push(ri);
+          }
+        });
+      } else {
+        const rk = `${g.id}|${g.routeId || ''}`;
+        if (!seenRelated.has(rk)) {
+          seenRelated.add(rk);
+          relatedItems.push({
+            id: g.id,
+            name: g.name,
+            routeId: g.routeId || (g.linkedRoutes && g.linkedRoutes[0] ? g.linkedRoutes[0].id : null),
+            routeName: g.routeName || (g.linkedRoutes && g.linkedRoutes[0] ? g.linkedRoutes[0].name : null),
+            lat: g.lat,
+            lon: g.lon,
+            photo: g.photo || null,
+            description: g.description || '',
+            comments: Array.isArray(g.comments) ? g.comments : [],
+            author: g.author || getDefaultAuthorName()
+          });
+        }
+      }
     });
 
     // Remove old libraryPois that were merged into the new unified generic library POI
@@ -14763,17 +14991,18 @@
       category: anchor.category || 'naturaleza',
       lat: anchor.lat,
       lon: anchor.lon,
-      description: `Punto unificado (${group.length} puntos · ${routeIdsSet.size} rutas).`,
+      description: `Punto unificado (${relatedItems.length} puntos · ${routeIdsSet.size} rutas).`,
       author: getDefaultAuthorName(),
       photo: photos[0] || null,
       photos,
       comments,
-      linkedRouteIds: Array.from(routeIdsSet)
+      linkedRouteIds: Array.from(routeIdsSet),
+      relatedItems
     });
 
     closeMergePoisModal();
     renderPoisTab();
-    toast(`🔗 Fusionados ${group.length} puntos en «${finalName}» (Biblioteca POI).`);
+    toast(`🔗 Fusionados ${relatedItems.length} puntos en «${finalName}» (Biblioteca POI).`);
   }
 
   /* ========================================================================
