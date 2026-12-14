@@ -270,7 +270,8 @@
       source: 'all',
       sort: 'distance',
       onlyVisible: false,
-      showAllOnMap: false
+      showAllOnMap: false,
+      allSelected: true
     },
     selectedMapPoiUids: new Set(),
     photoGalleryVisible: false,
@@ -1936,7 +1937,9 @@
       (id) => id !== state.activeRouteId && Boolean(getRouteById(id))
     ).length;
     const publicCount = Array.isArray(state.publicResults) ? state.publicResults.length : 0;
-    const poiVisCount = (state.selectedMapPoiUids ? state.selectedMapPoiUids.size : 0) + (state.poiUi && state.poiUi.showAllOnMap ? 1 : 0);
+    const poiVisCount =
+      (state.selectedMapPoiUids ? state.selectedMapPoiUids.size : 0) +
+      (unifiedPoiLayerGroup ? unifiedPoiLayerGroup.getLayers().length : 0);
 
     const anyShown = hasActive || extraVisibleCount > 0 || publicCount > 0 || poiVisCount > 0;
     if (floatClear) {
@@ -2159,8 +2162,13 @@
     if (multiRouteLayerGroup) multiRouteLayerGroup.clearLayers();
     if (unifiedPoiLayerGroup) {
       unifiedPoiLayerGroup.clearLayers();
-      if (state.poiUi) state.poiUi.showAllOnMap = false;
+      if (state.poiUi) {
+        state.poiUi.showAllOnMap = false;
+        state.poiUi.allSelected = false;
+      }
       if (state.selectedMapPoiUids) state.selectedMapPoiUids.clear();
+      const selAllChk = $('chkPoiSelectAll');
+      if (selAllChk) selAllChk.checked = false;
     }
     if (state.publicResults && state.publicResults.length) {
       clearPublicRoutesFromMap();
@@ -5460,16 +5468,18 @@
             ? ''
             : `
         <div class="detail-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btnDetailDeactivate" style="background:#dc2626;color:#fff;font-weight:700" data-help="Desactiva esta ruta para explorar o grabar sin ruta activa.">⏹ Desactivar</button>
+        </div>
+        <div class="detail-actions" style="margin-top:6px">
           <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute" data-help="Edita tramos, sentido, puntos y comentarios sobre una copia de esta ruta.">✏️ Editar</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕ Nueva</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
         </div>
         <div class="detail-actions" style="margin-top:6px">
           ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : '<span></span>'}
           <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger)" data-help="${route.isUserRoute ? 'Borra definitivamente esta ruta propia.' : 'Oculta esta ruta original (puedes restaurarla en Ajustes).'}">
             ${route.isUserRoute ? '🗑 Eliminar' : '🗑 Ocultar'}
           </button>
-          <span></span>
         </div>
         <details class="detail-geotag-box" id="detailGeotagDetails" ${state.photoBatch.length > 0 ? 'open' : ''}>
           <summary data-help="Selecciona fotos del dispositivo para situarlas en la ruta (separa automáticamente fotos en el mismo punto), crear POIs y descargar JPEG con GPS EXIF.">
@@ -14343,6 +14353,22 @@
         renderPoisTab();
       });
     }
+    if ($('chkPoiSelectAll')) {
+      $('chkPoiSelectAll').addEventListener('change', (e) => {
+        const checked = Boolean(e.target.checked);
+        if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
+        state.poiUi.allSelected = checked;
+        if (!checked) {
+          state.poiUi.showAllOnMap = false;
+          state.selectedMapPoiUids.clear();
+        } else {
+          const items = getFilteredUnifiedPois();
+          items.forEach((it) => state.selectedMapPoiUids.add(it.uid));
+        }
+        renderPoisTab();
+        updateMapSelectionBar();
+      });
+    }
     if ($('chkPoiOnlyVisibleMap')) {
       $('chkPoiOnlyVisibleMap').addEventListener('change', (e) => {
         state.poiUi.onlyVisible = Boolean(e.target.checked);
@@ -14653,19 +14679,33 @@
     return list;
   }
 
+  function previewRouteOnMapWithoutActivating(rid) {
+    if (!rid) return;
+    const route = getRouteById(rid);
+    if (!route) return;
+    if (rid !== state.activeRouteId) {
+      state.selectedMapRouteIds.add(rid);
+      getMultiRouteColor(rid);
+      renderMultiRoutesOnMap();
+      renderRoutesList();
+      updateMapSelectionBar();
+    }
+    if (map && route.analyzed && route.analyzed.points && route.analyzed.points.length >= 2) {
+      const b = L.latLngBounds(route.analyzed.points.map((p) => [p.lat, p.lon]));
+      map.fitBounds(b, { padding: [36, 36], maxZoom: 15 });
+    }
+    if (window.innerWidth <= 920) closeSidebarPanel();
+    toast(
+      rid === state.activeRouteId
+        ? `🗺 Mostrando ruta activa: «${route.name}».`
+        : `👁 Ruta «${route.name}» mostrada en mapa (sin activar). Pulsa sobre ella para activarla.`,
+      3200
+    );
+  }
+
   function handlePoiActivateOrContext(it) {
     if (!it) return;
-    const hasRelated = Array.isArray(it.relatedItems) && it.relatedItems.length > 0;
-    if (hasRelated) {
-      openPoiContextModal(it);
-      return;
-    }
-    if (it.linkedRoutes && it.linkedRoutes.length === 1) {
-      selectRoute(it.linkedRoutes[0].id, true);
-      if (window.innerWidth <= 920) closeSidebarPanel();
-      toast(`🗺 Ruta activa: «${it.linkedRoutes[0].name}».`, 2200);
-      return;
-    }
+    // Never auto-activate any route when tapping a POI; open its context (photos, comments, linked routes)
     openPoiContextModal(it);
   }
 
@@ -14765,6 +14805,13 @@
     if (!listEl) return;
     const items = getFilteredUnifiedPois();
     if (cntEl) cntEl.textContent = `${items.length} punto${items.length === 1 ? '' : 's'}`;
+    const allCheckedMode = Boolean(state.poiUi && (state.poiUi.allSelected || state.poiUi.showAllOnMap));
+    const selAllChk = $('chkPoiSelectAll');
+    if (selAllChk) {
+      selAllChk.checked =
+        items.length > 0 &&
+        (allCheckedMode || (state.selectedMapPoiUids && items.every((x) => state.selectedMapPoiUids.has(x.uid))));
+    }
     renderUnifiedPoisOnMap(items);
 
     if (items.length === 0) {
@@ -14780,7 +14827,7 @@
       .slice(0, 150)
       .map((it) => {
         const cat = cats[it.category] || { icon: '📍', label: 'POI' };
-        const isChecked = Boolean((state.selectedMapPoiUids && state.selectedMapPoiUids.has(it.uid)) || (state.poiUi && state.poiUi.showAllOnMap));
+        const isChecked = Boolean(allCheckedMode || (state.selectedMapPoiUids && state.selectedMapPoiUids.has(it.uid)));
         const srcBadge =
           it.source === 'library'
             ? '<span class="badge badge-easy" style="font-size:9.5px">⭐ Bib.</span>'
@@ -14792,7 +14839,7 @@
           ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${it.linkedRoutes
               .map(
                 (lr) =>
-                  `<button type="button" class="poi-route-chip" data-poi-open-route="${escapeAttr(lr.id)}" title="Cargar y activar esta ruta">🗺 ${escapeHtml(lr.name.slice(0, 26))}</button>`
+                  `<button type="button" class="poi-route-chip" data-poi-open-route="${escapeAttr(lr.id)}" title="Ver esta ruta en el mapa sin activarla">🗺 ${escapeHtml(lr.name.slice(0, 26))}</button>`
               )
               .join('')}</div>`
           : '';
@@ -14882,9 +14929,18 @@
         if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
         if (chk.checked) {
           state.selectedMapPoiUids.add(uid);
+          if (selAllChk && items.every((x) => state.selectedMapPoiUids.has(x.uid))) {
+            state.poiUi.allSelected = true;
+            selAllChk.checked = true;
+          }
         } else {
+          if (state.poiUi && (state.poiUi.allSelected || state.poiUi.showAllOnMap)) {
+            items.forEach((x) => state.selectedMapPoiUids.add(x.uid));
+            state.poiUi.allSelected = false;
+            state.poiUi.showAllOnMap = false;
+          }
           state.selectedMapPoiUids.delete(uid);
-          if (state.poiUi) state.poiUi.showAllOnMap = false;
+          if (selAllChk) selAllChk.checked = false;
         }
         renderUnifiedPoisOnMap(items);
         updateMapSelectionBar();
@@ -14921,8 +14977,7 @@
       btn.addEventListener('click', () => {
         const rid = btn.dataset.poiOpenRoute;
         if (!rid) return;
-        selectRoute(rid, true);
-        if (window.innerWidth <= 920) closeSidebarPanel();
+        previewRouteOnMapWithoutActivating(rid);
       });
     });
     listEl.querySelectorAll('[data-poi-assign-active]').forEach((btn) => {
@@ -14979,35 +15034,72 @@
     });
   }
 
+  let lastUnifiedPoisByUid = new Map();
+
+  function buildUnifiedPoiPopupHtml(it) {
+    const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+    const cat = cats[it.category] || cats.naturaleza || { icon: '📍', label: 'POI', color: '#0ea5e9' };
+    const relCount = Array.isArray(it.relatedItems) ? it.relatedItems.length : 0;
+    const routesBtns = (it.linkedRoutes || [])
+      .map(
+        (lr) =>
+          `<button type="button" class="poi-route-chip" onclick="window.__openRouteFromPoi('${escapeAttr(lr.id)}')">🗺 ${escapeHtml(lr.name.slice(0, 26))}</button>`
+      )
+      .join('');
+    const cmtPreview =
+      it.comments && it.comments.length
+        ? `<div style="font-size:10.5px;color:var(--ink-secondary);margin-top:4px;padding-top:4px;border-top:1px solid var(--border-subtle)"><strong>${escapeHtml(it.comments[0].author || 'Nota')}:</strong> ${escapeHtml(String(it.comments[0].text || '').slice(0, 100))}</div>`
+        : '';
+    return `<div class="poi-popup" style="min-width:200px">
+      ${it.photo ? `<img class="poi-popup-photo" src="${escapeAttr(it.photo)}" alt="${escapeAttr(it.name)}" style="width:100%;max-height:150px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block"/>` : ''}
+      <div class="poi-popup-cat" style="color:${cat.color};font-size:11px;font-weight:700">${cat.icon} ${escapeHtml(cat.label)}</div>
+      <div class="poi-popup-title" style="font-size:13px;font-weight:800;margin:2px 0">${escapeHtml(it.name)}</div>
+      ${it.description ? `<div class="poi-popup-desc" style="font-size:11.5px;color:var(--ink-secondary);margin-bottom:4px">${escapeHtml(it.description)}</div>` : ''}
+      ${cmtPreview}
+      ${routesBtns ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">${routesBtns}</div>` : ''}
+      <div style="display:flex;gap:5px;margin-top:7px">
+        <button type="button" class="btn btn-secondary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__openPoiContextByUid('${encodeURIComponent(it.uid)}')">🔎 Detalle${relCount ? ` (${relCount})` : ''}</button>
+      </div>
+    </div>`;
+  }
+
   function renderUnifiedPoisOnMap(preFiltered) {
     if (!unifiedPoiLayerGroup || !map) return;
     unifiedPoiLayerGroup.clearLayers();
-    const showAll = Boolean(state.poiUi && state.poiUi.showAllOnMap);
+    const showAll = Boolean(state.poiUi && (state.poiUi.allSelected || state.poiUi.showAllOnMap));
     const selSet = state.selectedMapPoiUids || new Set();
     if (!showAll && selSet.size === 0) return;
 
     const allItems = preFiltered || getFilteredUnifiedPois();
+    lastUnifiedPoisByUid = new Map(allItems.map((x) => [x.uid, x]));
+    const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
     const toDraw = showAll ? allItems.slice(0, 200) : allItems.filter((it) => selSet.has(it.uid));
     toDraw.forEach((it) => {
       if (it.source === 'public') return; // already rendered by tourCandidateLayerGroup
-      const color = it.source === 'library' ? '#f59e0b' : '#0ea5e9';
-      const mk = L.circleMarker([it.lat, it.lon], {
-        radius: 8,
-        color: '#ffffff',
-        weight: 2,
-        fillColor: color,
-        fillOpacity: 0.94
+      const cat = cats[it.category] || cats.naturaleza || { icon: '📍', color: '#0ea5e9' };
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="poi-marker-pin" style="background:${cat.color}"><span>${it.photo ? '📷' : cat.icon}</span></div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 30],
+        popupAnchor: [0, -28]
       });
+      const mk = L.marker([it.lat, it.lon], { icon, zIndexOffset: 560 });
       mk.bindTooltip(it.name, { direction: 'top' });
-      mk.on('click', () => handlePoiActivateOrContext(it));
+      mk.bindPopup(() => buildUnifiedPoiPopupHtml(it), { maxWidth: 280 });
       mk.addTo(unifiedPoiLayerGroup);
     });
   }
 
+  window.__openPoiContextByUid = (encUid) => {
+    const uid = decodeURIComponent(encUid || '');
+    const it = lastUnifiedPoisByUid.get(uid) || getFilteredUnifiedPois().find((x) => x.uid === uid);
+    if (it) openPoiContextModal(it);
+  };
+
   window.__openRouteFromPoi = (rid) => {
     if (!rid) return;
-    selectRoute(rid, true);
-    if (window.innerWidth <= 920) closeSidebarPanel();
+    previewRouteOnMapWithoutActivating(rid);
   };
 
   async function handlePoiAddPhotos(fileList) {
