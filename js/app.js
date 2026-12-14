@@ -626,14 +626,14 @@
   }
 
   function getActivityMeta(act) {
-    if (act === 'bici') return { key: 'bici', icon: '🚴', twinIcon: '🚴', label: 'Bici', full: '🚴 Bici', maxSpeedKmh: 70 };
-    if (act === 'correr') return { key: 'correr', icon: '🏃', twinIcon: '🏃', label: 'Correr', full: '🏃 Correr', maxSpeedKmh: 20 };
-    if (act === 'otros') return { key: 'otros', icon: '🚗', twinIcon: '🚗', label: 'Otros', full: '🚗 Otros', maxSpeedKmh: 120 };
-    return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar', maxSpeedKmh: 20 };
+    if (act === 'bici') return { key: 'bici', icon: '🚴', twinIcon: '🚴', label: 'Bici', full: '🚴 Bici', maxSpeedKmh: 100 };
+    if (act === 'correr') return { key: 'correr', icon: '🏃', twinIcon: '🏃', label: 'Correr', full: '🏃 Correr', maxSpeedKmh: 100 };
+    if (act === 'otros') return { key: 'otros', icon: '🚗', twinIcon: '🚗', label: 'Otros', full: '🚗 Otros', maxSpeedKmh: 100 };
+    return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar', maxSpeedKmh: 100 };
   }
 
-  function getMaxLogicalSpeedKmh(act) {
-    return getActivityMeta(act).maxSpeedKmh || 20;
+  function getMaxLogicalSpeedKmh() {
+    return 100;
   }
 
   function isSpuriousGpsJump(prevCoord, lat, lon, nowMs, activity) {
@@ -1024,11 +1024,29 @@
     unifiedPoiLayerGroup = L.layerGroup().addTo(map);
     photoGalleryLayerGroup = L.layerGroup().addTo(map);
     map.on('dragstart', () => { lastUserMapDragAt = Date.now(); });
+    map.on('popupopen', () => { syncUprightPopups(); });
     map.on('zoomend moveend', () => {
       updateCompassHeadingLine();
+      syncUprightPopups();
       if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
       if (state.activeTab === 'pois' && state.poiUi && state.poiUi.onlyVisible) renderPoisTab();
     });
+    if (L.Popup && L.Popup.prototype && !L.Popup.prototype._geodataUprightPatched) {
+      const origPopupUpdate = L.Popup.prototype._updatePosition;
+      L.Popup.prototype._updatePosition = function () {
+        origPopupUpdate.apply(this, arguments);
+        if (this._container) applyUprightTransformToOverlayEl(this._container);
+      };
+      L.Popup.prototype._geodataUprightPatched = true;
+    }
+    if (L.Tooltip && L.Tooltip.prototype && !L.Tooltip.prototype._geodataUprightPatched) {
+      const origTooltipUpdate = L.Tooltip.prototype._updatePosition;
+      L.Tooltip.prototype._updatePosition = function () {
+        origTooltipUpdate.apply(this, arguments);
+        if (this._container) applyUprightTransformToOverlayEl(this._container);
+      };
+      L.Tooltip.prototype._geodataUprightPatched = true;
+    }
     if (map.dragging && map.dragging._draggable) {
       const drag = map.dragging._draggable;
       drag.on('predrag', () => {
@@ -1273,6 +1291,22 @@
     return 0;
   }
 
+  function applyUprightTransformToOverlayEl(el) {
+    if (!el) return;
+    const deg = getEffectiveMapRotationDeg();
+    const base = (el.style.transform || '').replace(/\s*rotate\([^)]*\)/g, '').trim();
+    if (Math.abs(deg) > 0.1) {
+      el.style.transformOrigin = '50% 100%';
+      el.style.transform = base ? `${base} rotate(${deg.toFixed(1)}deg)` : `rotate(${deg.toFixed(1)}deg)`;
+    } else if (el.style.transform && el.style.transform.includes('rotate(')) {
+      el.style.transform = base;
+    }
+  }
+
+  function syncUprightPopups() {
+    document.querySelectorAll('#mapRotator .leaflet-popup, #mapRotator .leaflet-tooltip').forEach(applyUprightTransformToOverlayEl);
+  }
+
   function applyManualMapRotation(deg) {
     if (!Number.isFinite(deg)) return;
     const norm = ((deg % 360) + 360) % 360;
@@ -1290,6 +1324,7 @@
     if (lbl) lbl.textContent = `↺ ${Math.round(norm)}°`;
     if (btn) btn.classList.add('heading-mode');
     updateCompassHeadingLine();
+    syncUprightPopups();
   }
 
   function applyMapHeading(headingDeg) {
@@ -1300,6 +1335,7 @@
     // If user manually rotated with 2 fingers, keep that rotation until they press Norte
     if (Number.isFinite(state.compass.manualAngleDeg)) {
       updateCompassHeadingLine();
+      syncUprightPopups();
       return;
     }
 
@@ -1326,6 +1362,7 @@
       if (btn) btn.classList.remove('heading-mode');
     }
     updateCompassHeadingLine();
+    syncUprightPopups();
   }
 
   function createGpsUserIcon(headingDeg) {
@@ -12094,8 +12131,96 @@
     );
   }
 
+  function minDistToTrackMeters(lat, lon, track) {
+    if (!Array.isArray(track) || track.length === 0 || !Number.isFinite(lat) || !Number.isFinite(lon)) return Infinity;
+    let minD = Infinity;
+    const step = Math.max(1, Math.floor(track.length / 80));
+    for (let i = 0; i < track.length; i += step) {
+      const d = window.GPXEngine.haversineMeters(lat, lon, track[i].lat, track[i].lon);
+      if (d < minD) minD = d;
+    }
+    const last = track[track.length - 1];
+    const dLast = window.GPXEngine.haversineMeters(lat, lon, last.lat, last.lon);
+    return Math.min(minD, dLast);
+  }
+
+  function openFarRouteStartModal(linkedRoute, distM, onDecision) {
+    let overlay = document.getElementById('farRouteStartModal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'farRouteStartModal';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9600';
+      document.body.appendChild(overlay);
+    }
+    const kmTxt = distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${Math.round(distM)} m`;
+    const defaultAct = linkedRoute.activity || 'senderismo';
+    overlay.innerHTML = `<div class="modal" style="max-width:360px;padding:14px">
+      <div class="modal-head" style="margin-bottom:8px">
+        <h3 class="modal-title" style="font-size:14px">📍 Ruta activa muy lejos</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="farRouteKeepX">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--ink-secondary);margin:0 0 10px">
+        Estás a <strong>${escapeHtml(kmTxt)}</strong> de «<strong>${escapeHtml(linkedRoute.name)}</strong>».<br/>
+        ¿Quieres empezar una <strong>ruta nueva</strong>? Elige el tipo:
+      </p>
+      <div style="margin-bottom:12px">
+        <select id="farRouteActSelect" class="input" style="width:100%;font-size:13px;padding:7px 8px">
+          <option value="senderismo"${defaultAct === 'senderismo' ? ' selected' : ''}>🥾 Andar</option>
+          <option value="correr"${defaultAct === 'correr' ? ' selected' : ''}>🏃 Correr</option>
+          <option value="bici"${defaultAct === 'bici' ? ' selected' : ''}>🚴 Bici</option>
+          <option value="otros"${defaultAct === 'otros' ? ' selected' : ''}>🚗 Otros</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-primary btn-sm" id="farRouteNewBtn" style="flex:1">✨ Empezar ruta nueva</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="farRouteKeepBtn" style="flex:1">Seguir con la activa</button>
+      </div>
+    </div>`;
+    overlay.classList.add('open');
+    const closeWith = (asNew) => {
+      const sel = document.getElementById('farRouteActSelect');
+      const act = sel ? sel.value : 'senderismo';
+      overlay.classList.remove('open');
+      if (onDecision) onDecision({ asNew, activity: act });
+    };
+    const btnNew = document.getElementById('farRouteNewBtn');
+    const btnKeep = document.getElementById('farRouteKeepBtn');
+    const btnX = document.getElementById('farRouteKeepX');
+    if (btnNew) btnNew.onclick = () => closeWith(true);
+    if (btnKeep) btnKeep.onclick = () => closeWith(false);
+    if (btnX) btnX.onclick = () => closeWith(false);
+  }
+
   function startRecording(isDemo = false) {
     if (!isDemo && !navigator.geolocation) return toast('Sin GPS disponible. Prueba «Simular grabación».');
+    const activeRoute = !isDemo && state.activeRouteId ? getRouteById(state.activeRouteId) : null;
+    if (activeRoute && Array.isArray(activeRoute.track) && activeRoute.track.length > 0) {
+      const knownCoord =
+        (userGpsMarker && userGpsMarker.getLatLng && userGpsMarker.getLatLng()) ||
+        (state.follow && state.follow.lastCoord) ||
+        null;
+      if (knownCoord && Number.isFinite(knownCoord.lat)) {
+        const kLon = Number.isFinite(knownCoord.lon) ? knownCoord.lon : knownCoord.lng;
+        if (Number.isFinite(kLon)) {
+          const dM = minDistToTrackMeters(knownCoord.lat, kLon, activeRoute.track);
+          if (dM > 500) {
+            openFarRouteStartModal(activeRoute, dM, ({ asNew, activity }) => {
+              beginRecordingSession(false, {
+                forceNewRoute: asNew,
+                chosenActivity: asNew ? activity : null,
+                farRouteChecked: true
+              });
+            });
+            return;
+          }
+        }
+      }
+    }
+    beginRecordingSession(isDemo, { forceNewRoute: false, chosenActivity: null, farRouteChecked: false });
+  }
+
+  function beginRecordingSession(isDemo = false, opts = {}) {
     if (!isDemo) centerMapOnCurrentGps(true);
 
     state.record.active = true;
@@ -12103,7 +12228,10 @@
     state.record.autoPaused = false;
     state.record.lowSpeedSince = null;
     state.record.isDemo = isDemo;
-    state.record.linkedRouteId = state.activeRouteId || null;
+    state.record.forceNewRoute = Boolean(opts.forceNewRoute);
+    state.record.chosenActivity = opts.chosenActivity || null;
+    state.record.farRouteChecked = Boolean(opts.farRouteChecked);
+    state.record.linkedRouteId = opts.forceNewRoute ? null : (state.activeRouteId || null);
     state.record.startTime = Date.now();
     state.record.elapsedMs = 0;
     state.record.lastSampleTime = 0;
@@ -12152,10 +12280,11 @@
     } else {
       configureActiveRecordingCapture();
       const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
+      const actTag = opts.forceNewRoute && opts.chosenActivity ? ` · Ruta nueva (${getActivityMeta(opts.chosenActivity).full})` : '';
       toast(
         sleepMs > 0
-          ? `🔋 Grabación Ahorro máximo iniciada (GPS se apaga entre lecturas cada ${Math.round(sleepMs / 60000)} min).`
-          : `Grabación GPS iniciada (muestreo: ${state.gpsSettings.sampleMode}${state.gpsSettings.autoPause ? ', auto-pausa < 0,5 km/h' : ''}).`
+          ? `🔋 Grabación Ahorro máximo iniciada${actTag} (GPS cada ${Math.round(sleepMs / 60000)} min).`
+          : `Grabación GPS iniciada${actTag} (muestreo: ${state.gpsSettings.sampleMode}${state.gpsSettings.autoPause ? ', auto-pausa < 0,5 km/h' : ''}).`
       );
     }
     updateRecordUI();
@@ -12169,9 +12298,28 @@
     const pts = r.points;
     const nowMs = timestamp || Date.now();
     const activeRouteForLimit = (r.linkedRouteId && getRouteById(r.linkedRouteId)) || getActiveRoute();
-    const recActType = activeRouteForLimit ? activeRouteForLimit.activity : 'otros';
+    const recActType = r.chosenActivity || (activeRouteForLimit ? activeRouteForLimit.activity : 'otros');
 
-    // Protect against spurious GPS jumps / impossible velocities for this activity type
+    // If recording started before GPS fix was known, check once on first valid GPS point if active route is > 500 m away
+    if (!r.isDemo && !r.farRouteChecked && r.linkedRouteId) {
+      r.farRouteChecked = true;
+      const lr = getRouteById(r.linkedRouteId);
+      if (lr && Array.isArray(lr.track) && lr.track.length > 0) {
+        const dM = minDistToTrackMeters(lat, lon, lr.track);
+        if (dM > 500) {
+          openFarRouteStartModal(lr, dM, ({ asNew, activity }) => {
+            if (asNew && state.record.active) {
+              state.record.forceNewRoute = true;
+              state.record.linkedRouteId = null;
+              state.record.chosenActivity = activity;
+              toast(`✨ Grabando como ruta nueva (${getActivityMeta(activity).full}).`, 2800);
+            }
+          });
+        }
+      }
+    }
+
+    // Protect against spurious GPS jumps / impossible velocities (> 100 km/h)
     if (!bypassSampling && !r.isDemo && r.lastRawCoord && isSpuriousGpsJump(r.lastRawCoord, lat, lon, nowMs, recActType)) {
       return;
     }
@@ -12291,13 +12439,18 @@
     const recordedPts = [...state.record.points];
     const recordedPois = [...state.record.pois];
     const recordedElapsedMs = Number(state.record.elapsedMs || 0);
-    const linkedRouteId = state.record.linkedRouteId || state.activeRouteId || null;
+    const forceNewRoute = Boolean(state.record.forceNewRoute);
+    const chosenActivity = state.record.chosenActivity || null;
+    const linkedRouteId = forceNewRoute ? null : (state.record.linkedRouteId || state.activeRouteId || null);
     const linkedRoute = linkedRouteId ? getRouteById(linkedRouteId) : null;
     state.record.active = false;
     state.record.paused = false;
     state.record.autoPaused = false;
     state.record.lowSpeedSince = null;
     state.record.linkedRouteId = null;
+    state.record.forceNewRoute = false;
+    state.record.chosenActivity = null;
+    state.record.farRouteChecked = false;
     state.record.timerId = null;
     state.record.demoTimerId = null;
     state.record.pois = [];
@@ -12386,9 +12539,10 @@
     }
 
     const detectedRecAct =
-      window.GPXEngine && window.GPXEngine.classifyActivityByMetrics
+      chosenActivity ||
+      (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics
         ? window.GPXEngine.classifyActivityByMetrics(recordedPts, { name: name.trim() })
-        : 'senderismo';
+        : 'senderismo');
     const newRoute = {
       id: 'rec-' + Date.now().toString(36),
       name: name.trim(),
