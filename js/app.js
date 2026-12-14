@@ -2079,14 +2079,14 @@
   function showRoutesInVisibleMapArea() {
     if (!map) return;
     const bounds = map.getBounds();
-    const allRoutes = getAllRoutes();
-    const matches = allRoutes.filter((r) => routeIntersectsBounds(r, bounds));
-    const libPoiMatches = (state.libraryPois || []).filter(
-      (lp) => lp && Number.isFinite(lp.lat) && Number.isFinite(lp.lon) && bounds.contains([lp.lat, lp.lon])
+    const filteredRoutes = getFilteredRoutes({ ignoreProximity: true }).map((x) => x.route);
+    const matches = filteredRoutes.filter((r) => routeIntersectsBounds(r, bounds));
+    const visiblePoiMatches = getFilteredUnifiedPois({ ignoreRadius: true, boundsOverride: bounds }).filter(
+      (it) => it.source !== 'public'
     );
 
-    if (matches.length === 0 && libPoiMatches.length === 0) {
-      toast('No hay rutas ni puntos de biblioteca en la zona visible actual (aleja el zoom o usa «Buscar públicas»).');
+    if (matches.length === 0 && visiblePoiMatches.length === 0) {
+      toast('No hay rutas ni puntos que cumplan los filtros actuales en la zona visible.');
       return;
     }
 
@@ -2095,9 +2095,9 @@
       getMultiRouteColor(r.id);
     });
 
-    if (libPoiMatches.length > 0) {
+    if (visiblePoiMatches.length > 0) {
       if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
-      libPoiMatches.forEach((lp) => state.selectedMapPoiUids.add(`lib:${lp.id}`));
+      visiblePoiMatches.forEach((it) => state.selectedMapPoiUids.add(it.uid));
     }
 
     renderMultiRoutesOnMap();
@@ -2112,8 +2112,8 @@
     if (zoneBtn) zoneBtn.classList.add('has-zone-routes');
     const parts = [];
     if (matches.length) parts.push(`${matches.length} ruta(s)`);
-    if (libPoiMatches.length) parts.push(`${libPoiMatches.length} punto(s) de biblioteca`);
-    toast(`👁 ${parts.join(' y ')} dibujados en la zona visible.`);
+    if (visiblePoiMatches.length) parts.push(`${visiblePoiMatches.length} punto(s)`);
+    toast(`👁 ${parts.join(' y ')} dibujados en la zona visible según filtros.`);
   }
 
   function toggleMapRouteVisibility(routeId, explicitChecked = null) {
@@ -4852,9 +4852,7 @@
     return true;
   }
 
-  function renderRoutesList() {
-    const container = $('routesList');
-    const proxBar = $('proxAssignBar');
+  function getFilteredRoutes({ ignoreProximity = false } = {}) {
     const all = getAllRoutes();
     const rawQuery = (state.searchQuery || '').trim();
     const actFilter = state.routeActivityFilter || 'all';
@@ -4889,7 +4887,7 @@
       if (groupFilterKey && !isRouteInRegionGroup(r, groupFilterKey)) return false;
       if (activeCat && !isRouteInCategory(r, activeCat)) return false;
       if (actFilter !== 'all' && r.activity !== actFilter) return false;
-      if (state.refPoint && proxKm !== null && proxKm > state.proxRadiusKm) {
+      if (!ignoreProximity && state.refPoint && proxKm !== null && proxKm > state.proxRadiusKm) {
         return false;
       }
       const dist = r.analyzed.stats.distanceKm;
@@ -4910,6 +4908,15 @@
     } else {
       sortFilteredRoutes(filtered);
     }
+    return filtered;
+  }
+
+  function renderRoutesList() {
+    const container = $('routesList');
+    const proxBar = $('proxAssignBar');
+    const rawQuery = (state.searchQuery || '').trim();
+    const actFilter = state.routeActivityFilter || 'all';
+    const filtered = getFilteredRoutes({ ignoreProximity: false });
 
     state.lastFilteredRouteIds = filtered.map((x) => x.route.id);
     syncSelectAllCategoryCheckbox();
@@ -15726,10 +15733,10 @@
     return items;
   }
 
-  function getFilteredUnifiedPois() {
+  function getFilteredUnifiedPois({ ignoreRadius = false, boundsOverride = null } = {}) {
     const ui = state.poiUi || { search: '', source: 'all', category: 'all', sort: 'distance', onlyVisible: false };
     const startPt = getEffectiveTourStart();
-    const bounds = ui.onlyVisible && map ? map.getBounds() : null;
+    const bounds = boundsOverride || (ui.onlyVisible && map ? map.getBounds() : null);
     const q = (ui.search || '').trim();
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
 
@@ -15745,7 +15752,7 @@
       if (ui.source === 'routes' && it.source !== 'routes') return false;
       if (ui.source === 'public' && it.source !== 'public') return false;
       if (!selectedCats.has(it.category || 'naturaleza')) return false;
-      if (Number.isFinite(it.distKm) && it.distKm > radiusKm) return false;
+      if (!ignoreRadius && Number.isFinite(it.distKm) && it.distKm > radiusKm) return false;
       if (bounds && !bounds.contains([it.lat, it.lon])) return false;
       if (q) {
         const cmtsText = (it.comments || []).map((c) => `${c.author || ''} ${c.text || ''}`).join(' ');
