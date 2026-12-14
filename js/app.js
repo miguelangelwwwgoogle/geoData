@@ -13807,6 +13807,14 @@
         closePoiModal();
         if (target.scope === 'recording') {
           deleteRecordingPoi(target.poiId);
+        } else if (target.scope === 'library') {
+          if (!confirm('¿Eliminar este punto de tu biblioteca de POIs?')) return;
+          state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== target.poiId);
+          if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${target.poiId}`);
+          savePersistedState();
+          renderPoisTab();
+          renderUnifiedPoisOnMap();
+          toast('🗑 Punto eliminado de la biblioteca.');
         } else {
           deletePoi(target.poiId);
         }
@@ -13821,12 +13829,40 @@
       const name = $('poiNameInput').value.trim();
       const category = $('poiCatInput').value;
       const description = $('poiDescInput').value.trim();
-      const author = $('poiAuthorInput').value.trim() || 'Visitante local';
+      const author = $('poiAuthorInput').value.trim() || getDefaultAuthorName();
       if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
 
-      // EDIT MODE (recording POI or route POI)
+      // EDIT MODE (recording POI, editor POI, library POI, or route POI)
       if (state.editingPoiTarget) {
         const target = state.editingPoiTarget;
+        if (target.scope === 'library') {
+          const lp = (state.libraryPois || []).find((p) => p.id === target.poiId);
+          if (lp) {
+            lp.name = name;
+            lp.category = category;
+            lp.lat = lat;
+            lp.lon = lon;
+            lp.description = description || '';
+            lp.author = author;
+            if (state.pendingPoiPhoto) {
+              lp.photo = state.pendingPoiPhoto.thumbDataUrl;
+              lp.exif = state.pendingPoiPhoto.exif;
+              lp.photos = [state.pendingPoiPhoto.thumbDataUrl, ...(lp.photos || []).filter((x) => x && x !== lp.photo)].slice(0, 6);
+            } else if (state.pendingPoiPhotoRemoved) {
+              lp.photo = null;
+              lp.exif = null;
+              lp.photos = [];
+            }
+            savePersistedState();
+          }
+          closePoiModal();
+          renderPoisTab();
+          renderUnifiedPoisOnMap();
+          if (getActiveRoute()) refreshActiveRouteViews();
+          toast(`⭐ Punto «${name}» actualizado en Biblioteca.`);
+          return;
+        }
+
         if (target.scope === 'recording') {
           const poi = (state.record.pois || []).find((p) => p.id === target.poiId);
           if (poi) {
@@ -13886,7 +13922,8 @@
           lat,
           lon,
           description: description || 'Punto de interés.',
-          author
+          author,
+          isLibRef: false
         };
         const extraMatch = (state.userPoisByRoute[routeId] || []).find((p) => p.id === poiId);
         if (extraMatch) Object.assign(extraMatch, patch);
@@ -13910,6 +13947,8 @@
         savePersistedState();
         closePoiModal();
         refreshActiveRouteViews();
+        if (state.activeTab === 'pois') renderPoisTab();
+        renderUnifiedPoisOnMap();
         toast(`Punto «${name}» actualizado.`);
         return;
       }
@@ -15218,14 +15257,35 @@
         </div>`
       : '';
 
-    const cmtsHtml = it.comments && it.comments.length
-      ? `<div style="margin-bottom:8px">
-          <div style="font-size:11px;font-weight:700;color:var(--ink-muted);margin-bottom:4px">Comentarios (${it.comments.length})</div>
-          <div style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto">
-            ${it.comments.map((c) => `<div style="font-size:11px;padding:5px 7px;border-radius:6px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)"><strong>${escapeHtml(c.author || 'Nota')}</strong>${c.date ? ` <span class="mono" style="font-size:10px;color:var(--ink-muted)">(${escapeHtml(c.date)})</span>` : ''}: ${escapeHtml(c.text || '')}</div>`).join('')}
-          </div>
-        </div>`
-      : '';
+    const cmtsList = Array.isArray(it.comments) ? it.comments : [];
+    const canEditComments = it.source === 'library' || it.source === 'routes';
+    const cmtsHtml = `<div style="margin-bottom:8px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+        <div style="font-size:11px;font-weight:700;color:var(--ink-muted)">Comentarios (${cmtsList.length})</div>
+        ${canEditComments ? `<button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxAddCmt" style="font-size:10px;padding:2px 6px">💬 + Comentario</button>` : ''}
+      </div>
+      ${
+        cmtsList.length
+          ? `<div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto">
+              ${cmtsList
+                .map(
+                  (c, idx) => `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;font-size:11px;padding:5px 7px;border-radius:6px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+                    <div style="min-width:0;flex:1"><strong>${escapeHtml(c.author || 'Nota')}</strong>${c.date ? ` <span class="mono" style="font-size:10px;color:var(--ink-muted)">(${escapeHtml(c.date)})</span>` : ''}: ${escapeHtml(c.text || '')}</div>
+                    ${
+                      canEditComments
+                        ? `<div style="display:flex;gap:3px;flex-shrink:0">
+                            <button type="button" class="btn btn-ghost btn-sm" data-ctx-edit-cmt="${idx}" style="padding:1px 4px;font-size:10px" title="Editar comentario">✏️</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-ctx-del-cmt="${idx}" style="padding:1px 4px;font-size:10px;color:var(--accent-danger)" title="Borrar comentario">🗑</button>
+                          </div>`
+                        : ''
+                    }
+                  </div>`
+                )
+                .join('')}
+            </div>`
+          : `<div style="font-size:11px;color:var(--ink-muted)">Sin comentarios todavía.</div>`
+      }
+    </div>`;
 
     overlay.innerHTML = `<div class="modal" style="max-width:440px;max-height:85vh;overflow-y:auto">
       <div class="modal-head" style="margin-bottom:8px">
@@ -15237,12 +15297,96 @@
       ${routesHtml}
       ${relatedHtml}
       ${cmtsHtml}
-      <div class="form-row">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('poiContextOverlay').classList.remove('open')">Cerrar</button>
-        <button type="button" class="btn btn-primary btn-sm" id="btnPoiCtxFly">📍 Centrar en mapa</button>
+      <div class="form-row" style="gap:6px">
+        <button type="button" class="btn btn-primary btn-sm" id="btnPoiCtxEdit" style="flex:1">✏️ Editar</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxFly" style="flex:1">📍 En mapa</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('poiContextOverlay').classList.remove('open')">Cerrar</button>
       </div>
     </div>`;
     overlay.classList.add('open');
+
+    const refreshPoiCtxAfterCommentChange = () => {
+      savePersistedState();
+      if (state.activeTab === 'pois') renderPoisTab();
+      renderUnifiedPoisOnMap();
+      if (getActiveRoute()) refreshActiveRouteViews();
+      const updated = getUnifiedPoisList().find((x) => x.uid === it.uid);
+      if (updated) openPoiContextModal(updated);
+      else overlay.classList.remove('open');
+    };
+
+    const getEditableCommentsRef = () => {
+      if (it.source === 'library' && it.raw) {
+        if (!Array.isArray(it.raw.comments)) it.raw.comments = [];
+        return it.raw.comments;
+      }
+      if (it.source === 'routes') {
+        if (!Array.isArray(state.userPoiComments[it.id])) state.userPoiComments[it.id] = [];
+        return state.userPoiComments[it.id];
+      }
+      return null;
+    };
+
+    const addCmtBtn = document.getElementById('btnPoiCtxAddCmt');
+    if (addCmtBtn) {
+      addCmtBtn.addEventListener('click', () => {
+        const txt = prompt(`Añadir comentario a «${it.name}»:`, '');
+        if (!txt || !txt.trim()) return;
+        const targetArr = getEditableCommentsRef();
+        if (!targetArr) return;
+        targetArr.unshift({
+          author: getDefaultAuthorName(),
+          date: formatAutoPhotoStamp(Date.now()),
+          text: txt.trim()
+        });
+        toast('💬 Comentario guardado.');
+        refreshPoiCtxAfterCommentChange();
+      });
+    }
+
+    overlay.querySelectorAll('[data-ctx-edit-cmt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.ctxEditCmt);
+        const cur = cmtsList[idx];
+        if (!cur) return;
+        const nextTxt = prompt('Editar comentario:', cur.text || '');
+        if (nextTxt === null || !nextTxt.trim()) return;
+        if (it.source === 'library' && it.raw && Array.isArray(it.raw.comments) && it.raw.comments[idx]) {
+          it.raw.comments[idx].text = nextTxt.trim();
+        } else {
+          cur.text = nextTxt.trim();
+        }
+        toast('💬 Comentario actualizado.');
+        refreshPoiCtxAfterCommentChange();
+      });
+    });
+
+    overlay.querySelectorAll('[data-ctx-del-cmt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.ctxDelCmt);
+        if (!confirm('¿Eliminar este comentario?')) return;
+        if (it.source === 'library' && it.raw && Array.isArray(it.raw.comments) && idx < it.raw.comments.length) {
+          it.raw.comments.splice(idx, 1);
+        } else if (Array.isArray(state.userPoiComments[it.id])) {
+          const cur = cmtsList[idx];
+          state.userPoiComments[it.id] = state.userPoiComments[it.id].filter((x) => x !== cur);
+          if (it.raw && Array.isArray(it.raw.comments)) {
+            it.raw.comments = it.raw.comments.filter((x) => x !== cur);
+          }
+        }
+        toast('🗑 Comentario eliminado.');
+        refreshPoiCtxAfterCommentChange();
+      });
+    });
+
+    const editBtn = document.getElementById('btnPoiCtxEdit');
+    if (editBtn) {
+      editBtn.addEventListener('click', () => {
+        overlay.classList.remove('open');
+        openUnifiedPoiForEdit(it);
+      });
+    }
+
     const flyBtn = document.getElementById('btnPoiCtxFly');
     if (flyBtn) {
       flyBtn.addEventListener('click', () => {
@@ -15253,6 +15397,23 @@
         if (map) map.flyTo([it.lat, it.lon], Math.max(map.getZoom(), 16), { duration: 0.4 });
         if (window.innerWidth <= 920) closeSidebarPanel();
       });
+    }
+  }
+
+  function openUnifiedPoiForEdit(it) {
+    if (!it) return;
+    if (it.source === 'library') {
+      const lp = (state.libraryPois || []).find((x) => x.id === it.id) || it;
+      populatePoiModalForEdit(lp, { scope: 'library', poiId: it.id });
+      return;
+    }
+    if (it.source === 'routes' && it.routeId) {
+      populatePoiModalForEdit(it, { scope: 'route', routeId: it.routeId, poiId: it.id });
+      return;
+    }
+    if (it.source === 'public') {
+      const lp = findOrCreateLibraryPoiForItem(it);
+      if (lp) populatePoiModalForEdit(lp, { scope: 'library', poiId: lp.id });
     }
   }
 
@@ -15335,6 +15496,7 @@
             : '';
 
         let actionsHtml = `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-focus="${escapeAttr(it.uid)}">📍 Ver</button>`;
+        actionsHtml += `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-edit="${escapeAttr(it.uid)}">✏️ Editar</button>`;
         actionsHtml += `<button type="button" class="btn ${isInRoutePlan ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-route-plan="${escapeAttr(it.uid)}" title="Marcar o desmarcar este punto para generar ruta corta">${isInRoutePlan ? '✓ Ruta' : '🚶 Ruta'}</button>`;
         if (relItems.length > 0 || it.photos.length > 0 || it.comments.length > 0) {
           actionsHtml += `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:10.5px" data-poi-context="${escapeAttr(it.uid)}">🔎 Detalle</button>`;
@@ -15435,6 +15597,12 @@
       btn.addEventListener('click', () => {
         const it = byUid.get(btn.dataset.poiContext);
         if (it) openPoiContextModal(it);
+      });
+    });
+    listEl.querySelectorAll('[data-poi-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = byUid.get(btn.dataset.poiEdit);
+        if (it) openUnifiedPoiForEdit(it);
       });
     });
     listEl.querySelectorAll('[data-poi-focus]').forEach((btn) => {
@@ -15538,6 +15706,7 @@
       ${cmtPreview}
       ${routesBtns ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">${routesBtns}</div>` : ''}
       <div style="display:flex;gap:5px;margin-top:7px">
+        <button type="button" class="btn btn-primary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__editUnifiedPoiByUid('${encodeURIComponent(it.uid)}')">✏️ Editar</button>
         <button type="button" class="btn btn-secondary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__openPoiContextByUid('${encodeURIComponent(it.uid)}')">🔎 Detalle${relCount ? ` (${relCount})` : ''}</button>
       </div>
     </div>`;
@@ -15575,6 +15744,12 @@
     const uid = decodeURIComponent(encUid || '');
     const it = lastUnifiedPoisByUid.get(uid) || getFilteredUnifiedPois().find((x) => x.uid === uid);
     if (it) openPoiContextModal(it);
+  };
+
+  window.__editUnifiedPoiByUid = (encUid) => {
+    const uid = decodeURIComponent(encUid || '');
+    const it = lastUnifiedPoisByUid.get(uid) || getFilteredUnifiedPois().find((x) => x.uid === uid);
+    if (it) openUnifiedPoiForEdit(it);
   };
 
   window.__openRouteFromPoi = (rid) => {
