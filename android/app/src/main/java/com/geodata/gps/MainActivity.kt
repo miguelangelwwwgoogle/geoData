@@ -990,6 +990,74 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
+        fun geocodeAddress(query: String, callbackId: String) {
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val q = query.trim()
+                    if (q.isEmpty() || !Geocoder.isPresent()) {
+                        deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
+                        return@launch
+                    }
+                    val geocoder = Geocoder(this@MainActivity, Locale("es", "ES"))
+                    val coords = geocodePlaceName(geocoder, q)
+                    if (coords != null) {
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", true)
+                            put("lat", coords.first)
+                            put("lon", coords.second)
+                        }.toString())
+                    } else {
+                        deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
+                    }
+                } catch (_: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun reverseGeocode(lat: Double, lon: Double, callbackId: String) {
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    if (!Geocoder.isPresent()) {
+                        deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
+                        return@launch
+                    }
+                    val geocoder = Geocoder(this@MainActivity, Locale("es", "ES"))
+                    var addrObj: android.location.Address? = null
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val latch = CountDownLatch(1)
+                        geocoder.getFromLocation(lat, lon, 1) { list ->
+                            addrObj = list.firstOrNull()
+                            latch.countDown()
+                        }
+                        latch.await(4, TimeUnit.SECONDS)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        addrObj = geocoder.getFromLocation(lat, lon, 1)?.firstOrNull()
+                    }
+                    val a = addrObj
+                    if (a != null) {
+                        val street = listOfNotNull(a.thoroughfare, a.subThoroughfare).joinToString(" ").trim()
+                        val city = (a.locality ?: a.subAdminArea ?: a.adminArea ?: "").trim()
+                        val label = listOf(street, city).filter { it.isNotEmpty() }.joinToString(", ")
+                            .ifEmpty { (a.featureName ?: "").trim() }
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", label.isNotEmpty())
+                            put("street", street)
+                            put("city", city)
+                            put("label", label)
+                        }.toString())
+                    } else {
+                        deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
+                    }
+                } catch (_: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
+                }
+            }
+        }
+
         private fun decodeThumbDataUrl(uri: Uri, maxDim: Int, quality: Int, orientation: Int): String? {
             return try {
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }

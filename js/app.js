@@ -15757,41 +15757,303 @@
     previewRouteOnMapWithoutActivating(rid);
   };
 
+  async function geocodeStreetViaNativeOrWeb(placeName, cacheMap) {
+    const q = String(placeName || '').trim();
+    if (!q) return null;
+    const key = q.toLowerCase();
+    if (cacheMap && cacheMap.has(key)) return cacheMap.get(key);
+    let coords = null;
+    const bridge = getNativeBridge();
+    if (bridge && bridge.geocodeAddress) {
+      try {
+        const res = await callNativeAsync((cbId) => bridge.geocodeAddress(q, cbId), 8000);
+        if (res && res.ok && Number.isFinite(res.lat) && Number.isFinite(res.lon)) {
+          coords = { lat: Number(res.lat), lon: Number(res.lon) };
+        }
+      } catch (_) {}
+    }
+    if (!coords && window.GeoServices && typeof window.GeoServices.searchPlace === 'function') {
+      try {
+        const hits = await window.GeoServices.searchPlace(q);
+        const first = Array.isArray(hits) && hits.length > 0 ? hits[0] : null;
+        if (first && Number.isFinite(first.lat) && Number.isFinite(first.lon)) {
+          coords = { lat: Number(first.lat), lon: Number(first.lon) };
+        }
+      } catch (_) {}
+    }
+    if (cacheMap) cacheMap.set(key, coords);
+    return coords;
+  }
+
+  async function reverseGeocodeViaNativeOrWeb(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
+    const bridge = getNativeBridge();
+    if (bridge && bridge.reverseGeocode) {
+      try {
+        const res = await callNativeAsync((cbId) => bridge.reverseGeocode(lat, lon, cbId), 6000);
+        if (res && res.ok && res.label) return String(res.label).trim();
+      } catch (_) {}
+    }
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&zoom=17&addressdetails=1`;
+      const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.address) {
+          const a = data.address;
+          const road = a.road || a.pedestrian || a.footway || a.path || a.square || a.suburb || a.neighbourhood || '';
+          const city = a.city || a.town || a.village || a.municipality || '';
+          const lbl = [road, city].filter(Boolean).join(', ') || data.name || '';
+          if (lbl) return lbl.trim();
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  function extractPlaceNameFromExifTags(tags) {
+    if (!tags || typeof tags !== 'object') return '';
+    const clean = (raw) => {
+      if (!raw) return '';
+      const s = String(raw)
+        .replace(/^(ASCII|UNICODE|JIS)\u0000*/i, '')
+        .replace(/\u0000+/g, ' ')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      if (s.length < 3 || s.length > 150) return '';
+      if (/^(default|none|null|unknown|hdr|burst|panorama|portrait|selfie|samsung|android|dcim|camera|whatsapp)$/i.test(s)) return '';
+      if (/^(img|dsc|pxl|vid|screenshot|photo|image|samsung|shot on|http|www\.)/i.test(s)) return '';
+      if (/^[0-9_\-.:/\s]+$/.test(s)) return '';
+      return s;
+    };
+    const subloc = clean(tags.Location || tags.Sublocation || tags['Iptc4xmpCore:Location'] || tags['Iptc4xmpExt:Sublocation']);
+    const city = clean(tags.City || tags['photoshop:City'] || tags['Iptc4xmpExt:City']);
+    const state = clean(tags.State || tags.ProvinceState || tags['photoshop:State']);
+    const country = clean(tags.Country || tags.CountryName || tags['photoshop:Country']);
+    const parts = [];
+    for (const p of [subloc, city, state, country]) {
+      if (p && !parts.includes(p) && parts.length < 3) parts.push(p);
+    }
+    if (parts.length > 0) return parts.join(', ');
+    return clean(tags.GPSAreaInformation) || clean(tags.ImageDescription) || clean(tags.Description) || clean(tags.UserComment) || '';
+  }
+
+  let pendingPhotoPreviewLayer = null;
+
+  function clearPendingPhotoPreviewLayer() {
+    if (pendingPhotoPreviewLayer && map) {
+      map.removeLayer(pendingPhotoPreviewLayer);
+      pendingPhotoPreviewLayer = null;
+    }
+  }
+
   async function handlePoiAddPhotos(fileList) {
     const files = Array.from(fileList || []).filter((f) => f && (/^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.name || '')));
     if (!files.length) return;
+    toast(`⏳ Analizando ${files.length} foto(s) y deduciendo ubicación...`, 3000);
+
     const author = getDefaultAuthorName();
-    let created = 0;
-    const fallbackCenter = userGpsMarker ? userGpsMarker.getLatLng() : (map ? map.getCenter() : { lat: 36.778, lng: -6.351 });
+    const fallbackPt = getEffectiveTourStart();
+    const geoCache = new Map();
+    const staged = [];
 
     for (const file of files) {
       try {
-        const exif = window.PhotoExifEngine ? await window.PhotoExifEngine.extractExif(file) : null;
-        const thumb = window.PhotoExifEngine ? await window.PhotoExifEngine.createThumbnailDataUrl(file, 480, 0.78) : null;
-        const lat = exif && exif.hasGps && Number.isFinite(exif.lat) ? exif.lat : fallbackCenter.lat;
-        const lon = exif && exif.hasGps && Number.isFinite(exif.lon) ? exif.lon : fallbackCenter.lng;
-        const stamp = (exif && exif.dateFormatted) || formatAutoPhotoStamp((exif && exif.dateOriginal) || file.lastModified || Date.now());
-        const zone = guessZoneLabelForCoords(lat, lon);
-        const autoName = `__${zone} · ${stamp}`;
-        const autoComment = `__Foto en ${zone} (${stamp})`;
-        addPoiToLibrary({
-          name: autoName,
-          category: 'naturaleza',
+        const extracted = window.PhotoExifEngine && window.PhotoExifEngine.extractPhotoData
+          ? await window.PhotoExifEngine.extractPhotoData(file)
+          : null;
+        let rawTags = null;
+        if (window.exifr && typeof window.exifr.parse === 'function') {
+          rawTags = await window.exifr.parse(file, {
+            tiff: true, exif: true, gps: true, ifd0: true, xmp: true, iptc: true, mergeOutput: true
+          }).catch(() => null);
+        }
+        const exif = extracted ? extracted.exif : null;
+        const thumb = extracted ? extracted.thumbDataUrl : null;
+        let lat = exif && exif.hasGps && Number.isFinite(exif.lat) ? exif.lat : (rawTags && Number.isFinite(Number(rawTags.latitude)) ? Number(rawTags.latitude) : null);
+        let lon = exif && exif.hasGps && Number.isFinite(exif.lon) ? exif.lon : (rawTags && Number.isFinite(Number(rawTags.longitude)) ? Number(rawTags.longitude) : null);
+        if (lat !== null && lon !== null && (Math.abs(lat) > 90 || Math.abs(lon) > 180 || (Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001))) {
+          lat = null;
+          lon = null;
+        }
+        let placeName = extractPlaceNameFromExifTags(rawTags || (exif && exif.allFields));
+        let approxLocation = false;
+        let locSource = 'GPS EXIF';
+
+        if ((lat === null || lon === null) && placeName) {
+          const resolved = await geocodeStreetViaNativeOrWeb(placeName, geoCache);
+          if (resolved) {
+            lat = resolved.lat;
+            lon = resolved.lon;
+            approxLocation = true;
+            locSource = 'Calle (aprox.)';
+          }
+        }
+        if (lat !== null && lon !== null && !placeName) {
+          placeName = await reverseGeocodeViaNativeOrWeb(lat, lon);
+        }
+        if (lat === null || lon === null) {
+          lat = fallbackPt.lat;
+          lon = fallbackPt.lon;
+          approxLocation = true;
+          locSource = 'Centro mapa';
+        }
+        const stamp = (exif && exif.dateFormatted) || formatAutoPhotoStamp((exif && exif.dateIso) || file.lastModified || Date.now());
+        const zone = placeName || guessZoneLabelForCoords(lat, lon);
+        staged.push({
+          checked: true,
+          fileName: file.name,
           lat: Number(lat.toFixed(6)),
           lon: Number(lon.toFixed(6)),
-          description: autoComment,
+          approxLocation,
+          locSource,
+          placeName: zone,
+          stamp,
+          name: `__${zone} · ${stamp}`,
+          comment: `__${zone}`,
           author,
           photo: thumb,
-          exif,
-          comments: [{ author, date: stamp, text: autoComment }]
+          exif
         });
-        created++;
       } catch (_) {}
     }
-    if (created > 0) {
-      renderPoisTab();
-      toast(`📷 ${created} foto(s) añadidas a Biblioteca POI con prefijo «__» (autor: ${author}).`);
+
+    if (staged.length === 0) {
+      toast('⚠ No se pudo leer ninguna de las fotos seleccionadas.');
+      return;
     }
+
+    // Show staged photos directly on the map (just like gallery thumbnails) before confirming!
+    clearPendingPhotoPreviewLayer();
+    if (map) {
+      pendingPhotoPreviewLayer = L.layerGroup().addTo(map);
+      const latlngs = [];
+      staged.forEach((it) => {
+        latlngs.push([it.lat, it.lon]);
+        const icon = L.divIcon({
+          className: 'photo-single-pin',
+          html: `<div class="photo-pin-box" style="${it.photo ? `background-image:url('${it.photo}')` : ''};border:2px solid #2563eb"></div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17]
+        });
+        L.marker([it.lat, it.lon], { icon, zIndexOffset: 760 })
+          .bindTooltip(`${it.name} (${it.locSource})`, { direction: 'top' })
+          .addTo(pendingPhotoPreviewLayer);
+      });
+      if (latlngs.length === 1) {
+        map.flyTo(latlngs[0], Math.max(map.getZoom(), 16), { duration: 0.45 });
+      } else if (latlngs.length > 1) {
+        map.fitBounds(L.latLngBounds(latlngs), { padding: [45, 45], maxZoom: 16 });
+      }
+    }
+
+    openPendingPhotoPoisModal(staged);
+  }
+
+  function openPendingPhotoPoisModal(staged) {
+    let overlay = document.getElementById('poiAddPhotosConfirmModal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'poiAddPhotosConfirmModal';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9650';
+      document.body.appendChild(overlay);
+    }
+    const activeRoute = getActiveRoute();
+    const renderBody = () => {
+      const selCount = staged.filter((x) => x.checked).length;
+      overlay.innerHTML = `<div class="modal" style="max-width:440px;max-height:85vh;overflow-y:auto;padding:14px">
+        <div class="modal-head" style="margin-bottom:6px">
+          <h3 class="modal-title" style="font-size:14px">📷 Confirmar fotos como POI (${selCount}/${staged.length})</h3>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCancelPhotoPoisX">✕</button>
+        </div>
+        <div style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin:6px 0 10px">
+          ${staged
+            .map(
+              (it, idx) => `<div style="display:flex;align-items:center;gap:7px;padding:5px;border-radius:7px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+                <input type="checkbox" class="staged-photo-chk" data-idx="${idx}" ${it.checked ? 'checked' : ''} />
+                ${it.photo ? `<img src="${escapeAttr(it.photo)}" style="width:42px;height:42px;object-fit:cover;border-radius:5px;flex-shrink:0"/>` : `<div style="width:42px;height:42px;display:flex;align-items:center;justify-content:center;background:var(--bg-surface);border-radius:5px">📷</div>`}
+                <div style="min-width:0;flex:1">
+                  <div style="font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(it.comment)}</div>
+                  <div class="mono" style="font-size:10px;color:var(--ink-muted)">${escapeHtml(it.locSource)} · ${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}</div>
+                  <div style="font-size:10px;color:var(--ink-secondary)">${escapeHtml(it.stamp)}</div>
+                </div>
+              </div>`
+            )
+            .join('')}
+        </div>
+        ${
+          activeRoute
+            ? `<label class="check-row" style="margin:0 0 10px;font-size:11.5px">
+                <input type="checkbox" id="chkAddPhotosAlsoActiveRoute" />
+                <span>Incluir también como referencia en «${escapeHtml(activeRoute.name)}»</span>
+              </label>`
+            : ''
+        }
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnCancelPhotoPois" style="flex:1">Cancelar</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnConfirmPhotoPois" style="flex:1" ${selCount === 0 ? 'disabled' : ''}>✓ Crear ${selCount} POI(s)</button>
+        </div>
+      </div>`;
+
+      const closeAndClear = () => {
+        overlay.classList.remove('open');
+        clearPendingPhotoPreviewLayer();
+      };
+      if ($('btnCancelPhotoPoisX')) $('btnCancelPhotoPoisX').onclick = closeAndClear;
+      if ($('btnCancelPhotoPois')) $('btnCancelPhotoPois').onclick = closeAndClear;
+      overlay.querySelectorAll('.staged-photo-chk').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const i = Number(chk.dataset.idx);
+          if (staged[i]) staged[i].checked = chk.checked;
+          renderBody();
+        });
+      });
+      if ($('btnConfirmPhotoPois')) {
+        $('btnConfirmPhotoPois').onclick = () => {
+          const alsoActive = Boolean(activeRoute && $('chkAddPhotosAlsoActiveRoute') && $('chkAddPhotosAlsoActiveRoute').checked);
+          let created = 0;
+          staged.filter((x) => x.checked).forEach((it) => {
+            const lp = addPoiToLibrary({
+              name: it.name,
+              category: 'naturaleza',
+              lat: it.lat,
+              lon: it.lon,
+              description: it.comment,
+              author: it.author,
+              photo: it.photo,
+              exif: it.exif,
+              comments: [{ author: it.author, date: it.stamp, text: it.comment }],
+              linkedRouteIds: alsoActive && activeRoute ? [activeRoute.id] : []
+            });
+            if (lp && state.selectedMapPoiUids) state.selectedMapPoiUids.add(`lib:${lp.id}`);
+            if (alsoActive && activeRoute && lp) {
+              if (!state.userPoisByRoute[activeRoute.id]) state.userPoisByRoute[activeRoute.id] = [];
+              state.userPoisByRoute[activeRoute.id].push({
+                id: 'u-poi-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+                libraryPoiId: lp.id,
+                isLibRef: true,
+                name: lp.name,
+                category: lp.category,
+                lat: lp.lat,
+                lon: lp.lon,
+                isUserPoi: true
+              });
+            }
+            created++;
+          });
+          savePersistedState();
+          closeAndClear();
+          renderPoisTab();
+          renderUnifiedPoisOnMap();
+          if (alsoActive && activeRoute) refreshActiveRouteViews();
+          toast(`📷 ${created} punto(s) creados en Biblioteca con «__» y ubicación.`);
+        };
+      }
+    };
+    renderBody();
+    overlay.classList.add('open');
   }
 
   /* --- Merge Nearby POIs Modal --- */
