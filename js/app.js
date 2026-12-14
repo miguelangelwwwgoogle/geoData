@@ -627,14 +627,14 @@
   }
 
   function getActivityMeta(act) {
-    if (act === 'bici') return { key: 'bici', icon: '🚴', twinIcon: '🚴', label: 'Bici', full: '🚴 Bici', maxSpeedKmh: 100 };
-    if (act === 'correr') return { key: 'correr', icon: '🏃', twinIcon: '🏃', label: 'Correr', full: '🏃 Correr', maxSpeedKmh: 100 };
-    if (act === 'otros') return { key: 'otros', icon: '🚗', twinIcon: '🚗', label: 'Otros', full: '🚗 Otros', maxSpeedKmh: 100 };
-    return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar', maxSpeedKmh: 100 };
+    if (act === 'bici') return { key: 'bici', icon: '🚴', twinIcon: '🚴', label: 'Bici', full: '🚴 Bici', maxSpeedKmh: 120 };
+    if (act === 'correr') return { key: 'correr', icon: '🏃', twinIcon: '🏃', label: 'Correr', full: '🏃 Correr', maxSpeedKmh: 120 };
+    if (act === 'otros') return { key: 'otros', icon: '🚗', twinIcon: '🚗', label: 'Otros', full: '🚗 Otros', maxSpeedKmh: 120 };
+    return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar', maxSpeedKmh: 120 };
   }
 
   function getMaxLogicalSpeedKmh() {
-    return 100;
+    return 120;
   }
 
   function isSpuriousGpsJump(prevCoord, lat, lon, nowMs, activity) {
