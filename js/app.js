@@ -2081,9 +2081,12 @@
     const bounds = map.getBounds();
     const allRoutes = getAllRoutes();
     const matches = allRoutes.filter((r) => routeIntersectsBounds(r, bounds));
+    const libPoiMatches = (state.libraryPois || []).filter(
+      (lp) => lp && Number.isFinite(lp.lat) && Number.isFinite(lp.lon) && bounds.contains([lp.lat, lp.lon])
+    );
 
-    if (matches.length === 0) {
-      toast('No hay rutas del catálogo en la zona visible actual (aleja el zoom o usa «Buscar públicas»).');
+    if (matches.length === 0 && libPoiMatches.length === 0) {
+      toast('No hay rutas ni puntos de biblioteca en la zona visible actual (aleja el zoom o usa «Buscar públicas»).');
       return;
     }
 
@@ -2092,14 +2095,25 @@
       getMultiRouteColor(r.id);
     });
 
+    if (libPoiMatches.length > 0) {
+      if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
+      libPoiMatches.forEach((lp) => state.selectedMapPoiUids.add(`lib:${lp.id}`));
+    }
+
     renderMultiRoutesOnMap();
+    renderUnifiedPoisOnMap();
     updateMapSelectionBar();
+    updateFloatingClearMapBtn();
     renderRoutesList();
     syncSelectAllCategoryCheckbox();
+    if (state.activeTab === 'pois') renderPoisTab();
 
     const zoneBtn = $('btnShowVisibleAreaRoutes');
     if (zoneBtn) zoneBtn.classList.add('has-zone-routes');
-    toast(`👁 ${matches.length} ruta(s) dibujadas en la zona visible del mapa. Pulsa cualquier trazado o punto de interés.`);
+    const parts = [];
+    if (matches.length) parts.push(`${matches.length} ruta(s)`);
+    if (libPoiMatches.length) parts.push(`${libPoiMatches.length} punto(s) de biblioteca`);
+    toast(`👁 ${parts.join(' y ')} dibujados en la zona visible.`);
   }
 
   function toggleMapRouteVisibility(routeId, explicitChecked = null) {
