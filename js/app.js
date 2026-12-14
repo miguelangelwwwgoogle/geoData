@@ -5245,6 +5245,87 @@
     refreshActiveRouteViews();
   }
 
+  function getActiveExecution(route = getActiveRoute()) {
+    if (!route || !state.activeExecutionId || (state.editor && state.editor.active)) return null;
+    const list = state.routeExecutionsByRoute[route.id];
+    if (!Array.isArray(list)) return null;
+    return list.find((ex) => ex.id === state.activeExecutionId) || null;
+  }
+
+  function refreshActiveExecutionViews(route = getActiveRoute(), exec = getActiveExecution(route)) {
+    if (!route || !exec) return;
+    if (!Array.isArray(exec.pois)) exec.pois = [];
+    if (!Array.isArray(exec.comments)) exec.comments = [];
+    const execAnalyzed = getAnalyzedExecution(exec, route.activity || 'senderismo');
+    renderExecutionOnMap(exec, false);
+    if (execAnalyzed && chart) chart.setData(execAnalyzed, exec.pois, null);
+    renderRouteDetail(route);
+    if (state.activeTab === 'activities') renderActivitiesTab();
+  }
+
+  function deleteExecPoi(poiId) {
+    const route = getActiveRoute();
+    const exec = getActiveExecution(route);
+    if (!route || !exec || !Array.isArray(exec.pois)) return;
+    const poi = exec.pois.find((p) => p.id === poiId);
+    if (!poi) return;
+    if (!confirm(`¿Eliminar el punto "${poi.name}" de este recorrido?`)) return;
+    exec.pois = exec.pois.filter((p) => p.id !== poiId);
+    savePersistedState();
+    map.closePopup();
+    toast(`Punto «${poi.name}» eliminado del recorrido.`);
+    refreshActiveExecutionViews(route, exec);
+  }
+
+  function removeExecPoiPhoto(poiId) {
+    const route = getActiveRoute();
+    const exec = getActiveExecution(route);
+    if (!route || !exec || !Array.isArray(exec.pois)) return;
+    const poi = exec.pois.find((p) => p.id === poiId);
+    if (!poi || !poi.photo) return;
+    if (!confirm(`¿Quitar la foto del punto "${poi.name}"?`)) return;
+    poi.photo = null;
+    poi.exif = null;
+    savePersistedState();
+    map.closePopup();
+    toast(`Foto eliminada del punto «${poi.name}».`);
+    refreshActiveExecutionViews(route, exec);
+  }
+
+  function promoteExecPoiToLibrary(poiId) {
+    const route = getActiveRoute();
+    const exec = getActiveExecution(route);
+    if (!route || !exec || !Array.isArray(exec.pois)) return;
+    const poi = exec.pois.find((p) => p.id === poiId);
+    if (!poi) return;
+    addPoiToLibrary({
+      name: poi.name,
+      category: poi.category || 'naturaleza',
+      lat: poi.lat,
+      lon: poi.lon,
+      description: poi.description || `Punto de recorrido «${exec.name}»`,
+      author: poi.author || getDefaultAuthorName(),
+      photo: poi.photo || null,
+      exif: poi.exif || null,
+      comments: Array.isArray(poi.comments) ? poi.comments.map((c) => ({ ...c })) : [],
+      linkedRouteIds: [route.id]
+    });
+    if (state.activeTab === 'pois') renderPoisTab();
+    renderUnifiedPoisOnMap();
+    toast(`📚 Punto «${poi.name}» copiado a la Biblioteca POI.`);
+  }
+
+  function deleteExecComment(cmtIdx) {
+    const route = getActiveRoute();
+    const exec = getActiveExecution(route);
+    if (!route || !exec || !Array.isArray(exec.comments) || !exec.comments[cmtIdx]) return;
+    if (!confirm('¿Eliminar este comentario del recorrido?')) return;
+    exec.comments.splice(cmtIdx, 1);
+    savePersistedState();
+    toast('Comentario eliminado del recorrido.');
+    renderRouteDetail(route);
+  }
+
   /* ========================================================================
      TAB 2: Detalle, POIs con Fotos/EXIF y Comentarios
      ======================================================================== */
@@ -5331,13 +5412,28 @@
     }
 
     const cats = window.SanlucarLibrary.POI_CATEGORIES;
-    const pts = route.analyzed.points;
+    const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
+    const activeExec = !isEditing && state.activeExecutionId ? executions.find((ex) => ex.id === state.activeExecutionId) : null;
+    const isExecView = Boolean(activeExec);
+    if (activeExec) {
+      if (!Array.isArray(activeExec.pois)) activeExec.pois = [];
+      if (!Array.isArray(activeExec.comments)) activeExec.comments = [];
+    }
+    const activeExecAnalyzed = activeExec
+      ? getAnalyzedExecution(activeExec, activeExec.activity || route.activity || 'senderismo')
+      : null;
+    const pts =
+      isExecView && activeExecAnalyzed && activeExecAnalyzed.points && activeExecAnalyzed.points.length
+        ? activeExecAnalyzed.points
+        : route.analyzed.points;
+    const targetPois = isExecView ? activeExec.pois : route.pois;
+    const targetComments = isExecView ? activeExec.comments : route.comments;
 
-    const poisHtml = route.pois.length
-      ? route.pois
+    const poisHtml = targetPois.length
+      ? targetPois
           .map((poi) => {
             const cat = cats[poi.category] || cats.naturaleza;
-            const idx = window.GPXEngine.findNearestTrackIndex(pts, poi.lat, poi.lon);
+            const idx = pts.length ? window.GPXEngine.findNearestTrackIndex(pts, poi.lat, poi.lon) : 0;
             const pt = pts[idx] || { distKm: 0, ele: 0 };
             const cmtsHtml = (poi.comments || [])
               .map(
@@ -5348,9 +5444,16 @@
               )
               .join('');
 
+            const fnLightbox = isExecView ? '__openExecPoiLightbox' : '__openPoiLightbox';
+            const fnEdit = isExecView ? '__openExecPoiEdit' : '__openPoiEdit';
+            const fnAttach = isExecView ? '__openExecPoiAttachPhoto' : '__openPoiAttachPhoto';
+            const fnRemovePhoto = isExecView ? '__removeExecPoiPhoto' : '__removePoiPhoto';
+            const fnComment = isExecView ? '__openExecPoiComment' : '__openPoiComment';
+            const fnDelete = isExecView ? '__deleteExecPoi' : '__deletePoi';
+
             const photoBlock = poi.photo
               ? `<div class="poi-photo-wrap">
-                  <img class="poi-photo-img" src="${poi.photo}" alt="${escapeAttr(poi.name)}" onclick="window.__openPoiLightbox('${escapeAttr(poi.id)}')" />
+                  <img class="poi-photo-img" src="${poi.photo}" alt="${escapeAttr(poi.name)}" onclick="window.${fnLightbox}('${escapeAttr(poi.id)}')" />
                   ${poi.exif ? `<div class="exif-strip">${renderExifChipsHtml(poi.exif)}</div>` : ''}
                 </div>`
               : '';
@@ -5371,36 +5474,40 @@
                   <div class="poi-dot" style="background:${cat.color}">${cat.icon}</div>
                   <div class="poi-info">
                     <div class="poi-name">${escapeHtml(poi.name)}</div>
-                    <div class="poi-sub mono">${escapeHtml(cat.label)} · Km ${pt.distKm.toFixed(1)} · ${Math.round(pt.ele)} m</div>
+                    <div class="poi-sub mono">${escapeHtml(cat.label)} · Km ${Number(pt.distKm || 0).toFixed(1)} · ${Math.round(Number(pt.ele || 0))} m</div>
                   </div>
                 </div>
                 ${photoBlock}
                 ${practicalBlock}
-                <p class="poi-desc">${escapeHtml(poi.description)}</p>
+                <p class="poi-desc">${escapeHtml(poi.description || '')}</p>
                 <div class="poi-comments-box">
                   ${cmtsHtml}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiEdit('${escapeAttr(poi.id)}')">✏️ Editar</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiAttachPhoto('${escapeAttr(poi.id)}')">📷 ${poi.photo ? 'Cambiar foto' : 'Añadir foto'}</button>
-                    ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.__removePoiPhoto('${escapeAttr(poi.id)}')">🖼 Quitar foto</button>` : ''}
-                    ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiLightbox('${escapeAttr(poi.id)}')">ℹ EXIF</button>` : ''}
-                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__openPoiComment('${escapeAttr(poi.id)}')">💬 Comentar</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.__deletePoi('${escapeAttr(poi.id)}')">🗑 Eliminar</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.${fnEdit}('${escapeAttr(poi.id)}')">✏️ Editar</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.${fnAttach}('${escapeAttr(poi.id)}')">📷 ${poi.photo ? 'Cambiar foto' : 'Añadir foto'}</button>
+                    ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.${fnRemovePhoto}('${escapeAttr(poi.id)}')">🖼 Quitar foto</button>` : ''}
+                    ${poi.photo ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.${fnLightbox}('${escapeAttr(poi.id)}')">ℹ EXIF</button>` : ''}
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.${fnComment}('${escapeAttr(poi.id)}')">💬 Comentar</button>
+                    ${isExecView ? `<button class="btn btn-ghost btn-sm" style="padding:3px 6px" onclick="window.__promoteExecPoiToLib('${escapeAttr(poi.id)}')" title="Guardar copia en la Biblioteca POI">📚 Biblioteca</button>` : ''}
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 6px;color:var(--accent-danger)" onclick="window.${fnDelete}('${escapeAttr(poi.id)}')">🗑 Eliminar</button>
                   </div>
                 </div>
               </div>`;
           })
           .join('')
-      : '<p style="font-size:12px;color:var(--ink-muted)">Todavía no hay puntos de interés. Pulsa «+ Añadir punto» para marcar uno (con foto y metadatos EXIF).</p>';
+      : `<p style="font-size:12px;color:var(--ink-muted)">Todavía no hay puntos en ${isExecView ? 'este recorrido' : 'esta ruta'}. Pulsa «+ Punto» para añadir uno (con foto y metadatos EXIF).</p>`;
 
-    const commentsHtml = route.comments.length
-      ? route.comments
+    const commentsHtml = targetComments.length
+      ? targetComments
           .map(
             (c, cIdx) => `
             <div class="comment-card">
               <div class="comment-head">
                 <span class="comment-author">${escapeHtml(c.author)}</span>
-                <span class="comment-date">${escapeHtml(c.date)}</span>
+                <span class="comment-date" style="display:inline-flex;align-items:center;gap:6px">
+                  ${escapeHtml(c.date)}
+                  ${isExecView ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:0 4px;font-size:11px;color:var(--accent-danger)" onclick="window.__deleteExecComment(${cIdx})" title="Eliminar comentario">🗑</button>` : ''}
+                </span>
               </div>
               ${c.tag ? `<span class="comment-tag">${escapeHtml(c.tag)}</span>` : ''}
               <p class="comment-text">${escapeHtml(c.text)}</p>
@@ -5415,7 +5522,7 @@
             </div>`
           )
           .join('')
-      : '<p style="font-size:12px;color:var(--ink-muted)">Sé el primero en dejar un comentario sobre esta ruta.</p>';
+      : `<p style="font-size:12px;color:var(--ink-muted)">Sin comentarios todavía en ${isExecView ? 'este recorrido' : 'esta ruta'}.</p>`;
 
     const routeCats = getCategoriesForRoute(route);
     const detailCatsHtml = `
@@ -5430,8 +5537,6 @@
       </div>`;
 
     const gmapsUrl = buildGoogleMapsUrlForRoute(route);
-    const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
-    const activeExec = state.activeExecutionId ? executions.find((ex) => ex.id === state.activeExecutionId) : null;
 
     const formatExecDuration = (sec) => {
       const s = Math.max(0, Math.round(Number(sec) || 0));
@@ -5455,6 +5560,7 @@
             const cals = hl.calories;
             const steps = hl.steps;
             const exActMeta = getActivityMeta(ex.activity || route.activity);
+            const exCmtCount = Array.isArray(ex.comments) ? ex.comments.length : 0;
             return `
               <div class="exec-card ${isViewing ? 'is-viewing' : ''}" data-exec-id="${escapeAttr(ex.id)}">
                 <div class="exec-head">
@@ -5462,7 +5568,7 @@
                   <span class="exec-date mono">${escapeHtml(dtStr)}</span>
                 </div>
                 <div style="font-size:10.5px;color:var(--ink-muted);margin-top:2px">
-                  ${escapeHtml(ex.source || 'GPS')} · ${(ex.track || []).length} pts${(ex.pois || []).length ? ` · 📍 ${ex.pois.length} POIs` : ''}
+                  ${escapeHtml(ex.source || 'GPS')} · ${(ex.track || []).length} pts${(ex.pois || []).length ? ` · 📍 ${ex.pois.length} POIs` : ''}${exCmtCount ? ` · 💬 ${exCmtCount}` : ''}
                 </div>
                 <div class="exec-stats-row mono">
                   <span class="exec-stat-pill">📏 ${Number(st.distanceKm || 0).toFixed(2)} km</span>
@@ -5553,90 +5659,38 @@
         </div>`;
 
     const routeDetailHelp = [route.description, route.tips].filter(Boolean).join(' · ');
-    const actMeta = getActivityMeta(route.activity);
+    const actMeta = getActivityMeta(isExecView ? activeExec.activity || route.activity : route.activity);
+    const execDtStr =
+      isExecView && activeExec.date
+        ? new Date(activeExec.date).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '';
+    const execSt = (isExecView && activeExec.stats) || {};
+    const execHl = (isExecView && activeExec.health) || {};
+    const execAvgHr = execHl.avgHr || execSt.avgHr;
+    const execMaxHr = execHl.maxHr || execSt.maxHr;
 
-    el.innerHTML = `
-      ${editorSectionHtml}
-      <div class="detail-header">
-        <h2 class="detail-title" ${routeDetailHelp ? `data-help="${escapeAttr(routeDetailHelp)}"` : ''}>${escapeHtml(route.name)}</h2>
-        <div class="detail-meta">
-          ${
-            isEditing
-              ? `<span>${actMeta.full}</span>`
-              : `<select class="select detail-act-select" id="detailRouteActivitySelect" aria-label="Tipo de ruta" data-help="Cambia el tipo de ruta (Andar, Correr, Bici u Otros). Recalcula velocidades, calorías y potencia.">
-                  <option value="senderismo" ${actMeta.key === 'senderismo' ? 'selected' : ''}>🥾 Andar</option>
-                  <option value="correr" ${actMeta.key === 'correr' ? 'selected' : ''}>🏃 Correr</option>
-                  <option value="bici" ${actMeta.key === 'bici' ? 'selected' : ''}>🚴 Bici</option>
-                  <option value="otros" ${actMeta.key === 'otros' ? 'selected' : ''}>🚗 Otros</option>
-                </select>`
-          }
-          <span>·</span>
-          <span>${(route.track || []).length} pts</span>
-          <span>·</span>
-          <span>${escapeHtml(route.source)}</span>
-        </div>
-        ${isEditing ? '' : detailCatsHtml}
+    const execBannerHtml = isExecView
+      ? `<div class="status-banner status-ok" style="margin:0 0 8px;justify-content:space-between;gap:6px;background:rgba(8,145,178,0.14);border-color:rgba(8,145,178,0.45)">
+          <span style="font-size:11.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🏃 Recorrido · <strong>${escapeHtml(route.name)}</strong></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnExitExecView" style="padding:3px 8px;font-size:11px;flex-shrink:0" data-help="Volver a la ruta base.">↩ Ruta base</button>
+        </div>`
+      : '';
 
-        <div class="section-head" style="margin-top:8px">
-          <span class="section-title">Comentarios (${route.comments.length})</span>
-        </div>
-        <div class="comments-list">${commentsHtml}</div>
-        <details class="detail-geotag-box" style="margin-top:4px;margin-bottom:6px">
-          <summary data-help="Añade un nuevo comentario o foto a esta ruta.">
-            <span>💬 Añadir comentario</span>
-            <span>▾</span>
-          </summary>
-          <div class="detail-geotag-body">
-            <form class="comment-form" id="routeCommentForm" style="margin-top:0">
-              <div class="form-row">
-                <div class="form-group">
-                  <label class="form-label" for="cmtAuthor">Nombre</label>
-                  <input class="input" id="cmtAuthor" type="text" placeholder="Nombre" value="${escapeAttr(getDefaultAuthorName())}" required maxlength="40" />
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="cmtTag">Etiqueta</label>
-                  <select class="select" id="cmtTag">
-                    <option value="Estado del camino">Camino</option>
-                    <option value="Aves vistas">Aves</option>
-                    <option value="Foto en ruta">Foto</option>
-                    <option value="Consejo">Consejo</option>
-                    <option value="Gastronomía">Gastronomía</option>
-                  </select>
-                </div>
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="cmtText">Nota</label>
-                <textarea class="textarea" id="cmtText" placeholder="Escribe comentario..." required maxlength="500"></textarea>
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="cmtPhotoInput" data-help="Adjunta una foto opcional al comentario (extrae EXIF automáticamente).">📷 Foto</label>
-                <input class="input" id="cmtPhotoInput" type="file" accept="image/*" />
-              </div>
-              <button class="btn btn-primary btn-sm btn-block" type="submit">Publicar</button>
-            </form>
-          </div>
-        </details>
+    const execStatsSummaryHtml = isExecView
+      ? `<div class="exec-stats-row mono" style="margin:6px 0 8px">
+          <span class="exec-stat-pill">📏 ${Number(execSt.distanceKm || 0).toFixed(2)} km</span>
+          <span class="exec-stat-pill">⏱ ${formatExecDuration(execSt.totalTimeSec)}</span>
+          <span class="exec-stat-pill">⚡ ${Number(execSt.avgSpeedKmh || 0).toFixed(1)} km/h</span>
+          <span class="exec-stat-pill">↗ +${Math.round(execSt.ascentM || 0)} m</span>
+          ${execAvgHr ? `<span class="exec-stat-pill hr">❤️ ${execAvgHr}${execMaxHr ? `/${execMaxHr}` : ''} lpm</span>` : ''}
+          ${execHl.calories ? `<span class="exec-stat-pill">🔥 ${execHl.calories} kcal</span>` : ''}
+          ${execHl.steps ? `<span class="exec-stat-pill">👣 ${execHl.steps.toLocaleString('es-ES')}</span>` : ''}
+        </div>`
+      : '';
 
-        ${
-          isEditing
-            ? ''
-            : `
-        <div class="detail-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
-          <button type="button" class="btn btn-danger btn-sm" id="btnDetailDeactivate" style="background:#dc2626;color:#fff;font-weight:700" data-help="Desactiva esta ruta para explorar o grabar sin ruta activa.">⏹ Desactivar</button>
-        </div>
-        <div class="detail-actions" style="margin-top:6px">
-          <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute" data-help="Edita tramos, sentido, puntos y comentarios sobre una copia de esta ruta.">✏️ Editar</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕ Nueva</button>
-        </div>
-        <div class="detail-actions" style="margin-top:6px">
-          ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : '<span></span>'}
-          <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger)" data-help="${route.isUserRoute ? 'Borra definitivamente esta ruta propia.' : 'Oculta esta ruta original (puedes restaurarla en Ajustes).'}">
-            ${route.isUserRoute ? '🗑 Eliminar' : '🗑 Ocultar'}
-          </button>
-        </div>
+    const geotagDetailsHtml = `
         <details class="detail-geotag-box" id="detailGeotagDetails" ${state.photoBatch.length > 0 ? 'open' : ''}>
-          <summary data-help="Selecciona fotos del dispositivo para situarlas en la ruta (separa automáticamente fotos en el mismo punto), crear POIs y descargar JPEG con GPS EXIF.">
+          <summary data-help="Selecciona fotos del dispositivo para situarlas en ${isExecView ? 'este recorrido' : 'la ruta'}, crear POIs y descargar JPEG con GPS EXIF.">
             <span>📷 GeoTag fotos (<span id="detailGeotagCount">${state.photoBatch.length}</span>)</span>
             <span>▾</span>
           </summary>
@@ -5663,20 +5717,115 @@
                   <input type="checkbox" id="chkAutoCreatePois" checked />
                   <span>POIs (<span id="photoBatchCount">0</span>)</span>
                 </label>
-                <label class="check-row" style="margin:0;font-size:11px" data-help="Crear comentarios con miniatura en la ruta.">
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Crear comentarios con miniatura.">
                   <input type="checkbox" id="chkAutoCreateComments" checked />
                   <span>Comentarios</span>
                 </label>
               </div>
               <input class="input" id="geotagAuthorInput" type="text" placeholder="Autor" maxlength="40" style="font-size:11.5px;padding:4px 7px;margin-bottom:5px" />
               <div class="form-row">
-                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute" data-help="Añade las fotos geoetiquetadas como puntos/comentarios de la ruta.">✨ Añadir</button>
+                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute" data-help="Añade las fotos geoetiquetadas como puntos/comentarios.">✨ Añadir</button>
                 <button class="btn btn-ochre btn-sm" type="button" id="btnDownloadGeotaggedZip" data-help="Descarga un archivo ZIP con las fotos JPEG y coordenadas GPS escritas en EXIF.">⬇ ZIP EXIF</button>
               </div>
             </div>
             <div class="geotag-list" id="geotagList"></div>
           </div>
+        </details>`;
+
+    el.innerHTML = `
+      ${editorSectionHtml}
+      ${execBannerHtml}
+      <div class="detail-header">
+        <h2 class="detail-title" ${!isExecView && routeDetailHelp ? `data-help="${escapeAttr(routeDetailHelp)}"` : ''}>${escapeHtml(isExecView ? activeExec.name || 'Recorrido seguido' : route.name)}</h2>
+        <div class="detail-meta">
+          ${
+            isEditing
+              ? `<span>${actMeta.full}</span>`
+              : `<select class="select detail-act-select" id="${isExecView ? 'detailExecActivitySelect' : 'detailRouteActivitySelect'}" aria-label="Tipo de actividad" data-help="Cambia el tipo de actividad (Andar, Correr, Bici u Otros).">
+                  <option value="senderismo" ${actMeta.key === 'senderismo' ? 'selected' : ''}>🥾 Andar</option>
+                  <option value="correr" ${actMeta.key === 'correr' ? 'selected' : ''}>🏃 Correr</option>
+                  <option value="bici" ${actMeta.key === 'bici' ? 'selected' : ''}>🚴 Bici</option>
+                  <option value="otros" ${actMeta.key === 'otros' ? 'selected' : ''}>🚗 Otros</option>
+                </select>`
+          }
+          <span>·</span>
+          <span>${((isExecView ? activeExec.track : route.track) || []).length} pts</span>
+          <span>·</span>
+          <span>${escapeHtml(isExecView ? execDtStr || activeExec.source || 'GPS' : route.source)}</span>
+        </div>
+        ${isExecView ? execStatsSummaryHtml : isEditing ? '' : detailCatsHtml}
+
+        <div class="section-head" style="margin-top:8px">
+          <span class="section-title">Comentarios (${targetComments.length})</span>
+        </div>
+        <div class="comments-list">${commentsHtml}</div>
+        <details class="detail-geotag-box" style="margin-top:4px;margin-bottom:6px">
+          <summary data-help="Añade un nuevo comentario o foto a ${isExecView ? 'este recorrido' : 'esta ruta'}.">
+            <span>💬 Añadir comentario</span>
+            <span>▾</span>
+          </summary>
+          <div class="detail-geotag-body">
+            <form class="comment-form" id="routeCommentForm" style="margin-top:0">
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="cmtAuthor">Nombre</label>
+                  <input class="input" id="cmtAuthor" type="text" placeholder="Nombre" value="${escapeAttr(getDefaultAuthorName())}" required maxlength="40" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="cmtTag">Etiqueta</label>
+                  <select class="select" id="cmtTag">
+                    <option value="Sensaciones">Sensaciones</option>
+                    <option value="Estado del camino">Camino</option>
+                    <option value="Foto en ruta">Foto</option>
+                    <option value="Aves vistas">Aves</option>
+                    <option value="Consejo">Consejo</option>
+                    <option value="Gastronomía">Gastronomía</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cmtText">Nota</label>
+                <textarea class="textarea" id="cmtText" placeholder="Escribe comentario..." required maxlength="500"></textarea>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cmtPhotoInput" data-help="Adjunta una foto opcional al comentario (extrae EXIF automáticamente).">📷 Foto</label>
+                <input class="input" id="cmtPhotoInput" type="file" accept="image/*" />
+              </div>
+              <button class="btn btn-primary btn-sm btn-block" type="submit">Publicar</button>
+            </form>
+          </div>
         </details>
+
+        ${
+          isEditing
+            ? ''
+            : isExecView
+              ? `
+        <div class="detail-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de este recorrido.">📋 Ficha</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnExecExitToBase" data-help="Vuelve a la vista de la ruta base.">↩ Ruta base</button>
+        </div>
+        <div class="detail-actions" style="margin-top:6px">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnExecDownloadGpx" data-help="Descarga el archivo GPX de este recorrido con sus puntos.">⬇ GPX</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnExecDeleteCurrent" style="color:var(--accent-danger)" data-help="Elimina este recorrido (podrás conservar sus puntos en Biblioteca o en la ruta).">🗑 Eliminar</button>
+        </div>
+        ${geotagDetailsHtml}`
+              : `
+        <div class="detail-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btnDetailDeactivate" style="background:#dc2626;color:#fff;font-weight:700" data-help="Desactiva esta ruta para explorar o grabar sin ruta activa.">⏹ Desactivar</button>
+        </div>
+        <div class="detail-actions" style="margin-top:6px">
+          <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute" data-help="Edita tramos, sentido, puntos y comentarios sobre una copia de esta ruta.">✏️ Editar</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕ Nueva</button>
+        </div>
+        <div class="detail-actions" style="margin-top:6px">
+          ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : '<span></span>'}
+          <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger)" data-help="${route.isUserRoute ? 'Borra definitivamente esta ruta propia.' : 'Oculta esta ruta original (puedes restaurarla en Ajustes).'}">
+            ${route.isUserRoute ? '🗑 Eliminar' : '🗑 Ocultar'}
+          </button>
+        </div>
+        ${geotagDetailsHtml}
         <div class="offline-route-box" id="detailOfflineBox"></div>
         <div class="health-route-card" id="detailHealthBox"></div>
         ${demBoxHtml}`
@@ -5684,7 +5833,7 @@
       </div>
 
       ${
-        isEditing
+        isEditing || isExecView
           ? ''
           : `
       <div class="section-head">
@@ -5694,20 +5843,12 @@
           <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" data-help="Importa un archivo GPX rico o TCX (Mi Fitness, Garmin, Strava) como recorrido seguido.">⬆ GPX / TCX</button>
         </div>
         <input type="file" id="routeExecFileInput" accept=".gpx,.tcx,.xml" hidden />
-      </div>`
+      </div>
+      <div class="exec-list">${executionsHtml}</div>`
       }
-      ${
-        !isEditing && activeExec
-          ? `<div class="status-banner status-ok" style="margin:0 0 8px;justify-content:space-between;gap:6px">
-              <span style="font-size:11.5px">🔵 <strong>${escapeHtml(activeExec.name)}</strong></span>
-              <button type="button" class="btn btn-ghost btn-sm" id="btnExitExecView" style="padding:2px 7px;font-size:11px">↩ Base</button>
-            </div>`
-          : ''
-      }
-      ${isEditing ? '' : `<div class="exec-list">${executionsHtml}</div>`}
 
       <div class="section-head">
-        <span class="section-title">Puntos (${route.pois.length})</span>
+        <span class="section-title">Puntos (${targetPois.length})</span>
         <button class="btn btn-primary btn-sm" id="btnAddPoi" data-help="Añade un punto de interés en tu GPS o tocando el mapa.">+ Punto</button>
       </div>
       <div class="poi-list">${poisHtml}</div>
@@ -5917,6 +6058,37 @@
     if (exitExecBtn) {
       exitExecBtn.addEventListener('click', () => clearActiveExecutionView(route));
     }
+    const exitExecBtn2 = $('btnExecExitToBase');
+    if (exitExecBtn2) {
+      exitExecBtn2.addEventListener('click', () => clearActiveExecutionView(route));
+    }
+    const execActSel = $('detailExecActivitySelect');
+    if (execActSel && activeExec) {
+      execActSel.addEventListener('change', (ev) => {
+        const nextAct = ev.target.value;
+        if (!['senderismo', 'correr', 'bici', 'otros'].includes(nextAct)) return;
+        activeExec.activity = nextAct;
+        savePersistedState();
+        refreshActiveExecutionViews(route, activeExec);
+        renderActivitiesTab();
+        toast(`Tipo del recorrido cambiado a ${getActivityMeta(nextAct).full}`, 1800);
+      });
+    }
+    const execGpxBtn = $('btnExecDownloadGpx');
+    if (execGpxBtn && activeExec) {
+      execGpxBtn.addEventListener('click', () => {
+        downloadRouteGPX({
+          name: activeExec.name || `${route.name} - Recorrido`,
+          description: `Recorrido de ${route.name} (${activeExec.date || ''})`,
+          track: activeExec.track || [],
+          pois: activeExec.pois || []
+        });
+      });
+    }
+    const execDelBtn = $('btnExecDeleteCurrent');
+    if (execDelBtn && activeExec) {
+      execDelBtn.addEventListener('click', () => deleteRouteExecution(route.id, activeExec.id));
+    }
 
     el.querySelectorAll('.exec-card[data-exec-id]').forEach((card) => {
       card.addEventListener('click', () => {
@@ -6018,6 +6190,15 @@
         renderRouteDetail(getEditorWorkingRoute());
         return;
       }
+      if (isExecView && activeExec) {
+        if (!Array.isArray(activeExec.comments)) activeExec.comments = [];
+        activeExec.comments.unshift(newCmt);
+        savePersistedState();
+        toast('Comentario guardado en el recorrido.');
+        renderRouteDetail(route);
+        if (state.activeTab === 'activities') renderActivitiesTab();
+        return;
+      }
       if (!state.userCommentsByRoute[route.id]) state.userCommentsByRoute[route.id] = [];
       state.userCommentsByRoute[route.id].unshift(newCmt);
       savePersistedState();
@@ -6047,10 +6228,15 @@
     state.pendingPoiPhoto = null;
     state.pendingPoiPhotoRemoved = false;
     const activeRoute = getActiveRoute();
+    const activeExec = getActiveExecution(activeRoute);
     const zone = guessZoneLabelForCoords(lat, lon);
     const stamp = formatAutoPhotoStamp(Date.now());
     const author = getDefaultAuthorName();
-    const routeRef = activeRoute ? ` · Ruta: ${activeRoute.name}` : '';
+    const routeRef = activeExec
+      ? ` · Recorrido: ${activeExec.name}`
+      : activeRoute
+        ? ` · Ruta: ${activeRoute.name}`
+        : '';
     const autoName = `__${zone} · ${stamp}`;
     const autoDesc = `__${zone}${routeRef} · ${lat.toFixed(5)}, ${lon.toFixed(5)} (${stamp})`;
 
@@ -6103,6 +6289,12 @@
         alsoChk.parentElement.style.display = 'none';
       }
       if ($('btnPoiFormSubmit')) $('btnPoiFormSubmit').textContent = 'Guardar punto en la grabación';
+    } else if (activeExec && activeRoute) {
+      targetBox.style.display = 'flex';
+      alsoChk.parentElement.style.display = 'flex';
+      alsoChk.checked = true;
+      alsoLbl.textContent = `Incluir también en este recorrido («${activeExec.name}»)`;
+      if ($('btnPoiFormSubmit')) $('btnPoiFormSubmit').textContent = 'Guardar punto (Biblioteca + recorrido)';
     } else if (activeRoute) {
       targetBox.style.display = 'flex';
       alsoChk.parentElement.style.display = 'flex';
@@ -6164,6 +6356,14 @@
     populatePoiModalForEdit(poi, { scope: 'route', routeId: route.id, poiId });
   }
 
+  function openExecPoiEditModal(poiId) {
+    const route = getActiveRoute();
+    const exec = getActiveExecution(route);
+    const poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === poiId) : null;
+    if (!poi) return;
+    populatePoiModalForEdit(poi, { scope: 'execution', routeId: route.id, execId: exec.id, poiId });
+  }
+
   function openRecPoiEditModal(poiId) {
     const poi = (state.record.pois || []).find((p) => p.id === poiId);
     if (!poi) return;
@@ -6177,18 +6377,22 @@
     state.editingPoiTarget = null;
   }
 
-  function openPoiCommentModal(poiId) {
+  function openPoiCommentModal(poiId, scope = 'route') {
     let poi = null;
-    if (state.editor && state.editor.active) {
+    if (scope === 'execution') {
+      const exec = getActiveExecution();
+      poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === poiId) : null;
+    } else if (state.editor && state.editor.active) {
       poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
     } else {
       const route = getActiveRoute();
       poi = route && route.pois.find((p) => p.id === poiId);
     }
     if (!poi) return;
+    state.commentingPoiScope = scope;
     $('poiCmtTargetId').value = poiId;
     $('poiCmtModalTitle').textContent = 'Comentar: ' + poi.name;
-    $('poiCmtAuthor').value = '';
+    $('poiCmtAuthor').value = getDefaultAuthorName();
     $('poiCmtText').value = '';
     $('poiCommentModal').classList.add('open');
   }
@@ -6197,6 +6401,9 @@
     let poi = null;
     if (scope === 'recording') {
       poi = (state.record.pois || []).find((p) => p.id === poiId);
+    } else if (scope === 'execution') {
+      const exec = getActiveExecution();
+      poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === poiId) : null;
     } else if (state.editor && state.editor.active) {
       poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
     } else {
@@ -6229,11 +6436,23 @@
     $('lightboxModal').classList.add('open');
   }
 
-  window.__openPoiComment = openPoiCommentModal;
+  window.__openPoiComment = (poiId) => openPoiCommentModal(poiId, 'route');
   window.__openPoiEdit = openPoiEditModal;
   window.__openPoiAttachPhoto = (poiId) => openPoiAttachPhotoModal(poiId, 'route');
   window.__removePoiPhoto = removeRoutePoiPhoto;
   window.__deletePoi = deletePoi;
+  window.__openExecPoiEdit = openExecPoiEditModal;
+  window.__openExecPoiComment = (poiId) => openPoiCommentModal(poiId, 'execution');
+  window.__openExecPoiAttachPhoto = (poiId) => openPoiAttachPhotoModal(poiId, 'execution');
+  window.__removeExecPoiPhoto = removeExecPoiPhoto;
+  window.__deleteExecPoi = deleteExecPoi;
+  window.__promoteExecPoiToLib = promoteExecPoiToLibrary;
+  window.__deleteExecComment = deleteExecComment;
+  window.__openExecPoiLightbox = (poiId) => {
+    const exec = getActiveExecution();
+    const poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === poiId) : null;
+    if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
+  };
   window.__openRecPoiEdit = openRecPoiEditModal;
   window.__openRecPoiAttachPhoto = (poiId) => openPoiAttachPhotoModal(poiId, 'recording');
   window.__removeRecPoiPhoto = (poiId) => removeRecordingPoiPhoto(poiId);
@@ -6260,6 +6479,12 @@
     if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
   };
   window.__openCommentLightbox = (idx) => {
+    const activeExec = getActiveExecution();
+    if (activeExec && Array.isArray(activeExec.comments) && activeExec.comments[idx]) {
+      const c = activeExec.comments[idx];
+      if (c && c.photo) openLightbox(`Comentario de ${c.author}`, c.photo, c.exif);
+      return;
+    }
     const route = state.editor && state.editor.active ? getEditorWorkingRoute() : getActiveRoute();
     const c = route && route.comments[idx];
     if (c && c.photo) openLightbox(`Comentario de ${c.author}`, c.photo, c.exif);
@@ -6447,20 +6672,32 @@
 
     (exec.pois || []).forEach((poi) => {
       if (!Number.isFinite(poi.lat) || !Number.isFinite(poi.lon)) return;
+      const cats = window.SanlucarLibrary.POI_CATEGORIES;
+      const cat = cats[poi.category] || cats.naturaleza;
       const pin = L.divIcon({
         className: '',
-        html: `<div class="poi-marker-pin is-multi-poi" style="background:#0891b2;border-color:#ffffff"><span>${poi.photo ? '📷' : '📍'}</span></div>`,
+        html: `<div class="poi-marker-pin is-multi-poi" style="background:#0891b2;border-color:#ffffff"><span>${poi.photo ? '📷' : cat.icon || '📍'}</span></div>`,
         iconSize: [24, 24],
         iconAnchor: [12, 24],
         popupAnchor: [0, -22]
       });
+      const cmtsHtml = (poi.comments || [])
+        .map((c) => `<div class="poi-comment-mini"><strong>${escapeHtml(c.author)}</strong>: ${escapeHtml(c.text)}</div>`)
+        .join('');
       L.marker([poi.lat, poi.lon], { icon: pin, zIndexOffset: 710 })
         .bindPopup(`
           <div class="popup-card">
-            <div class="popup-cat" style="color:#06b6d4">🏃 Punto en ejecución · ${escapeHtml(exec.name)}</div>
-            ${poi.photo ? `<img class="popup-photo-img" src="${poi.photo}" alt="${escapeAttr(poi.name)}" />` : ''}
+            <div class="popup-cat" style="color:#06b6d4">🏃 Recorrido · ${escapeHtml(exec.name)}</div>
+            ${poi.photo ? `<img class="popup-photo-img" src="${poi.photo}" alt="${escapeAttr(poi.name)}" onclick="window.__openExecPoiLightbox('${escapeAttr(poi.id)}')" />` : ''}
             <div class="popup-title">${escapeHtml(poi.name || 'Punto grabado')}</div>
             <div class="popup-desc">${escapeHtml(poi.description || '')}</div>
+            ${cmtsHtml}
+            <div style="display:flex;gap:4px;margin-top:6px">
+              <button class="btn btn-primary btn-sm" style="flex:1" onclick="window.__openExecPoiComment('${escapeAttr(poi.id)}')">Comentar</button>
+              <button class="btn btn-secondary btn-sm" onclick="window.__openExecPoiEdit('${escapeAttr(poi.id)}')" title="Editar punto y foto">✏️</button>
+              <button class="btn btn-secondary btn-sm" onclick="window.__openExecPoiAttachPhoto('${escapeAttr(poi.id)}')" title="Cambiar o quitar foto">📷</button>
+              <button class="btn btn-danger btn-sm" onclick="window.__deleteExecPoi('${escapeAttr(poi.id)}')" title="Eliminar punto">🗑</button>
+            </div>
           </div>
         `, { maxWidth: 260 })
         .addTo(executionLayerGroup);
@@ -7704,6 +7941,7 @@
         const m = SA ? SA.analyzeExecutionMetrics(ex, sport, 500, 0, state.userProfile) : null;
         if (!m) return;
         const exPoisTxt = (ex.pois || []).map((p) => `${p.name || ''} ${p.description || ''}`).join(' | ');
+        const exCmtsTxt = (ex.comments || []).map((c) => `${c.author || ''} ${c.text || ''}`).join(' | ');
         items.push({
           uid: `exec:${route.id}:${ex.id}`,
           kind: 'exec',
@@ -7716,7 +7954,9 @@
           dateMs,
           date: new Date(dateMs).toISOString(),
           activity: sport,
-          searchHaystack: `${normSearchText(ex.name)} | ${normSearchText(exPoisTxt)} | ${routeHay}`,
+          poisCount: Array.isArray(ex.pois) ? ex.pois.length : 0,
+          commentsCount: Array.isArray(ex.comments) ? ex.comments.length : 0,
+          searchHaystack: `${normSearchText(ex.name)} | ${normSearchText(exPoisTxt)} | ${normSearchText(exCmtsTxt)} | ${routeHay}`,
           track,
           health: ex.health || null,
           stats: ex.stats || null,
@@ -7998,17 +8238,20 @@
         const checked = ui.selectedIds.has(it.uid);
         const dtStr = new Date(it.dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: '2-digit' });
         return `
-          <article class="act-card ${checked ? 'is-selected' : ''}" data-act-uid="${escapeAttr(it.uid)}">
+          <article class="act-card ${checked ? 'is-selected' : ''}" data-act-uid="${escapeAttr(it.uid)}" style="cursor:pointer">
             <div class="act-card-head">
-              <label style="display:flex;align-items:flex-start;gap:6px;cursor:pointer;min-width:0;flex:1">
-                <input type="checkbox" data-act-chk="${escapeAttr(it.uid)}" ${checked ? 'checked' : ''} style="margin-top:2px" />
+              <div style="display:flex;align-items:flex-start;gap:6px;min-width:0;flex:1">
+                <input type="checkbox" data-act-chk="${escapeAttr(it.uid)}" ${checked ? 'checked' : ''} style="margin-top:2px;cursor:pointer" />
                 <span class="act-card-title"><span class="act-mini-icon" title="${escapeAttr(actMeta.label)}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.icon}</span>${escapeHtml(it.name)}</span>
-              </label>
+              </div>
               <span class="mono" style="font-size:10px;color:var(--ink-muted);flex-shrink:0">${escapeHtml(dtStr)}</span>
             </div>
             <div class="act-card-meta">
               <span class="route-act-pill act-${actMeta.key}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.full}</span>
+              ${it.kind === 'exec' ? `<span class="route-tracks-pill" style="background:rgba(8,145,178,0.16);color:#0891b2" title="Recorrido de «${escapeAttr(it.parentName || '')}»">🏃 Recorrido</span>` : ''}
               <span>📍 ${escapeHtml(it.zone)}</span>
+              ${it.poisCount ? `<span class="mono" style="color:var(--ink-muted)">📍 ${it.poisCount}</span>` : ''}
+              ${it.commentsCount ? `<span class="mono" style="color:var(--ink-muted)">💬 ${it.commentsCount}</span>` : ''}
               ${m.trimp ? `<span class="route-tracks-pill mono" data-help="Carga de entrenamiento Banister TRIMP.">⚡ ${m.trimp}</span>` : ''}
               ${m.wPerKg ? `<span class="mono" style="color:#a78bfa;font-weight:700" data-help="Potencia mecánica estimada (${m.avgPowerW} W · ${m.wPerKg} W/kg).">${m.wPerKg} W/kg</span>` : ''}
               ${m.estVo2Max ? `<span class="mono" style="color:#34d399;font-weight:700" data-help="VO₂max estimado (ml/kg/min).">VO₂ ${m.estVo2Max}</span>` : ''}
@@ -8043,7 +8286,26 @@
       })
       .join('');
 
+    listEl.querySelectorAll('article.act-card[data-act-uid]').forEach((card) => {
+      card.addEventListener('click', (ev) => {
+        if (ev.target.closest('input, button, a')) return;
+        const it = filtered.find((x) => x.uid === card.dataset.actUid);
+        if (!it) return;
+        if (it.execId) {
+          selectRoute(it.routeId, false);
+          viewRouteExecution(it.routeId, it.execId, { fitMap: true, switchToHr: false });
+          switchTab('detail', true);
+        } else {
+          state.activeExecutionId = null;
+          if (executionLayerGroup) executionLayerGroup.clearLayers();
+          selectRoute(it.routeId, true);
+          switchTab('detail', true);
+        }
+      });
+    });
+
     listEl.querySelectorAll('input[data-act-chk]').forEach((chk) => {
+      chk.addEventListener('click', (ev) => ev.stopPropagation());
       chk.addEventListener('change', () => {
         const uid = chk.dataset.actChk;
         if (chk.checked) ui.selectedIds.add(uid);
@@ -8053,19 +8315,25 @@
     });
 
     listEl.querySelectorAll('button[data-act-stats]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
         const it = filtered.find((x) => x.uid === btn.dataset.actStats);
         if (it) openRouteStatsModal(it.routeId, it.execId || null);
       });
     });
 
     listEl.querySelectorAll('button[data-act-view]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
         const it = filtered.find((x) => x.uid === btn.dataset.actView);
         if (!it) return;
-        selectRoute(it.routeId, true);
         if (it.execId) {
+          selectRoute(it.routeId, false);
           viewRouteExecution(it.routeId, it.execId, { fitMap: true, switchToHr: false });
+        } else {
+          state.activeExecutionId = null;
+          if (executionLayerGroup) executionLayerGroup.clearLayers();
+          selectRoute(it.routeId, true);
         }
         if (window.innerWidth <= 920) closeSidebarPanel();
       });
@@ -9827,6 +10095,7 @@
   function applyPhotoBatchToActiveRoute() {
     const route = getActiveRoute();
     if (!route || state.photoBatch.length === 0) return;
+    const activeExec = getActiveExecution(route);
 
     const createPois = $('chkAutoCreatePois').checked;
     const createComments = $('chkAutoCreateComments').checked;
@@ -9834,11 +10103,17 @@
       return toast('Marca al menos una opción (crear POIs o comentarios).');
     }
 
-    const author = $('geotagAuthorInput').value.trim() || 'Fotógrafo en ruta';
+    const author = $('geotagAuthorInput').value.trim() || getDefaultAuthorName();
     const today = new Date().toLocaleDateString('es-ES');
+    const targetName = activeExec ? activeExec.name : route.name;
 
-    if (createPois && !state.userPoisByRoute[route.id]) state.userPoisByRoute[route.id] = [];
-    if (createComments && !state.userCommentsByRoute[route.id]) state.userCommentsByRoute[route.id] = [];
+    if (activeExec) {
+      if (createPois && !Array.isArray(activeExec.pois)) activeExec.pois = [];
+      if (createComments && !Array.isArray(activeExec.comments)) activeExec.comments = [];
+    } else {
+      if (createPois && !state.userPoisByRoute[route.id]) state.userPoisByRoute[route.id] = [];
+      if (createComments && !state.userCommentsByRoute[route.id]) state.userCommentsByRoute[route.id] = [];
+    }
 
     state.photoBatch.forEach((it, idx) => {
       const updatedExif = {
@@ -9847,29 +10122,31 @@
         lon: it.assignedLon,
         altitude: it.assignedEle,
         hasGps: true,
-        geotaggedFromRoute: route.name
+        geotaggedFromRoute: targetName
       };
       const cleanTitle = (it.exif.fileName || `Foto ${idx + 1}`).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
       const exifLine = window.PhotoExifEngine.formatExifLine(updatedExif);
 
       if (createPois) {
-        state.userPoisByRoute[route.id].push({
+        const newPoiObj = {
           id: 'geo-poi-' + Date.now().toString(36) + '-' + idx,
           name: `📷 ${cleanTitle} (Km ${it.assignedDistKm})`,
           category: 'mirador',
           lat: it.assignedLat,
           lon: it.assignedLon,
-          description: `Foto geolocalizada automáticamente sobre «${route.name}» (${it.matchMethod}). ${exifLine}`,
+          description: `Foto geolocalizada automáticamente sobre «${targetName}» (${it.matchMethod}). ${exifLine}`,
           author,
           photo: it.thumbDataUrl,
           exif: updatedExif,
           isUserPoi: true,
           comments: []
-        });
+        };
+        if (activeExec) activeExec.pois.push(newPoiObj);
+        else state.userPoisByRoute[route.id].push(newPoiObj);
       }
 
       if (createComments) {
-        state.userCommentsByRoute[route.id].unshift({
+        const newCmtObj = {
           id: 'geo-cmt-' + Date.now().toString(36) + '-' + idx,
           author,
           tag: 'Foto en ruta',
@@ -9878,18 +10155,25 @@
           photo: it.thumbDataUrl,
           exif: updatedExif,
           isUserComment: true
-        });
+        };
+        if (activeExec) activeExec.comments.unshift(newCmtObj);
+        else state.userCommentsByRoute[route.id].unshift(newCmtObj);
       }
     });
 
     savePersistedState();
     const count = state.photoBatch.length;
-    toast(`¡${count} foto(s) añadidas a la ruta con sus metadatos GPS EXIF!`);
-    const updated = getActiveRoute();
-    renderRoutesList();
-    renderRouteDetail(updated);
-    renderRouteOnMap(updated, false);
-    chart.setData(updated.analyzed, updated.pois, state.follow.progress ? state.follow.progress.index : null);
+    if (activeExec) {
+      toast(`¡${count} foto(s) añadidas al recorrido con sus metadatos GPS EXIF!`);
+      refreshActiveExecutionViews(route, activeExec);
+    } else {
+      toast(`¡${count} foto(s) añadidas a la ruta con sus metadatos GPS EXIF!`);
+      const updated = getActiveRoute();
+      renderRoutesList();
+      renderRouteDetail(updated);
+      renderRouteOnMap(updated, false);
+      chart.setData(updated.analyzed, updated.pois, state.follow.progress ? state.follow.progress.index : null);
+    }
     switchTab('detail');
   }
 
@@ -13807,6 +14091,8 @@
         closePoiModal();
         if (target.scope === 'recording') {
           deleteRecordingPoi(target.poiId);
+        } else if (target.scope === 'execution') {
+          deleteExecPoi(target.poiId);
         } else if (target.scope === 'library') {
           if (!confirm('¿Eliminar este punto de tu biblioteca de POIs?')) return;
           state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== target.poiId);
@@ -13832,9 +14118,34 @@
       const author = $('poiAuthorInput').value.trim() || getDefaultAuthorName();
       if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
 
-      // EDIT MODE (recording POI, editor POI, library POI, or route POI)
+      // EDIT MODE (recording POI, execution POI, editor POI, library POI, or route POI)
       if (state.editingPoiTarget) {
         const target = state.editingPoiTarget;
+        if (target.scope === 'execution') {
+          const execList = state.routeExecutionsByRoute[target.routeId] || [];
+          const exec = execList.find((ex) => ex.id === target.execId);
+          const poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === target.poiId) : null;
+          if (poi) {
+            poi.name = name;
+            poi.category = category;
+            poi.lat = lat;
+            poi.lon = lon;
+            poi.description = description || '';
+            poi.author = author;
+            if (state.pendingPoiPhoto) {
+              poi.photo = state.pendingPoiPhoto.thumbDataUrl;
+              poi.exif = state.pendingPoiPhoto.exif;
+            } else if (state.pendingPoiPhotoRemoved) {
+              poi.photo = null;
+              poi.exif = null;
+            }
+            savePersistedState();
+          }
+          closePoiModal();
+          refreshActiveExecutionViews(getRouteById(target.routeId) || route, exec);
+          toast(`Punto «${name}» actualizado en el recorrido.`);
+          return;
+        }
         if (target.scope === 'library') {
           const lp = (state.libraryPois || []).find((p) => p.id === target.poiId);
           if (lp) {
@@ -13978,6 +14289,7 @@
       }
 
       const isRecording = state.record.active;
+      const activeExec = !isRecording ? getActiveExecution(route) : null;
       const alsoActiveRoute = Boolean(route && $('chkPoiAlsoActiveRoute') && $('chkPoiAlsoActiveRoute').checked);
 
       // Always save initial manual POI into Library (so it's immediately available for short routes too)
@@ -14005,7 +14317,14 @@
         updateRecordUI();
       }
 
-      if (alsoActiveRoute && route) {
+      if (alsoActiveRoute && route && activeExec) {
+        if (!Array.isArray(activeExec.pois)) activeExec.pois = [];
+        activeExec.pois.push({
+          ...basePoi,
+          libraryPoiId: libPoi ? libPoi.id : null
+        });
+        savePersistedState();
+      } else if (alsoActiveRoute && route) {
         if (!state.userPoisByRoute[route.id]) state.userPoisByRoute[route.id] = [];
         if (libPoi && !isRecording) {
           // Lightweight reference to Library POI (no content duplication unless later edited in the route)
@@ -14035,13 +14354,17 @@
         toast(`Punto «${name}» guardado en la grabación GPS y en «${route.name}».`);
       } else if (isRecording) {
         toast(`Punto «${name}» añadido a la grabación GPS actual.`);
+      } else if (alsoActiveRoute && activeExec) {
+        toast(`⭐ Punto «${name}» guardado en Biblioteca y en el recorrido «${activeExec.name}».`);
       } else if (alsoActiveRoute && route) {
         toast(`⭐ Punto «${name}» guardado en Biblioteca y enlazado en «${route.name}».`);
       } else {
         toast(`⭐ Punto «${name}» guardado en Biblioteca POI (disponible para ruta corta).`);
       }
 
-      if (route) {
+      if (activeExec && route) {
+        refreshActiveExecutionViews(route, activeExec);
+      } else if (route) {
         refreshActiveRouteViews();
       } else if (isRecording) {
         renderRouteDetail(null);
@@ -14050,7 +14373,7 @@
       renderUnifiedPoisOnMap();
     });
 
-    // Attach / Change / Delete Photo to Existing POI Modal (Route or Recording)
+    // Attach / Change / Delete Photo to Existing POI Modal (Route, Execution, or Recording)
     $('btnCloseAttachModal').addEventListener('click', () => $('poiAttachPhotoModal').classList.remove('open'));
     $('attachPhotoInput').addEventListener('change', async (e) => {
       const file = e.target.files[0];
@@ -14073,6 +14396,7 @@
         state.pendingAttachPhoto = null;
         if (!poiId) return;
         if (scope === 'recording') removeRecordingPoiPhoto(poiId);
+        else if (scope === 'execution') removeExecPoiPhoto(poiId);
         else removeRoutePoiPhoto(poiId);
       });
     }
@@ -14096,6 +14420,21 @@
         $('poiAttachPhotoModal').classList.remove('open');
         state.pendingAttachPhoto = null;
         toast('Foto y metadatos EXIF guardados en el punto de la grabación.');
+        return;
+      }
+      if (scope === 'execution') {
+        const route = getActiveRoute();
+        const exec = getActiveExecution(route);
+        const poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === poiId) : null;
+        if (poi) {
+          poi.photo = state.pendingAttachPhoto.thumbDataUrl;
+          poi.exif = state.pendingAttachPhoto.exif;
+          savePersistedState();
+        }
+        $('poiAttachPhotoModal').classList.remove('open');
+        state.pendingAttachPhoto = null;
+        toast('Foto y metadatos EXIF guardados en el punto del recorrido.');
+        refreshActiveExecutionViews(route, exec);
         return;
       }
       if (state.editor && state.editor.active) {
@@ -14130,6 +14469,21 @@
       const author = $('poiCmtAuthor').value.trim();
       const text = $('poiCmtText').value.trim();
       if (!poiId || !author || !text) return;
+      if (state.commentingPoiScope === 'execution') {
+        const route = getActiveRoute();
+        const exec = getActiveExecution(route);
+        const poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === poiId) : null;
+        if (poi) {
+          if (!Array.isArray(poi.comments)) poi.comments = [];
+          poi.comments.push({ author, text, date: new Date().toLocaleDateString('es-ES') });
+          savePersistedState();
+        }
+        state.commentingPoiScope = 'route';
+        $('poiCommentModal').classList.remove('open');
+        toast('Comentario añadido al punto del recorrido.');
+        refreshActiveExecutionViews(route, exec);
+        return;
+      }
       if (state.editor && state.editor.active) {
         const poi = (state.editor.workingPois || []).find((p) => p.id === poiId);
         if (poi) {
