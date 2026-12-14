@@ -537,7 +537,55 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun scanAndroidGalleryPhotos(folderFilter: String, callbackId: String) {
+        fun listAndroidGalleryFolders(callbackId: String) {
+            val needPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, needPerm) != PackageManager.PERMISSION_GRANTED) {
+                val perms = mutableListOf(needPerm)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    perms.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                }
+                runOnUiThread { locationPermLauncher.launch(perms.toTypedArray()) }
+                deliverNativeCallback(callbackId, JSONObject().apply {
+                    put("ok", false)
+                    put("error", "Permiso de galería solicitado.")
+                }.toString())
+                return
+            }
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val folders = linkedSetOf<String>()
+                    val proj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        arrayOf(MediaStore.Images.Media.RELATIVE_PATH)
+                    } else {
+                        arrayOf(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                    }
+                    contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, proj, null, null, null)?.use { c ->
+                        while (c.moveToNext()) {
+                            val f = (c.getString(0) ?: "").trimEnd('/')
+                            if (f.isNotEmpty()) folders.add(f)
+                        }
+                    }
+                    val arr = JSONArray()
+                    folders.sorted().forEach { arr.put(it) }
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", true)
+                        put("folders", arr)
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error listando carpetas")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun scanAndroidGalleryPhotos(folderFilter: String, fromMs: Long, toMs: Long, callbackId: String) {
             val needPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Manifest.permission.READ_MEDIA_IMAGES
             } else {
@@ -590,6 +638,8 @@ class MainActivity : AppCompatActivity() {
                             val id = c.getLong(idCol)
                             val name = c.getString(nameCol) ?: "foto_$id.jpg"
                             val dateMs = c.getLong(dateCol)
+                            if (fromMs > 0 && dateMs > 0 && dateMs < fromMs) continue
+                            if (toMs > 0 && dateMs > 0 && dateMs > toMs) continue
                             val folder = if (relCol >= 0) (c.getString(relCol) ?: "Galería").trimEnd('/') else "Galería"
                             if (filterLow.isNotEmpty() && !folder.lowercase().contains(filterLow) && !name.lowercase().contains(filterLow)) {
                                 continue

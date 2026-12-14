@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261214-poi1" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-poi2" />
 </head>
 <body>
   <div class="app-shell">
@@ -674,14 +674,33 @@
                 <span class="mono" id="galleryDbCountBadge" style="font-size:10.5px;color:var(--accent-pine)">0 fotos</span>
               </div>
               <div class="form-group" style="margin-bottom:6px">
-                <label class="form-label" for="settingsGalleryDirInput" data-help="Carpeta o filtro de galería (en Android por defecto usa la librería completa de imágenes; puedes poner ej. DCIM/Camera).">Directorio / Galería</label>
-                <input class="input" id="settingsGalleryDirInput" type="text" placeholder="Galería de imágenes (por defecto)" />
+                <label class="form-label" for="settingsGalleryDirInput" data-help="Pulsa para elegir la carpeta o fotos de tu galería.">Carpeta / Galería</label>
+                <div style="display:flex;gap:4px">
+                  <input class="input" id="settingsGalleryDirInput" type="text" readonly placeholder="Galería completa (pulsa para elegir)" style="cursor:pointer;flex:1" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnPickGalleryDir" style="padding:4px 8px;flex-shrink:0" data-help="Elegir carpeta o fotos de la galería.">📂</button>
+                </div>
+                <select class="select" id="galleryAndroidFolderSelect" style="display:none;margin-top:5px;font-size:11.5px"></select>
               </div>
+              <div class="form-row" style="margin-bottom:6px">
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="galleryDateFrom" data-help="Fecha inicial opcional (vacío = todas las fechas).">Desde</label>
+                  <input class="input mono" id="galleryDateFrom" type="date" style="font-size:11px;padding:4px 5px" />
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                  <label class="form-label" for="galleryDateTo" data-help="Fecha final opcional (vacío = hasta hoy).">Hasta</label>
+                  <input class="input mono" id="galleryDateTo" type="date" style="font-size:11px;padding:4px 5px" />
+                </div>
+              </div>
+              <label class="check-row" style="margin:0 0 6px;font-size:11.5px" data-help="Si está activado, solo indexa fotos con fecha posterior a la última indexación.">
+                <input type="checkbox" id="chkGalleryIncremental" />
+                <span>⚡ Incremental (solo nuevas)</span>
+              </label>
               <div class="form-row" style="margin-bottom:4px">
                 <button type="button" class="btn btn-primary btn-sm" id="btnIndexPhotoGallery" data-help="Escanea las fotos con GPS y genera las miniaturas ligeras en la base de datos local.">🔄 Indexar miniaturas</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btnClearPhotoGallery" style="color:var(--accent-danger)" data-help="Vacía la base de datos local de miniaturas de galería.">🗑 Vaciar BD</button>
               </div>
               <input type="file" id="galleryFolderInput" accept="image/*" webkitdirectory multiple hidden />
+              <input type="file" id="galleryFilesInput" accept="image/*" multiple hidden />
               <div id="galleryIndexStatus" class="mono" style="font-size:10.5px;color:var(--ink-muted)"></div>
             </div>
 
@@ -1570,7 +1589,7 @@
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261214-poi1"></script>
+  <script src="js/photo-gallery.js?v=20261214-poi2"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
   <script src="js/geo-services.js?v=20261210-zoomble"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
@@ -1578,6 +1597,6 @@
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/app.js?v=20261214-poi1"></script>
+  <script src="js/app.js?v=20261214-poi2"></script>
 </body>
 </html>

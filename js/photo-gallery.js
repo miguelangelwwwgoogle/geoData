@@ -123,14 +123,17 @@
 
   /**
    * Index a FileList / File[] from browser folder/file selector into IndexedDB.
-   * Only keeps images with valid EXIF GPS coordinates.
+   * Only keeps images with valid EXIF GPS coordinates and within optional [fromMs, toMs].
    */
-  async function indexWebFiles(fileList, onProgress) {
-    const files = Array.from(fileList || []).filter((f) => f && /^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.name || ''));
+  async function indexWebFiles(fileList, onProgress, opts = {}) {
+    const files = Array.from(fileList || []).filter((f) => f && (/^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.name || '')));
     const total = files.length;
+    const fromMs = Number.isFinite(opts.fromMs) ? opts.fromMs : null;
+    const toMs = Number.isFinite(opts.toMs) ? opts.toMs : null;
     let processed = 0;
     let indexed = 0;
     let skippedNoGps = 0;
+    let skippedDate = 0;
     const batch = [];
 
     for (const file of files) {
@@ -141,29 +144,33 @@
           exif = await global.PhotoExifEngine.extractExif(file);
         }
         if (exif && exif.hasGps && Number.isFinite(exif.lat) && Number.isFinite(exif.lon)) {
-          const pinThumb = await resizeImageFile(file, 52, 0.62);
-          const viewThumb = await resizeImageFile(file, 420, 0.74);
           const dateMs = exif.dateOriginal ? new Date(exif.dateOriginal).getTime() : file.lastModified || Date.now();
-          const dateIso = !isNaN(dateMs) ? new Date(dateMs).toISOString() : new Date().toISOString();
-          const relPath = file.webkitRelativePath || file.name;
-          const folder = relPath.includes('/') ? relPath.split('/').slice(0, -1).join('/') : 'Galería';
-          const id = `web_${relPath}_${file.size}_${file.lastModified}`;
-          batch.push({
-            id,
-            name: file.name,
-            folder,
-            uri: relPath,
-            lat: Number(exif.lat.toFixed(6)),
-            lon: Number(exif.lon.toFixed(6)),
-            dateIso,
-            dateFormatted: exif.dateFormatted || formatShortDate(dateIso),
-            camera: exif.camera || '',
-            pinThumb,
-            viewThumb
-          });
-          indexed++;
-          if (batch.length >= 25) {
-            await putPhotosBatch(batch.splice(0, batch.length));
+          if ((fromMs !== null && dateMs < fromMs) || (toMs !== null && dateMs > toMs)) {
+            skippedDate++;
+          } else {
+            const pinThumb = await resizeImageFile(file, 52, 0.62);
+            const viewThumb = await resizeImageFile(file, 420, 0.74);
+            const dateIso = !isNaN(dateMs) ? new Date(dateMs).toISOString() : new Date().toISOString();
+            const relPath = file.webkitRelativePath || file.name;
+            const folder = relPath.includes('/') ? relPath.split('/').slice(0, -1).join('/') : 'Galería';
+            const id = `web_${relPath}_${file.size}_${file.lastModified}`;
+            batch.push({
+              id,
+              name: file.name,
+              folder,
+              uri: relPath,
+              lat: Number(exif.lat.toFixed(6)),
+              lon: Number(exif.lon.toFixed(6)),
+              dateIso,
+              dateFormatted: exif.dateFormatted || formatShortDate(dateIso),
+              camera: exif.camera || '',
+              pinThumb,
+              viewThumb
+            });
+            indexed++;
+            if (batch.length >= 25) {
+              await putPhotosBatch(batch.splice(0, batch.length));
+            }
           }
         } else {
           skippedNoGps++;
@@ -172,13 +179,13 @@
         skippedNoGps++;
       }
       if (onProgress && (processed % 3 === 0 || processed === total)) {
-        onProgress({ processed, total, indexed, skippedNoGps });
+        onProgress({ processed, total, indexed, skippedNoGps, skippedDate });
       }
     }
     if (batch.length > 0) {
       await putPhotosBatch(batch);
     }
-    return { total, indexed, skippedNoGps };
+    return { total, indexed, skippedNoGps, skippedDate };
   }
 
   /**

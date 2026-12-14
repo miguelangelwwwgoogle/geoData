@@ -529,7 +529,11 @@
           showGhostTwin: parsed.mapSettings.showGhostTwin !== undefined ? Boolean(parsed.mapSettings.showGhostTwin) : true,
           gpsArrowCursor: Boolean(parsed.mapSettings.gpsArrowCursor),
           showHeadingLine: Boolean(parsed.mapSettings.showHeadingLine),
-          galleryDir: String(parsed.mapSettings.galleryDir || '')
+          galleryDir: String(parsed.mapSettings.galleryDir || ''),
+          galleryDateFrom: String(parsed.mapSettings.galleryDateFrom || ''),
+          galleryDateTo: String(parsed.mapSettings.galleryDateTo || ''),
+          galleryIncremental: Boolean(parsed.mapSettings.galleryIncremental),
+          galleryLastIndexedMs: Number(parsed.mapSettings.galleryLastIndexedMs) || 0
         };
       }
       if (Array.isArray(parsed.libraryPois)) state.libraryPois = parsed.libraryPois;
@@ -1026,54 +1030,85 @@
     });
     if (map.dragging && map.dragging._draggable) {
       const drag = map.dragging._draggable;
-      const origOnMove = drag._onMove.bind(drag);
-      drag._onMove = function (e) {
-        origOnMove(e);
+      drag.on('predrag', () => {
         const deg = getEffectiveMapRotationDeg();
-        if (deg && this._startPos && this._newPos) {
-          const dx = this._newPos.x - this._startPos.x;
-          const dy = this._newPos.y - this._startPos.y;
-          const rad = (deg * Math.PI) / 180;
-          const cos = Math.cos(rad);
-          const sin = Math.sin(rad);
-          this._newPos.x = this._startPos.x + (dx * cos - dy * sin);
-          this._newPos.y = this._startPos.y + (dx * sin + dy * cos);
-        }
-      };
+        if (!deg || !drag._startPos || !drag._newPos) return;
+        const sx = (drag._parentScale && drag._parentScale.x) || 1;
+        const sy = (drag._parentScale && drag._parentScale.y) || 1;
+        const dx = (drag._newPos.x - drag._startPos.x) * sx;
+        const dy = (drag._newPos.y - drag._startPos.y) * sy;
+        const rad = (deg * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        drag._newPos.x = drag._startPos.x + (dx * cos - dy * sin);
+        drag._newPos.y = drag._startPos.y + (dx * sin + dy * cos);
+      });
     }
 
-    // Two-finger manual map rotation (stays rotated until user presses Norte)
+    // Two-finger manual map rotation (isolated from pinch-zoom/drag; stays rotated until user presses Norte)
     const mapEl = $('map');
     if (mapEl) {
       let rotStartAngle = null;
+      let rotStartDist = null;
       let rotBaseDeg = 0;
-      let rotCommitted = false;
+      let rotMode = null; // null | 'rotate' | 'zoom'
+      let disabledForRot = false;
       const touchAngleDeg = (t0, t1) => (Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX) * 180) / Math.PI;
+      const touchDistPx = (t0, t1) => Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const endRotGesture = () => {
+        if (disabledForRot && map) {
+          if (map.touchZoom) map.touchZoom.enable();
+          if (map.dragging) map.dragging.enable();
+          disabledForRot = false;
+        }
+        rotStartAngle = null;
+        rotStartDist = null;
+        rotMode = null;
+      };
       mapEl.addEventListener('touchstart', (e) => {
         if (e.touches && e.touches.length === 2) {
           rotStartAngle = touchAngleDeg(e.touches[0], e.touches[1]);
+          rotStartDist = touchDistPx(e.touches[0], e.touches[1]);
           rotBaseDeg = getEffectiveMapRotationDeg();
-          rotCommitted = false;
+          rotMode = null;
         } else {
-          rotStartAngle = null;
+          endRotGesture();
         }
-      }, { passive: true });
+      }, { passive: true, capture: true });
       mapEl.addEventListener('touchmove', (e) => {
         if (rotStartAngle === null || !e.touches || e.touches.length !== 2) return;
-        const cur = touchAngleDeg(e.touches[0], e.touches[1]);
-        let delta = cur - rotStartAngle;
+        const curAngle = touchAngleDeg(e.touches[0], e.touches[1]);
+        const curDist = touchDistPx(e.touches[0], e.touches[1]);
+        let delta = curAngle - rotStartAngle;
         while (delta > 180) delta -= 360;
         while (delta < -180) delta += 360;
-        if (!rotCommitted && Math.abs(delta) < 10) return;
-        rotCommitted = true;
-        // Rotating fingers clockwise (delta > 0) rotates screen clockwise => headingDeg decreases
+        const distDelta = Math.abs(curDist - (rotStartDist || curDist));
+
+        if (!rotMode) {
+          if (Math.abs(delta) >= 9 && distDelta < 34) {
+            rotMode = 'rotate';
+            if (map) {
+              if (map.touchZoom && map.touchZoom.enabled()) map.touchZoom.disable();
+              if (map.dragging && map.dragging.enabled()) map.dragging.disable();
+              disabledForRot = true;
+            }
+          } else if (distDelta >= 34) {
+            rotMode = 'zoom';
+            return;
+          } else {
+            return;
+          }
+        }
+        if (rotMode !== 'rotate') return;
+        e.preventDefault();
+        e.stopPropagation();
         const nextDeg = ((rotBaseDeg - delta) % 360 + 360) % 360;
         applyManualMapRotation(nextDeg);
-      }, { passive: true });
-      mapEl.addEventListener('touchend', () => {
-        rotStartAngle = null;
-        rotCommitted = false;
-      }, { passive: true });
+      }, { passive: false, capture: true });
+      mapEl.addEventListener('touchend', (e) => {
+        if (!e.touches || e.touches.length < 2) endRotGesture();
+      }, { passive: true, capture: true });
+      mapEl.addEventListener('touchcancel', endRotGesture, { passive: true, capture: true });
     }
     overlayLayerGroup = L.layerGroup().addTo(map);
     publicRoutesLayerGroup = L.layerGroup().addTo(map);
@@ -14006,10 +14041,36 @@
       });
     }
 
-    // Ajustes: Photo Gallery DB directory, manual indexer & clear
+    // Ajustes: Photo Gallery DB directory picker, date range, incremental & clear
     if ($('settingsGalleryDirInput')) {
-      $('settingsGalleryDirInput').addEventListener('change', (e) => {
-        state.mapSettings.galleryDir = String(e.target.value || '').trim();
+      $('settingsGalleryDirInput').addEventListener('click', handlePickGalleryDirectory);
+    }
+    if ($('btnPickGalleryDir')) {
+      $('btnPickGalleryDir').addEventListener('click', handlePickGalleryDirectory);
+    }
+    if ($('galleryAndroidFolderSelect')) {
+      $('galleryAndroidFolderSelect').addEventListener('change', (e) => {
+        const val = String(e.target.value || '').trim();
+        state.mapSettings.galleryDir = val;
+        if ($('settingsGalleryDirInput')) $('settingsGalleryDirInput').value = val;
+        savePersistedState();
+      });
+    }
+    if ($('galleryDateFrom')) {
+      $('galleryDateFrom').addEventListener('change', (e) => {
+        state.mapSettings.galleryDateFrom = String(e.target.value || '');
+        savePersistedState();
+      });
+    }
+    if ($('galleryDateTo')) {
+      $('galleryDateTo').addEventListener('change', (e) => {
+        state.mapSettings.galleryDateTo = String(e.target.value || '');
+        savePersistedState();
+      });
+    }
+    if ($('chkGalleryIncremental')) {
+      $('chkGalleryIncremental').addEventListener('change', (e) => {
+        state.mapSettings.galleryIncremental = Boolean(e.target.checked);
         savePersistedState();
       });
     }
@@ -14019,7 +14080,26 @@
     if ($('galleryFolderInput')) {
       $('galleryFolderInput').addEventListener('change', async (e) => {
         const files = e.target.files;
-        if (files && files.length > 0) await indexWebPhotoGalleryFiles(files);
+        if (files && files.length > 0) {
+          const firstRel = files[0].webkitRelativePath || '';
+          const dirName = firstRel.includes('/') ? firstRel.split('/')[0] : 'Carpeta seleccionada';
+          state.mapSettings.galleryDir = dirName;
+          if ($('settingsGalleryDirInput')) $('settingsGalleryDirInput').value = dirName;
+          savePersistedState();
+          await indexWebPhotoGalleryFiles(files);
+        }
+        e.target.value = '';
+      });
+    }
+    if ($('galleryFilesInput')) {
+      $('galleryFilesInput').addEventListener('change', async (e) => {
+        const files = e.target.files;
+        if (files && files.length > 0) {
+          state.mapSettings.galleryDir = `Galería (${files.length} fotos)`;
+          if ($('settingsGalleryDirInput')) $('settingsGalleryDirInput').value = state.mapSettings.galleryDir;
+          savePersistedState();
+          await indexWebPhotoGalleryFiles(files);
+        }
         e.target.value = '';
       });
     }
@@ -14029,6 +14109,8 @@
         if (!confirm('¿Vaciar la base de datos local de miniaturas de galería?')) return;
         await window.PhotoGalleryEngine.clearAllPhotos();
         state.photoGalleryCache = [];
+        state.mapSettings.galleryLastIndexedMs = 0;
+        savePersistedState();
         if (photoGalleryLayerGroup) photoGalleryLayerGroup.clearLayers();
         refreshPhotoGalleryDbCount();
         toast('🗑 Base de datos de galería vaciada.');
@@ -14749,14 +14831,89 @@
     toast(`🖼 Mostrando ${state.photoGalleryCache.length} fotos de galería en el mapa.`);
   }
 
+  function getGalleryDateFilterMs() {
+    const fromStr = ($('galleryDateFrom') ? $('galleryDateFrom').value : (state.mapSettings.galleryDateFrom || '')).trim();
+    const toStr = ($('galleryDateTo') ? $('galleryDateTo').value : (state.mapSettings.galleryDateTo || '')).trim();
+    const inc = $('chkGalleryIncremental') ? $('chkGalleryIncremental').checked : Boolean(state.mapSettings.galleryIncremental);
+    let fromMs = fromStr ? new Date(fromStr + 'T00:00:00').getTime() : null;
+    const toMs = toStr ? new Date(toStr + 'T23:59:59.999').getTime() : null;
+    if (inc && state.mapSettings.galleryLastIndexedMs > 0) {
+      fromMs = fromMs !== null ? Math.max(fromMs, state.mapSettings.galleryLastIndexedMs) : state.mapSettings.galleryLastIndexedMs;
+    }
+    return { fromMs, toMs, inc };
+  }
+
+  async function collectFilesFromDirHandle(dirHandle, out = []) {
+    for await (const entry of dirHandle.values()) {
+      if (entry.kind === 'file') {
+        const f = await entry.getFile();
+        if (f && (/^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.name || ''))) {
+          out.push(f);
+        }
+      } else if (entry.kind === 'directory' && out.length < 1200) {
+        await collectFilesFromDirHandle(entry, out);
+      }
+    }
+    return out;
+  }
+
+  async function handlePickGalleryDirectory() {
+    const bridge = getNativeBridge();
+    if (bridge && bridge.listAndroidGalleryFolders) {
+      const sel = $('galleryAndroidFolderSelect');
+      try {
+        const data = await callNativeAsync((cbId) => bridge.listAndroidGalleryFolders(cbId), 15000);
+        if (data && data.ok && Array.isArray(data.folders) && sel) {
+          sel.innerHTML =
+            `<option value="">Galería completa (todas las carpetas)</option>` +
+            data.folders.map((f) => `<option value="${escapeAttr(f)}">${escapeHtml(f)}</option>`).join('');
+          sel.value = state.mapSettings.galleryDir || '';
+          sel.style.display = 'block';
+          sel.focus();
+          return;
+        }
+      } catch (_) {}
+    }
+
+    // Modern desktop Chrome/Edge folder picker
+    if (typeof window.showDirectoryPicker === 'function') {
+      try {
+        const dirHandle = await window.showDirectoryPicker();
+        state.mapSettings.galleryDir = dirHandle.name || 'Carpeta seleccionada';
+        if ($('settingsGalleryDirInput')) $('settingsGalleryDirInput').value = state.mapSettings.galleryDir;
+        savePersistedState();
+        const files = await collectFilesFromDirHandle(dirHandle);
+        if (files.length > 0) await indexWebPhotoGalleryFiles(files);
+        else toast('No se encontraron imágenes en esa carpeta.');
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    // Mobile browsers (Samsung Internet, Android Chrome, iOS Safari) ignore webkitdirectory -> use multi-file image picker!
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    if (isMobile && $('galleryFilesInput')) {
+      $('galleryFilesInput').click();
+    } else if ($('galleryFolderInput')) {
+      $('galleryFolderInput').click();
+    } else if ($('galleryFilesInput')) {
+      $('galleryFilesInput').click();
+    }
+  }
+
   async function handleIndexPhotoGalleryClick() {
     const bridge = getNativeBridge();
     const statusEl = $('galleryIndexStatus');
     const dirFilter = ($('settingsGalleryDirInput') ? $('settingsGalleryDirInput').value : (state.mapSettings.galleryDir || '')).trim();
+    const { fromMs, toMs } = getGalleryDateFilterMs();
     if (bridge && bridge.scanAndroidGalleryPhotos) {
       if (statusEl) statusEl.textContent = '⏳ Escaneando galería Android y generando miniaturas...';
       try {
-        const data = await callNativeAsync((cbId) => bridge.scanAndroidGalleryPhotos(dirFilter, cbId), 120000);
+        const data = await callNativeAsync(
+          (cbId) => bridge.scanAndroidGalleryPhotos(dirFilter, fromMs || 0, toMs || 0, cbId),
+          120000
+        );
         if (!data || !data.ok) {
           if (statusEl) statusEl.textContent = `⚠ ${data.error || 'Error escaneando galería'}`;
           toast(data.error || 'Error escaneando galería Android');
@@ -14768,6 +14925,8 @@
           dateFormatted: formatAutoPhotoStamp(p.dateMs || Date.now())
         }));
         await window.PhotoGalleryEngine.putPhotosBatch(photos);
+        state.mapSettings.galleryLastIndexedMs = Date.now();
+        savePersistedState();
         state.photoGalleryCache = await window.PhotoGalleryEngine.getAllPhotos();
         refreshPhotoGalleryDbCount();
         if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
@@ -14778,21 +14937,29 @@
       }
       return;
     }
-    // Web browser fallback: pick a directory or multiple images
-    if ($('galleryFolderInput')) $('galleryFolderInput').click();
+    // Web browser: open folder/gallery picker directly
+    await handlePickGalleryDirectory();
   }
 
   async function indexWebPhotoGalleryFiles(fileList) {
     if (!window.PhotoGalleryEngine) return;
     const statusEl = $('galleryIndexStatus');
+    const { fromMs, toMs } = getGalleryDateFilterMs();
     if (statusEl) statusEl.textContent = '⏳ Procesando imágenes y extrayendo GPS EXIF...';
-    const res = await window.PhotoGalleryEngine.indexWebFiles(fileList, (prog) => {
-      if (statusEl) statusEl.textContent = `⏳ ${prog.processed}/${prog.total} · ${prog.indexed} con GPS...`;
-    });
+    const res = await window.PhotoGalleryEngine.indexWebFiles(
+      fileList,
+      (prog) => {
+        if (statusEl) statusEl.textContent = `⏳ ${prog.processed}/${prog.total} · ${prog.indexed} con GPS...`;
+      },
+      { fromMs, toMs }
+    );
+    state.mapSettings.galleryLastIndexedMs = Date.now();
+    savePersistedState();
     state.photoGalleryCache = await window.PhotoGalleryEngine.getAllPhotos();
     refreshPhotoGalleryDbCount();
     if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
-    if (statusEl) statusEl.textContent = `✓ ${res.indexed} fotos con GPS indexadas (${res.skippedNoGps} sin GPS).`;
+    const dateNote = res.skippedDate ? ` · ${res.skippedDate} fuera de fecha` : '';
+    if (statusEl) statusEl.textContent = `✓ ${res.indexed} fotos con GPS indexadas (${res.skippedNoGps} sin GPS${dateNote}).`;
     toast(`🖼 Indexadas ${res.indexed} fotos con GPS en la BD local.`);
   }
 
@@ -14873,6 +15040,9 @@
     if ($('chkSettingsGpsArrow')) $('chkSettingsGpsArrow').checked = Boolean(state.mapSettings && state.mapSettings.gpsArrowCursor);
     if ($('chkSettingsHeadingLine')) $('chkSettingsHeadingLine').checked = Boolean(state.mapSettings && state.mapSettings.showHeadingLine);
     if ($('settingsGalleryDirInput')) $('settingsGalleryDirInput').value = String((state.mapSettings && state.mapSettings.galleryDir) || '');
+    if ($('galleryDateFrom')) $('galleryDateFrom').value = String((state.mapSettings && state.mapSettings.galleryDateFrom) || '');
+    if ($('galleryDateTo')) $('galleryDateTo').value = String((state.mapSettings && state.mapSettings.galleryDateTo) || '');
+    if ($('chkGalleryIncremental')) $('chkGalleryIncremental').checked = Boolean(state.mapSettings && state.mapSettings.galleryIncremental);
   }
 
   /* ========================================================================
