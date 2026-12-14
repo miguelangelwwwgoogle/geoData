@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261214-poi12" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-poi13" />
 </head>
 <body>
   <div class="app-shell">
@@ -326,43 +326,35 @@
               </div>
 
               <div class="form-row" style="margin-bottom:4px">
-                <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover" data-help="Busca puntos públicos (OSM, Wikipedia, Wikidata, Commons) del tipo elegido alrededor del centro actual y los añade a la lista unificada.">🔍 Buscar públicos</button>
+                <button class="btn btn-secondary btn-sm" type="button" id="btnTourDiscover" data-help="Busca puntos públicos nuevos (que no estén ya en tu Biblioteca) de los tipos marcados alrededor del centro actual.">🔍 Buscar públicos</button>
                 <button class="btn btn-primary btn-sm" type="button" id="btnTourBuildShort" data-help="Genera una ruta peatonal corta con todos los puntos marcados como «Ruta» en la lista.">🚶 Generar ruta (<span id="poiRoutePlanCount">0</span>)</button>
               </div>
               <div id="tourResultsBox" style="margin-top:4px"></div>
-
-              <details style="margin-top:4px;font-size:10.5px;color:var(--ink-secondary);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--radius-sm);padding:3px 7px">
-                <summary style="cursor:pointer;font-weight:600;color:var(--ink-primary)" data-help="Opcional: clave de Google Maps Places API (New) para enriquecer resultados públicos.">🗺 API Google Maps (opcional)</summary>
-                <input class="input mono" id="tourGoogleApiKey" type="password" autocomplete="off" placeholder="AIza..." style="font-size:11px;margin-top:4px" />
-              </details>
             </div>
 
-            <!-- Unified POI Search, Filter, Sort & Quick Actions -->
+            <!-- Unified POI Search, Multi-Category Checkboxes, Filter, Sort & Quick Actions -->
             <div class="panel-card" style="padding:8px 10px;margin-bottom:8px">
               <div class="search-row" style="gap:4px;margin-bottom:6px">
-                <input class="input" id="poiSearchInput" type="search" placeholder="Buscar POI, __ o comentarios..." aria-label="Buscar POIs" data-help="Busca en nombre, descripción, zona y contenido de comentarios. Busca «__» para localizar fotos importadas automáticamente." />
-                <button type="button" class="btn btn-primary btn-sm" id="btnPoiSearchGo" style="padding:5px 9px;flex-shrink:0" data-help="Filtrar POIs." aria-label="Buscar POIs">🔍</button>
+                <input class="input" id="poiSearchInput" type="search" placeholder="Buscar POI, __ o comentarios..." aria-label="Buscar POIs" data-help="Busca en nombre, tipo, descripción, zona y comentarios. Pulsa 🔍 para aplicar filtro." />
+                <button type="button" class="btn btn-primary btn-sm" id="btnPoiSearchGo" style="padding:5px 9px;flex-shrink:0" data-help="Filtrar la lista por texto, origen y tipos marcados." aria-label="Buscar POIs">🔍</button>
               </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:5px">
+              <div id="poiCategoryCheckboxes" style="display:grid;grid-template-columns:1fr 1fr;gap:2px 6px;margin-bottom:6px;padding:4px 6px;border-radius:6px;background:var(--surface-sunken);border:1px solid var(--border-subtle)" data-help="Tipos usados tanto al filtrar la lista como al traer puntos públicos.">
+                <label class="check-row" style="margin:1px 0;font-size:10.5px"><input type="checkbox" class="poi-cat-chk" value="historia" checked /><span>🏰 Historia</span></label>
+                <label class="check-row" style="margin:1px 0;font-size:10.5px"><input type="checkbox" class="poi-cat-chk" value="museos" checked /><span>🏺 Museos</span></label>
+                <label class="check-row" style="margin:1px 0;font-size:10.5px"><input type="checkbox" class="poi-cat-chk" value="mirador" checked /><span>🔭 Miradores</span></label>
+                <label class="check-row" style="margin:1px 0;font-size:10.5px"><input type="checkbox" class="poi-cat-chk" value="naturaleza" checked /><span>🌲 Naturaleza</span></label>
+                <label class="check-row" style="margin:1px 0;font-size:10.5px"><input type="checkbox" class="poi-cat-chk" value="playa" checked /><span>🌊 Playa / Costa</span></label>
+                <label class="check-row" style="margin:1px 0;font-size:10.5px"><input type="checkbox" class="poi-cat-chk" value="aves" checked /><span>🦩 Aves / Obs.</span></label>
+                <label class="check-row" style="margin:1px 0;font-size:10.5px"><input type="checkbox" class="poi-cat-chk" value="gastronomia" checked /><span>🍷 Gastronomía</span></label>
+                <label class="check-row" style="margin:1px 0;font-size:10.5px"><input type="checkbox" class="poi-cat-chk" value="fuente" checked /><span>💧 Acceso / Serv.</span></label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:5px;margin-bottom:6px">
                 <select class="select" id="poiSourceFilter" style="font-size:11px" data-help="Filtra el origen: Todos, Biblioteca, De rutas o Públicos.">
                   <option value="all">Origen: Todos</option>
                   <option value="library">⭐ Biblioteca</option>
                   <option value="routes">🗺 De rutas</option>
                   <option value="public">🏛 Públicos</option>
                 </select>
-                <select class="select" id="poiCategoryFilter" style="font-size:11px" data-help="Filtra por tipo unificado (también se usa al buscar puntos públicos).">
-                  <option value="all">Tipo: Todos</option>
-                  <option value="historia">🏰 Historia / Patrimonio</option>
-                  <option value="museos">🏺 Museos / Cultura</option>
-                  <option value="mirador">🔭 Mirador / Paisaje</option>
-                  <option value="naturaleza">🌲 Naturaleza / Pinar</option>
-                  <option value="playa">🌊 Playa / Costa</option>
-                  <option value="aves">🦩 Observatorio / Aves</option>
-                  <option value="gastronomia">🍷 Gastronomía / Bodega</option>
-                  <option value="fuente">💧 Acceso / Servicio</option>
-                </select>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr auto;gap:5px;margin-bottom:6px">
                 <select class="select" id="poiSortBy" style="font-size:11px" data-help="Ordenar lista de puntos.">
                   <option value="distance">Orden: Cercanía</option>
                   <option value="category">Orden: Tipo</option>
@@ -1573,19 +1565,19 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261214-poi12"></script>
-  <script src="js/routes-sanlucar.js?v=20261214-poi12"></script>
+  <script src="js/gpx.js?v=20261214-poi13"></script>
+  <script src="js/routes-sanlucar.js?v=20261214-poi13"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261214-poi12"></script>
+  <script src="js/photo-gallery.js?v=20261214-poi13"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261214-poi12"></script>
+  <script src="js/geo-services.js?v=20261214-poi13"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/app.js?v=20261214-poi12"></script>
+  <script src="js/app.js?v=20261214-poi13"></script>
 </body>
 </html>

@@ -3624,10 +3624,17 @@
     if (gm) gm.href = `https://www.google.com/maps/search/?api=1&query=${pt.lat.toFixed(6)},${pt.lon.toFixed(6)}`;
   }
 
+  function getSelectedPoiCategories() {
+    const chks = Array.from(document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk'));
+    if (chks.length === 0) {
+      return ['historia', 'museos', 'mirador', 'naturaleza', 'playa', 'aves', 'gastronomia', 'fuente'];
+    }
+    return chks.filter((c) => c.checked && !c.disabled).map((c) => c.value);
+  }
+
   function getTourSelectedGroups() {
-    const catSel = $('poiCategoryFilter') ? $('poiCategoryFilter').value : (state.poiUi && state.poiUi.category) || 'all';
-    if (catSel && catSel !== 'all') return [catSel];
-    return ['historia', 'museos', 'mirador', 'naturaleza', 'playa', 'aves'];
+    const picked = getSelectedPoiCategories();
+    return picked.length ? picked : ['historia', 'museos', 'mirador', 'naturaleza', 'playa', 'aves'];
   }
 
   function getSightGroupMeta(group) {
@@ -3802,16 +3809,26 @@
     setStatus(`Buscando puntos públicos en ${radiusKm} km...`);
 
     try {
-      const apiKeyInput = $('tourGoogleApiKey');
-      const googleApiKey = apiKeyInput ? apiKeyInput.value.trim() : state.googleApiKey;
-      const found = await window.GeoServices.discoverNearbySightseeingPois({
+      const foundRaw = await window.GeoServices.discoverNearbySightseeingPois({
         lat: startPt.lat,
         lon: startPt.lon,
         radiusKm,
         groups,
         maxResults: 150,
-        googleApiKey,
+        googleApiKey: '',
         onStatus: setStatus
+      });
+
+      // Only bring public POIs that are NOT already in Biblioteca
+      const libPois = state.libraryPois || [];
+      const found = (foundRaw || []).filter((p) => {
+        return !libPois.some((lp) => {
+          if (!lp || !Number.isFinite(lp.lat) || !Number.isFinite(lp.lon)) return false;
+          const d = window.GPXEngine.haversineMeters(lp.lat, lp.lon, p.lat, p.lon);
+          if (d < 18) return true;
+          if (d < 45 && normText(lp.name) === normText(p.name)) return true;
+          return false;
+        });
       });
 
       if (found.length === 0) {
@@ -3820,7 +3837,8 @@
           Array.from(state.routePlanPoiUids).forEach((u) => { if (u.startsWith('pub:')) state.routePlanPoiUids.delete(u); });
         }
         renderTourCandidateMarkers(false);
-        if (box) box.innerHTML = `<div class="status-banner status-warn" style="margin-top:0;font-size:11px">No se encontraron puntos públicos en ${radiusKm} km.</div>`;
+        const alreadyNote = foundRaw && foundRaw.length > 0 ? ' (los encontrados ya están en tu Biblioteca)' : '';
+        if (box) box.innerHTML = `<div class="status-banner status-warn" style="margin-top:0;font-size:11px">No hay puntos públicos nuevos en ${radiusKm} km${alreadyNote}.</div>`;
         updateTourSummaryAndButtons();
         if (state.activeTab === 'pois') renderPoisTab();
         return [];
@@ -14673,14 +14691,13 @@
 
     // POI Tab Controls
     const syncCategoryFilterForSource = () => {
-      const catSel = $('poiCategoryFilter');
-      if (!catSel) return;
       const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
       const isPublic = state.poiUi.source === 'public';
-      Array.from(catSel.options).forEach((opt) => {
-        if (opt.value === 'all') { opt.disabled = false; return; }
-        const meta = cats[opt.value];
-        opt.disabled = Boolean(isPublic && meta && meta.publicSupported === false);
+      document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
+        const meta = cats[chk.value];
+        const disabled = Boolean(isPublic && meta && meta.publicSupported === false);
+        chk.disabled = disabled;
+        if (chk.parentElement) chk.parentElement.style.opacity = disabled ? '0.45' : '1';
       });
     };
     const runPoiSearch = () => {
@@ -14703,12 +14720,11 @@
         renderPoisTab();
       });
     }
-    if ($('poiCategoryFilter')) {
-      $('poiCategoryFilter').addEventListener('change', (e) => {
-        state.poiUi.category = e.target.value || 'all';
+    document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
+      chk.addEventListener('change', () => {
         renderPoisTab();
       });
-    }
+    });
     if ($('poiSortBy')) {
       $('poiSortBy').addEventListener('change', (e) => {
         state.poiUi.sort = e.target.value || 'distance';
@@ -15034,11 +15050,12 @@
       return { ...it, distKm };
     });
 
+    const selectedCats = new Set(getSelectedPoiCategories());
     list = list.filter((it) => {
       if (ui.source === 'library' && it.source !== 'library') return false;
       if (ui.source === 'routes' && it.source !== 'routes') return false;
       if (ui.source === 'public' && it.source !== 'public') return false;
-      if (ui.category && ui.category !== 'all' && (it.category || 'naturaleza') !== ui.category) return false;
+      if (!selectedCats.has(it.category || 'naturaleza')) return false;
       if (bounds && !bounds.contains([it.lat, it.lon])) return false;
       if (q) {
         const cmtsText = (it.comments || []).map((c) => `${c.author || ''} ${c.text || ''}`).join(' ');
