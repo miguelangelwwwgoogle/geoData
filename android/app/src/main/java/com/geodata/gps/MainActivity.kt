@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.location.Geocoder
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
@@ -17,6 +18,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
@@ -627,7 +631,8 @@ class MainActivity : AppCompatActivity() {
                         MediaStore.Images.Media._ID,
                         MediaStore.Images.Media.DISPLAY_NAME,
                         MediaStore.Images.Media.DATE_TAKEN,
-                        MediaStore.Images.Media.DATE_MODIFIED
+                        MediaStore.Images.Media.DATE_MODIFIED,
+                        MediaStore.Images.Media.DESCRIPTION
                     )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         proj.add(MediaStore.Images.Media.RELATIVE_PATH)
@@ -641,8 +646,11 @@ class MainActivity : AppCompatActivity() {
                     )
                     var scanned = 0
                     var totalFound = 0
+                    var totalApprox = 0
                     val totalCursor = cursor?.count ?: 0
                     var batch = JSONArray()
+                    val geocoder = if (Geocoder.isPresent()) Geocoder(this@MainActivity, Locale("es", "ES")) else null
+                    val geocodeCache = HashMap<String, Pair<Double, Double>?>()
 
                     fun flushBatch(isProgressOnly: Boolean = false) {
                         if (batch.length() == 0 && !isProgressOnly) return
@@ -650,6 +658,7 @@ class MainActivity : AppCompatActivity() {
                             put("scanned", scanned)
                             put("total", totalCursor)
                             put("found", totalFound)
+                            put("approx", totalApprox)
                             put("photos", batch)
                         }.toString()
                         batch = JSONArray()
@@ -665,6 +674,7 @@ class MainActivity : AppCompatActivity() {
                         val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                         val dateCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
                         val modCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+                        val descCol = c.getColumnIndex(MediaStore.Images.Media.DESCRIPTION)
                         val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
                         } else -1
@@ -689,6 +699,7 @@ class MainActivity : AppCompatActivity() {
                                 if (scanned % 100 == 0) flushBatch(true)
                                 continue
                             }
+                            val mediaDesc = if (descCol >= 0) c.getString(descCol) else null
                             val baseUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
                             val readUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                 try { MediaStore.setRequireOriginal(baseUri) } catch (_: Exception) { baseUri }
@@ -696,29 +707,77 @@ class MainActivity : AppCompatActivity() {
 
                             val latLon = FloatArray(2)
                             var hasGps = false
+                            var approxLocation = false
                             var orientation = ExifInterface.ORIENTATION_NORMAL
-                            try {
-                                contentResolver.openInputStream(readUri)?.use { ins ->
+                            var exifPlace = ""
+
+                            fun readExifFromUri(u: Uri) {
+                                contentResolver.openInputStream(u)?.use { ins ->
                                     val exif = ExifInterface(ins)
                                     hasGps = exif.getLatLong(latLon)
                                     orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-                                }
-                            } catch (_: Exception) {}
-                            if (!hasGps && readUri != baseUri) {
-                                try {
-                                    contentResolver.openInputStream(baseUri)?.use { ins ->
-                                        val exif = ExifInterface(ins)
-                                        hasGps = exif.getLatLong(latLon)
-                                        orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                                    if (exifPlace.isEmpty()) {
+                                        val area = cleanPlaceCandidate(exif.getAttribute(ExifInterface.TAG_GPS_AREA_INFORMATION))
+                                        val desc = cleanPlaceCandidate(exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION))
+                                        val comment = cleanPlaceCandidate(exif.getAttribute(ExifInterface.TAG_USER_COMMENT))
+                                        exifPlace = area.ifEmpty { desc.ifEmpty { comment } }
                                     }
-                                } catch (_: Exception) {}
+                                }
                             }
+
+                            try { readExifFromUri(readUri) } catch (_: Exception) {}
+                            if (!hasGps && readUri != baseUri) {
+                                try { readExifFromUri(baseUri) } catch (_: Exception) {}
+                            }
+
+                            var lat = if (hasGps) latLon[0].toDouble() else Double.NaN
+                            var lon = if (hasGps) latLon[1].toDouble() else Double.NaN
+                            if (hasGps && (lat.isNaN() || lon.isNaN() || kotlin.math.abs(lat) > 90.0 || kotlin.math.abs(lon) > 180.0 || (kotlin.math.abs(lat) < 0.0001 && kotlin.math.abs(lon) < 0.0001))) {
+                                hasGps = false
+                            }
+
+                            var placeName = exifPlace
+                            if (placeName.isEmpty()) {
+                                placeName = cleanPlaceCandidate(mediaDesc)
+                            }
+
+                            // Inspect first 64 KB for XMP GPS coordinates or XMP/IPTC street/place tags
+                            if (!hasGps || placeName.isEmpty()) {
+                                val (xLat, xLon, xPlace) = extractXmpGpsAndPlace(if (readUri != baseUri) readUri else baseUri, baseUri)
+                                if (!hasGps && xLat != null && xLon != null) {
+                                    lat = xLat
+                                    lon = xLon
+                                    hasGps = true
+                                }
+                                if (xPlace.isNotEmpty()) {
+                                    // Prefer structured XMP/IPTC location over generic EXIF comment
+                                    placeName = xPlace
+                                }
+                            }
+
+                            // If still no GPS coordinates, geocode extracted street/place name for approximate location
+                            if (!hasGps && placeName.isNotEmpty() && geocoder != null) {
+                                val cacheKey = placeName.lowercase(Locale.ROOT)
+                                val coords = if (geocodeCache.containsKey(cacheKey)) {
+                                    geocodeCache[cacheKey]
+                                } else {
+                                    val resolved = geocodePlaceName(geocoder, placeName)
+                                    geocodeCache[cacheKey] = resolved
+                                    resolved
+                                }
+                                if (coords != null) {
+                                    lat = coords.first
+                                    lon = coords.second
+                                    hasGps = true
+                                    approxLocation = true
+                                    totalApprox++
+                                }
+                            }
+
                             if (!hasGps) {
                                 if (scanned % 100 == 0) flushBatch(true)
                                 continue
                             }
-                            val lat = latLon[0].toDouble()
-                            val lon = latLon[1].toDouble()
                             if (lat.isNaN() || lon.isNaN() || kotlin.math.abs(lat) > 90.0 || kotlin.math.abs(lon) > 180.0) continue
                             if (kotlin.math.abs(lat) < 0.0001 && kotlin.math.abs(lon) < 0.0001) continue
 
@@ -734,6 +793,8 @@ class MainActivity : AppCompatActivity() {
                                 put("lat", lat)
                                 put("lon", lon)
                                 put("dateMs", dateMs)
+                                if (placeName.isNotEmpty()) put("placeName", placeName)
+                                if (approxLocation) put("approxLocation", true)
                                 put("pinThumb", pinThumb)
                                 put("viewThumb", viewThumb ?: pinThumb)
                             }
@@ -750,6 +811,7 @@ class MainActivity : AppCompatActivity() {
                         put("scanned", scanned)
                         put("total", totalCursor)
                         put("found", totalFound)
+                        put("approx", totalApprox)
                         put("streamed", true)
                     }.toString())
                 } catch (e: Exception) {
@@ -758,6 +820,139 @@ class MainActivity : AppCompatActivity() {
                         put("error", e.message ?: "Error escaneando galería")
                     }.toString())
                 }
+            }
+        }
+
+        private fun cleanPlaceCandidate(raw: String?): String {
+            if (raw.isNullOrBlank()) return ""
+            val s = raw
+                .replace(Regex("^(ASCII|UNICODE|JIS)\\u0000*", RegexOption.IGNORE_CASE), "")
+                .replace("\u0000", " ")
+                .replace(Regex("[\\r\\n\\t]+"), " ")
+                .replace(Regex("\\s{2,}"), " ")
+                .trim()
+            if (s.length < 3 || s.length > 150) return ""
+            val low = s.lowercase(Locale.ROOT)
+            // Reject common camera/software boilerplate strings that are not street/place names
+            if (low in setOf("default", "none", "null", "unknown", "hdr", "burst", "panorama", "portrait", "selfie", "bokeh", "samsung", "android", "dcim", "camera", "whatsapp")) return ""
+            if (Regex("^(img|dsc|pxl|vid|mvimg|screenshot|photo|image|samsung|olympus|canon|nikon|sony|xiaomi|huawei|shot on|taken with|captured by|exif|xmp|http|https|www\\.)", RegexOption.IGNORE_CASE).containsMatchIn(s)) return ""
+            if (Regex("^[0-9_\\-.:/\\s]+$").matches(s)) return ""
+            if (!Regex("[\\p{L}]{2,}").containsMatchIn(s)) return ""
+            return s
+        }
+
+        private fun decodeXmlEntities(s: String): String {
+            return s
+                .replace("&amp;", "&")
+                .replace("&apos;", "'")
+                .replace("&quot;", "\"")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+        }
+
+        private fun parseXmpCoord(raw: String?): Double? {
+            val s = raw?.trim() ?: return null
+            if (s.isEmpty()) return null
+            val m = Regex("""^([+-]?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?))?(?:,(\d+(?:\.\d+)?))?\s*([NSEW])?$""", RegexOption.IGNORE_CASE).find(s)
+                ?: return null
+            val d = m.groupValues[1].toDoubleOrNull() ?: return null
+            val min = m.groupValues[2].toDoubleOrNull() ?: 0.0
+            val sec = m.groupValues[3].toDoubleOrNull() ?: 0.0
+            val ref = m.groupValues[4].uppercase(Locale.ROOT)
+            val sign = if (d < 0 || ref == "S" || ref == "W") -1.0 else 1.0
+            val absVal = kotlin.math.abs(d) + min / 60.0 + sec / 3600.0
+            val v = sign * absVal
+            return if (v.isNaN() || kotlin.math.abs(v) > 180.0) null else v
+        }
+
+        private fun extractXmpTag(xmp: String, tagName: String): String? {
+            val elemRe = Regex("<[^>\\s]*:$tagName(?:\\s[^>]*)?>([^<]{1,180})</[^>\\s]*:$tagName>", RegexOption.IGNORE_CASE)
+            elemRe.find(xmp)?.groupValues?.getOrNull(1)?.trim()?.let {
+                if (it.isNotEmpty()) return decodeXmlEntities(it)
+            }
+            val attrRe = Regex(":$tagName=\"([^\"]{1,180})\"", RegexOption.IGNORE_CASE)
+            attrRe.find(xmp)?.groupValues?.getOrNull(1)?.trim()?.let {
+                if (it.isNotEmpty()) return decodeXmlEntities(it)
+            }
+            return null
+        }
+
+        private fun extractXmpGpsAndPlace(primaryUri: Uri, fallbackUri: Uri): Triple<Double?, Double?, String> {
+            val buf = ByteArray(65536)
+            var bytesRead = 0
+            try {
+                contentResolver.openInputStream(primaryUri)?.use { ins ->
+                    bytesRead = ins.read(buf)
+                }
+            } catch (_: Exception) {}
+            if (bytesRead <= 0 && primaryUri != fallbackUri) {
+                try {
+                    contentResolver.openInputStream(fallbackUri)?.use { ins ->
+                        bytesRead = ins.read(buf)
+                    }
+                } catch (_: Exception) {}
+            }
+            if (bytesRead <= 0) return Triple(null, null, "")
+
+            val header = String(buf, 0, bytesRead, Charsets.ISO_8859_1)
+            val xmpStart = header.indexOf("<x:xmpmeta").let { if (it >= 0) it else header.indexOf("<rdf:RDF") }
+            if (xmpStart < 0) return Triple(null, null, "")
+            val xmpEnd = header.indexOf("</x:xmpmeta>", xmpStart).let { if (it > xmpStart) it + 12 else bytesRead }
+            val xmp = String(buf, xmpStart, (xmpEnd - xmpStart).coerceAtLeast(0), Charsets.UTF_8)
+
+            var lat = parseXmpCoord(extractXmpTag(xmp, "GPSLatitude"))
+            var lon = parseXmpCoord(extractXmpTag(xmp, "GPSLongitude"))
+            if (lat != null && lon != null && (kotlin.math.abs(lat) > 90.0 || kotlin.math.abs(lon) > 180.0 || (kotlin.math.abs(lat) < 0.0001 && kotlin.math.abs(lon) < 0.0001))) {
+                lat = null
+                lon = null
+            }
+
+            val subloc = cleanPlaceCandidate(extractXmpTag(xmp, "Location") ?: extractXmpTag(xmp, "Sublocation"))
+            val city = cleanPlaceCandidate(extractXmpTag(xmp, "City"))
+            val state = cleanPlaceCandidate(extractXmpTag(xmp, "State") ?: extractXmpTag(xmp, "ProvinceState"))
+            val country = cleanPlaceCandidate(extractXmpTag(xmp, "Country") ?: extractXmpTag(xmp, "CountryName"))
+
+            val parts = linkedSetOf<String>()
+            if (subloc.isNotEmpty()) parts.add(subloc)
+            if (city.isNotEmpty()) parts.add(city)
+            if (state.isNotEmpty() && parts.size < 3) parts.add(state)
+            if (country.isNotEmpty() && parts.size < 3) parts.add(country)
+
+            return Triple(lat, lon, parts.joinToString(", "))
+        }
+
+        private fun geocodePlaceName(geocoder: Geocoder, placeName: String): Pair<Double, Double>? {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    var result: Pair<Double, Double>? = null
+                    val latch = CountDownLatch(1)
+                    geocoder.getFromLocationName(placeName, 1) { list ->
+                        val addr = list.firstOrNull()
+                        if (addr != null && addr.hasLatitude() && addr.hasLongitude()) {
+                            val la = addr.latitude
+                            val lo = addr.longitude
+                            if (kotlin.math.abs(la) <= 90.0 && kotlin.math.abs(lo) <= 180.0 && (kotlin.math.abs(la) > 0.0001 || kotlin.math.abs(lo) > 0.0001)) {
+                                result = Pair(la, lo)
+                            }
+                        }
+                        latch.countDown()
+                    }
+                    latch.await(4, TimeUnit.SECONDS)
+                    result
+                } else {
+                    @Suppress("DEPRECATION")
+                    val list = geocoder.getFromLocationName(placeName, 1)
+                    val addr = list?.firstOrNull()
+                    if (addr != null && addr.hasLatitude() && addr.hasLongitude()) {
+                        val la = addr.latitude
+                        val lo = addr.longitude
+                        if (kotlin.math.abs(la) <= 90.0 && kotlin.math.abs(lo) <= 180.0 && (kotlin.math.abs(la) > 0.0001 || kotlin.math.abs(lo) > 0.0001)) {
+                            Pair(la, lo)
+                        } else null
+                    } else null
+                }
+            } catch (_: Exception) {
+                null
             }
         }
 

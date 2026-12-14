@@ -121,9 +121,46 @@
     }
   }
 
+  function cleanPlaceText(raw) {
+    if (!raw) return '';
+    const s = String(raw)
+      .replace(/^(ASCII|UNICODE|JIS)\u0000*/i, '')
+      .replace(/\u0000+/g, ' ')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (s.length < 3 || s.length > 150) return '';
+    const low = s.toLowerCase();
+    if (['default', 'none', 'null', 'unknown', 'hdr', 'burst', 'panorama', 'portrait', 'selfie', 'bokeh', 'samsung', 'android', 'dcim', 'camera', 'whatsapp'].includes(low)) return '';
+    if (/^(img|dsc|pxl|vid|mvimg|screenshot|photo|image|samsung|olympus|canon|nikon|sony|xiaomi|huawei|shot on|taken with|captured by|exif|xmp|https?:\/\/|www\.)/i.test(s)) return '';
+    if (/^[0-9_\-.:/\s]+$/.test(s)) return '';
+    if (!/[A-Za-zÀ-ÿ]{2,}/.test(s)) return '';
+    return s;
+  }
+
+  function extractPlaceFromTags(tags) {
+    if (!tags || typeof tags !== 'object') return '';
+    const subloc = cleanPlaceText(tags.Location || tags.Sublocation || tags['Iptc4xmpCore:Location'] || tags['Iptc4xmpExt:Sublocation']);
+    const city = cleanPlaceText(tags.City || tags['photoshop:City'] || tags['Iptc4xmpExt:City']);
+    const state = cleanPlaceText(tags.State || tags.ProvinceState || tags['photoshop:State'] || tags['Iptc4xmpExt:ProvinceState']);
+    const country = cleanPlaceText(tags.Country || tags.CountryName || tags['photoshop:Country'] || tags['Iptc4xmpExt:CountryName']);
+    const structured = [];
+    for (const part of [subloc, city, state, country]) {
+      if (part && !structured.includes(part) && structured.length < 3) structured.push(part);
+    }
+    if (structured.length > 0) return structured.join(', ');
+    return (
+      cleanPlaceText(tags.GPSAreaInformation) ||
+      cleanPlaceText(tags.ImageDescription) ||
+      cleanPlaceText(tags.Description) ||
+      cleanPlaceText(tags.UserComment) ||
+      ''
+    );
+  }
+
   /**
    * Index a FileList / File[] from browser folder/file selector into IndexedDB.
-   * Only keeps images with valid EXIF GPS coordinates and within optional [fromMs, toMs].
+   * Keeps images with EXIF/XMP GPS coordinates or a geocodable street/place name within optional [fromMs, toMs].
    */
   async function indexWebFiles(fileList, onProgress, opts = {}) {
     const files = Array.from(fileList || []).filter((f) => f && (/^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.name || '')));
@@ -132,19 +169,59 @@
     const toMs = Number.isFinite(opts.toMs) ? opts.toMs : null;
     let processed = 0;
     let indexed = 0;
+    let approxCount = 0;
     let skippedNoGps = 0;
     let skippedDate = 0;
     const batch = [];
+    const geocodeCache = new Map();
 
     for (const file of files) {
       processed++;
       try {
-        let exif = null;
-        if (global.PhotoExifEngine && global.PhotoExifEngine.extractExif) {
-          exif = await global.PhotoExifEngine.extractExif(file);
+        let tags = null;
+        if (global.exifr && typeof global.exifr.parse === 'function') {
+          tags = await global.exifr.parse(file, {
+            tiff: true,
+            exif: true,
+            gps: true,
+            ifd0: true,
+            xmp: true,
+            iptc: true,
+            mergeOutput: true
+          }).catch(() => null);
         }
-        if (exif && exif.hasGps && Number.isFinite(exif.lat) && Number.isFinite(exif.lon)) {
-          const dateMs = exif.dateOriginal ? new Date(exif.dateOriginal).getTime() : file.lastModified || Date.now();
+        let lat = tags && Number.isFinite(Number(tags.latitude)) ? Number(tags.latitude) : null;
+        let lon = tags && Number.isFinite(Number(tags.longitude)) ? Number(tags.longitude) : null;
+        if (lat !== null && lon !== null && (Math.abs(lat) > 90 || Math.abs(lon) > 180 || (Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001))) {
+          lat = null;
+          lon = null;
+        }
+        const placeName = extractPlaceFromTags(tags);
+        let approxLocation = false;
+
+        if ((lat === null || lon === null) && placeName && global.GeoServices && typeof global.GeoServices.searchPlace === 'function') {
+          const cacheKey = placeName.toLowerCase();
+          let resolved = geocodeCache.has(cacheKey) ? geocodeCache.get(cacheKey) : undefined;
+          if (resolved === undefined) {
+            try {
+              const hits = await global.GeoServices.searchPlace(placeName);
+              const first = Array.isArray(hits) && hits.length > 0 ? hits[0] : null;
+              resolved = first && Number.isFinite(first.lat) && Number.isFinite(first.lon) ? { lat: first.lat, lon: first.lon } : null;
+            } catch (_) {
+              resolved = null;
+            }
+            geocodeCache.set(cacheKey, resolved);
+          }
+          if (resolved) {
+            lat = resolved.lat;
+            lon = resolved.lon;
+            approxLocation = true;
+          }
+        }
+
+        if (lat !== null && lon !== null) {
+          const rawDate = tags && (tags.DateTimeOriginal || tags.CreateDate || tags.DateTime);
+          const dateMs = rawDate ? new Date(rawDate).getTime() : file.lastModified || Date.now();
           if ((fromMs !== null && dateMs < fromMs) || (toMs !== null && dateMs > toMs)) {
             skippedDate++;
           } else {
@@ -154,19 +231,26 @@
             const relPath = file.webkitRelativePath || file.name;
             const folder = relPath.includes('/') ? relPath.split('/').slice(0, -1).join('/') : 'Galería';
             const id = `web_${relPath}_${file.size}_${file.lastModified}`;
-            batch.push({
+            const camera = tags ? [tags.Make, tags.Model].filter(Boolean).join(' ').trim() : '';
+            const rec = {
               id,
               name: file.name,
               folder,
               uri: relPath,
-              lat: Number(exif.lat.toFixed(6)),
-              lon: Number(exif.lon.toFixed(6)),
+              lat: Number(lat.toFixed(6)),
+              lon: Number(lon.toFixed(6)),
               dateIso,
-              dateFormatted: exif.dateFormatted || formatShortDate(dateIso),
-              camera: exif.camera || '',
+              dateFormatted: formatShortDate(dateIso),
+              camera,
               pinThumb,
               viewThumb
-            });
+            };
+            if (placeName) rec.placeName = placeName;
+            if (approxLocation) {
+              rec.approxLocation = true;
+              approxCount++;
+            }
+            batch.push(rec);
             indexed++;
             if (batch.length >= 25) {
               await putPhotosBatch(batch.splice(0, batch.length));
@@ -179,13 +263,13 @@
         skippedNoGps++;
       }
       if (onProgress && (processed % 3 === 0 || processed === total)) {
-        onProgress({ processed, total, indexed, skippedNoGps, skippedDate });
+        onProgress({ processed, total, indexed, approxCount, skippedNoGps, skippedDate });
       }
     }
     if (batch.length > 0) {
       await putPhotosBatch(batch);
     }
-    return { total, indexed, skippedNoGps, skippedDate };
+    return { total, indexed, approxCount, skippedNoGps, skippedDate };
   }
 
   /**
@@ -296,10 +380,14 @@
   function buildSinglePhotoPopupHtml(photo, hasActiveRoute) {
     const safeId = encodeURIComponent(photo.id);
     const img = photo.viewThumb || photo.pinThumb || '';
+    const placeLine = photo.placeName
+      ? `<div style="font-size:10.5px;color:var(--pine);font-weight:600;margin-bottom:4px">📍 ${escapeHtml(photo.placeName)}${photo.approxLocation ? ' <span style="color:var(--ochre)">(aprox.)</span>' : ''}</div>`
+      : '';
     return `<div class="gallery-photo-popup" style="min-width:210px">
       ${img ? `<img src="${img}" alt="${escapeHtml(photo.name)}" style="width:100%;max-height:175px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block;cursor:pointer" onclick="window.__previewGalleryPhoto('${safeId}')"/>` : ''}
       <div style="font-size:11.5px;font-weight:700;color:var(--ink-primary);word-break:break-word">${escapeHtml(photo.name)}</div>
-      <div class="mono" style="font-size:10.5px;color:var(--ink-muted);margin:2px 0 7px">${escapeHtml(photo.dateFormatted || '')}${photo.folder ? ` · ${escapeHtml(photo.folder)}` : ''}</div>
+      <div class="mono" style="font-size:10.5px;color:var(--ink-muted);margin:2px 0 4px">${escapeHtml(photo.dateFormatted || '')}${photo.folder ? ` · ${escapeHtml(photo.folder)}` : ''}</div>
+      ${placeLine}
       <div style="display:flex;flex-wrap:wrap;gap:4px">
         <button type="button" class="btn btn-secondary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__openGalleryPhoto('${safeId}')">🖼 Ir a galería</button>
         <button type="button" class="btn btn-primary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToLib('${safeId}')">⭐ Biblioteca</button>
@@ -314,11 +402,12 @@
       .map((p) => {
         const safeId = encodeURIComponent(p.id);
         const img = p.pinThumb || p.viewThumb || '';
+        const placeSnippet = p.placeName ? ` · 📍 ${escapeHtml(p.placeName)}${p.approxLocation ? ' (aprox.)' : ''}` : '';
         return `<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--border-subtle);cursor:pointer" onclick="window.__previewGalleryPhoto('${safeId}')">
           ${img ? `<img src="${img}" style="width:36px;height:36px;object-fit:cover;border-radius:4px;flex-shrink:0"/>` : ''}
           <div style="min-width:0;flex:1">
             <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.name)}</div>
-            <div class="mono" style="font-size:10px;color:var(--ink-muted)">${escapeHtml(p.dateFormatted || '')}</div>
+            <div class="mono" style="font-size:10px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.dateFormatted || '')}${placeSnippet}</div>
           </div>
           <button type="button" class="btn btn-primary btn-sm" style="padding:2px 6px;font-size:10.5px" onclick="event.stopPropagation();window.__previewGalleryPhoto('${safeId}')">🔍</button>
         </div>`;

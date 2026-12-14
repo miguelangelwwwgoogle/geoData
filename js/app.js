@@ -15162,7 +15162,8 @@
             pendingWrites = pendingWrites.then(() => window.PhotoGalleryEngine.putPhotosBatch(mapped)).catch(() => {});
           }
           if (statusEl) {
-            statusEl.textContent = `⏳ Revisadas ${b.scanned || 0} / ${b.total || '?'} · ${b.found || streamedCount} con GPS...`;
+            const approxTxt = b.approx ? ` (${b.approx} por calle)` : '';
+            statusEl.textContent = `⏳ Revisadas ${b.scanned || 0} / ${b.total || '?'} · ${b.found || streamedCount} localizadas${approxTxt}...`;
           }
         } catch (_) {}
       };
@@ -15194,10 +15195,11 @@
         refreshPhotoGalleryDbCount();
         if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
         const foundTotal = Number.isFinite(data.found) ? data.found : streamedCount;
+        const approxNote = data.approx ? ` · ${data.approx} aprox. por calle` : '';
         if (statusEl) {
-          statusEl.textContent = `✓ ${foundTotal} fotos con GPS indexadas (${data.scanned || 0} de ${data.total || data.scanned || 0} revisadas).`;
+          statusEl.textContent = `✓ ${foundTotal} fotos localizadas${approxNote} (${data.scanned || 0} de ${data.total || data.scanned || 0} revisadas).`;
         }
-        toast(`🖼 Galería completa indexada: ${foundTotal} fotos con GPS.`);
+        toast(`🖼 Galería completa indexada: ${foundTotal} fotos${approxNote}.`);
       } catch (err) {
         window.__onNativeGalleryBatch = null;
         if (statusEl) statusEl.textContent = `⚠ ${err.message}`;
@@ -15212,11 +15214,12 @@
     if (!window.PhotoGalleryEngine) return;
     const statusEl = $('galleryIndexStatus');
     const { fromMs, toMs } = getGalleryDateFilterMs();
-    if (statusEl) statusEl.textContent = '⏳ Procesando imágenes y extrayendo GPS EXIF...';
+    if (statusEl) statusEl.textContent = '⏳ Procesando imágenes y extrayendo GPS / calles EXIF-XMP...';
     const res = await window.PhotoGalleryEngine.indexWebFiles(
       fileList,
       (prog) => {
-        if (statusEl) statusEl.textContent = `⏳ ${prog.processed}/${prog.total} · ${prog.indexed} con GPS...`;
+        const approxTxt = prog.approxCount ? ` (${prog.approxCount} por calle)` : '';
+        if (statusEl) statusEl.textContent = `⏳ ${prog.processed}/${prog.total} · ${prog.indexed} localizadas${approxTxt}...`;
       },
       { fromMs, toMs }
     );
@@ -15226,8 +15229,9 @@
     refreshPhotoGalleryDbCount();
     if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
     const dateNote = res.skippedDate ? ` · ${res.skippedDate} fuera de fecha` : '';
-    if (statusEl) statusEl.textContent = `✓ ${res.indexed} fotos con GPS indexadas (${res.skippedNoGps} sin GPS${dateNote}).`;
-    toast(`🖼 Indexadas ${res.indexed} fotos con GPS en la BD local.`);
+    const approxNote = res.approxCount ? ` · ${res.approxCount} aprox. por calle` : '';
+    if (statusEl) statusEl.textContent = `✓ ${res.indexed} fotos localizadas${approxNote} (${res.skippedNoGps} sin ubicación${dateNote}).`;
+    toast(`🖼 Indexadas ${res.indexed} fotos en la BD local${approxNote}.`);
   }
 
   function findGalleryPhotoByEncodedId(encId) {
@@ -15246,42 +15250,47 @@
     toast(`🖼 ${photo.folder ? photo.folder + '/' : ''}${photo.name} (${photo.dateFormatted || ''})`, 4000);
   };
 
-  window.__addGalleryPhotoToLib = (encId) => {
-    const photo = findGalleryPhotoByEncodedId(encId);
-    if (!photo) return;
-    const zone = guessZoneLabelForCoords(photo.lat, photo.lon);
+  function buildGalleryPhotoPoiPayload(photo) {
+    const zone = (photo.placeName && String(photo.placeName).trim()) || guessZoneLabelForCoords(photo.lat, photo.lon);
     const stamp = photo.dateFormatted || formatAutoPhotoStamp(photo.dateIso);
     const author = getDefaultAuthorName();
-    addPoiToLibrary({
+    const placeLine = photo.placeName
+      ? ` · 📍 ${photo.placeName}${photo.approxLocation ? ' (ubicación aprox.)' : ''}`
+      : '';
+    return {
       name: `__${zone} · ${stamp}`,
       category: 'naturaleza',
       lat: photo.lat,
       lon: photo.lon,
-      description: `__Foto galería (${photo.name}) · ${stamp}`,
+      placeName: photo.placeName || '',
+      approxLocation: Boolean(photo.approxLocation),
+      description: `__Foto galería (${photo.name}) · ${stamp}${placeLine}`,
       author,
       photo: photo.viewThumb || photo.pinThumb || null,
-      comments: [{ author, date: stamp, text: `__Foto en ${zone} (${stamp})` }]
-    });
-    toast(`⭐ Foto añadida a Biblioteca POI como «__${zone} · ${stamp}».`);
+      comments: [{
+        author,
+        date: stamp,
+        text: photo.placeName
+          ? `__Foto en ${photo.placeName}${photo.approxLocation ? ' (ubicación aprox.)' : ''} (${stamp})`
+          : `__Foto en ${zone} (${stamp})`
+      }]
+    };
+  }
+
+  window.__addGalleryPhotoToLib = (encId) => {
+    const photo = findGalleryPhotoByEncodedId(encId);
+    if (!photo) return;
+    const payload = buildGalleryPhotoPoiPayload(photo);
+    addPoiToLibrary(payload);
+    toast(`⭐ Foto añadida a Biblioteca POI como «${payload.name}».`);
   };
 
   window.__addGalleryPhotoToRoute = (encId) => {
     const photo = findGalleryPhotoByEncodedId(encId);
     const active = getActiveRoute();
     if (!photo || !active) return;
-    const zone = guessZoneLabelForCoords(photo.lat, photo.lon);
-    const stamp = photo.dateFormatted || formatAutoPhotoStamp(photo.dateIso);
-    const author = getDefaultAuthorName();
-    addPoiToRouteDirect(active, {
-      name: `__${zone} · ${stamp}`,
-      category: 'naturaleza',
-      lat: photo.lat,
-      lon: photo.lon,
-      description: `__Foto galería (${photo.name}) · ${stamp}`,
-      author,
-      photo: photo.viewThumb || photo.pinThumb || null,
-      comments: [{ author, date: stamp, text: `__Foto en ${zone} (${stamp})` }]
-    });
+    const payload = buildGalleryPhotoPoiPayload(photo);
+    addPoiToRouteDirect(active, payload);
     toast(`📌 Foto añadida a la ruta activa «${active.name}».`);
   };
 
@@ -15301,15 +15310,19 @@
     }
     const img = photo.viewThumb || photo.pinThumb || '';
     const hasActive = Boolean(getActiveRoute());
+    const placeRow = photo.placeName
+      ? `<div style="font-size:11.5px;font-weight:700;color:var(--pine);margin-bottom:4px">📍 ${escapeHtml(photo.placeName)}${photo.approxLocation ? ' <span style="color:var(--ochre)">(ubicación aprox.)</span>' : ''}</div>`
+      : '';
     overlay.innerHTML = `<div class="modal" style="max-width:420px;padding:12px">
       <div class="modal-head" style="margin-bottom:8px">
         <h3 class="modal-title" style="font-size:13px;word-break:break-word">🖼 ${escapeHtml(photo.name)}</h3>
         <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('galleryLocalPreviewOverlay').classList.remove('open')">✕</button>
       </div>
       ${img ? `<img src="${img}" alt="${escapeAttr(photo.name)}" style="width:100%;max-height:58vh;object-fit:contain;border-radius:8px;background:#0f172a;display:block;margin-bottom:8px"/>` : ''}
+      ${placeRow}
       <div class="mono" style="font-size:11px;color:var(--ink-muted);margin-bottom:8px">
         ${escapeHtml(photo.dateFormatted || '')}${photo.folder ? ` · ${escapeHtml(photo.folder)}` : ''}<br/>
-        GPS: ${Number(photo.lat).toFixed(5)}, ${Number(photo.lon).toFixed(5)}
+        ${photo.approxLocation ? 'GPS aprox.' : 'GPS'}: ${Number(photo.lat).toFixed(5)}, ${Number(photo.lon).toFixed(5)}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
         <button type="button" class="btn btn-secondary btn-sm" style="flex:1" onclick="window.__openGalleryPhoto('${encId}')">🖼 Ir a galería</button>
