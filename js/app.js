@@ -1075,6 +1075,7 @@
       const touchAngleDeg = (t0, t1) => (Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX) * 180) / Math.PI;
       const touchDistPx = (t0, t1) => Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       const endRotGesture = () => {
+        const wasRotating = rotMode === 'rotate';
         if (disabledForRot && map) {
           if (map.touchZoom) map.touchZoom.enable();
           if (map.dragging) map.dragging.enable();
@@ -1083,6 +1084,8 @@
         rotStartAngle = null;
         rotStartDist = null;
         rotMode = null;
+        isMapRotGestureActive = false;
+        if (wasRotating) scheduleUprightPopups(240);
       };
       mapEl.addEventListener('touchstart', (e) => {
         if (e.touches && e.touches.length === 2) {
@@ -1106,6 +1109,11 @@
         if (!rotMode) {
           if (Math.abs(delta) >= 9 && distDelta < 34) {
             rotMode = 'rotate';
+            isMapRotGestureActive = true;
+            if (uprightPopupTimer) {
+              clearTimeout(uprightPopupTimer);
+              uprightPopupTimer = null;
+            }
             if (map) {
               if (map.touchZoom && map.touchZoom.enabled()) map.touchZoom.disable();
               if (map.dragging && map.dragging.enabled()) map.dragging.disable();
@@ -1291,8 +1299,11 @@
     return 0;
   }
 
+  let uprightPopupTimer = null;
+  let isMapRotGestureActive = false;
+
   function applyUprightTransformToOverlayEl(el) {
-    if (!el) return;
+    if (!el || isMapRotGestureActive) return;
     const deg = getEffectiveMapRotationDeg();
     const base = (el.style.transform || '').replace(/\s*rotate\([^)]*\)/g, '').trim();
     if (Math.abs(deg) > 0.1) {
@@ -1304,7 +1315,16 @@
   }
 
   function syncUprightPopups() {
+    if (isMapRotGestureActive) return;
     document.querySelectorAll('#mapRotator .leaflet-popup, #mapRotator .leaflet-tooltip').forEach(applyUprightTransformToOverlayEl);
+  }
+
+  function scheduleUprightPopups(delayMs = 240) {
+    if (uprightPopupTimer) clearTimeout(uprightPopupTimer);
+    uprightPopupTimer = setTimeout(() => {
+      uprightPopupTimer = null;
+      if (!isMapRotGestureActive) syncUprightPopups();
+    }, delayMs);
   }
 
   function applyManualMapRotation(deg) {
@@ -1324,7 +1344,7 @@
     if (lbl) lbl.textContent = `↺ ${Math.round(norm)}°`;
     if (btn) btn.classList.add('heading-mode');
     updateCompassHeadingLine();
-    syncUprightPopups();
+    if (!isMapRotGestureActive) scheduleUprightPopups(240);
   }
 
   function applyMapHeading(headingDeg) {
@@ -1335,7 +1355,7 @@
     // If user manually rotated with 2 fingers, keep that rotation until they press Norte
     if (Number.isFinite(state.compass.manualAngleDeg)) {
       updateCompassHeadingLine();
-      syncUprightPopups();
+      if (!isMapRotGestureActive) scheduleUprightPopups(240);
       return;
     }
 
@@ -1362,7 +1382,7 @@
       if (btn) btn.classList.remove('heading-mode');
     }
     updateCompassHeadingLine();
-    syncUprightPopups();
+    scheduleUprightPopups(240);
   }
 
   function createGpsUserIcon(headingDeg) {
