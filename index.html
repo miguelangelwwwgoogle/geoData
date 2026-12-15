@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261215-gis6" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-gis7" />
 </head>
 <body>
   <div class="app-shell">
@@ -48,13 +48,13 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
           <span>Activ.</span>
         </button>
-        <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" data-help="Perfil biométrico, nombre de usuario, ajustes GPS/cursor/BLE, galería de fotos, mapas offline, importar/exportar y ayuda.">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span>Ajust.</span>
-        </button>
         <button class="tab-btn" data-tab="gis" role="tab" aria-selected="false" data-help="Capas GIS (GeoJSON/KML/KMZ/GPX), dibujo de polígonos y líneas, medición de área/perímetro y gestión de campo forestal.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
           <span>Capas</span>
+        </button>
+        <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" data-help="Perfil biométrico, nombre de usuario, visibilidad de pestañas, ajustes GPS/cursor/BLE, galería de fotos, mapas offline, importar/exportar y ayuda.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Ajust.</span>
         </button>
       </nav>
     </header>
@@ -434,9 +434,25 @@
                   <span>❤️ Pulso</span>
                 </label>
               </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;flex-wrap:wrap">
                 <span style="font-size:10.5px;color:var(--ink-muted)" id="actCountLabel">0 actividades</span>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnExportActivitiesExcel" data-help="Descarga un archivo Excel (.xlsx) editable con fórmulas vivas, perfil biométrico, PMC (CTL/ATL/TSB/ACWR), récords, progreso 10 tramos, actividades y tramos GPS.">📥 Excel (.xlsx)</button>
+                <div style="display:flex;align-items:center;gap:5px">
+                  <select class="select" id="actSortSelect" aria-label="Ordenar actividades" style="width:auto;padding:3px 6px;font-size:11px" data-help="Ordena las actividades por fecha, kilómetros, tiempo, calorías, desnivel, velocidad, carga TRIMP o pulso.">
+                    <option value="date_desc">📅 Fecha ↓</option>
+                    <option value="date_asc">📅 Fecha ↑</option>
+                    <option value="km_desc">📏 Km ↓</option>
+                    <option value="km_asc">📏 Km ↑</option>
+                    <option value="time_desc">⏱ Tiempo ↓</option>
+                    <option value="time_asc">⏱ Tiempo ↑</option>
+                    <option value="kcal_desc">🔥 Calorías ↓</option>
+                    <option value="ascent_desc">↗ Desnivel+ ↓</option>
+                    <option value="speed_desc">⚡ Velocidad ↓</option>
+                    <option value="trimp_desc">💪 Carga ↓</option>
+                    <option value="hr_desc">❤️ Pulso ↓</option>
+                    <option value="name_asc">🔤 Nombre A–Z</option>
+                  </select>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnExportActivitiesExcel" data-help="Descarga un archivo Excel (.xlsx) editable con fórmulas vivas, perfil biométrico, PMC (CTL/ATL/TSB/ACWR), récords, progreso 10 tramos, actividades y tramos GPS.">📥 Excel</button>
+                </div>
               </div>
               <div id="actCompareBar" class="act-compare-bar" style="display:none">
                 <span id="actCompareLabel" style="font-size:11px;font-weight:700">0 sel.</span>
@@ -472,6 +488,33 @@
               <button class="btn btn-ochre btn-sm btn-block" id="btnPwaInstall" type="button" style="display:none;margin-top:6px" data-help="Instala geoData como aplicación independiente en tu dispositivo.">
                 📲 Instalar App
               </button>
+            </div>
+
+            <!-- Workspace Tabs & Buttons Visibility -->
+            <div class="panel-card">
+              <div class="panel-card-title" data-help="Activa o desactiva las pestañas y botones visibles en la aplicación. Ajustes siempre permanece visible.">👁 Visibilidad de módulos</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 8px">
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra Biblioteca, Ruta, Seguir ruta y las gráficas inferiores de altitud, velocidad y pulso.">
+                  <input type="checkbox" id="chkVisRoutes" checked />
+                  <span>🗺 Rutas (Bib./Ruta)</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña POI.">
+                  <input type="checkbox" id="chkVisPoi" checked />
+                  <span>📍 POI</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña Actividades.">
+                  <input type="checkbox" id="chkVisActivities" checked />
+                  <span>📈 Actividades</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña Capas GIS, sus botones en el mapa y las capas dibujadas.">
+                  <input type="checkbox" id="chkVisGis" checked />
+                  <span>🗂 Capas GIS</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px;grid-column:1 / -1" data-help="Muestra u oculta el botón de galería de fotos en el mapa.">
+                  <input type="checkbox" id="chkVisGallery" checked />
+                  <span>🖼 Botón Galería en mapa</span>
+                </label>
+              </div>
             </div>
 
             <!-- Biometric User Profile (Weight, Age, Gender, Height) -->
@@ -1621,20 +1664,20 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261215-gis6"></script>
-  <script src="js/routes-sanlucar.js?v=20261215-gis6"></script>
+  <script src="js/gpx.js?v=20261215-gis7"></script>
+  <script src="js/routes-sanlucar.js?v=20261215-gis7"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261215-gis6"></script>
+  <script src="js/photo-gallery.js?v=20261215-gis7"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261215-gis6"></script>
+  <script src="js/geo-services.js?v=20261215-gis7"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/gis-layers.js?v=20261215-gis6"></script>
-  <script src="js/app.js?v=20261215-gis6"></script>
+  <script src="js/gis-layers.js?v=20261215-gis7"></script>
+  <script src="js/app.js?v=20261215-gis7"></script>
 </body>
 </html>

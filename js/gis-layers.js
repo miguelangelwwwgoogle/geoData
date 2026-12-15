@@ -139,6 +139,7 @@
     onEditModeChange: null,
     layers: [],
     layersGlobalVisible: true,
+    moduleVisible: true,
     modeActive: false,
     bottomTabActive: false,
     taskSort: 'date', // 'date' | 'status' | 'priority'
@@ -1983,8 +1984,8 @@
   function renderGisTelemetryTab() {
     const tabBtn = document.getElementById('tabChartGis');
     const panel = document.getElementById('gisTelemetryPanel');
-    const visibleLayers = gis.layersGlobalVisible ? gis.layers.filter((l) => l.visible) : [];
-    const showTab = visibleLayers.length > 0 || gis.modeActive;
+    const visibleLayers = gis.moduleVisible && gis.layersGlobalVisible ? gis.layers.filter((l) => l.visible) : [];
+    const showTab = gis.moduleVisible && (visibleLayers.length > 0 || gis.modeActive);
     if (tabBtn) tabBtn.style.display = showTab ? '' : 'none';
     if (!panel) return;
 
@@ -2308,9 +2309,22 @@
     }
   }
 
+  function setModuleVisible(visible) {
+    const next = Boolean(visible);
+    gis.moduleVisible = next;
+    if (!next) {
+      if (gis.modeActive) toggleGisMode(false);
+      gis.layersGlobalVisible = false;
+    }
+    renderAllGisLayers();
+    renderGisPanel();
+    renderGisTelemetryTab();
+    notifyVisibility();
+  }
+
   function notifyVisibility() {
     if (typeof gis.onVisibilityChange === 'function') {
-      gis.onVisibilityChange(hasVisibleLayers() || gis.modeActive);
+      gis.onVisibilityChange(gis.moduleVisible && (hasVisibleLayers() || gis.modeActive));
     }
   }
 
@@ -2526,6 +2540,7 @@
     toggleGisMode,
     toggleLayersVisibility,
     setBottomTabActive,
+    setModuleVisible,
     isModeActive: () => gis.modeActive,
     hasVisibleLayers,
     handleMapClick,

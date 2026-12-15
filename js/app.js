@@ -341,7 +341,12 @@
       showDistanceMarkers: false,
       distanceMarkerMeters: 1000,
       showDirectionArrows: false,
-      showGhostTwin: true
+      showGhostTwin: true,
+      showRoutesTab: true,
+      showPoiTab: true,
+      showActivitiesTab: true,
+      showGisTab: true,
+      showGalleryBtn: true
     },
     routeDemCache: {},        // { [routeId]: { elevations: number[], fetchedAt: number } }
     demInFlightIds: new Set(),
@@ -538,7 +543,12 @@
           galleryDateFrom: String(parsed.mapSettings.galleryDateFrom || ''),
           galleryDateTo: String(parsed.mapSettings.galleryDateTo || ''),
           galleryIncremental: Boolean(parsed.mapSettings.galleryIncremental),
-          galleryLastIndexedMs: Number(parsed.mapSettings.galleryLastIndexedMs) || 0
+          galleryLastIndexedMs: Number(parsed.mapSettings.galleryLastIndexedMs) || 0,
+          showRoutesTab: parsed.mapSettings.showRoutesTab !== undefined ? Boolean(parsed.mapSettings.showRoutesTab) : true,
+          showPoiTab: parsed.mapSettings.showPoiTab !== undefined ? Boolean(parsed.mapSettings.showPoiTab) : true,
+          showActivitiesTab: parsed.mapSettings.showActivitiesTab !== undefined ? Boolean(parsed.mapSettings.showActivitiesTab) : true,
+          showGisTab: parsed.mapSettings.showGisTab !== undefined ? Boolean(parsed.mapSettings.showGisTab) : true,
+          showGalleryBtn: parsed.mapSettings.showGalleryBtn !== undefined ? Boolean(parsed.mapSettings.showGalleryBtn) : true
         };
       }
       if (Array.isArray(parsed.libraryPois)) state.libraryPois = parsed.libraryPois;
@@ -8517,6 +8527,43 @@
       return true;
     });
 
+    // Sort activities
+    const sortKey = ui.sort || 'date_desc';
+    if ($('actSortSelect') && $('actSortSelect').value !== sortKey) {
+      $('actSortSelect').value = sortKey;
+    }
+    filtered.sort((a, b) => {
+      const ma = a.metrics || {};
+      const mb = b.metrics || {};
+      switch (sortKey) {
+        case 'date_asc':
+          return (a.dateMs || 0) - (b.dateMs || 0);
+        case 'km_desc':
+          return (mb.totalDistKm || 0) - (ma.totalDistKm || 0);
+        case 'km_asc':
+          return (ma.totalDistKm || 0) - (mb.totalDistKm || 0);
+        case 'time_desc':
+          return (mb.totalSec || 0) - (ma.totalSec || 0);
+        case 'time_asc':
+          return (ma.totalSec || 0) - (mb.totalSec || 0);
+        case 'kcal_desc':
+          return (mb.calories || 0) - (ma.calories || 0);
+        case 'ascent_desc':
+          return (mb.ascentM || 0) - (ma.ascentM || 0);
+        case 'speed_desc':
+          return (mb.avgSpeedKmh || 0) - (ma.avgSpeedKmh || 0);
+        case 'trimp_desc':
+          return (mb.trimp || 0) - (ma.trimp || 0);
+        case 'hr_desc':
+          return (mb.avgHr || 0) - (ma.avgHr || 0);
+        case 'name_asc':
+          return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+        case 'date_desc':
+        default:
+          return (b.dateMs || 0) - (a.dateMs || 0);
+      }
+    });
+
     // Clean up stale selected IDs
     const validUids = new Set(allItems.map((x) => x.uid));
     ui.selectedIds.forEach((uid) => {
@@ -15241,6 +15288,12 @@
         renderActivitiesTab();
       });
     }
+    if ($('actSortSelect')) {
+      $('actSortSelect').addEventListener('change', (e) => {
+        state.activitiesUi.sort = e.target.value || 'date_desc';
+        renderActivitiesTab();
+      });
+    }
     const runActivitiesTextSearch = () => {
       const inp = $('actFilterSearch');
       state.activitiesUi.search = inp ? inp.value : '';
@@ -15705,6 +15758,23 @@
     if ($('btnTogglePhotoGalleryMap')) {
       $('btnTogglePhotoGalleryMap').addEventListener('click', togglePhotoGalleryOnMap);
     }
+
+    // Workspace tabs & buttons visibility checkboxes in Ajustes
+    [
+      ['chkVisRoutes', 'showRoutesTab'],
+      ['chkVisPoi', 'showPoiTab'],
+      ['chkVisActivities', 'showActivitiesTab'],
+      ['chkVisGis', 'showGisTab'],
+      ['chkVisGallery', 'showGalleryBtn']
+    ].forEach(([elId, key]) => {
+      const chk = $(elId);
+      if (!chk) return;
+      chk.addEventListener('change', () => {
+        state.mapSettings[key] = Boolean(chk.checked);
+        savePersistedState();
+        applyWorkspaceVisibility();
+      });
+    });
 
     // POI Tab Place Search (center map before searching POIs)
     const runPoiPlaceSearch = async () => {
@@ -17616,6 +17686,92 @@
     if ($('galleryDateFrom')) $('galleryDateFrom').value = String((state.mapSettings && state.mapSettings.galleryDateFrom) || '');
     if ($('galleryDateTo')) $('galleryDateTo').value = String((state.mapSettings && state.mapSettings.galleryDateTo) || '');
     if ($('chkGalleryIncremental')) $('chkGalleryIncremental').checked = Boolean(state.mapSettings && state.mapSettings.galleryIncremental);
+    if ($('chkVisRoutes')) $('chkVisRoutes').checked = state.mapSettings.showRoutesTab !== false;
+    if ($('chkVisPoi')) $('chkVisPoi').checked = state.mapSettings.showPoiTab !== false;
+    if ($('chkVisActivities')) $('chkVisActivities').checked = state.mapSettings.showActivitiesTab !== false;
+    if ($('chkVisGis')) $('chkVisGis').checked = state.mapSettings.showGisTab !== false;
+    if ($('chkVisGallery')) $('chkVisGallery').checked = state.mapSettings.showGalleryBtn !== false;
+  }
+
+  function applyWorkspaceVisibility() {
+    const ms = state.mapSettings || {};
+    const showRoutes = ms.showRoutesTab !== false;
+    const showPoi = ms.showPoiTab !== false;
+    const showAct = ms.showActivitiesTab !== false;
+    const showGis = ms.showGisTab !== false;
+    const showGallery = ms.showGalleryBtn !== false;
+
+    // 1. Topbar tabs (Ajustes / 'share' is ALWAYS visible)
+    const tabVisMap = {
+      library: showRoutes,
+      detail: showRoutes,
+      pois: showPoi,
+      activities: showAct,
+      gis: showGis,
+      share: true
+    };
+    document.querySelectorAll('.topbar-tabs .tab-btn[data-tab]').forEach((btn) => {
+      const t = btn.dataset.tab;
+      if (t in tabVisMap) {
+        btn.style.display = tabVisMap[t] ? '' : 'none';
+      }
+    });
+
+    // 2. Gallery button on map
+    const galBtn = $('btnTogglePhotoGalleryMap');
+    if (galBtn) galBtn.style.display = showGallery ? '' : 'none';
+    if (!showGallery && state.photoGalleryVisible) {
+      state.photoGalleryVisible = false;
+      if (photoGalleryLayerGroup) photoGalleryLayerGroup.clearLayers();
+      if (galBtn) galBtn.classList.remove('is-active');
+    }
+
+    // 3. Capas GIS buttons & layers (when hidden, hide buttons and all GIS layers)
+    const gisVisBtn = $('btnToggleGisVisibility');
+    const gisEditBtn = $('btnToggleGisEditMode');
+    if (gisVisBtn) gisVisBtn.style.display = showGis ? '' : 'none';
+    if (gisEditBtn) gisEditBtn.style.display = showGis ? '' : 'none';
+    if (window.GisLayersEngine && typeof window.GisLayersEngine.setModuleVisible === 'function') {
+      window.GisLayersEngine.setModuleVisible(showGis);
+    }
+
+    // 4. Rutas (when hidden: hide Follow button, clear active/visible routes, hide alt/vel/both/hr bottom chart tabs)
+    const followBtn = $('btnMapFollowToggle');
+    if (followBtn) followBtn.style.display = showRoutes ? '' : 'none';
+
+    const routeChartModes = ['both', 'elevation', 'speed', 'hr'];
+    routeChartModes.forEach((m) => {
+      const b = document.querySelector(`.chart-tab[data-chart="${m}"]`);
+      if (b) b.style.display = showRoutes ? '' : 'none';
+    });
+
+    if (!showRoutes) {
+      if (state.follow && state.follow.active) {
+        stopFollow();
+      }
+      if (state.activeRouteId || state.selectedMapRouteIds.size > 0) {
+        state.activeRouteId = null;
+        state.activeExecutionId = null;
+        state.selectedMapRouteIds.clear();
+        hideMapRouteInfoCard();
+        if (routeLayerGroup) routeLayerGroup.clearLayers();
+        if (poiLayerGroup) poiLayerGroup.clearLayers();
+        if (executionLayerGroup) executionLayerGroup.clearLayers();
+        if (overlayLayerGroup) overlayLayerGroup.clearLayers();
+        if (map) map.closePopup();
+        renderMultiRoutesOnMap();
+        renderRoutesList();
+        renderRouteDetail(null);
+      }
+      if (routeChartModes.includes(state.chartMode)) {
+        setTelemetryMode(showGis && window.GisLayersEngine && window.GisLayersEngine.hasVisibleLayers() ? 'gis' : 'live', false);
+      }
+    }
+
+    // 5. If current active sidebar tab is now hidden, switch to Ajustes ('share')
+    if (state.activeTab && tabVisMap[state.activeTab] === false) {
+      switchTab('share', false);
+    }
   }
 
   /* ========================================================================
@@ -17660,7 +17816,8 @@
     renderCategoryChips();
 
     const available = getAllRoutes();
-    let initialId = available.length > 0 ? available[0].id : null;
+    const showRoutesAtInit = state.mapSettings.showRoutesTab !== false;
+    let initialId = showRoutesAtInit && available.length > 0 ? available[0].id : null;
     const shared = await window.GPXEngine.parseShareHash(window.location.hash);
     if (shared) {
       if (shared.type === 'id' && getRouteById(shared.id)) {
@@ -17679,13 +17836,14 @@
       }
     }
 
-    if (initialId) {
+    if (initialId && showRoutesAtInit) {
       selectRoute(initialId, true);
     } else {
       renderRoutesList();
       renderRouteDetail(null);
     }
 
+    applyWorkspaceVisibility();
     setTimeout(checkRecoverRecordingDraft, 450);
   }
 
