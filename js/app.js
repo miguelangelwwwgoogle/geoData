@@ -1150,6 +1150,8 @@
         if (!rotMode) {
           if (Math.abs(rotAccumDelta) >= 9 && distDelta < 34) {
             rotMode = 'rotate';
+            rotAccumDelta = 0;
+            rotBaseDeg = getEffectiveMapRotationDeg();
             isMapRotGestureActive = true;
             setRotatorTransitionEnabled(false);
             if (uprightPopupTimer) {
@@ -1161,6 +1163,7 @@
               if (map.dragging && map.dragging.enabled()) map.dragging.disable();
               disabledForRot = true;
             }
+            return;
           } else if (distDelta >= 34) {
             rotMode = 'zoom';
             return;
@@ -1693,7 +1696,17 @@
     const rotator = $('mapRotator');
     const needle = $('compassNeedleSvg');
     if (rotator) {
-      rotator.classList.toggle('heading-active', Boolean(activeClass));
+      const nextActive = Boolean(activeClass);
+      const wasActive = rotator.classList.contains('heading-active');
+      if (wasActive !== nextActive && map) {
+        const centerBefore = map.getCenter();
+        const zoomBefore = map.getZoom();
+        rotator.classList.toggle('heading-active', nextActive);
+        map.invalidateSize({ animate: false, pan: false });
+        map.setView(centerBefore, zoomBefore, { animate: false });
+      } else {
+        rotator.classList.toggle('heading-active', nextActive);
+      }
       rotator.style.transform = `rotate(${renderedMapAngleDeg.toFixed(1)}deg)`;
     }
     if (needle) needle.style.transform = `rotate(${renderedMapAngleDeg.toFixed(1)}deg)`;
@@ -12082,7 +12095,9 @@
     if (tip) tip.style.display = isLive || isGis ? 'none' : '';
     if (livePanel) livePanel.style.display = isLive ? 'grid' : 'none';
     if (gisPanel) gisPanel.style.display = isGis ? 'block' : 'none';
-    if (isGis && window.GisLayersEngine && typeof window.GisLayersEngine.renderGisTelemetryTab === 'function') {
+    if (window.GisLayersEngine && typeof window.GisLayersEngine.setBottomTabActive === 'function') {
+      window.GisLayersEngine.setBottomTabActive(isGis);
+    } else if (isGis && window.GisLayersEngine && typeof window.GisLayersEngine.renderGisTelemetryTab === 'function') {
       window.GisLayersEngine.renderGisTelemetryTab();
     }
     syncChartZoomUI(chart && chart.getZoomLevel ? chart.getZoomLevel() : 1);

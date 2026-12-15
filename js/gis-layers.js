@@ -140,8 +140,10 @@
     layers: [],
     layersGlobalVisible: true,
     modeActive: false,
+    bottomTabActive: false,
+    taskSort: 'date', // 'date' | 'status' | 'priority'
     activeLayerId: null,
-    tool: 'select', // select | polygon | polyline | measure | tree | task | point
+    tool: 'select', // select | polygon | polyline | measure | tree | task | point | delete
     draftCoords: [],
     measureCoords: [],
     isSliding: false,
@@ -363,7 +365,7 @@
       const lg = L.layerGroup().addTo(gis.map);
       gis.layerGroupsById.set(layer.id, lg);
 
-      const interactive = Boolean(gis.modeActive);
+      const interactive = Boolean(gis.modeActive || gis.bottomTabActive);
       const isSelectedLayer = layer.id === gis.activeLayerId;
       const op = Number.isFinite(layer.opacity) ? layer.opacity : 0.78;
       const weight = Number(layer.strokeWeight) || 4;
@@ -421,7 +423,12 @@
           if (interactive) {
             poly.bindTooltip(`${feat.name || 'Polígono'} · ${formatArea(areaM2)}`, { sticky: true });
             poly.on('click', (ev) => {
-              if (!gis.modeActive) return;
+              if (!gis.modeActive) {
+                if (!gis.bottomTabActive) return;
+                L.DomEvent.stopPropagation(ev);
+                selectGisFeature(layer.id, feat.id, true);
+                return;
+              }
               if (gis.tool === 'delete') {
                 L.DomEvent.stopPropagation(ev);
                 deleteFeatureWithConfirm(layer.id, feat.id);
@@ -444,7 +451,7 @@
           }
 
           // Interactive vertex handles when this polygon is selected in edit mode
-          if (interactive && isSelFeat && (gis.tool === 'select' || gis.tool === 'delete')) {
+          if (gis.modeActive && isSelFeat && (gis.tool === 'select' || gis.tool === 'delete')) {
             renderFeatureVertexHandles(lg, layer, feat, poly);
           }
         } else if (feat.type === 'polyline' && Array.isArray(feat.coords) && feat.coords.length >= 2) {
@@ -462,7 +469,12 @@
             const lenM = feat.lengthM || computePathLengthM(feat.coords, false);
             line.bindTooltip(`${feat.name || 'Línea'} · ${formatDist(lenM)}`, { sticky: true });
             line.on('click', (ev) => {
-              if (!gis.modeActive) return;
+              if (!gis.modeActive) {
+                if (!gis.bottomTabActive) return;
+                L.DomEvent.stopPropagation(ev);
+                selectGisFeature(layer.id, feat.id, true);
+                return;
+              }
               if (gis.tool === 'delete') {
                 L.DomEvent.stopPropagation(ev);
                 deleteFeatureWithConfirm(layer.id, feat.id);
@@ -484,7 +496,7 @@
             });
           }
 
-          if (interactive && isSelFeat && (gis.tool === 'select' || gis.tool === 'delete')) {
+          if (gis.modeActive && isSelFeat && (gis.tool === 'select' || gis.tool === 'delete')) {
             renderFeatureVertexHandles(lg, layer, feat, line);
           }
         } else if (
@@ -532,7 +544,12 @@
               direction: 'top'
             });
             mk.on('click', (ev) => {
-              if (!gis.modeActive) return;
+              if (!gis.modeActive) {
+                if (!gis.bottomTabActive) return;
+                L.DomEvent.stopPropagation(ev);
+                selectGisFeature(layer.id, feat.id, true);
+                return;
+              }
               if (gis.tool === 'delete') {
                 L.DomEvent.stopPropagation(ev);
                 deleteFeatureWithConfirm(layer.id, feat.id);
@@ -1180,12 +1197,16 @@
     delSelBtn.style.display = hasSel ? '' : 'none';
   }
 
-  function selectGisFeature(layerId, featureId) {
+  function selectGisFeature(layerId, featureId, scrollPanelTop = false) {
     gis.selectedFeature = { layerId, featureId };
     renderAllGisLayers();
     renderGisTelemetryTab();
     updateGisToolbarStatus();
     syncDeleteSelectedButton();
+    if (scrollPanelTop) {
+      const panel = document.getElementById('gisTelemetryPanel');
+      if (panel) panel.scrollTop = 0;
+    }
   }
 
   function setGisTool(tool) {
@@ -1935,6 +1956,30 @@
     renderGisPanel();
   }
 
+  function sortTasksList(items, mode) {
+    const prioRank = (p) => (p === 'Alta' ? 0 : p === 'Media' ? 1 : 2);
+    const statusRank = (s) => (s === 'En curso' ? 0 : s === 'Pendiente' ? 1 : 2);
+    const dateKey = (d) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : '9999-12-31');
+    return [...items].sort((a, b) => {
+      const fa = a.feat;
+      const fb = b.feat;
+      const da = dateKey(fa.dueDate);
+      const db = dateKey(fb.dueDate);
+      const pa = prioRank(fa.priority);
+      const pb = prioRank(fb.priority);
+      const sa = statusRank(fa.status);
+      const sb = statusRank(fb.status);
+      if (mode === 'status') {
+        return sa - sb || da.localeCompare(db) || pa - pb;
+      }
+      if (mode === 'priority') {
+        return pa - pb || da.localeCompare(db) || sa - sb;
+      }
+      // Default ('date'): fecha creciente -> prioridad -> estado
+      return da.localeCompare(db) || pa - pb || sa - sb;
+    });
+  }
+
   function renderGisTelemetryTab() {
     const tabBtn = document.getElementById('tabChartGis');
     const panel = document.getElementById('gisTelemetryPanel');
@@ -1949,6 +1994,10 @@
     let totalTrees = 0;
     let pendingTasks = 0;
     const closedPolys = [];
+    const linesList = [];
+    const treesList = [];
+    const tasksList = [];
+    const pointsList = [];
 
     visibleLayers.forEach((l) => {
       (l.features || []).forEach((f) => {
@@ -1959,11 +2008,17 @@
           totalPerimM += p;
           closedPolys.push({ layer: l, feat: f, areaM2: a, perimM: p });
         } else if (f.type === 'polyline') {
-          totalLineM += f.lengthM || computePathLengthM(f.coords, false);
+          const len = f.lengthM || computePathLengthM(f.coords, false);
+          totalLineM += len;
+          linesList.push({ layer: l, feat: f, lengthM: len });
         } else if (f.type === 'tree') {
           totalTrees += Number(f.count) || 1;
-        } else if (f.type === 'task' && f.status !== 'Completada') {
-          pendingTasks++;
+          treesList.push({ layer: l, feat: f });
+        } else if (f.type === 'task') {
+          if (f.status !== 'Completada') pendingTasks++;
+          tasksList.push({ layer: l, feat: f });
+        } else if (f.type === 'point') {
+          pointsList.push({ layer: l, feat: f });
         }
       });
     });
@@ -1983,42 +2038,130 @@
                 <div><span>Área</span><strong>${escHtml(formatArea(a))}</strong></div>
                 <div><span>Perímetro</span><strong>${escHtml(formatDist(p))}</strong></div>
               </div>
+              ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
             </div>`;
         } else if (sf.type === 'polyline') {
           const len = sf.lengthM || computePathLengthM(sf.coords, false);
           selHtml = `
             <div class="gis-tele-card is-sel">
-              <div class="gis-tele-title">〰️ ${escHtml(sf.name)} (${escHtml(sl.name)})</div>
+              <div class="gis-tele-title">〰️ ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></div>
               <div class="gis-tele-kpis mono"><div><span>Longitud</span><strong>${escHtml(formatDist(len))}</strong></div></div>
+              ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
             </div>`;
         } else if (sf.type === 'tree') {
           selHtml = `
             <div class="gis-tele-card is-sel">
-              <div class="gis-tele-title">🌲 ${escHtml(sf.name)} (${escHtml(sl.name)})</div>
-              <div class="gis-tele-kpis mono"><div><span>Especie</span><strong>${escHtml(sf.species)}</strong></div><div><span>Ejemplares</span><strong>${sf.count}</strong></div><div><span>Estado</span><strong>${escHtml(sf.status)}</strong></div></div>
+              <div class="gis-tele-title">🌲 ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></div>
+              <div class="gis-tele-kpis mono">
+                <div><span>Especie</span><strong>${escHtml(sf.species || 'Árbol')}</strong></div>
+                <div><span>Ejemplares</span><strong>${Number(sf.count) || 1}</strong></div>
+                ${sf.year ? `<div><span>Año</span><strong>${escHtml(sf.year)}</strong></div>` : ''}
+                <div><span>Estado</span><strong>${escHtml(sf.status || 'Sano')}</strong></div>
+              </div>
+              ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
             </div>`;
         } else if (sf.type === 'task') {
+          const nextStatus = sf.status === 'Completada' ? 'Pendiente' : 'Completada';
           selHtml = `
             <div class="gis-tele-card is-sel">
-              <div class="gis-tele-title">📋 ${escHtml(sf.name)} (${escHtml(sl.name)})</div>
-              <div class="gis-tele-kpis mono"><div><span>Tipo</span><strong>${escHtml(sf.taskType)}</strong></div><div><span>Estado</span><strong>${escHtml(sf.status)}</strong></div><div><span>Prioridad</span><strong>${escHtml(sf.priority)}</strong></div>${sf.estimatedDuration ? `<div><span>Duración</span><strong>${escHtml(sf.estimatedDuration)}</strong></div>` : ''}</div>
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>📋 ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
+                <button type="button" class="btn btn-primary btn-sm" style="padding:2px 7px;font-size:10px" onclick="window.__gisToggleTaskStatus('${escHtml(sl.id)}','${escHtml(sf.id)}','${nextStatus}')">${sf.status === 'Completada' ? '↩ Pendiente' : '✅ Completar'}</button>
+              </div>
+              <div class="gis-tele-kpis mono">
+                <div><span>Tipo</span><strong>${escHtml(sf.taskType || 'Tarea')}</strong></div>
+                <div><span>Estado</span><strong>${escHtml(sf.status || 'Pendiente')}</strong></div>
+                <div><span>Prioridad</span><strong>${escHtml(sf.priority || 'Media')}</strong></div>
+                ${sf.dueDate ? `<div><span>Fecha</span><strong>${escHtml(sf.dueDate)}</strong></div>` : ''}
+                ${sf.estimatedDuration ? `<div><span>Duración</span><strong>${escHtml(sf.estimatedDuration)}</strong></div>` : ''}
+              </div>
+              ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
+            </div>`;
+        } else if (sf.type === 'point') {
+          selHtml = `
+            <div class="gis-tele-card is-sel">
+              <div class="gis-tele-title">${escHtml(sf.icon || '📌')} ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></div>
+              <div class="gis-tele-kpis mono"><div><span>Coord.</span><strong>${Number(sf.lat).toFixed(5)}, ${Number(sf.lon).toFixed(5)}</strong></div></div>
+              ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
             </div>`;
         }
       }
     }
 
     const polyChipsHtml = closedPolys.length
-      ? `<div class="gis-tele-chips">${closedPolys
-          .map((cp) => {
-            const isSel = gis.selectedFeature && gis.selectedFeature.featureId === cp.feat.id;
-            return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(cp.layer.id)}|${escHtml(cp.feat.id)}">⬟ ${escHtml(cp.feat.name)} (${(cp.areaM2 / 10000).toFixed(2)} ha)</button>`;
-          })
-          .join('')}</div>`
+      ? `<div class="gis-tele-section-head"><span>⬟ Polígonos (${closedPolys.length})</span></div>
+         <div class="gis-tele-chips">${closedPolys
+           .map((cp) => {
+             const isSel = gis.selectedFeature && gis.selectedFeature.featureId === cp.feat.id;
+             return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(cp.layer.id)}|${escHtml(cp.feat.id)}">⬟ ${escHtml(cp.feat.name)} (${(cp.areaM2 / 10000).toFixed(2)} ha)</button>`;
+           })
+           .join('')}</div>`
+      : '';
+
+    const lineChipsHtml = linesList.length
+      ? `<div class="gis-tele-section-head"><span>〰️ Líneas (${linesList.length})</span></div>
+         <div class="gis-tele-chips">${linesList
+           .map((ln) => {
+             const isSel = gis.selectedFeature && gis.selectedFeature.featureId === ln.feat.id;
+             return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(ln.layer.id)}|${escHtml(ln.feat.id)}">〰️ ${escHtml(ln.feat.name)} (${escHtml(formatDist(ln.lengthM))})</button>`;
+           })
+           .join('')}</div>`
+      : '';
+
+    const treeChipsHtml = treesList.length
+      ? `<div class="gis-tele-section-head"><span>🌲 Árboles (${totalTrees})</span></div>
+         <div class="gis-tele-chips">${treesList
+           .map((tr) => {
+             const isSel = gis.selectedFeature && gis.selectedFeature.featureId === tr.feat.id;
+             const cnt = Number(tr.feat.count) || 1;
+             return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(tr.layer.id)}|${escHtml(tr.feat.id)}">🌲 ${escHtml(tr.feat.name || tr.feat.species)} (${cnt})</button>`;
+           })
+           .join('')}</div>`
+      : '';
+
+    const pointChipsHtml = pointsList.length
+      ? `<div class="gis-tele-section-head"><span>📌 Puntos (${pointsList.length})</span></div>
+         <div class="gis-tele-chips">${pointsList
+           .map((pt) => {
+             const isSel = gis.selectedFeature && gis.selectedFeature.featureId === pt.feat.id;
+             return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(pt.layer.id)}|${escHtml(pt.feat.id)}">${escHtml(pt.feat.icon || '📌')} ${escHtml(pt.feat.name)}</button>`;
+           })
+           .join('')}</div>`
+      : '';
+
+    const sortedTasks = sortTasksList(tasksList, gis.taskSort || 'date');
+    const tasksHtml = sortedTasks.length
+      ? `<div class="gis-tele-section-head">
+           <span>📋 Tareas (${sortedTasks.length})</span>
+           <div class="gis-tele-sort-btns">
+             <button type="button" class="gis-sort-pill ${gis.taskSort === 'date' ? 'active' : ''}" data-gis-task-sort="date">Fecha ↑</button>
+             <button type="button" class="gis-sort-pill ${gis.taskSort === 'status' ? 'active' : ''}" data-gis-task-sort="status">Estado</button>
+             <button type="button" class="gis-sort-pill ${gis.taskSort === 'priority' ? 'active' : ''}" data-gis-task-sort="priority">Prioridad</button>
+           </div>
+         </div>
+         <div class="gis-tele-tasks-list">${sortedTasks
+           .map((tk) => {
+             const f = tk.feat;
+             const isSel = gis.selectedFeature && gis.selectedFeature.featureId === f.id;
+             const stIco = f.status === 'Completada' ? '✅' : f.status === 'En curso' ? '⏳' : '📋';
+             const prCls = f.priority === 'Alta' ? 'prio-high' : f.priority === 'Baja' ? 'prio-low' : 'prio-med';
+             return `<button type="button" class="gis-tele-task-row ${isSel ? 'is-sel' : ''}" data-gis-tele-sel="${escHtml(tk.layer.id)}|${escHtml(f.id)}">
+               <span class="gis-task-ico">${stIco}</span>
+               <span class="gis-task-name">${escHtml(f.name || f.taskType || 'Tarea')}</span>
+               <span class="gis-task-meta mono">
+                 ${f.dueDate ? `<span>${escHtml(f.dueDate)}</span>` : ''}
+                 <span class="gis-prio-badge ${prCls}">${escHtml(f.priority || 'Media')}</span>
+                 ${f.estimatedDuration ? `<span>⏱${escHtml(f.estimatedDuration)}</span>` : ''}
+               </span>
+             </button>`;
+           })
+           .join('')}</div>`
       : '';
 
     const sortedAll = [...gis.layers].sort((a, b) => (b.zOrder || 0) - (a.zOrder || 0));
     const teleLayersHtml = sortedAll.length
-      ? `<div class="gis-tele-layers" id="gisTeleLayersList">
+      ? `<div class="gis-tele-section-head"><span>🗂 Capas (mantén pulsado para ordenar)</span></div>
+         <div class="gis-tele-layers" id="gisTeleLayersList">
           ${sortedAll
             .map(
               (l, idx) => `
@@ -2047,9 +2190,20 @@
             ${pendingTasks ? `<div><span>📋 Tareas pend.</span><strong>${pendingTasks}</strong></div>` : ''}
           </div>
           ${polyChipsHtml}
+          ${lineChipsHtml}
+          ${tasksHtml}
+          ${treeChipsHtml}
+          ${pointChipsHtml}
           ${teleLayersHtml}
         </div>
       </div>`;
+
+    panel.querySelectorAll('[data-gis-task-sort]').forEach((btn) => {
+      btn.onclick = () => {
+        gis.taskSort = btn.dataset.gisTaskSort || 'date';
+        renderGisTelemetryTab();
+      };
+    });
 
     panel.querySelectorAll('input[data-tele-vis]').forEach((chk) => {
       chk.onchange = () => {
@@ -2128,14 +2282,30 @@
     panel.querySelectorAll('[data-gis-tele-sel]').forEach((btn) => {
       btn.onclick = () => {
         const [lid, fid] = btn.dataset.gisTeleSel.split('|');
-        selectGisFeature(lid, fid);
+        selectGisFeature(lid, fid, true);
         const l = gis.layers.find((x) => x.id === lid);
         const f = l && (l.features || []).find((x) => x.id === fid);
-        if (f && Array.isArray(f.coords) && f.coords.length >= 2 && gis.map && gis.L) {
-          gis.map.fitBounds(gis.L.latLngBounds(f.coords), { padding: [40, 40], maxZoom: 17 });
+        if (f && gis.map && gis.L) {
+          if (Array.isArray(f.coords) && f.coords.length >= 2) {
+            gis.map.fitBounds(gis.L.latLngBounds(f.coords), { padding: [40, 40], maxZoom: 17 });
+          } else if (Number.isFinite(f.lat) && Number.isFinite(f.lon)) {
+            gis.map.setView([f.lat, f.lon], Math.max(gis.map.getZoom(), 16));
+          }
         }
       };
     });
+  }
+
+  function setBottomTabActive(active) {
+    const next = Boolean(active);
+    const changed = gis.bottomTabActive !== next;
+    gis.bottomTabActive = next;
+    if (changed) {
+      renderAllGisLayers();
+    }
+    if (next) {
+      renderGisTelemetryTab();
+    }
   }
 
   function notifyVisibility() {
@@ -2355,6 +2525,7 @@
     init,
     toggleGisMode,
     toggleLayersVisibility,
+    setBottomTabActive,
     isModeActive: () => gis.modeActive,
     hasVisibleLayers,
     handleMapClick,
