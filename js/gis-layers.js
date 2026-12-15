@@ -410,17 +410,42 @@
               iconSize: [0, 0],
               iconAnchor: [0, 0]
             });
-            L.marker(center, { icon: areaIcon, interactive: false, zIndexOffset: 760 }).addTo(lg);
+            L.marker(center, {
+              icon: areaIcon,
+              interactive: false,
+              pane: 'gisMarkerPane',
+              zIndexOffset: 760
+            }).addTo(lg);
           }
 
           if (interactive) {
             poly.bindTooltip(`${feat.name || 'Polígono'} · ${formatArea(areaM2)}`, { sticky: true });
             poly.on('click', (ev) => {
-              if (!gis.modeActive || gis.tool !== 'select') return;
+              if (!gis.modeActive) return;
+              if (gis.tool === 'delete') {
+                L.DomEvent.stopPropagation(ev);
+                deleteFeatureWithConfirm(layer.id, feat.id);
+                return;
+              }
+              if (gis.tool !== 'select') return;
               L.DomEvent.stopPropagation(ev);
+              const wasAlreadySelected =
+                gis.selectedFeature &&
+                gis.selectedFeature.layerId === layer.id &&
+                gis.selectedFeature.featureId === feat.id;
               selectGisFeature(layer.id, feat.id);
-              poly.bindPopup(buildFeaturePopupHtml(layer, feat), { maxWidth: 270 }).openPopup(ev.latlng);
+              if (wasAlreadySelected && gis.map) {
+                L.popup({ maxWidth: 270 })
+                  .setLatLng(ev.latlng)
+                  .setContent(buildFeaturePopupHtml(layer, feat))
+                  .openOn(gis.map);
+              }
             });
+          }
+
+          // Interactive vertex handles when this polygon is selected in edit mode
+          if (interactive && isSelFeat && (gis.tool === 'select' || gis.tool === 'delete')) {
+            renderFeatureVertexHandles(lg, layer, feat, poly);
           }
         } else if (feat.type === 'polyline' && Array.isArray(feat.coords) && feat.coords.length >= 2) {
           const line = L.polyline(feat.coords, {
@@ -437,11 +462,30 @@
             const lenM = feat.lengthM || computePathLengthM(feat.coords, false);
             line.bindTooltip(`${feat.name || 'Línea'} · ${formatDist(lenM)}`, { sticky: true });
             line.on('click', (ev) => {
-              if (!gis.modeActive || gis.tool !== 'select') return;
+              if (!gis.modeActive) return;
+              if (gis.tool === 'delete') {
+                L.DomEvent.stopPropagation(ev);
+                deleteFeatureWithConfirm(layer.id, feat.id);
+                return;
+              }
+              if (gis.tool !== 'select') return;
               L.DomEvent.stopPropagation(ev);
+              const wasAlreadySelected =
+                gis.selectedFeature &&
+                gis.selectedFeature.layerId === layer.id &&
+                gis.selectedFeature.featureId === feat.id;
               selectGisFeature(layer.id, feat.id);
-              line.bindPopup(buildFeaturePopupHtml(layer, feat), { maxWidth: 270 }).openPopup(ev.latlng);
+              if (wasAlreadySelected && gis.map) {
+                L.popup({ maxWidth: 270 })
+                  .setLatLng(ev.latlng)
+                  .setContent(buildFeaturePopupHtml(layer, feat))
+                  .openOn(gis.map);
+              }
             });
+          }
+
+          if (interactive && isSelFeat && (gis.tool === 'select' || gis.tool === 'delete')) {
+            renderFeatureVertexHandles(lg, layer, feat, line);
           }
         } else if (
           (feat.type === 'tree' || feat.type === 'task' || feat.type === 'point') &&
@@ -479,6 +523,7 @@
           const mk = L.marker([feat.lat, feat.lon], {
             icon,
             interactive,
+            pane: 'gisMarkerPane',
             zIndexOffset: 450 + zIdx * 10 + (isSelectedLayer ? 20 : 0)
           }).addTo(lg);
 
@@ -487,10 +532,21 @@
               direction: 'top'
             });
             mk.on('click', (ev) => {
-              if (!gis.modeActive || gis.tool !== 'select') return;
+              if (!gis.modeActive) return;
+              if (gis.tool === 'delete') {
+                L.DomEvent.stopPropagation(ev);
+                deleteFeatureWithConfirm(layer.id, feat.id);
+                return;
+              }
+              if (gis.tool !== 'select') return;
               L.DomEvent.stopPropagation(ev);
               selectGisFeature(layer.id, feat.id);
-              mk.bindPopup(buildFeaturePopupHtml(layer, feat), { maxWidth: 270 }).openPopup();
+              if (gis.map) {
+                L.popup({ maxWidth: 270 })
+                  .setLatLng([feat.lat, feat.lon])
+                  .setContent(buildFeaturePopupHtml(layer, feat))
+                  .openOn(gis.map);
+              }
             });
           }
         }
@@ -499,6 +555,179 @@
 
     renderDraftLayer();
     renderMeasureLayer();
+  }
+
+  function deleteFeatureWithConfirm(layerId, featId) {
+    const l = gis.layers.find((x) => x.id === layerId);
+    const f = l && (l.features || []).find((x) => x.id === featId);
+    if (!l || !f) return;
+    const kindLbl = f.type === 'polygon' ? 'el polígono' : f.type === 'polyline' ? 'la línea' : 'el elemento';
+    if (!confirm(`¿Eliminar ${kindLbl} «${f.name || 'sin nombre'}» completo?`)) return;
+    l.features = (l.features || []).filter((x) => x.id !== featId);
+    if (gis.selectedFeature && gis.selectedFeature.featureId === featId) gis.selectedFeature = null;
+    saveLayers();
+    if (gis.map) gis.map.closePopup();
+    renderAllGisLayers();
+    renderGisPanel();
+    renderGisTelemetryTab();
+    updateGisToolbarStatus();
+    syncDeleteSelectedButton();
+    gis.toast(`🗑 ${f.type === 'polygon' ? 'Polígono' : f.type === 'polyline' ? 'Línea' : 'Elemento'} eliminado.`);
+  }
+
+  function deleteVertexFromFeature(layer, feat, vIdx) {
+    if (!layer || !feat || !Array.isArray(feat.coords)) return;
+    const minPts = feat.type === 'polygon' ? 3 : 2;
+    if (feat.coords.length <= minPts) {
+      const msg =
+        feat.type === 'polygon'
+          ? `Un polígono necesita al menos 3 vértices. ¿Eliminar el polígono «${feat.name || 'Polígono'}» completo?`
+          : `Una línea necesita al menos 2 puntos. ¿Eliminar la línea «${feat.name || 'Línea'}» completa?`;
+      if (confirm(msg)) {
+        layer.features = (layer.features || []).filter((x) => x.id !== feat.id);
+        if (gis.selectedFeature && gis.selectedFeature.featureId === feat.id) gis.selectedFeature = null;
+        saveLayers();
+        renderAllGisLayers();
+        renderGisPanel();
+        renderGisTelemetryTab();
+        updateGisToolbarStatus();
+        syncDeleteSelectedButton();
+        gis.toast('🗑 Elemento eliminado.');
+      }
+      return;
+    }
+    feat.coords.splice(vIdx, 1);
+    if (feat.type === 'polygon') {
+      feat.areaM2 = computePolygonAreaM2(feat.coords);
+      feat.perimeterM = computePathLengthM(feat.coords, true);
+    } else {
+      feat.lengthM = computePathLengthM(feat.coords, false);
+    }
+    saveLayers();
+    renderAllGisLayers();
+    renderGisPanel();
+    renderGisTelemetryTab();
+    updateGisToolbarStatus();
+    gis.toast('🗑 Vértice eliminado.');
+  }
+
+  function renderFeatureVertexHandles(lg, layer, feat, shapeLayer) {
+    if (!gis.L || !gis.map || !Array.isArray(feat.coords)) return;
+    const L = gis.L;
+    const isDelete = gis.tool === 'delete';
+
+    feat.coords.forEach((coord, vIdx) => {
+      const vIcon = L.divIcon({
+        className: '',
+        html: `<div class="gis-vertex-handle ${isDelete ? 'is-delete' : ''}" data-gis-vidx="${vIdx}">${isDelete ? '✕' : vIdx + 1}</div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
+      });
+      const vMk = L.marker(coord, {
+        icon: vIcon,
+        interactive: true,
+        pane: 'gisMarkerPane',
+        zIndexOffset: 860
+      }).addTo(lg);
+
+      if (isDelete) {
+        vMk.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          deleteVertexFromFeature(layer, feat, vIdx);
+        });
+        return;
+      }
+
+      // Long-press + drag to reposition vertex smoothly on touch & desktop
+      const el = vMk.getElement();
+      if (!el) return;
+      const handleDiv = el.querySelector('.gis-vertex-handle') || el;
+      let holdTimer = null;
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let activePointerId = null;
+
+      const cancelHold = () => {
+        if (holdTimer) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+      };
+
+      const onPointerMove = (ev) => {
+        if (activePointerId !== null && ev.pointerId !== activePointerId) return;
+        if (!dragging) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) {
+            cancelHold();
+            cleanup();
+          }
+          return;
+        }
+        ev.preventDefault();
+        ev.stopPropagation();
+        const mapRect = gis.map.getContainer().getBoundingClientRect();
+        const pt = L.point(ev.clientX - mapRect.left, ev.clientY - mapRect.top);
+        const ll = gis.map.containerPointToLatLng(pt);
+        const nextCoord = [Number(ll.lat.toFixed(6)), Number(ll.lng.toFixed(6))];
+        feat.coords[vIdx] = nextCoord;
+        vMk.setLatLng(nextCoord);
+        if (shapeLayer && typeof shapeLayer.setLatLngs === 'function') {
+          shapeLayer.setLatLngs(feat.coords);
+        }
+        if (feat.type === 'polygon') {
+          feat.areaM2 = computePolygonAreaM2(feat.coords);
+          feat.perimeterM = computePathLengthM(feat.coords, true);
+        } else {
+          feat.lengthM = computePathLengthM(feat.coords, false);
+        }
+        updateGisToolbarStatus();
+      };
+
+      const cleanup = () => {
+        cancelHold();
+        if (dragging) {
+          dragging = false;
+          handleDiv.classList.remove('is-dragging');
+          if (gis.map && gis.map.dragging) gis.map.dragging.enable();
+          saveLayers();
+          renderAllGisLayers();
+          renderGisPanel();
+          renderGisTelemetryTab();
+          updateGisToolbarStatus();
+          gis.toast('✅ Vértice actualizado.', 1500);
+        }
+        activePointerId = null;
+        window.removeEventListener('pointermove', onPointerMove, { capture: true });
+        window.removeEventListener('pointerup', onPointerEnd, { capture: true });
+        window.removeEventListener('pointercancel', onPointerEnd, { capture: true });
+      };
+
+      const onPointerEnd = (ev) => {
+        if (activePointerId !== null && ev.pointerId !== activePointerId) return;
+        cleanup();
+      };
+
+      el.addEventListener('pointerdown', (ev) => {
+        if (ev.button && ev.button !== 0) return;
+        ev.stopPropagation();
+        startX = ev.clientX;
+        startY = ev.clientY;
+        activePointerId = ev.pointerId;
+        window.addEventListener('pointermove', onPointerMove, { capture: true, passive: false });
+        window.addEventListener('pointerup', onPointerEnd, { capture: true });
+        window.addEventListener('pointercancel', onPointerEnd, { capture: true });
+        cancelHold();
+        holdTimer = setTimeout(() => {
+          holdTimer = null;
+          dragging = true;
+          handleDiv.classList.add('is-dragging');
+          if (gis.map && gis.map.dragging) gis.map.dragging.disable();
+          if (navigator.vibrate) try { navigator.vibrate(25); } catch (_) {}
+          gis.toast('✋ Arrastra el vértice y suelta para moverlo.', 1600);
+        }, 260);
+      });
+    });
   }
 
   function buildFeaturePopupHtml(layer, feat) {
@@ -530,6 +759,7 @@
           <div>📋 <strong>Tipo:</strong> ${escHtml(feat.taskType || 'Tarea')}</div>
           <div>⚡ <strong>Prioridad:</strong> ${escHtml(feat.priority || 'Media')} · <strong>Estado:</strong> ${escHtml(feat.status || 'Pendiente')}</div>
           ${feat.dueDate ? `<div>📅 <strong>Fecha:</strong> ${escHtml(feat.dueDate)}</div>` : ''}
+          ${feat.estimatedDuration ? `<div>⏱ <strong>Duración est.:</strong> ${escHtml(feat.estimatedDuration)}</div>` : ''}
         </div>
         <button type="button" class="btn btn-primary btn-sm btn-block" style="margin-bottom:5px" onclick="window.__gisToggleTaskStatus('${safeLayerId}','${safeFeatId}','${nextStatus}')">
           ${feat.status === 'Completada' ? '↩ Marcar pendiente' : '✅ Marcar completada'}
@@ -561,6 +791,7 @@
 
     if (gis.tool === 'polygon' && gis.draftCoords.length >= 3) {
       L.polygon(gis.draftCoords, {
+        renderer: gis.svgRenderer,
         color: col,
         weight: w,
         fillColor: fill,
@@ -570,6 +801,7 @@
       }).addTo(gis.draftLayerGroup);
     } else if (gis.draftCoords.length >= 2) {
       L.polyline(gis.draftCoords, {
+        renderer: gis.svgRenderer,
         color: col,
         weight: w,
         dashArray: '6 5',
@@ -585,9 +817,14 @@
         iconSize: [22, 22],
         iconAnchor: [11, 11]
       });
-      const mk = L.marker(c, { icon: pin, zIndexOffset: 820, interactive: isStartClosable }).addTo(gis.draftLayerGroup);
+      const mk = L.marker(c, {
+        icon: pin,
+        pane: 'gisMarkerPane',
+        zIndexOffset: 820,
+        interactive: isStartClosable
+      }).addTo(gis.draftLayerGroup);
       if (isStartClosable) {
-        mk.bindTooltip('Pulsa aquí para cerrar el polígono', { direction: 'top' });
+        mk.bindTooltip('Pulsa aquí para guardar el polígono', { direction: 'top' });
         mk.on('click', (ev) => {
           L.DomEvent.stopPropagation(ev);
           finishDraftShape();
@@ -607,6 +844,7 @@
     const coords = gis.measureCoords;
     if (coords.length >= 3) {
       L.polygon(coords, {
+        renderer: gis.svgRenderer,
         color: '#f59e0b',
         weight: 2.5,
         dashArray: '6 4',
@@ -616,6 +854,7 @@
       }).addTo(gis.measureLayerGroup);
     } else if (coords.length === 2) {
       L.polyline(coords, {
+        renderer: gis.svgRenderer,
         color: '#f59e0b',
         weight: 3,
         dashArray: '6 4',
@@ -635,7 +874,7 @@
           iconSize: [70, 20],
           iconAnchor: [35, 10]
         });
-        L.marker(mid, { icon: segLbl, interactive: false, zIndexOffset: 830 }).addTo(gis.measureLayerGroup);
+        L.marker(mid, { icon: segLbl, interactive: false, pane: 'gisMarkerPane', zIndexOffset: 830 }).addTo(gis.measureLayerGroup);
       }
       const dot = L.divIcon({
         className: '',
@@ -643,7 +882,7 @@
         iconSize: [18, 18],
         iconAnchor: [9, 9]
       });
-      L.marker(c, { icon: dot, interactive: false, zIndexOffset: 840 }).addTo(gis.measureLayerGroup);
+      L.marker(c, { icon: dot, interactive: false, pane: 'gisMarkerPane', zIndexOffset: 840 }).addTo(gis.measureLayerGroup);
     });
 
     updateGisToolbarStatus(totalM);
@@ -690,6 +929,11 @@
       return;
     }
 
+    if (gis.tool === 'delete') {
+      el.textContent = `🗑 Borrar · Pulsa vértice para quitar punto, o tramo para borrar completo`;
+      return;
+    }
+
     if (gis.tool === 'tree') {
       el.textContent = `🌲 Plantación (${layerLbl}) · Pulsa en el mapa`;
       return;
@@ -702,6 +946,22 @@
       el.textContent = `📌 Punto campo (${layerLbl}) · Pulsa en el mapa`;
       return;
     }
+
+    if (gis.selectedFeature) {
+      const sl = gis.layers.find((x) => x.id === gis.selectedFeature.layerId);
+      const sf = sl && (sl.features || []).find((x) => x.id === gis.selectedFeature.featureId);
+      if (sf && sf.type === 'polygon') {
+        const a = sf.areaM2 || computePolygonAreaM2(sf.coords);
+        const p = sf.perimeterM || computePathLengthM(sf.coords, true);
+        el.textContent = `⬟ ${sf.name || 'Polígono'} · ${formatArea(a)} · Perím: ${formatDist(p)}`;
+        return;
+      }
+      if (sf && sf.type === 'polyline') {
+        const len = sf.lengthM || computePathLengthM(sf.coords, false);
+        el.textContent = `〰️ ${sf.name || 'Línea'} · ${formatDist(len)} · Mantén pulsado vértice para mover`;
+        return;
+      }
+    }
     el.textContent = `✏️ Edición · ${layerLbl}`;
   }
 
@@ -709,7 +969,7 @@
     if (gis.tool !== 'polygon' && gis.tool !== 'polyline') return;
     const minPts = gis.tool === 'polygon' ? 3 : 2;
     if (gis.draftCoords.length < minPts) {
-      gis.toast(gis.tool === 'polygon' ? 'Necesitas al menos 3 vértices para cerrar un polígono.' : 'Necesitas al menos 2 puntos para la línea.');
+      gis.toast(gis.tool === 'polygon' ? 'Necesitas al menos 3 vértices para guardar un polígono.' : 'Necesitas al menos 2 puntos para la línea.');
       return;
     }
     const layer = ensureActiveLayer();
@@ -737,6 +997,7 @@
     renderAllGisLayers();
     renderGisPanel();
     renderGisTelemetryTab();
+    syncDeleteSelectedButton();
     notifyVisibility();
     gis.toast(
       isPoly
@@ -820,9 +1081,15 @@
             </select>
           </div>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="gisTaskDate">Fecha prevista</label>
-          <input class="input mono" id="gisTaskDate" type="date" value="${new Date().toISOString().slice(0, 10)}" />
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="gisTaskDate">Fecha prevista</label>
+            <input class="input mono" id="gisTaskDate" type="date" value="${new Date().toISOString().slice(0, 10)}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisTaskDuration">Duración est. (opc.)</label>
+            <input class="input" id="gisTaskDuration" type="text" placeholder="Ej: 2 h, 1 día" maxlength="30" />
+          </div>
         </div>`;
     } else {
       fieldsHtml = `
@@ -884,6 +1151,8 @@
         feat.priority = document.getElementById('gisTaskPriority').value;
         feat.status = document.getElementById('gisTaskStatus').value;
         feat.dueDate = document.getElementById('gisTaskDate').value;
+        const durEl = document.getElementById('gisTaskDuration');
+        feat.estimatedDuration = durEl ? (durEl.value || '').trim() : '';
         feat.name = customName || feat.taskType;
       } else {
         feat.icon = document.getElementById('gisPointIcon').value;
@@ -896,16 +1165,27 @@
       renderAllGisLayers();
       renderGisPanel();
       renderGisTelemetryTab();
+      syncDeleteSelectedButton();
       notifyVisibility();
       gis.toast(`✅ «${feat.name}» guardado en capa «${layer.name}».`);
     };
     overlay.classList.add('open');
   }
 
+  function syncDeleteSelectedButton() {
+    const delSelBtn = document.getElementById('btnGisDeleteSelected');
+    if (!delSelBtn) return;
+    const isDrawing = gis.draftCoords.length > 0 || gis.tool === 'polygon' || gis.tool === 'polyline' || gis.tool === 'measure';
+    const hasSel = Boolean(gis.modeActive && !isDrawing && gis.selectedFeature);
+    delSelBtn.style.display = hasSel ? '' : 'none';
+  }
+
   function selectGisFeature(layerId, featureId) {
     gis.selectedFeature = { layerId, featureId };
     renderAllGisLayers();
     renderGisTelemetryTab();
+    updateGisToolbarStatus();
+    syncDeleteSelectedButton();
   }
 
   function setGisTool(tool) {
@@ -921,10 +1201,6 @@
     }
     if (gis.map) {
       const c = gis.map.getContainer();
-      if (tool === 'polyline' && gis.modeActive) {
-        // Keep dragging enabled for tap, unless sliding with 1 finger via slide toggle?
-        // Actually in polyline we allow both tap & 1-finger slide cleanly by disabling drag only in slide!
-      }
       if (c && !gis.modeActive) c.style.touchAction = '';
     }
     document.querySelectorAll('.gis-tool-btn').forEach((btn) => {
@@ -937,8 +1213,8 @@
     if (undoBtn) undoBtn.style.display = tool === 'polygon' || tool === 'polyline' || tool === 'measure' ? '' : 'none';
     if (clearBtn) clearBtn.style.display = tool === 'polygon' || tool === 'polyline' || tool === 'measure' ? '' : 'none';
 
-    renderDraftLayer();
-    renderMeasureLayer();
+    syncDeleteSelectedButton();
+    renderAllGisLayers();
     updateGisToolbarStatus();
   }
 
@@ -985,30 +1261,37 @@
      ======================================================================== */
   async function importGisFile(file) {
     if (!file) return;
-    const ext = (file.name.split('.').pop() || '').toLowerCase();
-    const baseName = file.name.replace(/\.[^.]+$/, '');
+    const rawName = String(file.name || 'capa-gis');
+    const lowerName = rawName.toLowerCase();
+    const ext = (lowerName.split('.').pop() || '').toLowerCase();
+    const baseName = rawName.replace(/\.(kmz\.zip|kmz|kml|geojson|json|gpx|zip)$/i, '') || rawName;
     let features = [];
 
     try {
-      if (ext === 'geojson' || ext === 'json') {
-        const text = await file.text();
-        const json = JSON.parse(text);
-        features = parseGeoJsonToFeatures(json);
-      } else if (ext === 'kml') {
-        const text = await file.text();
-        features = parseKmlToFeatures(text);
-      } else if (ext === 'kmz') {
+      const buf = await file.arrayBuffer();
+      const head = new Uint8Array(buf.slice(0, 4));
+      const isZipMagic = head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && (head[2] === 0x03 || head[2] === 0x05);
+
+      if (isZipMagic || ext === 'kmz' || lowerName.endsWith('.kmz.zip') || ext === 'zip') {
         if (!global.JSZip) throw new Error('JSZip no disponible para leer KMZ.');
-        const zip = await global.JSZip.loadAsync(file);
-        const kmlName = Object.keys(zip.files).find((k) => k.toLowerCase().endsWith('.kml'));
-        if (!kmlName) throw new Error('El KMZ no contiene ningún archivo KML.');
+        const zip = await global.JSZip.loadAsync(buf);
+        const kmlName = Object.keys(zip.files).find((k) => !zip.files[k].dir && k.toLowerCase().endsWith('.kml'));
+        if (!kmlName) throw new Error('El archivo KMZ/ZIP no contiene ningún archivo .kml.');
         const kmlText = await zip.files[kmlName].async('text');
         features = parseKmlToFeatures(kmlText);
-      } else if (ext === 'gpx') {
-        const text = await file.text();
-        features = parseGpxToFeatures(text);
       } else {
-        throw new Error('Formato no soportado. Usa GeoJSON, KML, KMZ o GPX.');
+        const text = new TextDecoder('utf-8').decode(buf);
+        const trimmed = text.trim();
+        if (ext === 'geojson' || ext === 'json' || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+          const json = JSON.parse(text);
+          features = parseGeoJsonToFeatures(json);
+        } else if (ext === 'kml' || /<kml[\s>]/i.test(trimmed)) {
+          features = parseKmlToFeatures(text);
+        } else if (ext === 'gpx' || /<gpx[\s>]/i.test(trimmed)) {
+          features = parseGpxToFeatures(text);
+        } else {
+          throw new Error('Formato no soportado. Usa GeoJSON, KML, KMZ o GPX.');
+        }
       }
 
       if (features.length === 0) {
@@ -1101,7 +1384,8 @@
             taskType: props.taskType || 'Tarea',
             priority: props.priority || 'Media',
             status: props.status || 'Pendiente',
-            dueDate: props.dueDate || ''
+            dueDate: props.dueDate || '',
+            estimatedDuration: props.estimatedDuration || ''
           });
         } else {
           out.push({ ...base, type: 'point', icon: (props && props.icon) || '📌' });
@@ -1271,13 +1555,14 @@
           props.priority = f.priority;
           props.status = f.status;
           props.dueDate = f.dueDate;
+          if (f.estimatedDuration) props.estimatedDuration = f.estimatedDuration;
         } else if (f.icon) {
           props.icon = f.icon;
         }
         return { type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [f.lon, f.lat] } };
       })
     };
-    downloadBlob(new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json' }), `${slugify(layer.name)}.geojson`);
+    downloadBlob(new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json' }), `${formatDatePrefix()}_${slugify(layer.name)}.geojson`);
     gis.toast(`⬇ GeoJSON «${layer.name}» exportado.`);
   }
 
@@ -1305,7 +1590,7 @@
           f.type === 'tree'
             ? `Especie: ${f.species} | Cantidad: ${f.count} | Año: ${f.year} | Estado: ${f.status}${f.notes ? ' | ' + f.notes : ''}`
             : f.type === 'task'
-              ? `Tarea: ${f.taskType} | Prioridad: ${f.priority} | Estado: ${f.status}${f.dueDate ? ' | Fecha: ' + f.dueDate : ''}${f.notes ? ' | ' + f.notes : ''}`
+              ? `Tarea: ${f.taskType} | Prioridad: ${f.priority} | Estado: ${f.status}${f.dueDate ? ' | Fecha: ' + f.dueDate : ''}${f.estimatedDuration ? ' | Duración est.: ' + f.estimatedDuration : ''}${f.notes ? ' | ' + f.notes : ''}`
               : f.notes || ''
         );
         if (f.type === 'polygon') {
@@ -1325,7 +1610,7 @@
   function exportLayerKml(layer) {
     if (!layer) return;
     const kml = buildLayerKmlString(layer);
-    downloadBlob(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), `${slugify(layer.name)}.kml`);
+    downloadBlob(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), `${formatDatePrefix()}_${slugify(layer.name)}.kml`);
     gis.toast(`⬇ KML «${layer.name}» exportado.`);
   }
 
@@ -1338,22 +1623,47 @@
     try {
       const zip = new global.JSZip();
       zip.file('doc.kml', buildLayerKmlString(layer));
-      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-      downloadBlob(blob, `${slugify(layer.name)}.kmz`);
-      gis.toast(`⬇ KMZ «${layer.name}» exportado.`);
+      const uint8 = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+      // Use application/octet-stream so Android/browsers never append .zip to .kmz
+      const blob = new Blob([uint8], { type: 'application/octet-stream' });
+      const filename = `${formatDatePrefix()}_${slugify(layer.name)}.kmz`;
+      downloadBlob(blob, filename);
+      gis.toast(`⬇ KMZ «${filename}» exportado.`);
     } catch (err) {
       gis.toast('Error exportando KMZ: ' + err.message);
     }
   }
 
+  function formatDatePrefix() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}${m}${day}`;
+  }
+
   function slugify(s) {
     return String(s || 'capa-gis')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'capa-gis';
   }
 
   function downloadBlob(blob, filename) {
+    const bridge = global.GeoDataAndroid;
+    if (bridge && typeof bridge.saveFileBase64 === 'function') {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const comma = res.indexOf(',');
+        const b64 = comma >= 0 ? res.slice(comma + 1) : res;
+        bridge.saveFileBase64(filename, blob.type || 'application/octet-stream', b64);
+      };
+      reader.readAsDataURL(blob);
+      return;
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = filename;
@@ -1480,7 +1790,7 @@
         <div class="form-row">
           <button type="button" class="btn btn-secondary btn-sm" id="btnGisNewLayer">➕ Nueva capa</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnGisImportFile">📂 Importar GIS</button>
-          <input type="file" id="gisImportInput" accept=".geojson,.json,.kml,.kmz,.gpx" hidden />
+          <input type="file" id="gisImportInput" accept=".geojson,.json,.kml,.kmz,.gpx,.zip,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip,application/octet-stream" hidden />
         </div>
       </div>
       <div class="gis-layers-list">${listHtml}</div>
@@ -1691,7 +2001,7 @@
           selHtml = `
             <div class="gis-tele-card is-sel">
               <div class="gis-tele-title">📋 ${escHtml(sf.name)} (${escHtml(sl.name)})</div>
-              <div class="gis-tele-kpis mono"><div><span>Tipo</span><strong>${escHtml(sf.taskType)}</strong></div><div><span>Estado</span><strong>${escHtml(sf.status)}</strong></div><div><span>Prioridad</span><strong>${escHtml(sf.priority)}</strong></div></div>
+              <div class="gis-tele-kpis mono"><div><span>Tipo</span><strong>${escHtml(sf.taskType)}</strong></div><div><span>Estado</span><strong>${escHtml(sf.status)}</strong></div><div><span>Prioridad</span><strong>${escHtml(sf.priority)}</strong></div>${sf.estimatedDuration ? `<div><span>Duración</span><strong>${escHtml(sf.estimatedDuration)}</strong></div>` : ''}</div>
             </div>`;
         }
       }
@@ -1858,20 +2168,29 @@
       gis.measureCoords = [];
       gis.tool = 'select';
     }
+    if (gis.map) {
+      const container = gis.map.getContainer();
+      if (container) container.classList.toggle('gis-edit-mode-active', gis.modeActive);
+      gis.map.closePopup();
+    }
     const bar = document.getElementById('gisEditorToolbar');
     if (bar) bar.style.display = gis.modeActive ? 'flex' : 'none';
     const editBtn = document.getElementById('btnToggleGisEditMode');
     if (editBtn) editBtn.classList.toggle('is-active', gis.modeActive);
+    document.querySelectorAll('.gis-tool-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.gisTool === gis.tool);
+    });
     if (typeof gis.onEditModeChange === 'function') {
       gis.onEditModeChange(gis.modeActive);
     }
+    syncDeleteSelectedButton();
     renderGisPanel();
     renderAllGisLayers();
     renderGisTelemetryTab();
     updateGisToolbarStatus();
     notifyVisibility();
     if (gis.modeActive) {
-      gis.toast('✏️ Edición de capas activada. Usa la barra inferior para dibujar, medir o añadir datos forestales.', 2400);
+      gis.toast('✏️ Edición de capas activada. Rutas y puntos quedan como fondo sin interferir.', 2400);
     }
   }
 
@@ -1883,7 +2202,18 @@
     gis.onOpenPanel = onOpenPanel || null;
     gis.onCloseSidebar = onCloseSidebar || null;
     gis.onEditModeChange = onEditModeChange || null;
-    gis.svgRenderer = L.svg({ padding: 0.5 }).addTo(map);
+
+    // Dedicated Leaflet panes so GIS layers stay interactive while routes/POIs become inert background in edit mode
+    if (!map.getPane('gisOverlayPane')) {
+      const pOv = map.createPane('gisOverlayPane');
+      pOv.style.zIndex = '460';
+    }
+    if (!map.getPane('gisMarkerPane')) {
+      const pMk = map.createPane('gisMarkerPane');
+      pMk.style.zIndex = '660';
+    }
+
+    gis.svgRenderer = L.svg({ padding: 0.5, pane: 'gisOverlayPane' }).addTo(map);
     gis.draftLayerGroup = L.layerGroup().addTo(map);
     gis.measureLayerGroup = L.layerGroup().addTo(map);
 
@@ -1903,10 +2233,11 @@
     document.querySelectorAll('.gis-tool-btn').forEach((btn) => {
       btn.addEventListener('click', () => setGisTool(btn.dataset.gisTool));
     });
-    const btnPanelToggle = document.getElementById('btnGisTogglePanel');
-    if (btnPanelToggle) {
-      btnPanelToggle.addEventListener('click', () => {
-        if (typeof gis.onOpenPanel === 'function') gis.onOpenPanel();
+    const btnDelSel = document.getElementById('btnGisDeleteSelected');
+    if (btnDelSel) {
+      btnDelSel.addEventListener('click', () => {
+        if (!gis.selectedFeature) return;
+        deleteFeatureWithConfirm(gis.selectedFeature.layerId, gis.selectedFeature.featureId);
       });
     }
     const btnExitMode = document.getElementById('btnGisExitMode');

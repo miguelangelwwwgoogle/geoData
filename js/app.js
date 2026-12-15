@@ -1197,7 +1197,8 @@
         return;
       }
       if (window.GisLayersEngine && window.GisLayersEngine.isModeActive()) {
-        if (window.GisLayersEngine.handleMapClick(e.latlng.lat, e.latlng.lng)) return;
+        window.GisLayersEngine.handleMapClick(e.latlng.lat, e.latlng.lng);
+        return;
       }
       if (state.mapPickMode) {
         handleMapCoordinatePick(e.latlng.lat, e.latlng.lng);

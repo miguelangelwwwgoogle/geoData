@@ -517,9 +517,14 @@ class MainActivity : AppCompatActivity() {
                 val bytes = Base64.decode(base64Data, Base64.DEFAULT)
                 val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val effectiveMime = if (safeName.endsWith(".kmz", ignoreCase = true)) {
+                        "application/octet-stream"
+                    } else {
+                        mimeType.ifBlank { "application/octet-stream" }
+                    }
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                        put(MediaStore.MediaColumns.MIME_TYPE, effectiveMime)
                         put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/geoData")
                     }
                     val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)

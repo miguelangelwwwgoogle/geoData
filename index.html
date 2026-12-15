@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261215-gis4" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-gis5" />
 </head>
 <body>
   <div class="app-shell">
@@ -905,15 +905,12 @@
           </div>
           <!-- Floating GIS Drawing, Measurement & Forestry Toolbar (only visible in GIS Mode) -->
           <div class="route-editor-bar gis-editor-bar" id="gisEditorToolbar" style="display:none" role="toolbar" aria-label="Herramientas GIS y forestales">
-            <div class="route-editor-status" id="gisToolbarStatus">🗂 Modo Capa</div>
+            <div class="route-editor-status" id="gisToolbarStatus">✏️ Edición de capas</div>
             <div class="route-editor-btns">
-              <button type="button" class="ed-tool-btn" id="btnGisTogglePanel" title="Abrir gestión y estilos de capas">
-                <span class="ed-ico">🗂</span><span class="ed-lbl">Capas</span>
-              </button>
-              <button type="button" class="ed-tool-btn active gis-tool-btn" data-gis-tool="select" title="Seleccionar polígonos, líneas o puntos para ver área/perímetro o editar">
+              <button type="button" class="ed-tool-btn active gis-tool-btn" data-gis-tool="select" title="Seleccionar polígonos, líneas o puntos para ver área/perímetro o mover vértices">
                 <span class="ed-ico">👆</span><span class="ed-lbl">Sel.</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="polygon" title="Dibujar polígono cerrado (toca vértices y cierra al volver al inicio)">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="polygon" title="Dibujar polígono cerrado (toca vértices y guarda)">
                 <span class="ed-ico">⬟</span><span class="ed-lbl">Políg.</span>
               </button>
               <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="polyline" title="Dibujar línea o linde tocando puntos">
@@ -931,16 +928,22 @@
               <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="point" title="Añadir punto de campo GIS (mojón, pozo, caseta...)">
                 <span class="ed-ico">📌</span><span class="ed-lbl">Punto</span>
               </button>
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="delete" title="Borrar vértices (pulsa punto) o polígono/línea completo (pulsa tramo)">
+                <span class="ed-ico">🗑</span><span class="ed-lbl">Borrar</span>
+              </button>
+              <button type="button" class="ed-tool-btn ed-danger" id="btnGisDeleteSelected" style="display:none" title="Borrar el elemento seleccionado completo">
+                <span class="ed-ico">🗑</span><span class="ed-lbl">Todo</span>
+              </button>
               <button type="button" class="ed-tool-btn" id="btnGisUndoPt" style="display:none" title="Deshacer último punto">
                 <span class="ed-ico">↩</span><span class="ed-lbl">Desh.</span>
               </button>
-              <button type="button" class="ed-tool-btn ed-finish" id="btnGisFinishShape" style="display:none" title="Cerrar y guardar polígono o línea">
-                <span class="ed-ico">✓</span><span class="ed-lbl">Cerrar</span>
+              <button type="button" class="ed-tool-btn ed-finish" id="btnGisFinishShape" style="display:none" title="Guardar polígono o línea">
+                <span class="ed-ico">✓</span><span class="ed-lbl">Guardar</span>
               </button>
               <button type="button" class="ed-tool-btn ed-danger" id="btnGisClearDraft" style="display:none" title="Limpiar trazo o medida actual">
                 <span class="ed-ico">✕</span><span class="ed-lbl">Limpiar</span>
               </button>
-              <button type="button" class="ed-tool-btn ed-danger" id="btnGisExitMode" title="Salir del modo Capas GIS">
+              <button type="button" class="ed-tool-btn ed-danger" id="btnGisExitMode" title="Salir del modo Edición de capas">
                 <span class="ed-ico">⏹</span><span class="ed-lbl">Salir</span>
               </button>
             </div>
@@ -1618,20 +1621,20 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261215-gis4"></script>
-  <script src="js/routes-sanlucar.js?v=20261215-gis4"></script>
+  <script src="js/gpx.js?v=20261215-gis5"></script>
+  <script src="js/routes-sanlucar.js?v=20261215-gis5"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261215-gis4"></script>
+  <script src="js/photo-gallery.js?v=20261215-gis5"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261215-gis4"></script>
+  <script src="js/geo-services.js?v=20261215-gis5"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/gis-layers.js?v=20261215-gis4"></script>
-  <script src="js/app.js?v=20261215-gis4"></script>
+  <script src="js/gis-layers.js?v=20261215-gis5"></script>
+  <script src="js/app.js?v=20261215-gis5"></script>
 </body>
 </html>
