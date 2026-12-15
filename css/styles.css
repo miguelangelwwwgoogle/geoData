@@ -4756,28 +4756,27 @@ a:hover {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 4px;
   min-width: 0;
 }
 
 .live-gps-btn {
-  flex: 1 1 0;
-  min-height: 28px;
-  max-height: 44px;
-  border-radius: 9px;
-  border: 1.5px solid var(--border-subtle);
+  flex: 0 0 auto;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
   background: var(--bg-surface-alt);
   color: var(--ink-primary);
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
   line-height: 1;
-  transition: transform 120ms ease, background 140ms ease;
+  transition: transform 120ms ease, background 140ms ease, border-color 140ms ease;
 }
 
 .live-gps-btn:active {
@@ -4785,27 +4784,27 @@ a:hover {
 }
 
 .live-gps-btn.gps-dock-rec {
-  background: #dc2626;
-  border-color: #ef4444;
-  color: #ffffff;
+  background: rgba(220, 38, 38, 0.12);
+  border-color: rgba(220, 38, 38, 0.38);
+  color: #ef4444;
 }
 
 .live-gps-btn.gps-dock-pause {
-  background: #d97706;
-  border-color: #f59e0b;
-  color: #ffffff;
+  background: rgba(217, 119, 6, 0.12);
+  border-color: rgba(217, 119, 6, 0.38);
+  color: #f59e0b;
 }
 
 .live-gps-btn.gps-dock-save {
-  background: #059669;
-  border-color: #10b981;
-  color: #ffffff;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.38);
+  color: #10b981;
 }
 
 .live-gps-btn.live-gps-center {
-  background: #0284c7;
-  border-color: #38bdf8;
-  color: #ffffff;
+  background: var(--bg-surface-alt);
+  border-color: var(--border-subtle);
+  color: var(--ink-primary);
 }
 
 .live-drawer-col {
