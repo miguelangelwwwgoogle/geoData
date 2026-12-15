@@ -13037,9 +13037,49 @@
     }
   }
 
+  let screenWakeLockSentinel = null;
+  let lastKeepScreenOnState = null;
+
+  function syncScreenWakeLock() {
+    const shouldKeepAwake = Boolean(
+      (state.follow && state.follow.active) || (state.record && state.record.active)
+    );
+    if (lastKeepScreenOnState !== shouldKeepAwake) {
+      lastKeepScreenOnState = shouldKeepAwake;
+      const bridge = window.GeoDataAndroid;
+      if (bridge && typeof bridge.setKeepScreenOn === 'function') {
+        try { bridge.setKeepScreenOn(shouldKeepAwake); } catch (_) {}
+      }
+    }
+    if (navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+      if (shouldKeepAwake) {
+        if (!screenWakeLockSentinel && document.visibilityState === 'visible') {
+          navigator.wakeLock.request('screen').then((sentinel) => {
+            screenWakeLockSentinel = sentinel;
+            sentinel.addEventListener('release', () => {
+              if (screenWakeLockSentinel === sentinel) screenWakeLockSentinel = null;
+            });
+          }).catch(() => {});
+        }
+      } else if (screenWakeLockSentinel) {
+        const s = screenWakeLockSentinel;
+        screenWakeLockSentinel = null;
+        s.release().catch(() => {});
+      }
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      lastKeepScreenOnState = null;
+      syncScreenWakeLock();
+    }
+  });
+
   function updateFollowUI() {
     const f = state.follow;
     const p = f.progress;
+    syncScreenWakeLock();
     if ($('followActiveBox')) $('followActiveBox').style.display = f.active ? 'block' : 'none';
     if ($('simControlsBox')) $('simControlsBox').style.display = f.active && f.mode === 'sim' ? 'flex' : 'none';
     if ($('btnStopFollow')) $('btnStopFollow').style.display = f.active ? 'inline-flex' : 'none';
@@ -13894,6 +13934,7 @@
 
   function updateRecordUI() {
     const r = state.record;
+    syncScreenWakeLock();
     if ($('recIdleControls')) $('recIdleControls').style.display = r.active ? 'none' : 'flex';
     if ($('recActiveBox')) $('recActiveBox').style.display = r.active ? 'block' : 'none';
     if ($('btnRecPause')) $('btnRecPause').textContent = r.paused ? '▶ Reanudar' : '⏸ Pausar';

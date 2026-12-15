@@ -22,6 +22,7 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -218,19 +219,30 @@ class MainActivity : AppCompatActivity() {
                                 return true
                             }
                         }
-                        val needsAnyType = accept.any {
+                        val needsAnyType = accept.isEmpty() || accept.any {
                             it.contains("gpx", ignoreCase = true) ||
                                 it.contains("tcx", ignoreCase = true) ||
                                 it.contains("kmz", ignoreCase = true) ||
+                                it.contains("kml", ignoreCase = true) ||
+                                it.contains("geojson", ignoreCase = true) ||
                                 it.contains("xml", ignoreCase = true) ||
-                                it.contains("json", ignoreCase = true)
+                                it.contains("json", ignoreCase = true) ||
+                                it.contains("zip", ignoreCase = true) ||
+                                it.contains("octet-stream", ignoreCase = true)
                         }
-                        val intent = fileChooserParams.createIntent().apply {
-                            if (needsAnyType) {
+                        val intent = if (needsAnyType) {
+                            Intent(Intent.ACTION_GET_CONTENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
                                 type = "*/*"
+                                if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                }
                             }
-                            if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
-                                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        } else {
+                            fileChooserParams.createIntent().apply {
+                                if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                }
                             }
                         }
                         fileChooserLauncher.launch(intent)
@@ -506,6 +518,19 @@ class MainActivity : AppCompatActivity() {
                     }.toString()
                 }
                 deliverNativeCallback(callbackId, json)
+            }
+        }
+
+        // --- Keep Screen On during GPS Follow / Recording ---
+
+        @JavascriptInterface
+        fun setKeepScreenOn(enabled: Boolean) {
+            runOnUiThread {
+                if (enabled) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
             }
         }
 
