@@ -632,7 +632,7 @@
   function getActivityMeta(act) {
     if (act === 'bici') return { key: 'bici', icon: '🚴', twinIcon: '🚴', label: 'Bici', full: '🚴 Bici', maxSpeedKmh: 120 };
     if (act === 'correr') return { key: 'correr', icon: '🏃', twinIcon: '🏃', label: 'Correr', full: '🏃 Correr', maxSpeedKmh: 120 };
-    if (act === 'otros') return { key: 'otros', icon: '🚗', twinIcon: '🚗', label: 'Otros', full: '🚗 Otros', maxSpeedKmh: 120 };
+    if (act === 'otros') return { key: 'otros', icon: '🚗', twinIcon: '🚗', label: 'Otros', full: '🚗 Otros', maxSpeedKmh: 180 };
     return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar', maxSpeedKmh: 120 };
   }
 
@@ -1191,10 +1191,13 @@
         origTarget &&
         origTarget.closest &&
         origTarget.closest(
-          '.leaflet-popup, .leaflet-control, .route-editor-bar, .map-floating-top, .map-floating-left, .map-route-info-card, .public-map-bar, .map-pick-banner, .map-hud, button, a, input'
+          '.leaflet-popup, .leaflet-control, .route-editor-bar, .gis-layers-panel, .gis-editor-bar, .map-floating-top, .map-floating-left, .map-floating-right, .map-route-info-card, .public-map-bar, .map-pick-banner, .map-hud, button, a, input'
         )
       ) {
         return;
+      }
+      if (window.GisLayersEngine && window.GisLayersEngine.isModeActive()) {
+        if (window.GisLayersEngine.handleMapClick(e.latlng.lat, e.latlng.lng)) return;
       }
       if (state.mapPickMode) {
         handleMapCoordinatePick(e.latlng.lat, e.latlng.lng);
@@ -1294,6 +1297,261 @@
     };
     window.addEventListener('pointerup', endSlideDraw);
     window.addEventListener('pointercancel', endSlideDraw);
+
+    // Initialize standalone GIS Layers & Forestry engine
+    if (window.GisLayersEngine && typeof window.GisLayersEngine.init === 'function') {
+      window.GisLayersEngine.init({
+        L,
+        map,
+        toast,
+        onVisibilityChange: (hasGis) => {
+          if (!hasGis && state.chartMode === 'gis') {
+            setTelemetryMode('both', false);
+          }
+        }
+      });
+      const gisBtn = $('btnToggleGisMode');
+      if (gisBtn) {
+        gisBtn.addEventListener('click', () => {
+          if (state.editor && state.editor.active) {
+            toast('Termina o cancela primero la edición de ruta para entrar en Modo Capas.');
+            return;
+          }
+          window.GisLayersEngine.toggleGisMode();
+        });
+      }
+    }
+
+    initKeyboardAutoScroll();
+  }
+
+  // Auto-scroll focused inputs above mobile on-screen keyboard
+  function initKeyboardAutoScroll() {
+    let activeInput = null;
+    let paddedContainer = null;
+    const findScrollParent = (el) => {
+      let cur = el && el.parentElement;
+      while (cur && cur !== document.body) {
+        const st = window.getComputedStyle(cur);
+        if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && cur.scrollHeight >= cur.clientHeight) {
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+    const ensureVisible = (el) => {
+      if (!el || !document.body.contains(el)) return;
+      const scroller = findScrollParent(el);
+      if (scroller && scroller !== paddedContainer) {
+        if (paddedContainer) paddedContainer.style.paddingBottom = '';
+        paddedContainer = scroller;
+      }
+      if (paddedContainer) {
+        const vv = window.visualViewport;
+        const kbH = vv ? Math.max(0, window.innerHeight - vv.height) : 0;
+        paddedContainer.style.paddingBottom = kbH > 80 ? `${Math.round(kbH + 36)}px` : '140px';
+      }
+      try {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      } catch (_) {
+        try { el.scrollIntoView(false); } catch (__) {}
+      }
+    };
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (!t || !t.matches || !t.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea, select')) {
+        return;
+      }
+      activeInput = t;
+      setTimeout(() => ensureVisible(t), 120);
+      setTimeout(() => ensureVisible(t), 340);
+    });
+    document.addEventListener('focusout', () => {
+      setTimeout(() => {
+        const ae = document.activeElement;
+        if (!ae || !ae.matches || !ae.matches('input, textarea, select')) {
+          activeInput = null;
+          if (paddedContainer) {
+            paddedContainer.style.paddingBottom = '';
+            paddedContainer = null;
+          }
+        }
+      }, 160);
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => {
+        if (activeInput) setTimeout(() => ensureVisible(activeInput), 80);
+      });
+    }
+  }
+
+  // Commit new coordinates after confirming a long-press drag of a POI marker
+  function commitMovedPoiCoordinates(poiInfo, newLat, newLon) {
+    const lat = Number(newLat.toFixed(6));
+    const lon = Number(newLon.toFixed(6));
+    const scope = poiInfo.scope;
+    const poiId = poiInfo.poiId;
+
+    if (scope === 'library') {
+      const lp = (state.libraryPois || []).find((p) => p.id === poiId);
+      if (lp) {
+        lp.lat = lat;
+        lp.lon = lon;
+        // Also update any lightweight isLibRef references in routes
+        Object.keys(state.userPoisByRoute || {}).forEach((rid) => {
+          (state.userPoisByRoute[rid] || []).forEach((rp) => {
+            if (rp && rp.libraryPoiId === poiId && rp.isLibRef) {
+              rp.lat = lat;
+              rp.lon = lon;
+            }
+          });
+        });
+      }
+      savePersistedState();
+      renderUnifiedPoisOnMap();
+      if (state.activeTab === 'pois') renderPoisTab();
+      if (getActiveRoute()) refreshActiveRouteViews();
+      toast(`📍 «${poiInfo.name}» movido a ${lat.toFixed(5)}, ${lon.toFixed(5)}.`);
+      return;
+    }
+
+    if (scope === 'execution') {
+      const route = getRouteById(poiInfo.routeId) || getActiveRoute();
+      const execList = (route && state.routeExecutionsByRoute[route.id]) || [];
+      const exec = execList.find((ex) => ex.id === poiInfo.execId);
+      const poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === poiId) : null;
+      if (poi) {
+        poi.lat = lat;
+        poi.lon = lon;
+        savePersistedState();
+        refreshActiveExecutionViews(route, exec);
+        toast(`📍 «${poiInfo.name}» movido en el recorrido.`);
+      }
+      return;
+    }
+
+    // scope === 'route'
+    const routeId = poiInfo.routeId || state.activeRouteId;
+    const extraMatch = (state.userPoisByRoute[routeId] || []).find((p) => p.id === poiId);
+    if (extraMatch) { extraMatch.lat = lat; extraMatch.lon = lon; }
+    const rawUserRoute = state.userRoutes.find((r) => r.id === routeId);
+    const rawMatch = rawUserRoute && Array.isArray(rawUserRoute.pois) ? rawUserRoute.pois.find((p) => p.id === poiId) : null;
+    if (rawMatch) { rawMatch.lat = lat; rawMatch.lon = lon; }
+    state.userPoiEdits[poiId] = { ...(state.userPoiEdits[poiId] || {}), lat, lon };
+    savePersistedState();
+    refreshActiveRouteViews();
+    if (state.activeTab === 'pois') renderPoisTab();
+    renderUnifiedPoisOnMap();
+    toast(`📍 «${poiInfo.name}» movido a ${lat.toFixed(5)}, ${lon.toFixed(5)}.`);
+  }
+
+  // Long-press (480ms) + drag any POI marker to reposition it with confirmation on release
+  function attachLongPressDragToPoiMarker(marker, poiInfo) {
+    if (!marker || !poiInfo) return;
+    marker.on('add', () => {
+      const el = marker.getElement();
+      if (!el || el.dataset.poiDragBound === '1') return;
+      el.dataset.poiDragBound = '1';
+
+      let holdTimer = null;
+      let isDragging = false;
+      let startClientX = 0;
+      let startClientY = 0;
+      let origLatLng = null;
+      let activePid = null;
+
+      const cancelHold = () => {
+        if (holdTimer) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+      };
+
+      const finishDrag = (ev) => {
+        cancelHold();
+        if (!isDragging) return;
+        isDragging = false;
+        window.removeEventListener('pointermove', onWinMove, { capture: true });
+        window.removeEventListener('pointerup', finishDrag, { capture: true });
+        window.removeEventListener('pointercancel', finishDrag, { capture: true });
+        window.removeEventListener('touchmove', onTouchBlock, { capture: true });
+
+        const pin = el.querySelector('.poi-marker-pin');
+        if (pin) pin.classList.remove('poi-dragging');
+        if (map && map.dragging && !(state.editor && state.editor.active && state.editor.tool === 'slide')) {
+          map.dragging.enable();
+        }
+        const curLL = marker.getLatLng();
+        const movedM = origLatLng ? window.GPXEngine.haversineMeters(origLatLng.lat, origLatLng.lng, curLL.lat, curLL.lng) : 0;
+        if (movedM >= 2) {
+          const ok = confirm(
+            `¿Mover el punto «${poiInfo.name || 'POI'}» a las nuevas coordenadas?\n\n` +
+            `Nueva posición: ${curLL.lat.toFixed(5)}, ${curLL.lng.toFixed(5)}`
+          );
+          if (ok) {
+            commitMovedPoiCoordinates(poiInfo, curLL.lat, curLL.lng);
+          } else if (origLatLng) {
+            marker.setLatLng(origLatLng);
+            toast('Movimiento cancelado. Punto restaurado.', 1600);
+          }
+        } else if (origLatLng) {
+          marker.setLatLng(origLatLng);
+        }
+        activePid = null;
+      };
+
+      const onTouchBlock = (ev) => {
+        if (isDragging) ev.preventDefault();
+      };
+
+      const onWinMove = (ev) => {
+        if (activePid != null && ev.pointerId !== activePid) return;
+        if (!isDragging) {
+          if (Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY) > 10) {
+            cancelHold();
+            window.removeEventListener('pointermove', onWinMove, { capture: true });
+            window.removeEventListener('pointerup', finishDrag, { capture: true });
+            window.removeEventListener('pointercancel', finishDrag, { capture: true });
+          }
+          return;
+        }
+        ev.preventDefault();
+        if (map) {
+          const ll = map.mouseEventToLatLng(ev);
+          if (ll) marker.setLatLng(ll);
+        }
+      };
+
+      el.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        if (state.mapPickMode || (state.editor && state.editor.active)) return;
+        if (window.GisLayersEngine && window.GisLayersEngine.isModeActive()) return;
+        startClientX = ev.clientX;
+        startClientY = ev.clientY;
+        activePid = ev.pointerId;
+        origLatLng = marker.getLatLng();
+
+        window.addEventListener('pointermove', onWinMove, { capture: true, passive: false });
+        window.addEventListener('pointerup', finishDrag, { capture: true });
+        window.addEventListener('pointercancel', finishDrag, { capture: true });
+
+        cancelHold();
+        holdTimer = setTimeout(() => {
+          holdTimer = null;
+          isDragging = true;
+          if (navigator.vibrate) try { navigator.vibrate(35); } catch (_) {}
+          if (map) {
+            map.closePopup();
+            if (map.dragging && map.dragging.enabled()) map.dragging.disable();
+          }
+          const pin = el.querySelector('.poi-marker-pin');
+          if (pin) pin.classList.add('poi-dragging');
+          window.addEventListener('touchmove', onTouchBlock, { capture: true, passive: false });
+          toast('✋ Arrastra el punto y suelta para fijar su nueva posición.', 1800);
+        }, 480);
+      });
+    });
   }
 
   function handleMapCoordinatePick(lat, lon) {
@@ -2622,6 +2880,12 @@
           return;
         }
         highlightPoiInList(poi.id);
+      });
+      attachLongPressDragToPoiMarker(marker, {
+        scope: poi.isLibRef && poi.libraryPoiId ? 'library' : 'route',
+        poiId: poi.isLibRef && poi.libraryPoiId ? poi.libraryPoiId : poi.id,
+        routeId: route.id,
+        name: poi.name
       });
       marker.addTo(poiLayerGroup);
     });
@@ -6795,7 +7059,7 @@
       const cmtsHtml = (poi.comments || [])
         .map((c) => `<div class="poi-comment-mini"><strong>${escapeHtml(c.author)}</strong>: ${escapeHtml(c.text)}</div>`)
         .join('');
-      L.marker([poi.lat, poi.lon], { icon: pin, zIndexOffset: 710 })
+      const execPoiMk = L.marker([poi.lat, poi.lon], { icon: pin, zIndexOffset: 710 })
         .bindPopup(`
           <div class="popup-card">
             <div class="popup-cat" style="color:#06b6d4">🏃 Recorrido · ${escapeHtml(exec.name)}</div>
@@ -6810,8 +7074,15 @@
               <button class="btn btn-danger btn-sm" onclick="window.__deleteExecPoi('${escapeAttr(poi.id)}')" title="Eliminar punto">🗑</button>
             </div>
           </div>
-        `, { maxWidth: 260 })
-        .addTo(executionLayerGroup);
+        `, { maxWidth: 260 });
+      attachLongPressDragToPoiMarker(execPoiMk, {
+        scope: 'execution',
+        poiId: poi.id,
+        routeId: exec.routeId || state.activeRouteId,
+        execId: exec.id,
+        name: poi.name || 'Punto grabado'
+      });
+      execPoiMk.addTo(executionLayerGroup);
     });
 
     if (fitBounds && latlngs.length >= 2) {
@@ -11766,12 +12037,18 @@
       b.classList.toggle('active', b.dataset.chart === state.chartMode);
     });
     const isLive = state.chartMode === 'live';
+    const isGis = state.chartMode === 'gis';
     const canvas = $('telemetryChart');
     const tip = $('chartTooltip');
     const livePanel = $('liveTelemetryPanel');
-    if (canvas) canvas.style.display = isLive ? 'none' : 'block';
-    if (tip) tip.style.display = isLive ? 'none' : '';
+    const gisPanel = $('gisTelemetryPanel');
+    if (canvas) canvas.style.display = isLive || isGis ? 'none' : 'block';
+    if (tip) tip.style.display = isLive || isGis ? 'none' : '';
     if (livePanel) livePanel.style.display = isLive ? 'grid' : 'none';
+    if (gisPanel) gisPanel.style.display = isGis ? 'block' : 'none';
+    if (isGis && window.GisLayersEngine && typeof window.GisLayersEngine.renderGisTelemetryTab === 'function') {
+      window.GisLayersEngine.renderGisTelemetryTab();
+    }
     syncChartZoomUI(chart && chart.getZoomLevel ? chart.getZoomLevel() : 1);
 
     // When clicking ❤️ HR tab while NOT following/recording: if base route has no HR but an execution inside it does, load that HR execution automatically!
@@ -16395,6 +16672,12 @@
           });
           setTimeout(() => mk.closePopup(), 0);
         }
+      });
+      attachLongPressDragToPoiMarker(mk, {
+        scope: it.source === 'library' ? 'library' : 'route',
+        poiId: it.id,
+        routeId: it.routeId || (it.linkedRoutes && it.linkedRoutes[0] && it.linkedRoutes[0].id) || state.activeRouteId,
+        name: it.name
       });
       mk.addTo(unifiedPoiLayerGroup);
     });

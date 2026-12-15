@@ -46,7 +46,7 @@
       };
     }
 
-    const baseSpeed = activity === 'bici' ? 16.5 : activity === 'correr' ? 9.8 : 4.6;
+    const baseSpeed = activity === 'otros' ? 55 : activity === 'bici' ? 16.5 : activity === 'correr' ? 9.8 : 4.6;
     const n = rawPoints.length;
 
     // 1. Copy & normalize points
@@ -115,7 +115,8 @@
         const segM = (pts[i].distKm - pts[i - 1].distKm) * 1000;
         if (dtSec > 0.5 && segM > 0) {
           const kmh = (segM / dtSec) * 3.6;
-          pts[i].speedKmh = Math.min(activity === 'bici' ? 62 : activity === 'correr' ? 28 : 16, Math.max(0.8, kmh));
+          const maxSpeedCap = activity === 'otros' ? 180 : activity === 'bici' ? 85 : activity === 'correr' ? 32 : 20;
+          pts[i].speedKmh = Math.min(maxSpeedCap, Math.max(0.8, kmh));
         } else {
           pts[i].speedKmh = pts[i - 1].speedKmh || baseSpeed;
         }
