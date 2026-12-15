@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261215-gis2" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-gis3" />
 </head>
 <body>
   <div class="app-shell">
@@ -787,16 +787,12 @@
             <div id="map"></div>
           </div>
 
-          <!-- Floating Horizontal Zoom Controls (+ / -) & Compact Icon-Only Map Actions -->
+          <!-- Compact Icon-Only Map Actions (Visualizar, Limpiar, Galería, Capas) -->
           <div class="map-floating-left">
-            <div class="map-zoom-pill" role="group" aria-label="Zoom del mapa">
-              <button type="button" class="map-zoom-btn" id="btnMapZoomIn" data-help="Acercar mapa." aria-label="Acercar">+</button>
-              <button type="button" class="map-zoom-btn" id="btnMapZoomOut" data-help="Alejar mapa." aria-label="Alejar">−</button>
-            </div>
-            <button type="button" class="map-zone-btn map-icon-only-btn" id="btnShowVisibleAreaRoutes" data-help="Visualiza todas las rutas presentes en la zona visible del mapa." aria-label="Visualizar zona">
+            <button type="button" class="map-zone-btn map-icon-only-btn" id="btnShowVisibleAreaRoutes" data-help="Visualiza rutas y puntos de la zona visible según los filtros activos." aria-label="Visualizar zona">
               👁
             </button>
-            <button type="button" class="map-clear-btn map-icon-only-btn" id="btnFloatingClearMap" data-help="Limpia rutas y puntos no activos del mapa (mantiene la ruta activa)." aria-label="Limpiar no activos" style="display:none">
+            <button type="button" class="map-clear-btn map-icon-only-btn" id="btnFloatingClearMap" data-help="Limpia rutas y puntos del mapa (si hay ruta activa pregunta si desactivarla)." aria-label="Limpiar mapa">
               🧹
             </button>
             <button type="button" class="map-zone-btn map-icon-only-btn" id="btnTogglePhotoGalleryMap" data-help="Muestra u oculta en el mapa las miniaturas agrupadas de tu galería de fotos." aria-label="Galería en mapa">
@@ -1619,20 +1615,20 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261215-gis2"></script>
-  <script src="js/routes-sanlucar.js?v=20261215-gis2"></script>
+  <script src="js/gpx.js?v=20261215-gis3"></script>
+  <script src="js/routes-sanlucar.js?v=20261215-gis3"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261215-gis2"></script>
+  <script src="js/photo-gallery.js?v=20261215-gis3"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261215-gis2"></script>
+  <script src="js/geo-services.js?v=20261215-gis3"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/gis-layers.js?v=20261215-gis2"></script>
-  <script src="js/app.js?v=20261215-gis2"></script>
+  <script src="js/gis-layers.js?v=20261215-gis3"></script>
+  <script src="js/app.js?v=20261215-gis3"></script>
 </body>
 </html>

@@ -136,6 +136,7 @@
     onVisibilityChange: null,
     onOpenPanel: null,
     onCloseSidebar: null,
+    onEditModeChange: null,
     layers: [],
     layersGlobalVisible: true,
     modeActive: false,
@@ -685,7 +686,7 @@
       el.textContent = `📌 Punto campo (${layerLbl}) · Pulsa en el mapa`;
       return;
     }
-    el.textContent = `🗂 Modo Capa · Activa: ${layerLbl}`;
+    el.textContent = `✏️ Edición · ${layerLbl}`;
   }
 
   function finishDraftShape() {
@@ -1415,8 +1416,8 @@
     body.innerHTML = `
       <div class="panel-card" style="border-color:${gis.modeActive ? '#f59e0b' : 'var(--border-subtle)'}">
         <div class="form-row" style="margin-bottom:6px">
-          <button type="button" class="btn ${gis.modeActive ? 'btn-danger' : 'btn-primary'} btn-sm" id="btnGisPanelToggleMode" data-help="Activa el Modo Capa para dibujar polígonos/líneas, medir distancias/áreas y añadir árboles o tareas forestales en el mapa.">
-            ${gis.modeActive ? '⏹ Salir Modo Capa' : '✏️ Modo Capa'}
+          <button type="button" class="btn ${gis.modeActive ? 'btn-danger' : 'btn-primary'} btn-sm" id="btnGisPanelToggleMode" data-help="Activa la edición de capas para dibujar polígonos/líneas, medir distancias/áreas y añadir árboles o tareas forestales en el mapa.">
+            ${gis.modeActive ? '⏹ Salir edición' : '✏️ Edición'}
           </button>
           <button type="button" class="btn ${gis.layersGlobalVisible ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnGisGlobalVis" data-help="Muestra u oculta todas las capas seleccionadas en el mapa.">
             ${gis.layersGlobalVisible ? `👁 Visibles (${visCount})` : '🙈 Ocultas'}
@@ -1649,11 +1650,29 @@
           .join('')}</div>`
       : '';
 
+    const sortedAll = [...gis.layers].sort((a, b) => (b.zOrder || 0) - (a.zOrder || 0));
+    const teleLayersHtml = sortedAll.length
+      ? `<div class="gis-tele-layers" id="gisTeleLayersList">
+          ${sortedAll
+            .map(
+              (l, idx) => `
+            <div class="gis-tele-layer-row" data-tele-layer-id="${escHtml(l.id)}">
+              <input type="checkbox" data-tele-vis="${escHtml(l.id)}" ${l.visible ? 'checked' : ''} title="Activar/desactivar capa" />
+              <span class="gis-color-dot" style="background:${escHtml(l.fillColor)};border-color:${escHtml(l.strokeColor)}"></span>
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${l.id === gis.activeLayerId ? '800' : '600'};cursor:grab" data-tele-pick="${escHtml(l.id)}" title="Mantén pulsado y arrastra para cambiar el orden">${escHtml(l.name)}</span>
+              <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 4px;font-size:10px" data-tele-up="${escHtml(l.id)}" ${idx === 0 ? 'disabled' : ''}>▲</button>
+              <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 4px;font-size:10px" data-tele-down="${escHtml(l.id)}" ${idx === sortedAll.length - 1 ? 'disabled' : ''}>▼</button>
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
     panel.innerHTML = `
       <div class="gis-tele-wrap">
         ${selHtml}
         <div class="gis-tele-card">
-          <div class="gis-tele-title">🗂 Capas visibles (${visibleLayers.length})</div>
+          <div class="gis-tele-title">🗂 Capas (${visibleLayers.length}/${gis.layers.length})</div>
           <div class="gis-tele-kpis mono">
             <div><span>Área total</span><strong>${escHtml(formatArea(totalAreaM2))}</strong></div>
             <div><span>Perímetro</span><strong>${escHtml(formatDist(totalPerimM))}</strong></div>
@@ -1662,8 +1681,83 @@
             ${pendingTasks ? `<div><span>📋 Tareas pend.</span><strong>${pendingTasks}</strong></div>` : ''}
           </div>
           ${polyChipsHtml}
+          ${teleLayersHtml}
         </div>
       </div>`;
+
+    panel.querySelectorAll('input[data-tele-vis]').forEach((chk) => {
+      chk.onchange = () => {
+        const l = gis.layers.find((x) => x.id === chk.dataset.teleVis);
+        if (!l) return;
+        l.visible = Boolean(chk.checked);
+        if (l.visible && !gis.layersGlobalVisible) gis.layersGlobalVisible = true;
+        saveLayers();
+        renderAllGisLayers();
+        renderGisPanel();
+        renderGisTelemetryTab();
+        notifyVisibility();
+      };
+    });
+    panel.querySelectorAll('button[data-tele-up]').forEach((btn) => {
+      btn.onclick = () => {
+        reorderLayer(btn.dataset.teleUp, +1);
+        renderGisTelemetryTab();
+      };
+    });
+    panel.querySelectorAll('button[data-tele-down]').forEach((btn) => {
+      btn.onclick = () => {
+        reorderLayer(btn.dataset.teleDown, -1);
+        renderGisTelemetryTab();
+      };
+    });
+    // Long-press + vertical drag to reorder layers directly in the bottom Capas tab
+    panel.querySelectorAll('.gis-tele-layer-row[data-tele-layer-id]').forEach((row) => {
+      const lid = row.dataset.teleLayerId;
+      let holdTimer = null;
+      let dragging = false;
+      let startY = 0;
+      const cancelHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
+      const onMove = (ev) => {
+        if (!dragging) {
+          if (Math.abs(ev.clientY - startY) > 10) cancelHold();
+          return;
+        }
+        ev.preventDefault();
+        const dy = ev.clientY - startY;
+        if (dy <= -26) {
+          startY = ev.clientY;
+          reorderLayer(lid, +1);
+          renderGisTelemetryTab();
+        } else if (dy >= 26) {
+          startY = ev.clientY;
+          reorderLayer(lid, -1);
+          renderGisTelemetryTab();
+        }
+      };
+      const onEnd = () => {
+        cancelHold();
+        dragging = false;
+        row.classList.remove('is-reordering');
+        window.removeEventListener('pointermove', onMove, { capture: true });
+        window.removeEventListener('pointerup', onEnd, { capture: true });
+        window.removeEventListener('pointercancel', onEnd, { capture: true });
+      };
+      row.addEventListener('pointerdown', (ev) => {
+        if (ev.target && ev.target.closest('input, button')) return;
+        startY = ev.clientY;
+        window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+        window.addEventListener('pointerup', onEnd, { capture: true });
+        window.addEventListener('pointercancel', onEnd, { capture: true });
+        cancelHold();
+        holdTimer = setTimeout(() => {
+          holdTimer = null;
+          dragging = true;
+          row.classList.add('is-reordering');
+          if (navigator.vibrate) try { navigator.vibrate(30); } catch (_) {}
+          gis.toast('↕ Arrastra arriba o abajo para cambiar el orden de la capa.', 1600);
+        }, 350);
+      });
+    });
 
     panel.querySelectorAll('[data-gis-tele-sel]').forEach((btn) => {
       btn.onclick = () => {
@@ -1710,23 +1804,27 @@
     }
     const bar = document.getElementById('gisEditorToolbar');
     if (bar) bar.style.display = gis.modeActive ? 'flex' : 'none';
+    if (typeof gis.onEditModeChange === 'function') {
+      gis.onEditModeChange(gis.modeActive);
+    }
     renderGisPanel();
     renderAllGisLayers();
     renderGisTelemetryTab();
     updateGisToolbarStatus();
     notifyVisibility();
     if (gis.modeActive) {
-      gis.toast('🗂 Modo Capas GIS activado. Usa la barra inferior para dibujar, medir o añadir datos forestales.', 2400);
+      gis.toast('✏️ Edición de capas activada. Usa la barra inferior para dibujar, medir o añadir datos forestales.', 2400);
     }
   }
 
-  function init({ L, map, toast, onVisibilityChange, onOpenPanel, onCloseSidebar }) {
+  function init({ L, map, toast, onVisibilityChange, onOpenPanel, onCloseSidebar, onEditModeChange }) {
     gis.L = L;
     gis.map = map;
     if (toast) gis.toast = toast;
     gis.onVisibilityChange = onVisibilityChange || null;
     gis.onOpenPanel = onOpenPanel || null;
     gis.onCloseSidebar = onCloseSidebar || null;
+    gis.onEditModeChange = onEditModeChange || null;
     gis.svgRenderer = L.svg({ padding: 0.5 }).addTo(map);
     gis.draftLayerGroup = L.layerGroup().addTo(map);
     gis.measureLayerGroup = L.layerGroup().addTo(map);

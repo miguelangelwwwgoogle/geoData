@@ -1312,6 +1312,9 @@
         onOpenPanel: () => switchTab('gis', true),
         onCloseSidebar: () => {
           if (window.innerWidth <= 920) closeSidebarPanel();
+        },
+        onEditModeChange: (isEditingGis) => {
+          setTelemetryDrawerHiddenForEdit(isEditingGis);
         }
       });
       const gisVisBtn = $('btnToggleGisVisibility');
@@ -1323,6 +1326,17 @@
     }
 
     initKeyboardAutoScroll();
+  }
+
+  function setTelemetryDrawerHiddenForEdit(hidden) {
+    const drawer = $('telemetryDrawer');
+    if (drawer) {
+      drawer.style.display = hidden ? 'none' : '';
+    }
+    setTimeout(() => {
+      if (map) map.invalidateSize();
+      if (!hidden && chart && state.chartMode !== 'live' && state.chartMode !== 'gis') chart.render();
+    }, 80);
   }
 
   // Auto-scroll focused inputs above mobile on-screen keyboard
@@ -2278,7 +2292,7 @@
 
     const anyShown = hasActive || extraVisibleCount > 0 || publicCount > 0 || poiVisCount > 0;
     if (floatClear) {
-      floatClear.style.display = anyShown ? 'inline-flex' : 'none';
+      floatClear.style.display = 'inline-flex';
     }
     if (zoneBtn && extraVisibleCount === 0) {
       zoneBtn.classList.remove('has-zone-routes');
@@ -2533,14 +2547,23 @@
     const zoneBtn = $('btnShowVisibleAreaRoutes');
     if (zoneBtn) zoneBtn.classList.remove('has-zone-routes');
 
+    const activeRouteBeforeClear = state.activeRouteId ? getActiveRoute() : null;
+    let deactivatedActive = false;
+    if (activeRouteBeforeClear && confirm(`¿Desactivar también la ruta activa «${activeRouteBeforeClear.name}»?`)) {
+      deactivateActiveRoute(false);
+      deactivatedActive = true;
+    }
+
     renderRoutesList();
     updateMapSelectionBar();
     renderMapHud();
     if (state.activeTab === 'pois') renderPoisTab();
     toast(
-      state.activeRouteId
-        ? '🧹 Limpiadas rutas y puntos no activos (pulsa sobre la ruta activa para desactivarla).'
-        : '🧹 Mapa limpiado.'
+      deactivatedActive
+        ? '🧹 Mapa limpiado y ruta activa desactivada.'
+        : state.activeRouteId
+          ? '🧹 Limpiadas rutas y puntos no activos (ruta activa mantenida).'
+          : '🧹 Mapa limpiado.'
     );
   }
 
@@ -9429,6 +9452,7 @@
     if (executionLayerGroup) executionLayerGroup.clearLayers();
 
     if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'flex';
+    setTelemetryDrawerHiddenForEdit(true);
 
     // Default tool: 'add' when creating from scratch, 'delete' (select span) when editing an existing route
     const initialTool = ed.mode === 'edit' && ed.segments.length > 0 ? 'delete' : 'add';
@@ -9477,6 +9501,7 @@
     }
     if (editorLayerGroup) editorLayerGroup.clearLayers();
     if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'none';
+    setTelemetryDrawerHiddenForEdit(false);
     if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
     if (state.tourCandidates && state.tourCandidates.length > 0) renderTourCandidates();
 
