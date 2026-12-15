@@ -395,9 +395,25 @@
             }
           }
 
+          const areaM2 = feat.areaM2 || computePolygonAreaM2(feat.coords);
+          const perimM = feat.perimeterM || computePathLengthM(feat.coords, true);
+
+          // Show area & perimeter label right inside the selected polygon
+          if (isSelFeat) {
+            const center = poly.getBounds().getCenter();
+            const areaIcon = L.divIcon({
+              className: '',
+              html: `<div class="gis-area-inside-label mono">
+                <div class="gis-area-inside-main">📐 ${escHtml(formatArea(areaM2))}</div>
+                <div class="gis-area-inside-sub">${escHtml(feat.name || 'Polígono')} · Perím: ${escHtml(formatDist(perimM))}</div>
+              </div>`,
+              iconSize: [0, 0],
+              iconAnchor: [0, 0]
+            });
+            L.marker(center, { icon: areaIcon, interactive: false, zIndexOffset: 760 }).addTo(lg);
+          }
+
           if (interactive) {
-            const areaM2 = feat.areaM2 || computePolygonAreaM2(feat.coords);
-            const perimM = feat.perimeterM || computePathLengthM(feat.coords, true);
             poly.bindTooltip(`${feat.name || 'Polígono'} · ${formatArea(areaM2)}`, { sticky: true });
             poly.on('click', (ev) => {
               if (!gis.modeActive || gis.tool !== 'select') return;
@@ -1265,8 +1281,23 @@
     gis.toast(`⬇ GeoJSON «${layer.name}» exportado.`);
   }
 
-  function exportLayerKml(layer) {
-    if (!layer) return;
+  function hexToKmlColor(hex, opacity = 1) {
+    const clean = String(hex || '#15803d').replace('#', '');
+    const r = clean.slice(0, 2) || '15';
+    const g = clean.slice(2, 4) || '80';
+    const b = clean.slice(4, 6) || '3d';
+    const a = Math.round(Math.max(0, Math.min(1, Number(opacity))) * 255)
+      .toString(16)
+      .padStart(2, '0');
+    return `${a}${b}${g}${r}`.toLowerCase();
+  }
+
+  function buildLayerKmlString(layer) {
+    const op = Number.isFinite(layer.opacity) ? layer.opacity : 0.78;
+    const strokeKml = hexToKmlColor(layer.strokeColor || '#15803d', Math.min(1, op + 0.15));
+    const fillKml = hexToKmlColor(layer.fillColor || '#22c55e', op * 0.5);
+    const weight = Number(layer.strokeWeight) || 4;
+    const styleXml = `<Style id="gisLayerStyle"><LineStyle><color>${strokeKml}</color><width>${weight}</width></LineStyle><PolyStyle><color>${fillKml}</color><outline>1</outline></PolyStyle></Style>`;
     const pms = (layer.features || [])
       .map((f) => {
         const name = escHtml(f.name || 'Elemento');
@@ -1279,18 +1310,40 @@
         );
         if (f.type === 'polygon') {
           const ring = [...f.coords, f.coords[0]].map((c) => `${c[1]},${c[0]},0`).join(' ');
-          return `<Placemark><name>${name}</name><description>${desc}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+          return `<Placemark><name>${name}</name><description>${desc}</description><styleUrl>#gisLayerStyle</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
         }
         if (f.type === 'polyline') {
           const line = f.coords.map((c) => `${c[1]},${c[0]},0`).join(' ');
-          return `<Placemark><name>${name}</name><description>${desc}</description><LineString><coordinates>${line}</coordinates></LineString></Placemark>`;
+          return `<Placemark><name>${name}</name><description>${desc}</description><styleUrl>#gisLayerStyle</styleUrl><LineString><coordinates>${line}</coordinates></LineString></Placemark>`;
         }
         return `<Placemark><name>${name}</name><description>${desc}</description><Point><coordinates>${f.lon},${f.lat},0</coordinates></Point></Placemark>`;
       })
       .join('\n');
-    const kml = `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${escHtml(layer.name)}</name>\n${pms}\n</Document></kml>`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${escHtml(layer.name)}</name>\n${styleXml}\n${pms}\n</Document></kml>`;
+  }
+
+  function exportLayerKml(layer) {
+    if (!layer) return;
+    const kml = buildLayerKmlString(layer);
     downloadBlob(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), `${slugify(layer.name)}.kml`);
     gis.toast(`⬇ KML «${layer.name}» exportado.`);
+  }
+
+  async function exportLayerKmz(layer) {
+    if (!layer) return;
+    if (!global.JSZip) {
+      gis.toast('JSZip no disponible para exportar KMZ.');
+      return;
+    }
+    try {
+      const zip = new global.JSZip();
+      zip.file('doc.kml', buildLayerKmlString(layer));
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      downloadBlob(blob, `${slugify(layer.name)}.kmz`);
+      gis.toast(`⬇ KMZ «${layer.name}» exportado.`);
+    } catch (err) {
+      gis.toast('Error exportando KMZ: ' + err.message);
+    }
   }
 
   function slugify(s) {
@@ -1408,6 +1461,7 @@
           </div>
           <div class="form-row">
             <button type="button" class="btn btn-secondary btn-sm" id="btnGisExportGeoJson">⬇ GeoJSON</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnGisExportKmz">⬇ KMZ</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnGisExportKml">⬇ KML</button>
           </div>
         </div>`
@@ -1550,6 +1604,8 @@
       }
       const expGj = document.getElementById('btnGisExportGeoJson');
       if (expGj) expGj.onclick = () => exportLayerGeoJson(active);
+      const expKmz = document.getElementById('btnGisExportKmz');
+      if (expKmz) expKmz.onclick = () => exportLayerKmz(active);
       const expKml = document.getElementById('btnGisExportKml');
       if (expKml) expKml.onclick = () => exportLayerKml(active);
     }
@@ -1804,6 +1860,8 @@
     }
     const bar = document.getElementById('gisEditorToolbar');
     if (bar) bar.style.display = gis.modeActive ? 'flex' : 'none';
+    const editBtn = document.getElementById('btnToggleGisEditMode');
+    if (editBtn) editBtn.classList.toggle('is-active', gis.modeActive);
     if (typeof gis.onEditModeChange === 'function') {
       gis.onEditModeChange(gis.modeActive);
     }
@@ -1926,6 +1984,42 @@
     };
   }
 
+  function getLayersSnapshot() {
+    return JSON.parse(JSON.stringify(gis.layers || []));
+  }
+
+  function mergeImportedLayers(incoming) {
+    if (!Array.isArray(incoming) || incoming.length === 0) return 0;
+    const existingIds = new Set(gis.layers.map((l) => l.id));
+    let added = 0;
+    incoming.forEach((l, idx) => {
+      if (!l || typeof l !== 'object') return;
+      if (l.id && existingIds.has(l.id)) return;
+      gis.layers.push({
+        id: l.id || 'gis-layer-' + Date.now().toString(36) + '-' + idx,
+        name: l.name || `Capa importada ${gis.layers.length + 1}`,
+        visible: l.visible !== false,
+        opacity: Number.isFinite(Number(l.opacity)) ? Math.max(0.1, Math.min(1, Number(l.opacity))) : 0.78,
+        zOrder: gis.layers.length,
+        strokeColor: l.strokeColor || '#15803d',
+        fillColor: l.fillColor || '#22c55e',
+        fillPattern: l.fillPattern || 'solid',
+        strokeWeight: Number(l.strokeWeight) || 4,
+        features: Array.isArray(l.features) ? l.features : []
+      });
+      added++;
+    });
+    if (added > 0) {
+      if (!gis.activeLayerId && gis.layers[0]) gis.activeLayerId = gis.layers[0].id;
+      saveLayers();
+      renderAllGisLayers();
+      renderGisPanel();
+      renderGisTelemetryTab();
+      notifyVisibility();
+    }
+    return added;
+  }
+
   global.GisLayersEngine = {
     init,
     toggleGisMode,
@@ -1935,6 +2029,8 @@
     handleMapClick,
     renderAllGisLayers,
     renderGisPanel,
-    renderGisTelemetryTab
+    renderGisTelemetryTab,
+    getLayersSnapshot,
+    mergeImportedLayers
   };
 })(window);

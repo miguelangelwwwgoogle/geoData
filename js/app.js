@@ -1323,6 +1323,16 @@
           window.GisLayersEngine.toggleLayersVisibility();
         });
       }
+      const gisEditBtn = $('btnToggleGisEditMode');
+      if (gisEditBtn) {
+        gisEditBtn.addEventListener('click', () => {
+          if (state.editor && state.editor.active) {
+            toast('Termina o cancela primero la edición de ruta para editar capas.');
+            return;
+          }
+          window.GisLayersEngine.toggleGisMode();
+        });
+      }
     }
 
     initKeyboardAutoScroll();
@@ -13978,10 +13988,21 @@
   }
 
   function exportJsonBackup() {
+    const gisLayers =
+      window.GisLayersEngine && typeof window.GisLayersEngine.getLayersSnapshot === 'function'
+        ? window.GisLayersEngine.getLayersSnapshot()
+        : [];
     const backup = {
       app: 'geodata-sanlucar',
+      version: 2,
       exportedAt: new Date().toISOString(),
+      userProfile: state.userProfile,
+      mapSettings: state.mapSettings,
+      routeColorsByRoute: state.routeColorsByRoute,
+      routeActivityOverrides: state.routeActivityOverrides,
+      recentRouteIds: state.recentRouteIds,
       userRoutes: state.userRoutes,
+      libraryPois: state.libraryPois || [],
       userPoisByRoute: state.userPoisByRoute,
       userCommentsByRoute: state.userCommentsByRoute,
       userPoiComments: state.userPoiComments,
@@ -13990,10 +14011,16 @@
       deletedPoiIds: state.deletedPoiIds,
       routeExecutionsByRoute: state.routeExecutionsByRoute,
       categories: state.categories,
-      deletedRouteIds: state.deletedRouteIds
+      deletedRouteIds: state.deletedRouteIds,
+      gisLayers
     };
-    triggerBlobDownload(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }), `geodata-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    toast('Copia JSON descargada.');
+    triggerBlobDownload(
+      new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }),
+      `geodata-backup-${new Date().toISOString().slice(0, 10)}.json`
+    );
+    toast(
+      `Copia completa guardada (${(state.userRoutes || []).length} rutas, ${(state.libraryPois || []).length} POIs, ${gisLayers.length} capas GIS y configuración).`
+    );
   }
 
   function importJsonBackup(file) {
@@ -14002,9 +14029,30 @@
     reader.onload = () => {
       try {
         const data = JSON.parse(reader.result);
+        if (data.userProfile && typeof data.userProfile === 'object') {
+          state.userProfile = { ...state.userProfile, ...data.userProfile };
+        }
+        if (data.mapSettings && typeof data.mapSettings === 'object') {
+          state.mapSettings = { ...state.mapSettings, ...data.mapSettings };
+        }
+        if (data.routeColorsByRoute && typeof data.routeColorsByRoute === 'object') {
+          Object.assign(state.routeColorsByRoute, data.routeColorsByRoute);
+        }
+        if (data.routeActivityOverrides && typeof data.routeActivityOverrides === 'object') {
+          if (!state.routeActivityOverrides) state.routeActivityOverrides = {};
+          Object.assign(state.routeActivityOverrides, data.routeActivityOverrides);
+        }
+        if (Array.isArray(data.recentRouteIds)) {
+          state.recentRouteIds = data.recentRouteIds;
+        }
         if (Array.isArray(data.userRoutes)) {
           const ids = new Set(state.userRoutes.map((r) => r.id));
           data.userRoutes.forEach((r) => { if (!ids.has(r.id)) state.userRoutes.push(r); });
+        }
+        if (Array.isArray(data.libraryPois)) {
+          if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
+          const libIds = new Set(state.libraryPois.map((p) => p.id));
+          data.libraryPois.forEach((p) => { if (p && !libIds.has(p.id)) state.libraryPois.push(p); });
         }
         if (data.userPoisByRoute) {
           for (const [k, v] of Object.entries(data.userPoisByRoute)) state.userPoisByRoute[k] = [...(state.userPoisByRoute[k] || []), ...v];
@@ -14038,10 +14086,19 @@
         if (Array.isArray(data.deletedRouteIds)) {
           state.deletedRouteIds = data.deletedRouteIds;
         }
+        let importedLayers = 0;
+        if (Array.isArray(data.gisLayers) && window.GisLayersEngine && typeof window.GisLayersEngine.mergeImportedLayers === 'function') {
+          importedLayers = window.GisLayersEngine.mergeImportedLayers(data.gisLayers);
+        }
         savePersistedState();
+        syncUserProfileUI();
+        syncGpsSettingsUI();
         renderCategoryChips();
+        renderRoutesList();
+        renderPoisTab();
+        renderUnifiedPoisOnMap();
         updateHiddenOriginInfo();
-        toast('Datos JSON importados correctamente.');
+        toast(`Copia restaurada (rutas, POIs, configuración${importedLayers ? ` y ${importedLayers} capa(s) GIS` : ''}).`);
         const first = getAllRoutes()[0];
         if (first) selectRoute(state.activeRouteId || first.id, false);
       } catch (_) {
