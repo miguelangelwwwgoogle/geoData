@@ -1308,16 +1308,16 @@
           if (!hasGis && state.chartMode === 'gis') {
             setTelemetryMode('both', false);
           }
+        },
+        onOpenPanel: () => switchTab('gis', true),
+        onCloseSidebar: () => {
+          if (window.innerWidth <= 920) closeSidebarPanel();
         }
       });
-      const gisBtn = $('btnToggleGisMode');
-      if (gisBtn) {
-        gisBtn.addEventListener('click', () => {
-          if (state.editor && state.editor.active) {
-            toast('Termina o cancela primero la edición de ruta para entrar en Modo Capas.');
-            return;
-          }
-          window.GisLayersEngine.toggleGisMode();
+      const gisVisBtn = $('btnToggleGisVisibility');
+      if (gisVisBtn) {
+        gisVisBtn.addEventListener('click', () => {
+          window.GisLayersEngine.toggleLayersVisibility();
         });
       }
     }
@@ -14152,6 +14152,10 @@
       renderActivitiesTab();
     } else if (tabName === 'pois') {
       renderPoisTab();
+    } else if (tabName === 'gis') {
+      if (window.GisLayersEngine && typeof window.GisLayersEngine.renderGisPanel === 'function') {
+        window.GisLayersEngine.renderGisPanel();
+      }
     }
   }
 

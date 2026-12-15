@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261215-gis1" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-gis2" />
 </head>
 <body>
   <div class="app-shell">
@@ -52,10 +52,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Ajust.</span>
         </button>
+        <button class="tab-btn" data-tab="gis" role="tab" aria-selected="false" data-help="Capas GIS (GeoJSON/KML/KMZ/GPX), dibujo de polígonos y líneas, medición de área/perímetro y gestión de campo forestal.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <span>Capas</span>
+        </button>
       </nav>
-      <button type="button" class="topbar-map-btn" id="btnReturnToMap" data-help="Vuelve al mapa y centra en tu posición GPS actual." aria-label="Centrar en GPS">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
-      </button>
     </header>
 
     <!-- Main Workspace -->
@@ -769,6 +770,12 @@
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
             </div>
           </section>
+          <!-- ============================================================
+               TAB 6: Capas GIS & Gestión de Campo Forestal
+               ============================================================ -->
+          <section class="tab-panel" id="panel-gis">
+            <div id="gisLayersPanelBody"></div>
+          </section>
         </div>
       </aside>
       <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
@@ -795,7 +802,7 @@
             <button type="button" class="map-zone-btn map-icon-only-btn" id="btnTogglePhotoGalleryMap" data-help="Muestra u oculta en el mapa las miniaturas agrupadas de tu galería de fotos." aria-label="Galería en mapa">
               🖼
             </button>
-            <button type="button" class="map-zone-btn map-icon-only-btn" id="btnToggleGisMode" data-help="Activa el modo Capas GIS (importar GeoJSON/KML/KMZ/GPX, dibujar polígonos/líneas, medir distancias y áreas, y gestión forestal)." aria-label="Capas GIS">
+            <button type="button" class="map-zone-btn map-icon-only-btn" id="btnToggleGisVisibility" data-help="Muestra u oculta en el mapa las capas GIS seleccionadas." aria-label="Visualizar capas">
               🗂
             </button>
           </div>
@@ -897,23 +904,11 @@
               </button>
             </div>
           </div>
-          <!-- Floating GIS Layers Library Panel (only visible in GIS Mode) -->
-          <div class="gis-layers-panel" id="gisLayersPanel" style="display:none" role="region" aria-label="Biblioteca de capas GIS">
-            <div class="gis-layers-panel-head">
-              <strong>🗂 Capas GIS / Campo</strong>
-              <div style="display:flex;gap:4px">
-                <button type="button" class="btn btn-ghost btn-sm" id="btnCloseGisPanel" style="padding:2px 6px" title="Minimizar panel (seguir dibujando en mapa)">—</button>
-                <button type="button" class="btn btn-danger btn-sm" id="btnGisExitMode" style="padding:2px 7px;font-size:11px">Salir</button>
-              </div>
-            </div>
-            <div class="gis-layers-panel-body" id="gisLayersPanelBody"></div>
-          </div>
-
           <!-- Floating GIS Drawing, Measurement & Forestry Toolbar (only visible in GIS Mode) -->
           <div class="route-editor-bar gis-editor-bar" id="gisEditorToolbar" style="display:none" role="toolbar" aria-label="Herramientas GIS y forestales">
             <div class="route-editor-status" id="gisToolbarStatus">🗂 Modo Capa</div>
             <div class="route-editor-btns">
-              <button type="button" class="ed-tool-btn" id="btnGisTogglePanel" title="Abrir/ocultar biblioteca y estilos de capas">
+              <button type="button" class="ed-tool-btn" id="btnGisTogglePanel" title="Abrir gestión y estilos de capas">
                 <span class="ed-ico">🗂</span><span class="ed-lbl">Capas</span>
               </button>
               <button type="button" class="ed-tool-btn active gis-tool-btn" data-gis-tool="select" title="Seleccionar polígonos, líneas o puntos para ver área/perímetro o editar">
@@ -945,6 +940,9 @@
               </button>
               <button type="button" class="ed-tool-btn ed-danger" id="btnGisClearDraft" style="display:none" title="Limpiar trazo o medida actual">
                 <span class="ed-ico">✕</span><span class="ed-lbl">Limpiar</span>
+              </button>
+              <button type="button" class="ed-tool-btn ed-danger" id="btnGisExitMode" title="Salir del modo Capas GIS">
+                <span class="ed-ico">⏹</span><span class="ed-lbl">Salir</span>
               </button>
             </div>
           </div>
@@ -1621,20 +1619,20 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261215-gis1"></script>
-  <script src="js/routes-sanlucar.js?v=20261215-gis1"></script>
+  <script src="js/gpx.js?v=20261215-gis2"></script>
+  <script src="js/routes-sanlucar.js?v=20261215-gis2"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261215-gis1"></script>
+  <script src="js/photo-gallery.js?v=20261215-gis2"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261215-gis1"></script>
+  <script src="js/geo-services.js?v=20261215-gis2"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/gis-layers.js?v=20261215-gis1"></script>
-  <script src="js/app.js?v=20261215-gis1"></script>
+  <script src="js/gis-layers.js?v=20261215-gis2"></script>
+  <script src="js/app.js?v=20261215-gis2"></script>
 </body>
 </html>

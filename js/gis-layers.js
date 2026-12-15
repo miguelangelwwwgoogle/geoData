@@ -134,9 +134,11 @@
     map: null,
     toast: (msg) => console.log('[GIS]', msg),
     onVisibilityChange: null,
+    onOpenPanel: null,
+    onCloseSidebar: null,
     layers: [],
+    layersGlobalVisible: true,
     modeActive: false,
-    panelOpen: false,
     activeLayerId: null,
     tool: 'select', // select | polygon | polyline | measure | tree | task | point
     draftCoords: [],
@@ -193,7 +195,14 @@
   }
 
   function hasVisibleLayers() {
-    return gis.layers.some((l) => l.visible);
+    return gis.layersGlobalVisible && gis.layers.some((l) => l.visible);
+  }
+
+  function syncGisVisButton() {
+    const mapBtn = document.getElementById('btnToggleGisVisibility');
+    if (mapBtn) {
+      mapBtn.classList.toggle('is-active', Boolean(gis.layersGlobalVisible && gis.layers.some((l) => l.visible)));
+    }
   }
 
   function createNewLayer(opts = {}) {
@@ -337,6 +346,13 @@
       if (gis.map.hasLayer(lg)) gis.map.removeLayer(lg);
     });
     gis.layerGroupsById.clear();
+    syncGisVisButton();
+
+    if (!gis.layersGlobalVisible) {
+      renderDraftLayer();
+      renderMeasureLayer();
+      return;
+    }
 
     // Sort by zOrder ascending (lowest drawn first, highest on top)
     const sorted = [...gis.layers].sort((a, b) => (a.zOrder || 0) - (b.zOrder || 0));
@@ -1310,14 +1326,12 @@
      UI Rendering: GIS Layers Library Panel & Telemetry "Capas" Tab
      ======================================================================== */
   function renderGisPanel() {
-    const panel = document.getElementById('gisLayersPanel');
-    if (!panel) return;
-    panel.style.display = gis.modeActive && gis.panelOpen ? 'flex' : 'none';
     const body = document.getElementById('gisLayersPanelBody');
     if (!body) return;
 
     const sorted = [...gis.layers].sort((a, b) => (b.zOrder || 0) - (a.zOrder || 0)); // top-most first in UI
     const active = getActiveLayer();
+    const visCount = gis.layers.filter((l) => l.visible).length;
 
     const listHtml = sorted.length
       ? sorted
@@ -1399,14 +1413,37 @@
       : '';
 
     body.innerHTML = `
-      <div class="form-row" style="margin-bottom:8px">
-        <button type="button" class="btn btn-primary btn-sm" id="btnGisNewLayer">➕ Nueva capa</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnGisImportFile">📂 Importar GIS</button>
-        <input type="file" id="gisImportInput" accept=".geojson,.json,.kml,.kmz,.gpx" hidden />
+      <div class="panel-card" style="border-color:${gis.modeActive ? '#f59e0b' : 'var(--border-subtle)'}">
+        <div class="form-row" style="margin-bottom:6px">
+          <button type="button" class="btn ${gis.modeActive ? 'btn-danger' : 'btn-primary'} btn-sm" id="btnGisPanelToggleMode" data-help="Activa el Modo Capa para dibujar polígonos/líneas, medir distancias/áreas y añadir árboles o tareas forestales en el mapa.">
+            ${gis.modeActive ? '⏹ Salir Modo Capa' : '✏️ Modo Capa'}
+          </button>
+          <button type="button" class="btn ${gis.layersGlobalVisible ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnGisGlobalVis" data-help="Muestra u oculta todas las capas seleccionadas en el mapa.">
+            ${gis.layersGlobalVisible ? `👁 Visibles (${visCount})` : '🙈 Ocultas'}
+          </button>
+        </div>
+        <div class="form-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnGisNewLayer">➕ Nueva capa</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnGisImportFile">📂 Importar GIS</button>
+          <input type="file" id="gisImportInput" accept=".geojson,.json,.kml,.kmz,.gpx" hidden />
+        </div>
       </div>
       <div class="gis-layers-list">${listHtml}</div>
       ${styleEditorHtml}
     `;
+
+    const modeBtn = document.getElementById('btnGisPanelToggleMode');
+    if (modeBtn) {
+      modeBtn.onclick = () => {
+        const next = !gis.modeActive;
+        toggleGisMode(next);
+        if (next && typeof gis.onCloseSidebar === 'function') gis.onCloseSidebar();
+      };
+    }
+    const visBtn = document.getElementById('btnGisGlobalVis');
+    if (visBtn) {
+      visBtn.onclick = () => toggleLayersVisibility();
+    }
 
     // Bind events
     const newBtn = document.getElementById('btnGisNewLayer');
@@ -1432,8 +1469,10 @@
         const l = gis.layers.find((x) => x.id === chk.dataset.gisVis);
         if (!l) return;
         l.visible = Boolean(chk.checked);
+        if (l.visible && !gis.layersGlobalVisible) gis.layersGlobalVisible = true;
         saveLayers();
         renderAllGisLayers();
+        renderGisPanel();
         renderGisTelemetryTab();
         notifyVisibility();
       };
@@ -1454,7 +1493,10 @@
     body.querySelectorAll('button[data-gis-fit]').forEach((btn) => {
       btn.onclick = () => {
         const l = gis.layers.find((x) => x.id === btn.dataset.gisFit);
-        if (l) fitLayerBounds(l);
+        if (l) {
+          fitLayerBounds(l);
+          if (typeof gis.onCloseSidebar === 'function') gis.onCloseSidebar();
+        }
       };
     });
 
@@ -1529,7 +1571,7 @@
   function renderGisTelemetryTab() {
     const tabBtn = document.getElementById('tabChartGis');
     const panel = document.getElementById('gisTelemetryPanel');
-    const visibleLayers = gis.layers.filter((l) => l.visible);
+    const visibleLayers = gis.layersGlobalVisible ? gis.layers.filter((l) => l.visible) : [];
     const showTab = visibleLayers.length > 0 || gis.modeActive;
     if (tabBtn) tabBtn.style.display = showTab ? '' : 'none';
     if (!panel) return;
@@ -1642,17 +1684,30 @@
     }
   }
 
+  function toggleLayersVisibility(forceState = null) {
+    if (gis.layers.length === 0) {
+      gis.toast('No hay capas GIS cargadas. Abre la pestaña Capas para crear o importar una.');
+      if (typeof gis.onOpenPanel === 'function') gis.onOpenPanel();
+      return;
+    }
+    gis.layersGlobalVisible = forceState !== null ? Boolean(forceState) : !gis.layersGlobalVisible;
+    renderAllGisLayers();
+    renderGisPanel();
+    renderGisTelemetryTab();
+    notifyVisibility();
+    gis.toast(gis.layersGlobalVisible ? '🗂 Capas GIS visibles en el mapa.' : '🙈 Capas GIS ocultas en el mapa.', 1600);
+  }
+
   function toggleGisMode(forceState = null) {
     const next = forceState !== null ? Boolean(forceState) : !gis.modeActive;
     gis.modeActive = next;
-    gis.panelOpen = next;
-    if (!next) {
+    if (next) {
+      gis.layersGlobalVisible = true;
+    } else {
       gis.draftCoords = [];
       gis.measureCoords = [];
       gis.tool = 'select';
     }
-    const btn = document.getElementById('btnToggleGisMode');
-    if (btn) btn.classList.toggle('is-active', gis.modeActive);
     const bar = document.getElementById('gisEditorToolbar');
     if (bar) bar.style.display = gis.modeActive ? 'flex' : 'none';
     renderGisPanel();
@@ -1661,31 +1716,32 @@
     updateGisToolbarStatus();
     notifyVisibility();
     if (gis.modeActive) {
-      gis.toast('🗂 Modo Capas GIS activado. Fuera de este modo las capas solo se visualizan.', 2200);
+      gis.toast('🗂 Modo Capas GIS activado. Usa la barra inferior para dibujar, medir o añadir datos forestales.', 2400);
     }
   }
 
-  function init({ L, map, toast, onVisibilityChange }) {
+  function init({ L, map, toast, onVisibilityChange, onOpenPanel, onCloseSidebar }) {
     gis.L = L;
     gis.map = map;
     if (toast) gis.toast = toast;
     gis.onVisibilityChange = onVisibilityChange || null;
+    gis.onOpenPanel = onOpenPanel || null;
+    gis.onCloseSidebar = onCloseSidebar || null;
     gis.svgRenderer = L.svg({ padding: 0.5 }).addTo(map);
     gis.draftLayerGroup = L.layerGroup().addTo(map);
     gis.measureLayerGroup = L.layerGroup().addTo(map);
 
     loadLayers();
     renderAllGisLayers();
+    renderGisPanel();
     renderGisTelemetryTab();
 
-    // Prevent map clicks from firing through GIS toolbar or panel
-    ['gisEditorToolbar', 'gisLayersPanel'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el && L.DomEvent) {
-        L.DomEvent.disableClickPropagation(el);
-        L.DomEvent.disableScrollPropagation(el);
-      }
-    });
+    // Prevent map clicks from firing through GIS toolbar
+    const barEl = document.getElementById('gisEditorToolbar');
+    if (barEl && L.DomEvent) {
+      L.DomEvent.disableClickPropagation(barEl);
+      L.DomEvent.disableScrollPropagation(barEl);
+    }
 
     // Bind GIS floating toolbar buttons
     document.querySelectorAll('.gis-tool-btn').forEach((btn) => {
@@ -1694,15 +1750,7 @@
     const btnPanelToggle = document.getElementById('btnGisTogglePanel');
     if (btnPanelToggle) {
       btnPanelToggle.addEventListener('click', () => {
-        gis.panelOpen = !gis.panelOpen;
-        renderGisPanel();
-      });
-    }
-    const btnClosePanel = document.getElementById('btnCloseGisPanel');
-    if (btnClosePanel) {
-      btnClosePanel.addEventListener('click', () => {
-        gis.panelOpen = false;
-        renderGisPanel();
+        if (typeof gis.onOpenPanel === 'function') gis.onOpenPanel();
       });
     }
     const btnExitMode = document.getElementById('btnGisExitMode');
@@ -1783,10 +1831,12 @@
   global.GisLayersEngine = {
     init,
     toggleGisMode,
+    toggleLayersVisibility,
     isModeActive: () => gis.modeActive,
     hasVisibleLayers,
     handleMapClick,
     renderAllGisLayers,
+    renderGisPanel,
     renderGisTelemetryTab
   };
 })(window);

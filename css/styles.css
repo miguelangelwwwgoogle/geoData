@@ -189,9 +189,9 @@ a:hover {
 .topbar-tabs {
   flex: 1;
   min-width: 0;
-  max-width: 480px;
+  max-width: 580px;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2px;
   height: 100%;
 }
@@ -1956,6 +1956,8 @@ a:hover {
     top: 8px;
     left: 8px;
     gap: 4px;
+    flex-wrap: wrap;
+    max-width: calc(100% - 170px);
   }
 
   .map-zoom-btn {
