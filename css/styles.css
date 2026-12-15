@@ -4745,11 +4745,67 @@ a:hover {
 /* --- Redesigned Live GPS Telemetry Drawer (Big Center Arrow + Large Values) --- */
 .live-drawer-panel {
   display: grid;
-  grid-template-columns: 1fr minmax(82px, 108px) 1fr;
-  gap: 6px;
+  grid-template-columns: 1fr minmax(66px, 84px) minmax(42px, 48px) 1fr;
+  gap: 5px;
   align-items: stretch;
-  padding: 6px 8px;
+  padding: 5px 6px;
   height: 100%;
+}
+
+.live-gps-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.live-gps-btn {
+  flex: 1 1 0;
+  min-height: 28px;
+  max-height: 44px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  color: var(--ink-primary);
+  font-size: 16px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  transition: transform 120ms ease, background 140ms ease;
+}
+
+.live-gps-btn:active {
+  transform: scale(0.94);
+}
+
+.live-gps-btn.gps-dock-rec {
+  background: #dc2626;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.live-gps-btn.gps-dock-pause {
+  background: #d97706;
+  border-color: #f59e0b;
+  color: #ffffff;
+}
+
+.live-gps-btn.gps-dock-save {
+  background: #059669;
+  border-color: #10b981;
+  color: #ffffff;
+}
+
+.live-gps-btn.live-gps-center {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
 }
 
 .live-drawer-col {
@@ -4763,8 +4819,8 @@ a:hover {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px;
-  padding: 2px 7px;
+  gap: 3px;
+  padding: 2px 5px;
   border-radius: 7px;
   background: var(--bg-surface-alt);
   border: 1px solid var(--border-subtle);
@@ -4772,7 +4828,7 @@ a:hover {
 }
 
 .live-drawer-lbl {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -4781,7 +4837,7 @@ a:hover {
 }
 
 .live-drawer-val {
-  font-size: 15.5px !important;
+  font-size: 14.5px !important;
   font-weight: 800;
   color: var(--ink-primary);
   white-space: nowrap;
@@ -4800,10 +4856,12 @@ a:hover {
   margin: 0;
   border-radius: 10px;
   gap: 2px;
+  min-width: 0;
+  max-width: none;
 }
 
 .live-turn-card.live-turn-center .live-turn-arrow {
-  font-size: 50px;
+  font-size: 46px;
   line-height: 1;
   width: auto;
   height: auto;
@@ -4812,23 +4870,31 @@ a:hover {
 }
 
 .live-turn-card.live-turn-center .live-turn-dist {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1.1;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 520px) {
   .live-drawer-panel {
-    grid-template-columns: 1fr 78px 1fr;
+    grid-template-columns: 1fr 60px 42px 1fr;
     gap: 4px;
     padding: 4px 5px;
   }
   .live-drawer-val {
-    font-size: 14px !important;
+    font-size: 13px !important;
   }
   .live-turn-card.live-turn-center .live-turn-arrow {
-    font-size: 44px;
+    font-size: 38px;
   }
+}
+
+/* Lift modals above mobile on-screen keyboard whenever an input inside them is focused */
+.modal-backdrop.kb-open {
+  align-items: flex-start !important;
+  padding-top: 10px !important;
+  padding-bottom: 50vh !important;
+  overflow-y: auto !important;
 }
 
 /* --- Photo Gallery Map Pins & Clusters --- */

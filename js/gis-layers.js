@@ -2373,9 +2373,6 @@
     renderGisTelemetryTab();
     updateGisToolbarStatus();
     notifyVisibility();
-    if (gis.modeActive) {
-      gis.toast('✏️ Edición de capas activada. Rutas y puntos quedan como fondo sin interferir.', 2400);
-    }
   }
 
   function init({ L, map, toast, onVisibilityChange, onOpenPanel, onCloseSidebar, onEditModeChange }) {

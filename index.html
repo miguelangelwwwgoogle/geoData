@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261215-gis7" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-gis8" />
 </head>
 <body>
   <div class="app-shell">
@@ -437,7 +437,7 @@
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;flex-wrap:wrap">
                 <span style="font-size:10.5px;color:var(--ink-muted)" id="actCountLabel">0 actividades</span>
                 <div style="display:flex;align-items:center;gap:5px">
-                  <select class="select" id="actSortSelect" aria-label="Ordenar actividades" style="width:auto;padding:3px 6px;font-size:11px" data-help="Ordena las actividades por fecha, kilómetros, tiempo, calorías, desnivel, velocidad, carga TRIMP o pulso.">
+                  <select class="select" id="actSortSelect" aria-label="Ordenar actividades" style="width:auto;padding:3px 6px;font-size:11px" data-help="Ordena las actividades de forma ascendente o descendente por fecha, kilómetros, tiempo, calorías, desnivel, velocidad, carga TRIMP, pulso o nombre.">
                     <option value="date_desc">📅 Fecha ↓</option>
                     <option value="date_asc">📅 Fecha ↑</option>
                     <option value="km_desc">📏 Km ↓</option>
@@ -445,11 +445,17 @@
                     <option value="time_desc">⏱ Tiempo ↓</option>
                     <option value="time_asc">⏱ Tiempo ↑</option>
                     <option value="kcal_desc">🔥 Calorías ↓</option>
+                    <option value="kcal_asc">🔥 Calorías ↑</option>
                     <option value="ascent_desc">↗ Desnivel+ ↓</option>
+                    <option value="ascent_asc">↗ Desnivel+ ↑</option>
                     <option value="speed_desc">⚡ Velocidad ↓</option>
+                    <option value="speed_asc">⚡ Velocidad ↑</option>
                     <option value="trimp_desc">💪 Carga ↓</option>
+                    <option value="trimp_asc">💪 Carga ↑</option>
                     <option value="hr_desc">❤️ Pulso ↓</option>
+                    <option value="hr_asc">❤️ Pulso ↑</option>
                     <option value="name_asc">🔤 Nombre A–Z</option>
+                    <option value="name_desc">🔤 Nombre Z–A</option>
                   </select>
                   <button type="button" class="btn btn-secondary btn-sm" id="btnExportActivitiesExcel" data-help="Descarga un archivo Excel (.xlsx) editable con fórmulas vivas, perfil biométrico, PMC (CTL/ATL/TSB/ACWR), récords, progreso 10 tramos, actividades y tramos GPS.">📥 Excel</button>
                 </div>
@@ -494,16 +500,16 @@
             <div class="panel-card">
               <div class="panel-card-title" data-help="Activa o desactiva las pestañas y botones visibles en la aplicación. Ajustes siempre permanece visible.">👁 Visibilidad de módulos</div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 8px">
-                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra Biblioteca, Ruta, Seguir ruta y las gráficas inferiores de altitud, velocidad y pulso.">
-                  <input type="checkbox" id="chkVisRoutes" checked />
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra Biblioteca, Ruta, Seguir ruta, Visualizar y las gráficas inferiores de altitud, velocidad y pulso.">
+                  <input type="checkbox" id="chkVisRoutes" />
                   <span>🗺 Rutas (Bib./Ruta)</span>
                 </label>
                 <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña POI.">
-                  <input type="checkbox" id="chkVisPoi" checked />
+                  <input type="checkbox" id="chkVisPoi" />
                   <span>📍 POI</span>
                 </label>
                 <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña Actividades.">
-                  <input type="checkbox" id="chkVisActivities" checked />
+                  <input type="checkbox" id="chkVisActivities" />
                   <span>📈 Actividades</span>
                 </label>
                 <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña Capas GIS, sus botones en el mapa y las capas dibujadas.">
@@ -511,7 +517,7 @@
                   <span>🗂 Capas GIS</span>
                 </label>
                 <label class="check-row" style="margin:0;font-size:11.5px;grid-column:1 / -1" data-help="Muestra u oculta el botón de galería de fotos en el mapa.">
-                  <input type="checkbox" id="chkVisGallery" checked />
+                  <input type="checkbox" id="chkVisGallery" />
                   <span>🖼 Botón Galería en mapa</span>
                 </label>
               </div>
@@ -892,12 +898,9 @@
             </button>
           </div>
 
-          <!-- Vertical Floating Right GPS Controls (Follow, Record, Pause, Save, Add POI) -->
-          <div class="map-floating-right topbar-gps-group" id="topbarGpsGroup" role="toolbar" aria-label="Controles GPS">
+          <!-- Vertical Floating Right GPS Controls (Follow & Add POI) -->
+          <div class="map-floating-right topbar-gps-group" id="topbarGpsGroup" role="toolbar" aria-label="Controles rápidos">
             <button type="button" class="topbar-gps-btn gps-dock-follow" id="btnMapFollowToggle" aria-label="Seguir ruta" data-help="Inicia o detiene el seguimiento GPS sobre la ruta activa.">🧭</button>
-            <button type="button" class="topbar-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
-            <button type="button" class="topbar-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
-            <button type="button" class="topbar-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
             <button type="button" class="topbar-gps-btn gps-dock-poi" id="btnMapQuickAddPoi" aria-label="Añadir punto" data-help="Añade un punto de interés en tu GPS actual o tocando el mapa.">📍</button>
           </div>
 
@@ -917,31 +920,31 @@
           <div class="route-editor-bar" id="routeEditorToolbar" style="display:none" role="toolbar" aria-label="Editor de trazado de ruta">
             <div class="route-editor-status" id="routeEditorStatus">✏️ Modo edición · Pulsa en el mapa</div>
             <div class="route-editor-btns">
-              <button type="button" class="ed-tool-btn active" id="btnEdAdd" title="Añadir / crear tramos pulsando en el mapa (cierra al tocar el inicio)">
+              <button type="button" class="ed-tool-btn active" id="btnEdAdd" data-help="Añadir / crear tramos pulsando en el mapa (cierra al tocar el inicio).">
                 <span class="ed-ico">➕</span><span class="ed-lbl">Añadir</span>
               </button>
-              <button type="button" class="ed-tool-btn" id="btnEdSlide" title="Deslizar con 1 dedo para trazar a mano alzada (2 dedos para mover/zoom)">
+              <button type="button" class="ed-tool-btn" id="btnEdSlide" data-help="Deslizar con 1 dedo para trazar a mano alzada (2 dedos para mover/zoom).">
                 <span class="ed-ico">〰️</span><span class="ed-lbl">Deslizar</span>
               </button>
-              <button type="button" class="ed-tool-btn" id="btnEdCutMode" title="Seleccionar 2 puntos de la polilínea para borrar el tramo intermedio">
+              <button type="button" class="ed-tool-btn" id="btnEdCutMode" data-help="Seleccionar 2 puntos de la polilínea para borrar el tramo intermedio.">
                 <span class="ed-ico">➖</span><span class="ed-lbl">Tramo</span>
               </button>
-              <button type="button" class="ed-tool-btn ed-danger" id="btnEdDeleteSpan" disabled title="Borrar el tramo seleccionado entre los dos toques">
+              <button type="button" class="ed-tool-btn ed-danger" id="btnEdDeleteSpan" disabled data-help="Borrar el tramo seleccionado entre los dos toques.">
                 <span class="ed-ico">🗑</span><span class="ed-lbl">Borrar</span>
               </button>
-              <button type="button" class="ed-tool-btn" id="btnEdSwapArc" style="display:none" title="Cambiar al otro arco en ruta circular">
+              <button type="button" class="ed-tool-btn" id="btnEdSwapArc" style="display:none" data-help="Cambiar al otro arco en ruta circular.">
                 <span class="ed-ico">◐</span><span class="ed-lbl">Otro</span>
               </button>
-              <button type="button" class="ed-tool-btn" id="btnEdReverse" title="Invertir el sentido de la ruta (salida ↔ meta)">
+              <button type="button" class="ed-tool-btn" id="btnEdReverse" data-help="Invertir el sentido de la ruta (salida ↔ meta).">
                 <span class="ed-ico">⇄</span><span class="ed-lbl">Sentido</span>
               </button>
-              <button type="button" class="ed-tool-btn" id="btnEdUndo" disabled title="Deshacer último cambio">
+              <button type="button" class="ed-tool-btn" id="btnEdUndo" disabled data-help="Deshacer último cambio.">
                 <span class="ed-ico">↩</span>
               </button>
-              <button type="button" class="ed-tool-btn ed-finish" id="btnEdFinish" title="Terminar edición y guardar ruta">
+              <button type="button" class="ed-tool-btn ed-finish" id="btnEdFinish" data-help="Terminar edición y guardar ruta.">
                 <span class="ed-ico">✓</span><span class="ed-lbl">Terminar</span>
               </button>
-              <button type="button" class="ed-tool-btn" id="btnEdCancel" title="Cancelar edición sin guardar">
+              <button type="button" class="ed-tool-btn" id="btnEdCancel" data-help="Cancelar edición sin guardar.">
                 <span class="ed-ico">✕</span>
               </button>
             </div>
@@ -950,43 +953,43 @@
           <div class="route-editor-bar gis-editor-bar" id="gisEditorToolbar" style="display:none" role="toolbar" aria-label="Herramientas GIS y forestales">
             <div class="route-editor-status" id="gisToolbarStatus">✏️ Edición de capas</div>
             <div class="route-editor-btns">
-              <button type="button" class="ed-tool-btn active gis-tool-btn" data-gis-tool="select" title="Seleccionar polígonos, líneas o puntos para ver área/perímetro o mover vértices">
+              <button type="button" class="ed-tool-btn active gis-tool-btn" data-gis-tool="select" data-help="Seleccionar polígonos, líneas o puntos para ver área/perímetro o mover vértices.">
                 <span class="ed-ico">👆</span><span class="ed-lbl">Sel.</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="polygon" title="Dibujar polígono cerrado (toca vértices y guarda)">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="polygon" data-help="Dibujar polígono cerrado (toca vértices y pulsa Guardar).">
                 <span class="ed-ico">⬟</span><span class="ed-lbl">Políg.</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="polyline" title="Dibujar línea o linde tocando puntos">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="polyline" data-help="Dibujar línea o linde tocando puntos.">
                 <span class="ed-ico">〰️</span><span class="ed-lbl">Línea</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="measure" title="Medir distancia punto a punto, perímetro y área">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="measure" data-help="Medir distancia punto a punto, perímetro y área.">
                 <span class="ed-ico">📏</span><span class="ed-lbl">Medir</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="tree" title="Marcar plantación de árboles (especie, cantidad, año, estado)">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="tree" data-help="Marcar plantación de árboles (especie, cantidad, año, estado).">
                 <span class="ed-ico">🌲</span><span class="ed-lbl">Árbol</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="task" title="Añadir tarea forestal (poda, desbroce, riego, fitosanitario...)">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="task" data-help="Añadir tarea forestal (poda, desbroce, riego, fitosanitario...).">
                 <span class="ed-ico">📋</span><span class="ed-lbl">Tarea</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="point" title="Añadir punto de campo GIS (mojón, pozo, caseta...)">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="point" data-help="Añadir punto de campo GIS (mojón, pozo, caseta...).">
                 <span class="ed-ico">📌</span><span class="ed-lbl">Punto</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="delete" title="Borrar vértices (pulsa punto) o polígono/línea completo (pulsa tramo)">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="delete" data-help="Borrar vértices (pulsa punto) o polígono/línea completo (pulsa tramo).">
                 <span class="ed-ico">🗑</span><span class="ed-lbl">Borrar</span>
               </button>
-              <button type="button" class="ed-tool-btn ed-danger" id="btnGisDeleteSelected" style="display:none" title="Borrar el elemento seleccionado completo">
+              <button type="button" class="ed-tool-btn ed-danger" id="btnGisDeleteSelected" style="display:none" data-help="Borrar el elemento seleccionado completo.">
                 <span class="ed-ico">🗑</span><span class="ed-lbl">Todo</span>
               </button>
-              <button type="button" class="ed-tool-btn" id="btnGisUndoPt" style="display:none" title="Deshacer último punto">
+              <button type="button" class="ed-tool-btn" id="btnGisUndoPt" style="display:none" data-help="Deshacer último punto.">
                 <span class="ed-ico">↩</span><span class="ed-lbl">Desh.</span>
               </button>
-              <button type="button" class="ed-tool-btn ed-finish" id="btnGisFinishShape" style="display:none" title="Guardar polígono o línea">
+              <button type="button" class="ed-tool-btn ed-finish" id="btnGisFinishShape" style="display:none" data-help="Guardar polígono o línea.">
                 <span class="ed-ico">✓</span><span class="ed-lbl">Guardar</span>
               </button>
-              <button type="button" class="ed-tool-btn ed-danger" id="btnGisClearDraft" style="display:none" title="Limpiar trazo o medida actual">
+              <button type="button" class="ed-tool-btn ed-danger" id="btnGisClearDraft" style="display:none" data-help="Limpiar trazo o medida actual.">
                 <span class="ed-ico">✕</span><span class="ed-lbl">Limpiar</span>
               </button>
-              <button type="button" class="ed-tool-btn ed-danger" id="btnGisExitMode" title="Salir del modo Edición de capas">
+              <button type="button" class="ed-tool-btn ed-danger" id="btnGisExitMode" data-help="Salir del modo Edición de capas.">
                 <span class="ed-ico">⏹</span><span class="ed-lbl">Salir</span>
               </button>
             </div>
@@ -1045,6 +1048,12 @@
                 <div class="live-turn-dist mono" id="liveTurnDist">—</div>
                 <span id="liveTurnTitle" style="display:none"></span>
                 <span id="liveTurnSub" style="display:none"></span>
+              </div>
+              <div class="live-gps-actions" role="toolbar" aria-label="Controles de grabación y centrado GPS">
+                <button type="button" class="live-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
+                <button type="button" class="live-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
+                <button type="button" class="live-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
+                <button type="button" class="live-gps-btn live-gps-center" id="btnLiveCenterGps" aria-label="Centrar en GPS" data-help="Posiciona el mapa en tu ubicación GPS actual.">🎯</button>
               </div>
               <div class="live-drawer-col">
                 <div class="live-drawer-cell">
@@ -1664,20 +1673,20 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261215-gis7"></script>
-  <script src="js/routes-sanlucar.js?v=20261215-gis7"></script>
+  <script src="js/gpx.js?v=20261215-gis8"></script>
+  <script src="js/routes-sanlucar.js?v=20261215-gis8"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261215-gis7"></script>
+  <script src="js/photo-gallery.js?v=20261215-gis8"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261215-gis7"></script>
+  <script src="js/geo-services.js?v=20261215-gis8"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/gis-layers.js?v=20261215-gis7"></script>
-  <script src="js/app.js?v=20261215-gis7"></script>
+  <script src="js/gis-layers.js?v=20261215-gis8"></script>
+  <script src="js/app.js?v=20261215-gis8"></script>
 </body>
 </html>

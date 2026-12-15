@@ -342,11 +342,11 @@
       distanceMarkerMeters: 1000,
       showDirectionArrows: false,
       showGhostTwin: true,
-      showRoutesTab: true,
-      showPoiTab: true,
-      showActivitiesTab: true,
+      showRoutesTab: false,
+      showPoiTab: false,
+      showActivitiesTab: false,
       showGisTab: true,
-      showGalleryBtn: true
+      showGalleryBtn: false
     },
     routeDemCache: {},        // { [routeId]: { elevations: number[], fetchedAt: number } }
     demInFlightIds: new Set(),
@@ -544,11 +544,11 @@
           galleryDateTo: String(parsed.mapSettings.galleryDateTo || ''),
           galleryIncremental: Boolean(parsed.mapSettings.galleryIncremental),
           galleryLastIndexedMs: Number(parsed.mapSettings.galleryLastIndexedMs) || 0,
-          showRoutesTab: parsed.mapSettings.showRoutesTab !== undefined ? Boolean(parsed.mapSettings.showRoutesTab) : true,
-          showPoiTab: parsed.mapSettings.showPoiTab !== undefined ? Boolean(parsed.mapSettings.showPoiTab) : true,
-          showActivitiesTab: parsed.mapSettings.showActivitiesTab !== undefined ? Boolean(parsed.mapSettings.showActivitiesTab) : true,
+          showRoutesTab: parsed.mapSettings.showRoutesTab !== undefined ? Boolean(parsed.mapSettings.showRoutesTab) : false,
+          showPoiTab: parsed.mapSettings.showPoiTab !== undefined ? Boolean(parsed.mapSettings.showPoiTab) : false,
+          showActivitiesTab: parsed.mapSettings.showActivitiesTab !== undefined ? Boolean(parsed.mapSettings.showActivitiesTab) : false,
           showGisTab: parsed.mapSettings.showGisTab !== undefined ? Boolean(parsed.mapSettings.showGisTab) : true,
-          showGalleryBtn: parsed.mapSettings.showGalleryBtn !== undefined ? Boolean(parsed.mapSettings.showGalleryBtn) : true
+          showGalleryBtn: parsed.mapSettings.showGalleryBtn !== undefined ? Boolean(parsed.mapSettings.showGalleryBtn) : false
         };
       }
       if (Array.isArray(parsed.libraryPois)) state.libraryPois = parsed.libraryPois;
@@ -1363,48 +1363,77 @@
     }, 80);
   }
 
-  // Auto-scroll focused inputs above mobile on-screen keyboard
+  // Auto-scroll focused inputs above mobile on-screen keyboard everywhere (sidebar, panels & modals)
   function initKeyboardAutoScroll() {
     let activeInput = null;
     let paddedContainer = null;
+    let liftedModal = null;
+
     const findScrollParent = (el) => {
       let cur = el && el.parentElement;
       while (cur && cur !== document.body) {
         const st = window.getComputedStyle(cur);
-        if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && cur.scrollHeight >= cur.clientHeight) {
+        if (st.overflowY === 'auto' || st.overflowY === 'scroll') {
           return cur;
         }
         cur = cur.parentElement;
       }
       return null;
     };
+
     const ensureVisible = (el) => {
       if (!el || !document.body.contains(el)) return;
+      const modalBackdrop = el.closest ? el.closest('.modal-backdrop.open') : null;
+      if (liftedModal && liftedModal !== modalBackdrop) {
+        liftedModal.classList.remove('kb-open');
+        liftedModal = null;
+      }
+      if (modalBackdrop) {
+        modalBackdrop.classList.add('kb-open');
+        liftedModal = modalBackdrop;
+      }
+
       const scroller = findScrollParent(el);
       if (scroller && scroller !== paddedContainer) {
         if (paddedContainer) paddedContainer.style.paddingBottom = '';
         paddedContainer = scroller;
       }
-      if (paddedContainer) {
-        const vv = window.visualViewport;
-        const kbH = vv ? Math.max(0, window.innerHeight - vv.height) : 0;
-        paddedContainer.style.paddingBottom = kbH > 80 ? `${Math.round(kbH + 36)}px` : '140px';
+      const vv = window.visualViewport;
+      const visH = vv ? vv.height : window.innerHeight;
+      const kbH = vv ? Math.max(0, window.innerHeight - vv.height) : 0;
+      if (paddedContainer && paddedContainer !== modalBackdrop) {
+        paddedContainer.style.paddingBottom = `${Math.round(Math.max(kbH + 64, window.innerHeight * 0.42))}px`;
       }
-      try {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-      } catch (_) {
-        try { el.scrollIntoView(false); } catch (__) {}
+
+      // Compute exact visible target position so the focused input sits cleanly above the keyboard
+      const rect = el.getBoundingClientRect();
+      const safeBottom = visH - 28;
+      if (scroller && (rect.bottom > safeBottom || rect.top < 48)) {
+        const desiredTop = Math.max(56, Math.round(visH * 0.28));
+        scroller.scrollTo({
+          top: Math.max(0, scroller.scrollTop + (rect.top - desiredTop)),
+          behavior: 'smooth'
+        });
+      } else {
+        try {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        } catch (_) {
+          try { el.scrollIntoView(false); } catch (__) {}
+        }
       }
     };
+
     document.addEventListener('focusin', (e) => {
       const t = e.target;
       if (!t || !t.matches || !t.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea, select')) {
         return;
       }
       activeInput = t;
-      setTimeout(() => ensureVisible(t), 120);
-      setTimeout(() => ensureVisible(t), 340);
+      setTimeout(() => ensureVisible(t), 100);
+      setTimeout(() => ensureVisible(t), 320);
+      setTimeout(() => ensureVisible(t), 550);
     });
+
     document.addEventListener('focusout', () => {
       setTimeout(() => {
         const ae = document.activeElement;
@@ -1414,12 +1443,17 @@
             paddedContainer.style.paddingBottom = '';
             paddedContainer = null;
           }
+          if (liftedModal) {
+            liftedModal.classList.remove('kb-open');
+            liftedModal = null;
+          }
         }
-      }, 160);
+      }, 180);
     });
+
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', () => {
-        if (activeInput) setTimeout(() => ensureVisible(activeInput), 80);
+        if (activeInput) setTimeout(() => ensureVisible(activeInput), 60);
       });
     }
   }
@@ -8548,16 +8582,28 @@
           return (ma.totalSec || 0) - (mb.totalSec || 0);
         case 'kcal_desc':
           return (mb.calories || 0) - (ma.calories || 0);
+        case 'kcal_asc':
+          return (ma.calories || 0) - (mb.calories || 0);
         case 'ascent_desc':
           return (mb.ascentM || 0) - (ma.ascentM || 0);
+        case 'ascent_asc':
+          return (ma.ascentM || 0) - (mb.ascentM || 0);
         case 'speed_desc':
           return (mb.avgSpeedKmh || 0) - (ma.avgSpeedKmh || 0);
+        case 'speed_asc':
+          return (ma.avgSpeedKmh || 0) - (mb.avgSpeedKmh || 0);
         case 'trimp_desc':
           return (mb.trimp || 0) - (ma.trimp || 0);
+        case 'trimp_asc':
+          return (ma.trimp || 0) - (mb.trimp || 0);
         case 'hr_desc':
           return (mb.avgHr || 0) - (ma.avgHr || 0);
+        case 'hr_asc':
+          return (ma.avgHr || 0) - (mb.avgHr || 0);
         case 'name_asc':
           return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+        case 'name_desc':
+          return String(b.name || '').localeCompare(String(a.name || ''), 'es');
         case 'date_desc':
         default:
           return (b.dateMs || 0) - (a.dateMs || 0);
@@ -9036,9 +9082,9 @@
       const halfW = bRect.width / 2;
       cx = Math.max(halfW + 10, Math.min(vw - halfW - 10, cx));
 
-      let top = rect.top - bRect.height - 10;
+      let top = rect.top - bRect.height - 38;
       if (top < 8) {
-        top = rect.bottom + 10;
+        top = rect.bottom + 38;
         bubble.classList.add('is-below');
       }
       bubble.style.left = `${Math.round(cx)}px`;
@@ -9540,12 +9586,6 @@
     renderEditorLayer();
     renderRouteDetail(getEditorWorkingRoute());
     if (state.tourCandidates && state.tourCandidates.length > 0) renderTourCandidates();
-    toast(
-      ed.mode === 'create'
-        ? '✏️ Modo creación: pulsa en el mapa o en cualquier punto de interés (propio, de otra ruta o buscado) para ir añadiendo tramos.'
-        : '✏️ Editando copia: pulsa 2 puntos de la polilínea para borrar un tramo, o usa ➕ Añadir / 〰️ Deslizar.',
-      4200
-    );
   }
 
   function cancelRouteEditor(silent = false) {
@@ -15215,6 +15255,35 @@
     if ($('btnMapRecToggle')) {
       $('btnMapRecToggle').addEventListener('click', () => startRecording(false));
     }
+    if ($('btnLiveCenterGps')) {
+      $('btnLiveCenterGps').addEventListener('click', () => {
+        const recPts = state.record && Array.isArray(state.record.points) ? state.record.points : [];
+        if (state.follow && state.follow.progress && state.follow.progress.point) {
+          const p = state.follow.progress.point;
+          map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16), { animate: true });
+          return;
+        }
+        if (state.record && state.record.active && recPts.length > 0) {
+          const p = recPts[recPts.length - 1];
+          map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16), { animate: true });
+          return;
+        }
+        if (!navigator.geolocation) {
+          toast('GPS no disponible en este dispositivo.');
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const lat = pos.coords.latitude;
+            const lon = pos.coords.longitude;
+            updateUserGpsMarker(lat, lon, pos.coords.accuracy || 15);
+            map.setView([lat, lon], Math.max(map.getZoom(), 16), { animate: true });
+          },
+          () => toast('No se pudo obtener la posición GPS actual.'),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        );
+      });
+    }
     if ($('btnMapRecPause')) $('btnMapRecPause').addEventListener('click', toggleRecPause);
     if ($('btnMapRecSave')) $('btnMapRecSave').addEventListener('click', stopAndSaveRecording);
     if ($('btnMapQuickAddPoi')) {
@@ -17735,9 +17804,15 @@
       window.GisLayersEngine.setModuleVisible(showGis);
     }
 
-    // 4. Rutas (when hidden: hide Follow button, clear active/visible routes, hide alt/vel/both/hr bottom chart tabs)
+    // 4. Rutas (when hidden: hide Follow & Visualizar buttons, clear active/visible routes, hide alt/vel/both/hr bottom chart tabs)
     const followBtn = $('btnMapFollowToggle');
     if (followBtn) followBtn.style.display = showRoutes ? '' : 'none';
+    const visZoneBtn = $('btnShowVisibleAreaRoutes');
+    if (visZoneBtn) visZoneBtn.style.display = showRoutes ? '' : 'none';
+
+    // 4b. Añadir punto only visible if Rutas or POI is visible
+    const quickPoiBtn = $('btnMapQuickAddPoi');
+    if (quickPoiBtn) quickPoiBtn.style.display = showRoutes || showPoi ? '' : 'none';
 
     const routeChartModes = ['both', 'elevation', 'speed', 'hr'];
     routeChartModes.forEach((m) => {
@@ -17768,9 +17843,11 @@
       }
     }
 
-    // 5. If current active sidebar tab is now hidden, switch to Ajustes ('share')
+    // 5. If current active sidebar tab is now hidden, switch to the first visible tab (e.g. Capas or Ajustes)
     if (state.activeTab && tabVisMap[state.activeTab] === false) {
-      switchTab('share', false);
+      const preferredOrder = ['gis', 'library', 'pois', 'activities', 'share'];
+      const fallbackTab = preferredOrder.find((t) => tabVisMap[t]) || 'share';
+      switchTab(fallbackTab, false);
     }
   }
 
