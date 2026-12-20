@@ -843,28 +843,48 @@
     const mergedPois = [...(raw.pois || []), ...extraPois]
       .filter((poi) => !deletedPoiSet.has(poi.id))
       .map((poi) => {
-        const libRef = poi.libraryPoiId ? libPoiById.get(poi.libraryPoiId) : null;
         const edit = state.userPoiEdits[poi.id];
+        const effectiveLibId = (edit && edit.libraryPoiId !== undefined) ? edit.libraryPoiId : poi.libraryPoiId;
+        const effectiveIsLibRef = (edit && edit.isLibRef !== undefined) ? edit.isLibRef : poi.isLibRef;
+        const effectiveRouteCustom = Boolean((edit && edit.isRouteCustom) || poi.isRouteCustom);
+        const libRef = effectiveLibId ? libPoiById.get(effectiveLibId) : null;
         const photoOverride = state.userPoiPhotos[poi.id];
         const resolved = libRef
-          ? {
-              ...poi,
-              name: poi.name || libRef.name,
-              category: poi.category || libRef.category || 'naturaleza',
-              description: poi.description || libRef.description || '',
-              author: poi.author || libRef.author || '',
-              photo: poi.photo || libRef.photo || (libRef.photos && libRef.photos[0]) || null,
-              exif: poi.exif || libRef.exif || null
-            }
+          ? (effectiveIsLibRef && !effectiveRouteCustom)
+            ? {
+                ...poi,
+                libraryPoiId: libRef.id,
+                isLibRef: true,
+                name: libRef.name || poi.name,
+                category: libRef.category || poi.category || 'naturaleza',
+                lat: Number.isFinite(Number(libRef.lat)) ? Number(libRef.lat) : poi.lat,
+                lon: Number.isFinite(Number(libRef.lon)) ? Number(libRef.lon) : poi.lon,
+                description: libRef.description !== undefined ? libRef.description : (poi.description || ''),
+                author: libRef.author || poi.author || '',
+                photo: libRef.photo || (libRef.photos && libRef.photos[0]) || poi.photo || null,
+                exif: libRef.exif || poi.exif || null
+              }
+            : {
+                ...poi,
+                libraryPoiId: libRef.id,
+                name: poi.name || libRef.name,
+                category: poi.category || libRef.category || 'naturaleza',
+                description: poi.description || libRef.description || '',
+                author: poi.author || libRef.author || '',
+                photo: poi.photo || libRef.photo || (libRef.photos && libRef.photos[0]) || null,
+                exif: poi.exif || libRef.exif || null
+              }
           : { ...poi };
         const base = edit ? { ...resolved, ...edit } : resolved;
         const photoRemoved = Boolean(photoOverride && photoOverride.removed);
         const baseComments =
-          Array.isArray(poi.comments) && poi.comments.length > 0
-            ? poi.comments
-            : libRef && Array.isArray(libRef.comments)
-              ? libRef.comments
-              : [];
+          libRef && effectiveIsLibRef && Array.isArray(libRef.comments) && libRef.comments.length > 0
+            ? libRef.comments
+            : Array.isArray(poi.comments) && poi.comments.length > 0
+              ? poi.comments
+              : libRef && Array.isArray(libRef.comments)
+                ? libRef.comments
+                : [];
         return {
           ...base,
           photo: photoRemoved ? null : (photoOverride && photoOverride.photo) || base.photo || null,
@@ -7431,6 +7451,8 @@
     state.pendingPoiRemovedRelatedIdxs = [];
     state.pendingPoiRemovedAutoRelatedIds = [];
     state.pendingPoiUnlinkLib = false;
+    if ($('poiEditRouteModeBox')) $('poiEditRouteModeBox').style.display = 'none';
+    if ($('radPoiEditUpdateLib')) $('radPoiEditUpdateLib').checked = true;
     if ($('poiModalRelatedBox')) {
       $('poiModalRelatedBox').style.display = 'none';
       $('poiModalRelatedBox').innerHTML = '';
@@ -7442,12 +7464,33 @@
     if (!poi) return;
     const libPoiId = poi.libraryPoiId || (target && target.libraryPoiId) || null;
     const linkedLib = libPoiId ? (state.libraryPois || []).find((x) => x.id === libPoiId) : null;
-    state.editingPoiTarget = target ? { ...target, libraryPoiId: libPoiId || undefined } : target;
+    state.editingPoiTarget = target
+      ? {
+          ...target,
+          libraryPoiId: libPoiId || undefined,
+          origName: target.origName !== undefined ? target.origName : (poi.name || ''),
+          origLat: target.origLat !== undefined ? target.origLat : poi.lat,
+          origLon: target.origLon !== undefined ? target.origLon : poi.lon,
+          prevPhoto: target.prevPhoto !== undefined ? target.prevPhoto : (poi.photo || null),
+          prevExif: target.prevExif !== undefined ? target.prevExif : (poi.exif || null)
+        }
+      : target;
     state.pendingPoiPhoto = null;
     state.pendingPoiPhotoRemoved = false;
     state.pendingPoiRemovedRelatedIdxs = [];
     state.pendingPoiRemovedAutoRelatedIds = [];
     state.pendingPoiUnlinkLib = false;
+
+    const editModeBox = $('poiEditRouteModeBox');
+    if (editModeBox) {
+      if (target && target.scope === 'route') {
+        editModeBox.style.display = 'block';
+        if ($('radPoiEditUpdateLib')) $('radPoiEditUpdateLib').checked = true;
+        if ($('radPoiEditNewRoute')) $('radPoiEditNewRoute').checked = false;
+      } else {
+        editModeBox.style.display = 'none';
+      }
+    }
 
     $('poiModalTitle').textContent = '✏️ Editar Punto de Interés';
     $('poiLatInput').value = Number(poi.lat).toFixed(6);
@@ -7566,7 +7609,18 @@
     const route = getActiveRoute();
     const poi = route && route.pois.find((p) => p.id === poiId);
     if (!poi) return;
-    populatePoiModalForEdit(poi, { scope: 'route', routeId: route.id, poiId });
+    populatePoiModalForEdit(poi, {
+      scope: 'route',
+      routeId: route.id,
+      poiId,
+      libraryPoiId: poi.libraryPoiId || null,
+      isRouteCustom: Boolean(poi.isRouteCustom),
+      origName: poi.name,
+      origLat: poi.lat,
+      origLon: poi.lon,
+      prevPhoto: poi.photo || null,
+      prevExif: poi.exif || null
+    });
   }
 
   function openExecPoiEditModal(poiId) {
@@ -16376,9 +16430,201 @@
           return;
         }
 
-        // Route POI edit (works for both built-in catalog POIs and user POIs)
+        // Route POI edit:
+        // - Default: update/promote shared Library POI so all routes using it stay in sync (no duplicate).
+        // - Opt-in ('route_new'): create a new independent POI in this route and associate it to this route.
         const poiId = target.poiId;
         const routeId = target.routeId;
+        const createNewOnRoute = Boolean($('radPoiEditNewRoute') && $('radPoiEditNewRoute').checked) && !state.pendingPoiUnlinkLib;
+        const extraArr = state.userPoisByRoute[routeId] || [];
+        const extraIdx = extraArr.findIndex((p) => p && p.id === poiId);
+        const rawUserRoute = state.userRoutes.find((r) => r.id === routeId);
+        const rawPoisArr = rawUserRoute && Array.isArray(rawUserRoute.pois) ? rawUserRoute.pois : null;
+        const rawIdx = rawPoisArr ? rawPoisArr.findIndex((p) => p && p.id === poiId) : -1;
+
+        const nextPhoto = state.pendingPoiPhoto
+          ? state.pendingPoiPhoto.thumbDataUrl
+          : state.pendingPoiPhotoRemoved
+            ? null
+            : (target.prevPhoto || null);
+        const nextExif = state.pendingPoiPhoto
+          ? state.pendingPoiPhoto.exif
+          : state.pendingPoiPhotoRemoved
+            ? null
+            : (target.prevExif || null);
+
+        if (createNewOnRoute) {
+          // Detach routeId from previous Library POI if it had one (leave original Library POI untouched!)
+          if (target.libraryPoiId) {
+            const oldLp = (state.libraryPois || []).find((x) => x.id === target.libraryPoiId);
+            if (oldLp && Array.isArray(oldLp.linkedRouteIds)) {
+              oldLp.linkedRouteIds = oldLp.linkedRouteIds.filter((rid) => rid !== routeId);
+            }
+          }
+          const newRoutePoiId = 'u-poi-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5);
+          const newLibPoi = addPoiToLibrary({
+            name,
+            category,
+            lat,
+            lon,
+            description: description || 'Punto de interés de ruta.',
+            author,
+            photo: nextPhoto,
+            exif: nextExif,
+            linkedRouteIds: [routeId]
+          });
+          const newRouteRef = {
+            id: newRoutePoiId,
+            libraryPoiId: newLibPoi.id,
+            isLibRef: true,
+            isRouteCustom: true,
+            name,
+            category,
+            lat,
+            lon,
+            isUserPoi: true
+          };
+          if (extraIdx !== -1) {
+            extraArr[extraIdx] = newRouteRef;
+          } else if (rawIdx !== -1 && rawPoisArr) {
+            rawPoisArr[rawIdx] = newRouteRef;
+          } else {
+            // Built-in route POI (IDs are unique per route): hide old built-in ref and add new custom ref on this route
+            if (!Array.isArray(state.deletedPoiIds)) state.deletedPoiIds = [];
+            if (!state.deletedPoiIds.includes(poiId)) state.deletedPoiIds.push(poiId);
+            if (!Array.isArray(state.userPoisByRoute[routeId])) state.userPoisByRoute[routeId] = [];
+            state.userPoisByRoute[routeId].push(newRouteRef);
+          }
+          delete state.userPoiEdits[poiId];
+          delete state.userPoiPhotos[poiId];
+          savePersistedState();
+          closePoiModal();
+          refreshActiveRouteViews();
+          if (state.activeTab === 'pois') renderPoisTab();
+          renderUnifiedPoisOnMap();
+          toast(`📍 Creado punto nuevo «${name}» asociado a esta ruta.`);
+          return;
+        }
+
+        // Default mode: update Library POI (or promote/link into Library) unless user explicitly unlinked it
+        if (!state.pendingPoiUnlinkLib) {
+          let lp = target.libraryPoiId ? (state.libraryPois || []).find((x) => x.id === target.libraryPoiId) : null;
+          const origLat = Number.isFinite(Number(target.origLat)) ? Number(target.origLat) : lat;
+          const origLon = Number.isFinite(Number(target.origLon)) ? Number(target.origLon) : lon;
+          const origNameNorm = normText(target.origName || name);
+          if (!lp && origNameNorm) {
+            lp = (state.libraryPois || []).find(
+              (x) =>
+                x &&
+                Math.abs(x.lat - origLat) <= 0.0007 &&
+                Math.abs(x.lon - origLon) <= 0.0008 &&
+                normText(x.name) === origNameNorm &&
+                window.GPXEngine.haversineMeters(x.lat, x.lon, origLat, origLon) <= 50
+            );
+          }
+          if (!lp) {
+            lp = addPoiToLibrary({
+              name,
+              category,
+              lat,
+              lon,
+              description: description || 'Punto de interés.',
+              author,
+              photo: nextPhoto,
+              exif: nextExif,
+              linkedRouteIds: [routeId]
+            });
+          } else {
+            lp.name = name;
+            lp.category = category;
+            lp.lat = lat;
+            lp.lon = lon;
+            lp.description = description || '';
+            lp.author = author;
+            if (Array.isArray(state.pendingPoiRemovedRelatedIdxs) && state.pendingPoiRemovedRelatedIdxs.length > 0 && Array.isArray(lp.relatedItems)) {
+              const rmSet = new Set(state.pendingPoiRemovedRelatedIdxs);
+              lp.relatedItems = lp.relatedItems.filter((_, idx) => !rmSet.has(idx));
+            }
+            if (state.pendingPoiPhoto) {
+              lp.photo = state.pendingPoiPhoto.thumbDataUrl;
+              lp.exif = state.pendingPoiPhoto.exif;
+              lp.photos = [state.pendingPoiPhoto.thumbDataUrl, ...(lp.photos || []).filter((x) => x && x !== lp.photo)].slice(0, 6);
+            } else if (state.pendingPoiPhotoRemoved) {
+              lp.photo = null;
+              lp.exif = null;
+              lp.photos = [];
+            }
+            if (!Array.isArray(lp.linkedRouteIds)) lp.linkedRouteIds = [];
+            if (!lp.linkedRouteIds.includes(routeId)) lp.linkedRouteIds.push(routeId);
+          }
+
+          // Link current route POI + any other non-custom route POIs sharing the same place/name to lp.id
+          const prevExcl = (state.userPoiEdits[poiId] && Array.isArray(state.userPoiEdits[poiId].excludedRelatedIds))
+            ? state.userPoiEdits[poiId].excludedRelatedIds
+            : [];
+          const nextExcl = Array.isArray(state.pendingPoiRemovedAutoRelatedIds) && state.pendingPoiRemovedAutoRelatedIds.length > 0
+            ? Array.from(new Set([...prevExcl, ...state.pendingPoiRemovedAutoRelatedIds]))
+            : prevExcl;
+          const linkRefPatch = {
+            libraryPoiId: lp.id,
+            isLibRef: true,
+            name,
+            category,
+            lat,
+            lon,
+            ...(nextExcl.length > 0 ? { excludedRelatedIds: nextExcl } : {})
+          };
+          if (extraIdx !== -1) Object.assign(extraArr[extraIdx], linkRefPatch);
+          if (rawIdx !== -1 && rawPoisArr) Object.assign(rawPoisArr[rawIdx], linkRefPatch);
+          if (extraIdx === -1 && rawIdx === -1) {
+            state.userPoiEdits[poiId] = {
+              libraryPoiId: lp.id,
+              isLibRef: true,
+              ...(nextExcl.length > 0 ? { excludedRelatedIds: nextExcl } : {})
+            };
+          } else {
+            delete state.userPoiEdits[poiId];
+          }
+          delete state.userPoiPhotos[poiId];
+
+          // Also sync matching shared POIs in other routes so they stay deduplicated & updated
+          if (!target.isRouteCustom && origNameNorm) {
+            getAllRoutes().forEach((otherR) => {
+              if (!otherR || otherR.id === routeId) return;
+              (otherR.pois || []).forEach((op) => {
+                if (!op || op.isRouteCustom) return;
+                const opEdit = state.userPoiEdits[op.id];
+                if (opEdit && opEdit.isRouteCustom) return;
+                const sameLib = op.libraryPoiId === lp.id;
+                const sameSpot =
+                  normText(op.name || '') === origNameNorm &&
+                  Math.abs(op.lat - origLat) <= 0.0007 &&
+                  Math.abs(op.lon - origLon) <= 0.0008 &&
+                  window.GPXEngine.haversineMeters(op.lat, op.lon, origLat, origLon) <= 50;
+                if (!sameLib && !sameSpot) return;
+                if (!lp.linkedRouteIds.includes(otherR.id)) lp.linkedRouteIds.push(otherR.id);
+                const oExtra = (state.userPoisByRoute[otherR.id] || []).find((x) => x.id === op.id);
+                const oRawR = state.userRoutes.find((r) => r.id === otherR.id);
+                const oRaw = oRawR && Array.isArray(oRawR.pois) ? oRawR.pois.find((x) => x.id === op.id) : null;
+                if (oExtra) { oExtra.libraryPoiId = lp.id; oExtra.isLibRef = true; }
+                if (oRaw) { oRaw.libraryPoiId = lp.id; oRaw.isLibRef = true; }
+                if (!oExtra && !oRaw) {
+                  state.userPoiEdits[op.id] = { ...(state.userPoiEdits[op.id] || {}), libraryPoiId: lp.id, isLibRef: true };
+                }
+              });
+            });
+          }
+
+          savePersistedState();
+          closePoiModal();
+          refreshActiveRouteViews();
+          if (state.activeTab === 'pois') renderPoisTab();
+          renderUnifiedPoisOnMap();
+          toast(`⭐ Punto «${name}» actualizado en Biblioteca.`);
+          return;
+        }
+
+        // Unlinked fallback (when user clicked Quitar on Biblioteca link)
         const patch = {
           name,
           category,
@@ -16386,15 +16632,14 @@
           lon,
           description: description || 'Punto de interés.',
           author,
-          isLibRef: false
+          isLibRef: false,
+          isRouteCustom: true,
+          libraryPoiId: null
         };
-        if (state.pendingPoiUnlinkLib) {
-          patch.libraryPoiId = null;
-          if (target.libraryPoiId) {
-            const linkedLp = (state.libraryPois || []).find((x) => x.id === target.libraryPoiId);
-            if (linkedLp && Array.isArray(linkedLp.linkedRouteIds)) {
-              linkedLp.linkedRouteIds = linkedLp.linkedRouteIds.filter((rid) => rid !== routeId);
-            }
+        if (target.libraryPoiId) {
+          const linkedLp = (state.libraryPois || []).find((x) => x.id === target.libraryPoiId);
+          if (linkedLp && Array.isArray(linkedLp.linkedRouteIds)) {
+            linkedLp.linkedRouteIds = linkedLp.linkedRouteIds.filter((rid) => rid !== routeId);
           }
         }
         if (Array.isArray(state.pendingPoiRemovedAutoRelatedIds) && state.pendingPoiRemovedAutoRelatedIds.length > 0) {
@@ -16403,17 +16648,9 @@
             : [];
           patch.excludedRelatedIds = Array.from(new Set([...prevExcl, ...state.pendingPoiRemovedAutoRelatedIds]));
         }
-        if (Array.isArray(state.pendingPoiRemovedRelatedIdxs) && state.pendingPoiRemovedRelatedIdxs.length > 0 && target.libraryPoiId && !state.pendingPoiUnlinkLib) {
-          const linkedLp = (state.libraryPois || []).find((x) => x.id === target.libraryPoiId);
-          if (linkedLp && Array.isArray(linkedLp.relatedItems)) {
-            const rmSet = new Set(state.pendingPoiRemovedRelatedIdxs);
-            linkedLp.relatedItems = linkedLp.relatedItems.filter((_, idx) => !rmSet.has(idx));
-          }
-        }
-        const extraMatch = (state.userPoisByRoute[routeId] || []).find((p) => p.id === poiId);
+        const extraMatch = extraIdx !== -1 ? extraArr[extraIdx] : null;
         if (extraMatch) Object.assign(extraMatch, patch);
-        const rawUserRoute = state.userRoutes.find((r) => r.id === routeId);
-        const rawMatch = rawUserRoute && Array.isArray(rawUserRoute.pois) ? rawUserRoute.pois.find((p) => p.id === poiId) : null;
+        const rawMatch = rawIdx !== -1 && rawPoisArr ? rawPoisArr[rawIdx] : null;
         if (rawMatch) Object.assign(rawMatch, patch);
         state.userPoiEdits[poiId] = { ...(state.userPoiEdits[poiId] || {}), ...patch };
 
@@ -17607,7 +17844,8 @@
       author: poiData.author || getDefaultAuthorName(),
       photo: poiData.photo || null,
       exif: poiData.exif || null,
-      comments: Array.isArray(poiData.comments) ? [...poiData.comments] : []
+      comments: Array.isArray(poiData.comments) ? [...poiData.comments] : [],
+      ...(poiData.libraryPoiId ? { libraryPoiId: poiData.libraryPoiId, isLibRef: Boolean(poiData.isLibRef) } : {})
     };
     state.userPoisByRoute[route.id].push(newPoi);
     savePersistedState();
@@ -17719,26 +17957,73 @@
       });
     });
 
-    // 2. All POIs belonging to routes (deduplicate pure isLibRef references into their Library POI)
-    const libItemById = new Map(items.filter((x) => x.source === 'library').map((x) => [x.id, x]));
+    // 2. All POIs belonging to routes: deduplicate shared/passing-by POIs against Library and across routes
+    //    unless explicitly marked as route-custom (isRouteCustom: true).
+    const libItemsList = items.filter((x) => x.source === 'library');
+    const libItemById = new Map(libItemsList.map((x) => [x.id, x]));
     const routePoiItems = [];
     routes.forEach((r) => {
       (r.pois || []).forEach((p) => {
         if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
-        const hasLocalEdit = Boolean(state.userPoiEdits[p.id] || state.userPoiPhotos[p.id] || (state.userPoiComments[p.id] && state.userPoiComments[p.id].length));
-        if (p.libraryPoiId && libItemById.has(p.libraryPoiId) && p.isLibRef && !hasLocalEdit) {
-          const libItem = libItemById.get(p.libraryPoiId);
-          if (!libItem.linkedRoutes.some((lr) => lr.id === r.id)) {
-            libItem.linkedRoutes.push({ id: r.id, name: r.name });
+        const edit = state.userPoiEdits[p.id];
+        const isRouteCustom = Boolean(p.isRouteCustom || (edit && edit.isRouteCustom));
+        const effLibId = (edit && edit.libraryPoiId !== undefined) ? edit.libraryPoiId : p.libraryPoiId;
+        const pNorm = normText(p.name || '');
+
+        let matchedLib = null;
+        if (effLibId && libItemById.has(effLibId)) {
+          matchedLib = libItemById.get(effLibId);
+        } else if (!isRouteCustom && pNorm) {
+          matchedLib = libItemsList.find(
+            (li) =>
+              Math.abs(li.lat - p.lat) <= 0.0007 &&
+              Math.abs(li.lon - p.lon) <= 0.0008 &&
+              normText(li.name) === pNorm &&
+              window.GPXEngine.haversineMeters(li.lat, li.lon, p.lat, p.lon) <= 50
+          );
+        }
+
+        if (matchedLib) {
+          if (!matchedLib.linkedRoutes.some((lr) => lr.id === r.id)) {
+            matchedLib.linkedRoutes.push({ id: r.id, name: r.name });
           }
           return;
         }
+
+        // Deduplicate identical/shared route POIs across multiple routes (same place + same name, not route-custom)
+        if (!isRouteCustom && pNorm) {
+          const dupRouteItem = routePoiItems.find(
+            (ex) =>
+              !ex.isRouteCustom &&
+              ex.routeId !== r.id &&
+              Math.abs(ex.lat - p.lat) <= 0.0008 &&
+              Math.abs(ex.lon - p.lon) <= 0.0009 &&
+              normText(ex.name) === pNorm &&
+              window.GPXEngine.haversineMeters(ex.lat, ex.lon, p.lat, p.lon) <= 60
+          );
+          if (dupRouteItem) {
+            if (!dupRouteItem.linkedRoutes.some((lr) => lr.id === r.id)) {
+              dupRouteItem.linkedRoutes.push({ id: r.id, name: r.name });
+            }
+            if (!dupRouteItem.photo && p.photo) {
+              dupRouteItem.photo = p.photo;
+              dupRouteItem.photos = [p.photo];
+            }
+            if (Array.isArray(p.comments) && p.comments.length > 0 && dupRouteItem.comments.length === 0) {
+              dupRouteItem.comments = [...p.comments];
+            }
+            return;
+          }
+        }
+
         routePoiItems.push({
           uid: `route:${r.id}:${p.id}`,
           id: p.id,
           source: 'routes',
           routeId: r.id,
           routeName: r.name,
+          libraryPoiId: effLibId || null,
+          isRouteCustom,
           name: p.name || 'Punto de ruta',
           category: p.category || 'naturaleza',
           lat: p.lat,
@@ -17756,7 +18041,7 @@
       });
     });
 
-    // Auto-link nearby route POIs (<= 60 m across different routes) so related points & routes are visible
+    // Auto-link nearby DISTINCT route POIs (<= 60 m across different routes) so related points & routes are visible
     for (let i = 0; i < routePoiItems.length; i++) {
       const a = routePoiItems[i];
       const exclA = new Set([
@@ -18130,7 +18415,18 @@
       return;
     }
     if (it.source === 'routes' && it.routeId) {
-      populatePoiModalForEdit(it, { scope: 'route', routeId: it.routeId, poiId: it.id });
+      populatePoiModalForEdit(it, {
+        scope: 'route',
+        routeId: it.routeId,
+        poiId: it.id,
+        libraryPoiId: it.libraryPoiId || (it.raw && it.raw.libraryPoiId) || null,
+        isRouteCustom: Boolean((it.raw && it.raw.isRouteCustom) || (state.userPoiEdits[it.id] && state.userPoiEdits[it.id].isRouteCustom)),
+        origName: it.name,
+        origLat: it.lat,
+        origLon: it.lon,
+        prevPhoto: it.photo || null,
+        prevExif: (it.raw && it.raw.exif) || null
+      });
       return;
     }
     if (it.source === 'public' || it.source === 'photos') {
@@ -18398,7 +18694,8 @@
                 description: it.description,
                 author: it.author || getDefaultAuthorName(),
                 photo: it.photo,
-                comments: it.comments
+                comments: it.comments,
+                ...(it.source === 'library' ? { libraryPoiId: it.id, isLibRef: true } : {})
               };
         addPoiToRouteDirect(active, payload);
         if (it.source === 'library' && it.raw) {
