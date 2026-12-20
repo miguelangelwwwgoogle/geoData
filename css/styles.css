@@ -189,11 +189,16 @@ a:hover {
 .topbar-tabs {
   flex: 1;
   min-width: 0;
-  max-width: 580px;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  max-width: 640px;
+  display: flex;
+  align-items: stretch;
   gap: 2px;
   height: 100%;
+}
+
+.topbar-tabs .tab-btn {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .topbar-gps-group {
@@ -4701,20 +4706,20 @@ a:hover {
   line-height: 1.45;
 }
 
-/* --- Compact 5-Tab Topbar (Bib., Ruta, POI, Activ., Ajust.) --- */
+/* --- Compact Topbar (Bib., Ruta, POI, Activ., Capas, Crono., Ajust.) --- */
 @media (max-width: 560px) {
   .topbar-tabs {
-    gap: 2px;
+    gap: 1px;
   }
   .topbar-tabs .tab-btn {
-    padding: 4px 4px;
-    font-size: 10.5px;
+    padding: 3px 2px;
+    font-size: 9.8px;
     gap: 2px;
     min-width: 0;
   }
   .topbar-tabs .tab-btn svg {
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
   }
   .map-floating-right.topbar-gps-group {
     gap: 7px;
@@ -5437,6 +5442,233 @@ a:hover {
 .gis-prio-badge.prio-high { background: #dc2626; }
 .gis-prio-badge.prio-med { background: #d97706; }
 .gis-prio-badge.prio-low { background: #0284c7; }
+
+/* --- Google Maps Locate GPS Button (Always Visible Dock) --- */
+.gps-dock-locate {
+  background: var(--bg-surface);
+  color: #1a73e8;
+  border: 1.5px solid rgba(26, 115, 232, 0.38);
+}
+
+[data-theme="dark"] .gps-dock-locate {
+  background: rgba(17, 24, 39, 0.94);
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.45);
+}
+
+.gps-dock-locate:hover {
+  border-color: #1a73e8;
+  filter: brightness(1.06);
+}
+
+.gps-dock-locate.is-locating svg {
+  animation: gpsLocatePulse 0.9s infinite ease-in-out;
+}
+
+@keyframes gpsLocatePulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.14); opacity: 0.55; }
+}
+
+/* --- Route Card & Detail Map Thumbnails + Place Info --- */
+.route-card-body-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.route-card-info-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.route-card-place {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  margin: 2px 0 4px;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.route-card-thumb-col {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+.route-card-map-thumb {
+  width: 88px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  display: block;
+}
+
+.detail-header-top-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.detail-header-main-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-map-thumb {
+  width: 108px;
+  height: 78px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  flex-shrink: 0;
+  cursor: pointer;
+  display: block;
+}
+
+.detail-place-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  margin-bottom: 4px;
+}
+
+.detail-place-ico {
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.detail-place-input {
+  font-size: 11.5px;
+  padding: 4px 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+/* --- POI Bulk Selection Actions Bar --- */
+.poi-selection-bar {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.poi-sel-count {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--accent-pine);
+}
+
+.poi-sel-btns {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.poi-sel-btns .btn {
+  padding: 3px 7px;
+  font-size: 10.5px;
+}
+
+/* --- Chronology Tab Panel --- */
+.crono-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.crono-status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-muted);
+}
+
+.crono-status-pill.is-active {
+  background: rgba(22, 163, 74, 0.14);
+  border-color: rgba(22, 163, 74, 0.45);
+  color: #16a34a;
+}
+
+.crono-status-pill.is-night {
+  background: rgba(217, 119, 6, 0.15);
+  border-color: rgba(217, 119, 6, 0.45);
+  color: #d97706;
+}
+
+.crono-nav-arrows {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.crono-nav-arrows .btn {
+  padding: 5px 4px;
+  font-size: 11px;
+  justify-content: center;
+}
+
+.crono-day-chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.crono-day-chip {
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.crono-day-chip.active {
+  background: var(--accent-pine-soft);
+  border-color: var(--accent-pine);
+  color: var(--accent-pine);
+  font-weight: 700;
+}
+
+.crono-stay-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.crono-stay-card {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 
 
 

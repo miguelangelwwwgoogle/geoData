@@ -4,17 +4,23 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Base64
 import java.io.ByteArrayOutputStream
@@ -302,6 +308,13 @@ class MainActivity : AppCompatActivity() {
                 webView.evaluateJavascript(js, null)
             }
         }
+        GpsRecordingService.onLiveChronoPoint = { fix ->
+            runOnUiThread {
+                val js = "window.__onNativeChronoPoint && window.__onNativeChronoPoint(" +
+                    "${fix.lat},${fix.lon},${fix.ele},${fix.time},${fix.accuracy});"
+                webView.evaluateJavascript(js, null)
+            }
+        }
         GpsRecordingService.onSleepStateChanged = { sleeping, nextWakeAt ->
             runOnUiThread {
                 val js = "window.__onNativeGpsState && window.__onNativeGpsState($sleeping,$nextWakeAt);"
@@ -311,7 +324,7 @@ class MainActivity : AppCompatActivity() {
 
         // Clear stale WebView cache whenever the APK is upgraded so bundled HD routes & new features load immediately
         val prefs = getSharedPreferences("geodata_app_meta", MODE_PRIVATE)
-        val currentBuild = "1.4.2"
+        val currentBuild = "1.6.0"
         if (prefs.getString("last_web_version", "") != currentBuild) {
             webView.clearCache(true)
             prefs.edit().putString("last_web_version", currentBuild).apply()
@@ -329,16 +342,25 @@ class MainActivity : AppCompatActivity() {
                 webView.evaluateJavascript(js, null)
             }
         }
+        GpsRecordingService.onLiveChronoPoint = { fix ->
+            runOnUiThread {
+                val js = "window.__onNativeChronoPoint && window.__onNativeChronoPoint(" +
+                    "${fix.lat},${fix.lon},${fix.ele},${fix.time},${fix.accuracy});"
+                webView.evaluateJavascript(js, null)
+            }
+        }
     }
 
     override fun onPause() {
         // While WebView is backgrounded, let GpsRecordingService buffer points safely
         GpsRecordingService.onLivePoint = null
+        GpsRecordingService.onLiveChronoPoint = null
         super.onPause()
     }
 
     override fun onDestroy() {
         GpsRecordingService.onLivePoint = null
+        GpsRecordingService.onLiveChronoPoint = null
         GpsRecordingService.onSleepStateChanged = null
         BluetoothHrBridge.disconnect()
         mainScope.cancel()
@@ -383,7 +405,7 @@ class MainActivity : AppCompatActivity() {
         fun isNativeApp(): Boolean = true
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.4.2"
+        fun getAppVersion(): String = "1.6.0"
 
         // --- Native Bluetooth Heart Rate (BLE + Legacy Classic Watches & Chest Straps) ---
 
@@ -442,7 +464,130 @@ class MainActivity : AppCompatActivity() {
             BluetoothHrBridge.disconnect()
         }
 
-        // --- Foreground GPS Service Controls ---
+        // --- Foreground GPS Service Controls & Single Fix Locate ---
+
+        @JavascriptInterface
+        fun getSingleGpsFix(callbackId: String) {
+            runOnUiThread {
+                val hasFine = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                if (!hasFine && !hasCoarse) {
+                    requestRuntimePermissionsIfNeeded()
+                    val err = JSONObject().apply {
+                        put("ok", false)
+                        put("error", "Concede permiso de ubicación")
+                    }.toString()
+                    deliverNativeCallback(callbackId, err)
+                    return@runOnUiThread
+                }
+                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val now = System.currentTimeMillis()
+                val bestRecent: Location? = try {
+                    val cands = listOfNotNull(
+                        lm.getLastKnownLocation(LocationManager.GPS_PROVIDER),
+                        lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                    )
+                    cands
+                        .filter { (now - it.time) < 15_000L && it.accuracy <= 65f }
+                        .minByOrNull { it.accuracy }
+                } catch (_: SecurityException) {
+                    null
+                }
+                if (bestRecent != null) {
+                    val okJson = JSONObject().apply {
+                        put("ok", true)
+                        put("lat", bestRecent.latitude)
+                        put("lon", bestRecent.longitude)
+                        put("ele", if (bestRecent.hasAltitude()) bestRecent.altitude else 5.0)
+                        put("accuracy", bestRecent.accuracy.toDouble())
+                    }.toString()
+                    deliverNativeCallback(callbackId, okJson)
+                    return@runOnUiThread
+                }
+
+                val localHandler = Handler(Looper.getMainLooper())
+                var finished = false
+                var singleListener: LocationListener? = null
+                var timeoutRun: Runnable? = null
+
+                val finishFix: (Location?) -> Unit = { loc ->
+                    if (!finished) {
+                        finished = true
+                        singleListener?.let { l ->
+                            try { lm.removeUpdates(l) } catch (_: Exception) {}
+                        }
+                        timeoutRun?.let { r -> localHandler.removeCallbacks(r) }
+                        if (loc != null) {
+                            val okJson = JSONObject().apply {
+                                put("ok", true)
+                                put("lat", loc.latitude)
+                                put("lon", loc.longitude)
+                                put("ele", if (loc.hasAltitude()) loc.altitude else 5.0)
+                                put("accuracy", loc.accuracy.toDouble())
+                            }.toString()
+                            deliverNativeCallback(callbackId, okJson)
+                        } else {
+                            val errJson = JSONObject().apply {
+                                put("ok", false)
+                                put("error", "No se pudo obtener la posición GPS actual.")
+                            }.toString()
+                            deliverNativeCallback(callbackId, errJson)
+                        }
+                    }
+                }
+
+                val listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        finishFix(location)
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                    override fun onProviderEnabled(provider: String) {}
+                    override fun onProviderDisabled(provider: String) {}
+                }
+                singleListener = listener
+
+                try {
+                    var reqCount = 0
+                    if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 400L, 0f, listener, Looper.getMainLooper())
+                        reqCount++
+                    }
+                    if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                        lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 400L, 0f, listener, Looper.getMainLooper())
+                        reqCount++
+                    }
+                    if (reqCount == 0) {
+                        val fallback = try {
+                            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                        } catch (_: SecurityException) {
+                            null
+                        }
+                        finishFix(fallback)
+                        return@runOnUiThread
+                    }
+                } catch (_: SecurityException) {
+                    finishFix(null)
+                    return@runOnUiThread
+                }
+
+                val tRun = Runnable {
+                    val fallback = try {
+                        val list = listOfNotNull(
+                            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER),
+                            lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                        )
+                        list.minByOrNull { it.accuracy }
+                    } catch (_: SecurityException) {
+                        null
+                    }
+                    finishFix(fallback)
+                }
+                timeoutRun = tRun
+                localHandler.postDelayed(tRun, 7_000L)
+            }
+        }
 
         @JavascriptInterface
         fun startNativeGpsRecording(sampleMode: String) {
@@ -472,6 +617,29 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun drainBufferedNativePoints(): String {
             return GpsRecordingService.drainBufferAsJson()
+        }
+
+        @JavascriptInterface
+        fun startNativeChronology(intervalMin: Int, nightOverrideKey: String) {
+            val intent = Intent(this@MainActivity, GpsRecordingService::class.java).apply {
+                action = GpsRecordingService.ACTION_CHRONO_START
+                putExtra(GpsRecordingService.EXTRA_CHRONO_INTERVAL_MIN, intervalMin.coerceIn(1, 180))
+                putExtra(GpsRecordingService.EXTRA_CHRONO_NIGHT_OVERRIDE_KEY, nightOverrideKey)
+            }
+            ContextCompat.startForegroundService(this@MainActivity, intent)
+        }
+
+        @JavascriptInterface
+        fun stopNativeChronology() {
+            val intent = Intent(this@MainActivity, GpsRecordingService::class.java).apply {
+                action = GpsRecordingService.ACTION_CHRONO_STOP
+            }
+            startService(intent)
+        }
+
+        @JavascriptInterface
+        fun drainBufferedChronologyPoints(): String {
+            return GpsRecordingService.drainChronoBufferAsJson(this@MainActivity)
         }
 
         // --- Google Health Connect (Heart Rate, Steps, Calories, SpO2) ---

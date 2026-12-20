@@ -309,28 +309,44 @@
 
     const offsetMin = Number(options.timeOffsetMin) || 0;
     const offsetTag = offsetMin !== 0 ? ` (${offsetMin > 0 ? '+' : ''}${offsetMin} min)` : '';
+    const matchMode = options.matchMode === 'gps' || options.matchMode === 'time' ? options.matchMode : 'auto';
 
     const n = sorted.length;
     const positioned = sorted.map((item, idx) => {
-      if (item.exif && item.exif.hasGps && Number.isFinite(item.exif.lat) && Number.isFinite(item.exif.lon)) {
+      const hasValidGps = Boolean(
+        item.exif &&
+        item.exif.hasGps &&
+        item.exif.lat !== null &&
+        item.exif.lat !== undefined &&
+        item.exif.lat !== '' &&
+        item.exif.lon !== null &&
+        item.exif.lon !== undefined &&
+        item.exif.lon !== '' &&
+        Number.isFinite(Number(item.exif.lat)) &&
+        Number.isFinite(Number(item.exif.lon))
+      );
+      if ((matchMode === 'auto' || matchMode === 'gps') && hasValidGps) {
+        const lat = Number(item.exif.lat);
+        const lon = Number(item.exif.lon);
         const nearIdx = global.GPXEngine && global.GPXEngine.findNearestTrackIndex
-          ? global.GPXEngine.findNearestTrackIndex(pts, item.exif.lat, item.exif.lon)
+          ? global.GPXEngine.findNearestTrackIndex(pts, lat, lon)
           : 0;
         const nearPt = pts[nearIdx] || pts[0] || { distKm: 0, ele: 0 };
         return {
           ...item,
-          assignedLat: Number(item.exif.lat.toFixed(6)),
-          assignedLon: Number(item.exif.lon.toFixed(6)),
+          assignedLat: Number(lat.toFixed(6)),
+          assignedLon: Number(lon.toFixed(6)),
           assignedEle: Number((item.exif.altitude ?? nearPt.ele ?? 0).toFixed(1)),
           assignedDistKm: Number((nearPt.distKm || 0).toFixed(2)),
-          matchMethod: 'GPS EXIF original'
+          matchMethod: matchMode === 'gps' ? 'GPS EXIF (metadatos)' : 'GPS EXIF original'
         };
       }
 
       let targetKm = 0;
-      let matchMethod = 'Posición en ruta';
+      let matchMethod = matchMode === 'gps' ? 'Sin GPS EXIF (estimada)' : 'Posición en ruta';
+      let missingGps = matchMode === 'gps' && !hasValidGps;
 
-      if (item.exif.dateIso && routeStartMs !== null && routeEndMs > routeStartMs) {
+      if (item.exif && item.exif.dateIso && routeStartMs !== null && routeEndMs > routeStartMs) {
         const photoMs = new Date(item.exif.dateIso).getTime() + offsetMs;
         if (analyzed.stats.hasTimestamps) {
           if (photoMs <= pts[0].time) {
@@ -347,11 +363,21 @@
               }
             }
           }
-          matchMethod = `Hora EXIF${offsetTag} ↔ GPX`;
+          matchMethod =
+            matchMode === 'time'
+              ? `Por hora EXIF ↔ Track${offsetTag}`
+              : matchMode === 'gps'
+                ? `Sin GPS EXIF (hora${offsetTag})`
+                : `Hora EXIF${offsetTag} ↔ GPX`;
         } else {
           const frac = Math.max(0, Math.min(1, (photoMs - routeStartMs) / (routeEndMs - routeStartMs)));
           targetKm = frac * totalKm;
-          matchMethod = `Hora EXIF${offsetTag}`;
+          matchMethod =
+            matchMode === 'time'
+              ? `Por hora EXIF${offsetTag}`
+              : matchMode === 'gps'
+                ? `Sin GPS EXIF (estimada${offsetTag})`
+                : `Hora EXIF${offsetTag}`;
         }
       } else {
         const frac = n === 1 ? 0.5 : 0.05 + (idx / (n - 1)) * 0.9;
@@ -365,7 +391,8 @@
         assignedLon: geo.lon,
         assignedEle: geo.ele,
         assignedDistKm: geo.distKm,
-        matchMethod
+        matchMethod,
+        ...(missingGps ? { missingGps: true } : {})
       };
     });
 

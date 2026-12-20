@@ -391,6 +391,7 @@
       <div style="display:flex;flex-wrap:wrap;gap:4px">
         <button type="button" class="btn btn-secondary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__openGalleryPhoto('${safeId}')">🖼 Ir a galería</button>
         <button type="button" class="btn btn-primary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToLib('${safeId}')">⭐ Biblioteca</button>
+        <button type="button" class="btn btn-primary btn-sm" style="width:100%;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToShortRoute && window.__addGalleryPhotoToShortRoute('${safeId}')">🚶 + Ruta corta</button>
         ${hasActiveRoute ? `<button type="button" class="btn btn-ochre btn-sm" style="width:100%;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToRoute('${safeId}')">📌 Añadir a ruta activa</button>` : ''}
       </div>
     </div>`;

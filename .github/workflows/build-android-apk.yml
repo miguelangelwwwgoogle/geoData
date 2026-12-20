@@ -40,18 +40,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.3.0 (Última versión)
+          name: geoData GPS · Android APK v1.6.0 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.3.0`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.0`).
 
-            Novedades en `v1.3.0`:
-            - **Modalidades de ruta (`🥾 Andar` / `🏃 Correr` / `🚴 Bici`)** con desplegable directo en `Ruta`, etiquetas visibles y filtro rápido en `Biblioteca` y `Activ.`, y reclasificación automática de catálogo y nuevas cargas
-            - **👥 Gemelo virtual en tiempo real** al seguir una ruta (o el recorrido seleccionado) con marcador en mapa, distancia `+/-` y `Δ Vel. punto` en el panel GPS vivo
-            - **Zoom `+` / `−` a la izquierda de las gráficas** centrado en el cursor + desplazamiento automático continuo al arrastrar hasta los bordes
-            - **Panel nativo `🔍 Elegir BLE` + Bluetooth antiguos (relojes y cintas pectorales BLE y Clásico SPP)** con estado en vivo y desconexión directa en `Ajustes`
-            - **Búsqueda textual completa** (descripción, POIs, descripciones de POIs y comentarios) con soporte de `"frases exactas"` y botón explícito `🔍`
-            - **Exportación Excel (`.xlsx`) editable con hasta 10 gráficas nativas** y hojas/secciones específicas según modalidad (`Especifico_Andar`, `Especifico_Correr`, `Especifico_Bici`), PMC 42d, Foster Monotony/Strain y Zonas 80/20
-            - **100 % offline**, **Grabación GPS nativa en segundo plano** (Ahorro máx. 1/5/10 min) y **Google Health Connect**
+            Novedades en `v1.6.0`:
+            - **Miniaturas de mapa con pendiente variable y paraje editable**: las 292 rutas del catálogo y las rutas/recorridos nuevos muestran su vista previa sobre mapa con color de pendiente variable y la información de población/parque natural editable en `Biblioteca`, `Ruta` y `Actividades`
+            - **Botón situar GPS estilo Google Maps siempre activo**: visible bajo añadir punto aunque se oculten el resto de pestañas y funcional sin necesidad de estar grabando ni siguiendo ruta
+            - **Ruta corta ampliada y acciones en bloque en `POI`**: permite añadir cualquier punto, POI o foto a ruta corta (autocreando POI si falta) e incorpora barra de selección en bloque (`🖥 Pantalla`, `⭐ +Biblioteca`, `🔄 Ruta`, `➕ +Rutas`) y fotos indexadas
+            - **🕒 Modo Cronología en 2º plano (`cronologia_<día>`)**: registro diario paralelo con intervalo configurable, pausa nocturna automática (`22:00–08:00`) con anulación manual nocturna, detección de estancias (`> 30 min` o `> 2 lecturas`), categoría exclusiva no borrable `🕒 Cronología` y pestaña `Crono.` (`« Mes`, `‹ Día`, `Día ›`, `Mes »`)
+            - **Recuperación inteligente de grabación GPS interrumpida**: al reabrir la app pregunta si continuar añadiendo puntos al mismo track o guardar el anterior como ruta distinta y empezar una nueva
+            - **Paridad completa al visualizar recorridos**: datos de salud, actualización DEM, mapa offline, paraje editable, Maps y GeoTag de fotos por metadatos GPS o por hora (desde archivo o galería) tanto en rutas como en recorridos
+            - **Pantalla siempre encendida** al seguir o grabar rutas con GPS y selector de archivos compatible en Android para importar capas `.kmz`/`.kml`/`.geojson`
+            - **100 % offline**, **Grabación GPS nativa en segundo plano**, **Capas GIS y Gestión Forestal** y **Google Health Connect**
           files: |
             android/app/build/outputs/apk/release/geoData-gps-android.apk
           make_latest: true

@@ -23,12 +23,16 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Collections
+import java.util.Date
+import java.util.Locale
 
 /**
  * Native Android Foreground Location Service (FOREGROUND_SERVICE_LOCATION).
- * Keeps GPS recording alive reliably all day with the screen off, supporting both
- * continuous tracking and ultra-low-power hardware GPS disconnect cycles (1 / 5 / 10 min).
+ * Keeps GPS recording and/or Background Chronology alive reliably all day with the screen off,
+ * supporting continuous tracking, ultra-low-power sleep fixes (1/5/10 min), and parallel Chronology checks.
  */
 class GpsRecordingService : Service() {
 
@@ -37,6 +41,14 @@ class GpsRecordingService : Service() {
         const val ACTION_PAUSE = "com.geodata.gps.ACTION_PAUSE"
         const val ACTION_STOP = "com.geodata.gps.ACTION_STOP"
         const val EXTRA_SAMPLE_MODE = "sample_mode"
+
+        const val ACTION_CHRONO_START = "com.geodata.gps.ACTION_CHRONO_START"
+        const val ACTION_CHRONO_STOP = "com.geodata.gps.ACTION_CHRONO_STOP"
+        const val EXTRA_CHRONO_INTERVAL_MIN = "chrono_interval_min"
+        const val EXTRA_CHRONO_NIGHT_OVERRIDE_KEY = "chrono_night_override_key"
+
+        private const val CHRONO_PREFS = "geodata_chrono_buffer"
+        private const val CHRONO_KEY = "points_json"
 
         private const val CHANNEL_ID = "geodata_gps_recording"
         private const val NOTIFICATION_ID = 4101
@@ -55,10 +67,15 @@ class GpsRecordingService : Service() {
         var onLivePoint: ((RecordedFix) -> Unit)? = null
 
         @Volatile
+        var onLiveChronoPoint: ((RecordedFix) -> Unit)? = null
+
+        @Volatile
         var onSleepStateChanged: ((Boolean, Long) -> Unit)? = null
 
         private val bufferedFixes: MutableList<RecordedFix> =
             Collections.synchronizedList(mutableListOf())
+
+        private val chronoLock = Any()
 
         fun drainBufferAsJson(): String {
             val copy = mutableListOf<RecordedFix>()
@@ -82,12 +99,52 @@ class GpsRecordingService : Service() {
             }
             return arr.toString()
         }
+
+        fun appendChronoFixToPrefs(context: Context, fix: RecordedFix) {
+            synchronized(chronoLock) {
+                val prefs = context.getSharedPreferences(CHRONO_PREFS, Context.MODE_PRIVATE)
+                val arr = try {
+                    JSONArray(prefs.getString(CHRONO_KEY, "[]") ?: "[]")
+                } catch (_: Exception) {
+                    JSONArray()
+                }
+                arr.put(
+                    JSONObject().apply {
+                        put("lat", fix.lat)
+                        put("lon", fix.lon)
+                        put("ele", fix.ele)
+                        put("time", fix.time)
+                        put("accuracy", fix.accuracy.toDouble())
+                    }
+                )
+                val trimmed = if (arr.length() > 3000) {
+                    val out = JSONArray()
+                    for (i in (arr.length() - 3000) until arr.length()) {
+                        out.put(arr.get(i))
+                    }
+                    out
+                } else {
+                    arr
+                }
+                prefs.edit().putString(CHRONO_KEY, trimmed.toString()).apply()
+            }
+        }
+
+        fun drainChronoBufferAsJson(context: Context): String {
+            synchronized(chronoLock) {
+                val prefs = context.getSharedPreferences(CHRONO_PREFS, Context.MODE_PRIVATE)
+                val raw = prefs.getString(CHRONO_KEY, "[]") ?: "[]"
+                prefs.edit().remove(CHRONO_KEY).apply()
+                return raw
+            }
+        }
     }
 
     private lateinit var locationManager: LocationManager
     private val handler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
 
+    private var isTrackRecordingActive: Boolean = false
     private var currentMode: String = "adaptive"
     private var isPaused: Boolean = false
     private var pointCount: Int = 0
@@ -95,9 +152,17 @@ class GpsRecordingService : Service() {
     private var singleFixTimeoutRunnable: Runnable? = null
     private var activeSingleFixListener: LocationListener? = null
 
+    private var isChronologyActive: Boolean = false
+    private var chronoIntervalMin: Int = 15
+    private var chronoNightOverrideKey: String = ""
+    private var chronoPointCount: Int = 0
+    private var chronoWakeRunnable: Runnable? = null
+    private var chronoFixTimeoutRunnable: Runnable? = null
+    private var activeChronoFixListener: LocationListener? = null
+
     private val continuousListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            if (!isPaused) emitLocation(location, isSleepFix = false)
+            if (isTrackRecordingActive && !isPaused) emitLocation(location, isSleepFix = false)
         }
 
         @Deprecated("Deprecated in Java")
@@ -115,20 +180,50 @@ class GpsRecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopAllLocationRequests()
-                releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                return START_NOT_STICKY
+                isTrackRecordingActive = false
+                isPaused = false
+                stopTrackLocationRequests()
+                if (!isChronologyActive) {
+                    releaseWakeLock()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                updateNotification(modeLabelText())
+                return START_STICKY
             }
             ACTION_PAUSE -> {
-                isPaused = true
-                stopAllLocationRequests()
-                releaseWakeLock()
-                updateNotification("Grabación en pausa (GPS apagado) · $pointCount pts")
+                if (isTrackRecordingActive) {
+                    isPaused = true
+                    stopTrackLocationRequests()
+                    if (!isChronologyActive) releaseWakeLock()
+                    updateNotification(modeLabelText())
+                }
+                return START_STICKY
+            }
+            ACTION_CHRONO_START -> {
+                isChronologyActive = true
+                chronoIntervalMin = (intent.getIntExtra(EXTRA_CHRONO_INTERVAL_MIN, 15)).coerceIn(1, 180)
+                chronoNightOverrideKey = intent.getStringExtra(EXTRA_CHRONO_NIGHT_OVERRIDE_KEY) ?: ""
+                startForegroundCompat(buildNotification(modeLabelText()))
+                scheduleNextChronologyCycle(immediate = true)
+                return START_STICKY
+            }
+            ACTION_CHRONO_STOP -> {
+                isChronologyActive = false
+                chronoNightOverrideKey = ""
+                stopChronoRequests()
+                if (!isTrackRecordingActive) {
+                    releaseWakeLock()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                updateNotification(modeLabelText())
                 return START_STICKY
             }
             else -> {
+                isTrackRecordingActive = true
                 currentMode = intent?.getStringExtra(EXTRA_SAMPLE_MODE) ?: currentMode
                 isPaused = false
                 startForegroundCompat(buildNotification(modeLabelText()))
@@ -139,7 +234,8 @@ class GpsRecordingService : Service() {
     }
 
     override fun onDestroy() {
-        stopAllLocationRequests()
+        stopTrackLocationRequests()
+        stopChronoRequests()
         releaseWakeLock()
         super.onDestroy()
     }
@@ -154,12 +250,28 @@ class GpsRecordingService : Service() {
     }
 
     private fun modeLabelText(): String {
-        val sleepMs = sleepIntervalMs(currentMode)
-        return if (sleepMs > 0) {
-            "Ahorro máx. cada ${sleepMs / 60_000L} min (GPS OFF entre lecturas) · $pointCount pts"
-        } else {
-            "Grabando ruta GPS ($currentMode) · $pointCount pts"
+        val parts = mutableListOf<String>()
+        if (isTrackRecordingActive) {
+            if (isPaused) {
+                parts.add("Grabación en pausa ($pointCount pts)")
+            } else {
+                val sleepMs = sleepIntervalMs(currentMode)
+                if (sleepMs > 0) {
+                    parts.add("Ahorro ${sleepMs / 60_000L}m ($pointCount pts)")
+                } else {
+                    parts.add("Grabando GPS ($pointCount pts)")
+                }
+            }
         }
+        if (isChronologyActive) {
+            val nightPause = !canChronoSampleAt(System.currentTimeMillis())
+            if (nightPause) {
+                parts.add("Cronología en reposo (22–08h)")
+            } else {
+                parts.add("Cronología cada ${chronoIntervalMin}m ($chronoPointCount pts)")
+            }
+        }
+        return if (parts.isEmpty()) "geoData GPS activo" else parts.joinToString(" · ")
     }
 
     private fun hasLocationPermission(): Boolean {
@@ -167,7 +279,7 @@ class GpsRecordingService : Service() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun stopAllLocationRequests() {
+    private fun stopTrackLocationRequests() {
         try {
             locationManager.removeUpdates(continuousListener)
         } catch (_: Exception) {}
@@ -183,13 +295,25 @@ class GpsRecordingService : Service() {
         singleFixTimeoutRunnable = null
     }
 
+    private fun stopChronoRequests() {
+        activeChronoFixListener?.let {
+            try {
+                locationManager.removeUpdates(it)
+            } catch (_: Exception) {}
+            activeChronoFixListener = null
+        }
+        chronoWakeRunnable?.let { handler.removeCallbacks(it) }
+        chronoWakeRunnable = null
+        chronoFixTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        chronoFixTimeoutRunnable = null
+    }
+
     private fun configureLocationMode() {
-        stopAllLocationRequests()
-        if (!hasLocationPermission()) return
+        stopTrackLocationRequests()
+        if (!isTrackRecordingActive || !hasLocationPermission()) return
 
         val sleepMs = sleepIntervalMs(currentMode)
         if (sleepMs > 0L) {
-            // Ultra-low-power cycle: acquire single GPS fix, immediately disconnect GPS chip, sleep until next interval
             captureOneSleepFix(sleepMs)
         } else {
             acquirePartialWakeLock(12 * 3600 * 1000L)
@@ -218,9 +342,8 @@ class GpsRecordingService : Service() {
     }
 
     private fun captureOneSleepFix(intervalMs: Long) {
-        if (isPaused || !hasLocationPermission()) return
+        if (!isTrackRecordingActive || isPaused || !hasLocationPermission()) return
         onSleepStateChanged?.invoke(false, 0L)
-        // Brief 25s wake lock just to obtain the GPS fix, then release so CPU & GPS chip sleep
         acquirePartialWakeLock(25_000L)
         updateNotification("Obteniendo lectura GPS (Ahorro máx.) · $pointCount pts")
 
@@ -235,12 +358,14 @@ class GpsRecordingService : Service() {
                 singleFixTimeoutRunnable?.let { handler.removeCallbacks(it) }
                 singleFixTimeoutRunnable = null
 
-                if (loc != null && !isPaused) {
+                if (loc != null && isTrackRecordingActive && !isPaused) {
                     emitLocation(loc, isSleepFix = true)
                 }
-                releaseWakeLock()
+                if (!isTrackRecordingActive || sleepIntervalMs(currentMode) > 0L || isPaused) {
+                    releaseWakeLock()
+                }
 
-                if (!isPaused) {
+                if (isTrackRecordingActive && !isPaused) {
                     val nextWakeAt = System.currentTimeMillis() + intervalMs
                     onSleepStateChanged?.invoke(true, nextWakeAt)
                     updateNotification(modeLabelText())
@@ -303,6 +428,168 @@ class GpsRecordingService : Service() {
         handler.postDelayed(timeout, 18_000L)
     }
 
+    private fun dateKeyForMillis(ts: Long): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return fmt.format(Date(ts))
+    }
+
+    private fun isNightHour(ts: Long): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = ts }
+        val h = cal.get(Calendar.HOUR_OF_DAY)
+        return h >= 22 || h < 8
+    }
+
+    private fun nightKeyForMillis(ts: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = ts }
+        val h = cal.get(Calendar.HOUR_OF_DAY)
+        return if (h >= 22) {
+            dateKeyForMillis(ts)
+        } else if (h < 8) {
+            dateKeyForMillis(ts - 12L * 3600_000L)
+        } else {
+            ""
+        }
+    }
+
+    private fun canChronoSampleAt(ts: Long): Boolean {
+        if (!isNightHour(ts)) return true
+        return chronoNightOverrideKey.isNotEmpty() && chronoNightOverrideKey == nightKeyForMillis(ts)
+    }
+
+    private fun msUntilMorning0800(ts: Long): Long {
+        val cal = Calendar.getInstance().apply { timeInMillis = ts }
+        val h = cal.get(Calendar.HOUR_OF_DAY)
+        if (h >= 22) {
+            cal.add(Calendar.DAY_OF_MONTH, 1)
+        }
+        cal.set(Calendar.HOUR_OF_DAY, 8)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 2)
+        cal.set(Calendar.MILLISECOND, 0)
+        return (cal.timeInMillis - ts).coerceAtLeast(60_000L)
+    }
+
+    private fun scheduleNextChronologyCycle(immediate: Boolean = false) {
+        stopChronoRequests()
+        if (!isChronologyActive) return
+        val intervalMs = chronoIntervalMin.toLong() * 60_000L
+        if (immediate) {
+            captureOneChronologyFix()
+        } else {
+            val now = System.currentTimeMillis()
+            val delayMs = if (!canChronoSampleAt(now)) {
+                minOf(intervalMs, msUntilMorning0800(now))
+            } else {
+                intervalMs
+            }
+            val nextRun = Runnable { captureOneChronologyFix() }
+            chronoWakeRunnable = nextRun
+            handler.postDelayed(nextRun, delayMs)
+        }
+    }
+
+    private fun captureOneChronologyFix() {
+        if (!isChronologyActive) return
+        val now = System.currentTimeMillis()
+        if (!canChronoSampleAt(now)) {
+            updateNotification(modeLabelText())
+            scheduleNextChronologyCycle(immediate = false)
+            return
+        }
+        if (!hasLocationPermission()) {
+            scheduleNextChronologyCycle(immediate = false)
+            return
+        }
+
+        val needTempLock = !(isTrackRecordingActive && !isPaused && sleepIntervalMs(currentMode) == 0L)
+        if (needTempLock) acquirePartialWakeLock(22_000L)
+
+        var finished = false
+        val finishCycle: (Location?) -> Unit = { loc ->
+            if (!finished) {
+                finished = true
+                activeChronoFixListener?.let {
+                    try { locationManager.removeUpdates(it) } catch (_: Exception) {}
+                    activeChronoFixListener = null
+                }
+                chronoFixTimeoutRunnable?.let { handler.removeCallbacks(it) }
+                chronoFixTimeoutRunnable = null
+
+                if (loc != null && isChronologyActive) {
+                    emitChronoLocation(loc)
+                }
+                if (needTempLock) releaseWakeLock()
+                if (isChronologyActive) {
+                    updateNotification(modeLabelText())
+                    scheduleNextChronologyCycle(immediate = false)
+                }
+            }
+        }
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (location.accuracy <= 100f) {
+                    finishCycle(location)
+                }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+        activeChronoFixListener = listener
+
+        try {
+            var requested = false
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, listener, Looper.getMainLooper())
+                requested = true
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 500L, 0f, listener, Looper.getMainLooper())
+                requested = true
+            }
+            if (!requested) {
+                finishCycle(null)
+                return
+            }
+        } catch (_: SecurityException) {
+            finishCycle(null)
+            return
+        }
+
+        val timeout = Runnable {
+            val fallback = try {
+                locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            } catch (_: SecurityException) {
+                null
+            }
+            finishCycle(fallback)
+        }
+        chronoFixTimeoutRunnable = timeout
+        handler.postDelayed(timeout, 16_000L)
+    }
+
+    private fun emitChronoLocation(location: Location) {
+        val fix = RecordedFix(
+            lat = location.latitude,
+            lon = location.longitude,
+            ele = if (location.hasAltitude()) location.altitude else 5.0,
+            time = if (location.time > 0L) location.time else System.currentTimeMillis(),
+            speed = if (location.hasSpeed()) location.speed.toDouble() else 0.0,
+            accuracy = location.accuracy,
+            sleepFix = true
+        )
+        chronoPointCount += 1
+        val cb = onLiveChronoPoint
+        if (cb != null) {
+            cb.invoke(fix)
+        } else {
+            appendChronoFixToPrefs(applicationContext, fix)
+        }
+    }
+
     private fun emitLocation(location: Location, isSleepFix: Boolean) {
         val fix = RecordedFix(
             lat = location.latitude,
@@ -352,7 +639,7 @@ class GpsRecordingService : Service() {
                 "Grabación GPS geoData",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Mantiene activa la grabación GPS de rutas en segundo plano"
+                description = "Mantiene activa la grabación GPS y cronología en segundo plano"
             }
             nm.createNotificationChannel(channel)
         }
@@ -368,8 +655,13 @@ class GpsRecordingService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val title = when {
+            isTrackRecordingActive && isChronologyActive -> "geoData GPS · Ruta + Cronología"
+            isChronologyActive -> "geoData · Cronología activa"
+            else -> "geoData GPS · Grabando ruta"
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("geoData GPS · Grabando ruta")
+            .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
