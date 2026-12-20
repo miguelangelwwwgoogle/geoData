@@ -1813,20 +1813,30 @@
     const next = forceState !== null ? Boolean(forceState) : state.poisScreenVisible === false;
     state.poisScreenVisible = next;
     syncPoisVisibilityBtn();
+    const act = getActiveRoute();
     if (!next) {
       if (poiLayerGroup) poiLayerGroup.clearLayers();
       if (unifiedPoiLayerGroup) unifiedPoiLayerGroup.clearLayers();
       if (tourCandidateLayerGroup) tourCandidateLayerGroup.clearLayers();
       if (map) map.closePopup();
     } else {
-      const act = getActiveRoute();
       if (act && !(state.editor && state.editor.active)) {
         renderRouteOnMap(act, false);
       }
       renderUnifiedPoisOnMap();
       renderTourCandidateMarkers(false);
     }
-    toast(next ? '📍 Puntos de interés visibles en pantalla.' : '🙈 Puntos de interés ocultos en pantalla (tu selección en POI no cambia).', 1800);
+    renderMultiRoutesOnMap();
+    if (act && state.activeExecutionId) {
+      const exec = getActiveExecution(act);
+      if (exec) renderExecutionOnMap(act, exec, false);
+    }
+    if (state.editor && state.editor.active) renderEditorLayer();
+    if (state.record && state.record.active) rebuildRecordingPoiMarkers();
+    if (state.chronology && state.chronology.selectedDate && chronologyLayerGroup && chronologyLayerGroup.getLayers().length > 0) {
+      renderChronologyDayOnMap(state.chronology.selectedDate, false);
+    }
+    toast(next ? '📍 Puntos de interés visibles en pantalla.' : '🙈 Todos los puntos ocultos en pantalla (tu selección en POI no cambia).', 1800);
   }
 
   function setTelemetryDrawerHiddenForEdit(hidden) {
@@ -2769,7 +2779,18 @@
       });
 
       // Also render interactive POIs (with info + photo popup!) for visualized non-active routes
-      (route.pois || []).forEach((poi) => {
+      const multiPois =
+        state.poisScreenVisible === false
+          ? []
+          : state.poiScreenFilterActive
+            ? (route.pois || []).filter(
+                (poi) =>
+                  state.selectedMapPoiUids &&
+                  (state.selectedMapPoiUids.has(`route:${route.id}:${poi.id}`) ||
+                    (poi.libraryPoiId && state.selectedMapPoiUids.has(`lib:${poi.libraryPoiId}`)))
+              )
+            : (route.pois || []);
+      multiPois.forEach((poi) => {
         if (!Number.isFinite(poi.lat) || !Number.isFinite(poi.lon)) return;
         const cat = cats[poi.category] || cats.naturaleza;
         const icon = L.divIcon({
@@ -7937,7 +7958,7 @@
       .bindTooltip(`Fin ejecución: ${exec.name}`, { direction: 'top' })
       .addTo(executionLayerGroup);
 
-    (exec.pois || []).forEach((poi) => {
+    if (state.poisScreenVisible !== false) (exec.pois || []).forEach((poi) => {
       if (!Number.isFinite(poi.lat) || !Number.isFinite(poi.lon)) return;
       const cats = window.SanlucarLibrary.POI_CATEGORIES;
       const cat = cats[poi.category] || cats.naturaleza;
@@ -11067,7 +11088,7 @@
 
     // Draw working-copy POIs on map with full edit/photo/delete popup actions
     const cats = window.SanlucarLibrary.POI_CATEGORIES;
-    (ed.workingPois || []).forEach((poi) => {
+    if (state.poisScreenVisible !== false) (ed.workingPois || []).forEach((poi) => {
       if (!Number.isFinite(poi.lat) || !Number.isFinite(poi.lon)) return;
       const cat = cats[poi.category] || cats.naturaleza;
       const pin = L.divIcon({
@@ -14212,6 +14233,7 @@
   }
 
   function addRecordingPoiMarker(poi) {
+    if (state.poisScreenVisible === false) return;
     const cats = window.SanlucarLibrary.POI_CATEGORIES;
     const cat = cats[poi.category] || cats.naturaleza;
     const icon = L.divIcon({
@@ -20612,7 +20634,7 @@
     });
 
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
-    (route.pois || []).forEach((p) => {
+    if (state.poisScreenVisible !== false) (route.pois || []).forEach((p) => {
       if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
       boundsPts.push([p.lat, p.lon]);
       const cat = cats[p.category] || { icon: '🕒', color: '#7c3aed' };
