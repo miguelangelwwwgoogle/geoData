@@ -624,7 +624,7 @@
             renderFeatureVertexHandles(lg, layer, feat, line);
           }
         } else if (
-          (feat.type === 'tree' || feat.type === 'task' || feat.type === 'point') &&
+          POINT_KINDS.includes(feat.type) &&
           Number.isFinite(feat.lat) &&
           Number.isFinite(feat.lon)
         ) {
@@ -637,7 +637,13 @@
                   : feat.priority === 'Alta'
                     ? '#dc2626'
                     : '#d97706'
-                : layer.strokeColor || '#0284c7';
+                : feat.type === 'mushroom'
+                  ? '#92400e'
+                  : feat.type === 'archaeology'
+                    ? '#7c2d12'
+                    : feat.type === 'custom'
+                      ? layer.strokeColor || '#6d28d9'
+                      : layer.strokeColor || '#0284c7';
           const ico =
             feat.type === 'tree'
               ? '🌲'
@@ -645,7 +651,13 @@
                 ? feat.status === 'Completada'
                   ? '✅'
                   : '📋'
-                : feat.icon || '📌';
+                : feat.type === 'mushroom'
+                  ? '🍄'
+                  : feat.type === 'archaeology'
+                    ? '🏺'
+                    : feat.type === 'custom'
+                      ? feat.icon || '✨'
+                      : feat.icon || '📌';
           const countPill =
             feat.type === 'tree' && Number(feat.count) > 1
               ? `<span class="gis-pin-count">${Number(feat.count)}</span>`
@@ -664,7 +676,7 @@
           }).addTo(lg);
 
           if (interactive) {
-            mk.bindTooltip(feat.name || (feat.type === 'tree' ? feat.species : feat.taskType) || 'Punto GIS', {
+            mk.bindTooltip(feat.name || (feat.type === 'tree' ? feat.species : feat.type === 'task' ? feat.taskType : feat.type === 'mushroom' ? feat.mushroomSpecies : feat.type === 'archaeology' ? feat.archElement : '') || 'Punto GIS', {
               direction: 'top'
             });
             mk.on('click', (ev) => {
