@@ -40,9 +40,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.6.0 (Última versión)
+          name: geoData GPS · Android APK v1.6.1 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.0`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.1`).
 
             Novedades en `v1.6.0`:
             - **Miniaturas de mapa con pendiente variable y paraje editable**: las 292 rutas del catálogo y las rutas/recorridos nuevos muestran su vista previa sobre mapa con color de pendiente variable y la información de población/parque natural editable en `Biblioteca`, `Ruta` y `Actividades`

@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261216-crono1" />
+  <link rel="stylesheet" href="css/styles.css?v=20261220-gps15" />
 </head>
 <body>
   <div class="app-shell">
@@ -992,6 +992,9 @@
                 <line x1="19" y1="12" x2="22" y2="12"></line>
               </svg>
             </button>
+            <button type="button" class="topbar-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
+            <button type="button" class="topbar-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
+            <button type="button" class="topbar-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
           </div>
 
           <!-- Floating On-Map Route Info Box -->
@@ -1147,11 +1150,6 @@
                 <div class="live-turn-dist mono" id="liveTurnDist">—</div>
                 <span id="liveTurnTitle" style="display:none"></span>
                 <span id="liveTurnSub" style="display:none"></span>
-              </div>
-              <div class="live-gps-actions" role="toolbar" aria-label="Controles de grabación GPS">
-                <button type="button" class="live-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
-                <button type="button" class="live-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
-                <button type="button" class="live-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
               </div>
               <div class="live-drawer-col">
                 <div class="live-drawer-cell">

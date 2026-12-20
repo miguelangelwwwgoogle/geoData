@@ -4750,66 +4750,11 @@ a:hover {
 /* --- Redesigned Live GPS Telemetry Drawer (Big Center Arrow + Large Values) --- */
 .live-drawer-panel {
   display: grid;
-  grid-template-columns: 1fr minmax(66px, 84px) minmax(42px, 48px) 1fr;
-  gap: 5px;
+  grid-template-columns: 1fr minmax(82px, 108px) 1fr;
+  gap: 6px;
   align-items: stretch;
-  padding: 5px 6px;
+  padding: 6px 8px;
   height: 100%;
-}
-
-.live-gps-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-end;
-  gap: 4px;
-  min-width: 0;
-}
-
-.live-gps-btn {
-  flex: 0 0 auto;
-  height: 30px;
-  border-radius: 7px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-alt);
-  color: var(--ink-primary);
-  font-size: 14px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 0;
-  line-height: 1;
-  transition: transform 120ms ease, background 140ms ease, border-color 140ms ease;
-}
-
-.live-gps-btn:active {
-  transform: scale(0.94);
-}
-
-.live-gps-btn.gps-dock-rec {
-  background: rgba(220, 38, 38, 0.12);
-  border-color: rgba(220, 38, 38, 0.38);
-  color: #ef4444;
-}
-
-.live-gps-btn.gps-dock-pause {
-  background: rgba(217, 119, 6, 0.12);
-  border-color: rgba(217, 119, 6, 0.38);
-  color: #f59e0b;
-}
-
-.live-gps-btn.gps-dock-save {
-  background: rgba(16, 185, 129, 0.12);
-  border-color: rgba(16, 185, 129, 0.38);
-  color: #10b981;
-}
-
-.live-gps-btn.live-gps-center {
-  background: var(--bg-surface-alt);
-  border-color: var(--border-subtle);
-  color: var(--ink-primary);
 }
 
 .live-drawer-col {
@@ -4823,8 +4768,8 @@ a:hover {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 3px;
-  padding: 2px 5px;
+  gap: 4px;
+  padding: 2px 7px;
   border-radius: 7px;
   background: var(--bg-surface-alt);
   border: 1px solid var(--border-subtle);
@@ -4832,7 +4777,7 @@ a:hover {
 }
 
 .live-drawer-lbl {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -4841,7 +4786,7 @@ a:hover {
 }
 
 .live-drawer-val {
-  font-size: 14.5px !important;
+  font-size: 15.5px !important;
   font-weight: 800;
   color: var(--ink-primary);
   white-space: nowrap;
@@ -4865,7 +4810,7 @@ a:hover {
 }
 
 .live-turn-card.live-turn-center .live-turn-arrow {
-  font-size: 46px;
+  font-size: 50px;
   line-height: 1;
   width: auto;
   height: auto;
@@ -4874,22 +4819,22 @@ a:hover {
 }
 
 .live-turn-card.live-turn-center .live-turn-dist {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   line-height: 1.1;
 }
 
-@media (max-width: 520px) {
+@media (max-width: 480px) {
   .live-drawer-panel {
-    grid-template-columns: 1fr 60px 42px 1fr;
+    grid-template-columns: 1fr 78px 1fr;
     gap: 4px;
     padding: 4px 5px;
   }
   .live-drawer-val {
-    font-size: 13px !important;
+    font-size: 14px !important;
   }
   .live-turn-card.live-turn-center .live-turn-arrow {
-    font-size: 38px;
+    font-size: 44px;
   }
 }
 
