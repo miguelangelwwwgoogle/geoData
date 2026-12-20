@@ -337,7 +337,9 @@
     routeActivityOverrides: {},  // { [routeId]: 'senderismo' | 'correr' | 'bici' | 'otros' }
     routePlaceOverrides: {},     // { [routeId]: string }
     routeThumbOverrides: {},     // { [routeId]: dataUrl }
+    routeNameOverrides: {},      // { [routeId]: string }
     poiScreenFilterActive: false,
+    poisScreenVisible: true,
     mapSettings: {
       defaultActiveRouteColor: '#dc2626',
       routeColorMode: 'solid', // 'solid' | 'grade' | 'speed' | 'hr'
@@ -538,6 +540,9 @@
       if (parsed.routeThumbOverrides && typeof parsed.routeThumbOverrides === 'object') {
         state.routeThumbOverrides = parsed.routeThumbOverrides;
       }
+      if (parsed.routeNameOverrides && typeof parsed.routeNameOverrides === 'object') {
+        state.routeNameOverrides = parsed.routeNameOverrides;
+      }
       if (parsed.chronology && typeof parsed.chronology === 'object') {
         state.chronology = {
           enabled: Boolean(parsed.chronology.enabled),
@@ -645,6 +650,7 @@
         routeActivityOverrides: state.routeActivityOverrides,
         routePlaceOverrides: state.routePlaceOverrides,
         routeThumbOverrides: state.routeThumbOverrides,
+        routeNameOverrides: state.routeNameOverrides,
         savedBleDevice: state.bleHr.savedDevice || null,
         mapSettings: state.mapSettings,
         chronology: state.chronology,
@@ -905,9 +911,14 @@
       raw.mapThumb ||
       rMeta.thumb ||
       '';
+    const resolvedName =
+      state.routeNameOverrides && typeof state.routeNameOverrides[raw.id] === 'string' && state.routeNameOverrides[raw.id].trim()
+        ? state.routeNameOverrides[raw.id].trim()
+        : raw.name;
 
     return {
       ...raw,
+      name: resolvedName,
       activity: effectiveActivity,
       placeInfo: resolvedPlace,
       mapThumb: resolvedThumb,
@@ -1759,19 +1770,43 @@
           window.GisLayersEngine.toggleLayersVisibility();
         });
       }
-      const gisEditBtn = $('btnToggleGisEditMode');
-      if (gisEditBtn) {
-        gisEditBtn.addEventListener('click', () => {
-          if (state.editor && state.editor.active) {
-            toast('Termina o cancela primero la edición de ruta para editar capas.');
-            return;
-          }
-          window.GisLayersEngine.toggleGisMode();
-        });
-      }
+    }
+    const poisVisBtn = $('btnTogglePoisVisibility');
+    if (poisVisBtn) {
+      poisVisBtn.addEventListener('click', () => togglePoisScreenVisibility());
+      syncPoisVisibilityBtn();
     }
 
     initKeyboardAutoScroll();
+  }
+
+  function syncPoisVisibilityBtn() {
+    const btn = $('btnTogglePoisVisibility');
+    if (!btn) return;
+    const vis = state.poisScreenVisible !== false;
+    btn.classList.toggle('is-active', vis);
+    btn.style.opacity = vis ? '' : '0.52';
+    btn.setAttribute('aria-pressed', vis ? 'true' : 'false');
+  }
+
+  function togglePoisScreenVisibility(forceState = null) {
+    const next = forceState !== null ? Boolean(forceState) : state.poisScreenVisible === false;
+    state.poisScreenVisible = next;
+    syncPoisVisibilityBtn();
+    if (!next) {
+      if (poiLayerGroup) poiLayerGroup.clearLayers();
+      if (unifiedPoiLayerGroup) unifiedPoiLayerGroup.clearLayers();
+      if (tourCandidateLayerGroup) tourCandidateLayerGroup.clearLayers();
+      if (map) map.closePopup();
+    } else {
+      const act = getActiveRoute();
+      if (act && !(state.editor && state.editor.active)) {
+        renderRouteOnMap(act, false);
+      }
+      renderUnifiedPoisOnMap();
+      renderTourCandidateMarkers(false);
+    }
+    toast(next ? '📍 Puntos de interés visibles en pantalla.' : '🙈 Puntos de interés ocultos en pantalla (tu selección en POI no cambia).', 1800);
   }
 
   function setTelemetryDrawerHiddenForEdit(hidden) {
@@ -3050,6 +3085,8 @@
     if (activeRouteBeforeClear && confirm(`¿Desactivar también la ruta activa «${activeRouteBeforeClear.name}»?`)) {
       deactivateActiveRoute(false);
       deactivatedActive = true;
+    } else if (activeRouteBeforeClear && !(state.editor && state.editor.active)) {
+      renderRouteOnMap(activeRouteBeforeClear, false);
     }
 
     renderRoutesList();
@@ -3370,7 +3407,19 @@
 
     // POI Markers (dynamic popup so "➕ Añadir a ruta" appears immediately when Route Creator is active!)
     const cats = window.SanlucarLibrary.POI_CATEGORIES;
-    route.pois.forEach((poi) => {
+    const screenFilter = Boolean(state.poiScreenFilterActive);
+    const selPoiUids = state.selectedMapPoiUids || new Set();
+    const visibleRoutePois =
+      state.poisScreenVisible === false
+        ? []
+        : screenFilter
+          ? route.pois.filter(
+              (poi) =>
+                selPoiUids.has(`route:${route.id}:${poi.id}`) ||
+                (poi.libraryPoiId && selPoiUids.has(`lib:${poi.libraryPoiId}`))
+            )
+          : route.pois;
+    visibleRoutePois.forEach((poi) => {
       const cat = cats[poi.category] || cats.naturaleza;
       const icon = L.divIcon({
         className: '',
@@ -4603,6 +4652,7 @@
     if (!tourCandidateLayerGroup) return;
     tourCandidateLayerGroup.clearLayers();
     tourCandidateMarkers = [];
+    if (state.poisScreenVisible === false) return;
 
     const cands = state.tourCandidates || [];
     if (cands.length === 0) return;
@@ -6706,7 +6756,10 @@
       <div class="detail-header">
         <div class="detail-header-top-row">
           <div class="detail-header-main-col">
-            <h2 class="detail-title" ${!isExecView && routeDetailHelp ? `data-help="${escapeAttr(routeDetailHelp)}"` : ''}>${escapeHtml(isExecView ? activeExec.name || 'Recorrido seguido' : route.name)}</h2>
+            <div style="display:flex;align-items:center;gap:6px">
+              <h2 class="detail-title" style="margin:0;flex:1" ${!isExecView && routeDetailHelp ? `data-help="${escapeAttr(routeDetailHelp)}"` : ''}>${escapeHtml(isExecView ? activeExec.name || 'Recorrido seguido' : route.name)}</h2>
+              ${!isExecView && !isEditing ? '<button type="button" class="btn btn-ghost btn-sm" id="btnRenameActiveRoute" style="padding:3px 7px;font-size:13px;flex-shrink:0" title="Renombrar ruta" data-help="Cambia el nombre de esta ruta.">✏️</button>' : ''}
+            </div>
             <div class="detail-meta">
               ${
                 isEditing
@@ -6845,7 +6898,38 @@
       <div class="poi-list">${poisHtml}</div>
     `;
 
-    if ($('btnStartEditRoute')) $('btnStartEditRoute').addEventListener('click', () => startRouteEditor('edit', route));
+    if ($('btnRenameActiveRoute')) {
+      $('btnRenameActiveRoute').addEventListener('click', () => {
+        const next = prompt('Nuevo nombre de la ruta:', route.name);
+        if (next === null) return;
+        const trimmed = next.trim();
+        if (!trimmed) {
+          toast('El nombre de la ruta no puede estar vacío.');
+          return;
+        }
+        if (trimmed === route.name) return;
+        const rawUser = (state.userRoutes || []).find((r) => r.id === route.id);
+        if (rawUser) {
+          rawUser.name = trimmed;
+          if (state.routeNameOverrides && state.routeNameOverrides[route.id]) {
+            delete state.routeNameOverrides[route.id];
+          }
+        } else {
+          if (!state.routeNameOverrides) state.routeNameOverrides = {};
+          state.routeNameOverrides[route.id] = trimmed;
+        }
+        savePersistedState();
+        renderRoutesList();
+        renderActivitiesTab();
+        refreshActiveRouteViews();
+        if ($('mapRouteInfoCard') && $('mapRouteInfoCard').classList.contains('open')) {
+          const fresh = getRouteById(route.id);
+          if (fresh) showMapRouteInfoCard(fresh, getActiveRouteColor(fresh), true);
+        }
+        toast(`✏️ Ruta renombrada a «${trimmed}».`);
+      });
+    }
+    if ($('btnStartEditRoute')) $('btnStartEditRoute').addEventListener('click', () => openEditChoiceModal(route));
     if ($('btnStartCreateRoute')) $('btnStartCreateRoute').addEventListener('click', () => startRouteEditor('create', null));
     if ($('btnDetailFinishEdit')) $('btnDetailFinishEdit').addEventListener('click', () => openEditorFinishModal());
     if ($('btnDetailCancelEdit')) $('btnDetailCancelEdit').addEventListener('click', () => cancelRouteEditor(false));
@@ -7344,14 +7428,26 @@
       if ($('btnPoiFormSubmit')) $('btnPoiFormSubmit').textContent = 'Guardar punto en Biblioteca';
     }
 
+    state.pendingPoiRemovedRelatedIdxs = [];
+    state.pendingPoiRemovedAutoRelatedIds = [];
+    state.pendingPoiUnlinkLib = false;
+    if ($('poiModalRelatedBox')) {
+      $('poiModalRelatedBox').style.display = 'none';
+      $('poiModalRelatedBox').innerHTML = '';
+    }
     $('poiModal').classList.add('open');
   }
 
   function populatePoiModalForEdit(poi, target) {
     if (!poi) return;
-    state.editingPoiTarget = target;
+    const libPoiId = poi.libraryPoiId || (target && target.libraryPoiId) || null;
+    const linkedLib = libPoiId ? (state.libraryPois || []).find((x) => x.id === libPoiId) : null;
+    state.editingPoiTarget = target ? { ...target, libraryPoiId: libPoiId || undefined } : target;
     state.pendingPoiPhoto = null;
     state.pendingPoiPhotoRemoved = false;
+    state.pendingPoiRemovedRelatedIdxs = [];
+    state.pendingPoiRemovedAutoRelatedIds = [];
+    state.pendingPoiUnlinkLib = false;
 
     $('poiModalTitle').textContent = '✏️ Editar Punto de Interés';
     $('poiLatInput').value = Number(poi.lat).toFixed(6);
@@ -7372,6 +7468,86 @@
     } else {
       $('poiPhotoPreviewBox').style.display = 'none';
       $('btnUsePhotoGps').style.display = 'none';
+    }
+
+    const relBox = $('poiModalRelatedBox');
+    if (relBox) {
+      const libRelated =
+        target && target.scope === 'library'
+          ? (Array.isArray(poi.relatedItems) ? poi.relatedItems : [])
+          : (linkedLib && Array.isArray(linkedLib.relatedItems) ? linkedLib.relatedItems : []);
+      const unifiedItem =
+        target && target.scope === 'route'
+          ? (lastUnifiedPoisByUid.get(`route:${target.routeId}:${target.poiId}`) || (Array.isArray(poi.relatedItems) ? poi : null))
+          : null;
+      const autoRelated =
+        unifiedItem && Array.isArray(unifiedItem.relatedItems) && (!linkedLib || target.scope !== 'library')
+          ? unifiedItem.relatedItems.filter((ri) => !libRelated.some((lr) => lr && ri && lr.id === ri.id))
+          : [];
+
+      const renderRelBox = () => {
+        const rmLibSet = new Set(state.pendingPoiRemovedRelatedIdxs || []);
+        const rmAutoSet = new Set(state.pendingPoiRemovedAutoRelatedIds || []);
+        const visLib = libRelated.map((ri, idx) => ({ ri, idx })).filter(({ idx }) => !rmLibSet.has(idx));
+        const visAuto = autoRelated.filter((ri) => ri && !rmAutoSet.has(ri.id));
+        const showUnlinkLib = Boolean(target && target.scope === 'route' && linkedLib && !state.pendingPoiUnlinkLib);
+        if (!showUnlinkLib && visLib.length === 0 && visAuto.length === 0) {
+          relBox.style.display = 'none';
+          relBox.innerHTML = '';
+          return;
+        }
+        relBox.style.display = 'block';
+        relBox.innerHTML = `
+          <label class="form-label">🔗 Puntos asociados (${visLib.length + visAuto.length + (showUnlinkLib ? 1 : 0)})</label>
+          <div style="display:flex;flex-direction:column;gap:4px;background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:6px;padding:6px 8px">
+            ${
+              showUnlinkLib
+                ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px">
+                    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">⭐ Biblioteca: <strong>${escapeHtml(linkedLib.name || 'Punto')}</strong></span>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btnPoiUnlinkLib" style="padding:2px 6px;font-size:10.5px;color:var(--accent-danger)">✕ Quitar</button>
+                  </div>`
+                : ''
+            }
+            ${visLib
+              .map(
+                ({ ri, idx }) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;border-top:1px solid var(--border-subtle);padding-top:4px">
+                  <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🔗 ${escapeHtml(ri.name || 'Punto')}${ri.routeName ? ` <span style="color:var(--ink-muted)">(${escapeHtml(ri.routeName)})</span>` : ''}</span>
+                  <button type="button" class="btn btn-ghost btn-sm" data-rm-rel-lib="${idx}" style="padding:2px 6px;font-size:10.5px;color:var(--accent-danger)">✕ Quitar</button>
+                </div>`
+              )
+              .join('')}
+            ${visAuto
+              .map(
+                (ri) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;border-top:1px solid var(--border-subtle);padding-top:4px">
+                  <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🔗 ${escapeHtml(ri.name || 'Punto')}${ri.routeName ? ` <span style="color:var(--ink-muted)">(${escapeHtml(ri.routeName)})</span>` : ''}</span>
+                  <button type="button" class="btn btn-ghost btn-sm" data-rm-rel-auto="${escapeAttr(ri.id)}" style="padding:2px 6px;font-size:10.5px;color:var(--accent-danger)">✕ Quitar</button>
+                </div>`
+              )
+              .join('')}
+          </div>`;
+        const unlBtn = $('btnPoiUnlinkLib');
+        if (unlBtn) {
+          unlBtn.onclick = () => {
+            state.pendingPoiUnlinkLib = true;
+            renderRelBox();
+          };
+        }
+        relBox.querySelectorAll('[data-rm-rel-lib]').forEach((b) => {
+          b.onclick = () => {
+            const idx = Number(b.dataset.rmRelLib);
+            if (!state.pendingPoiRemovedRelatedIdxs.includes(idx)) state.pendingPoiRemovedRelatedIdxs.push(idx);
+            renderRelBox();
+          };
+        });
+        relBox.querySelectorAll('[data-rm-rel-auto]').forEach((b) => {
+          b.onclick = () => {
+            const rid = b.dataset.rmRelAuto;
+            if (rid && !state.pendingPoiRemovedAutoRelatedIds.includes(rid)) state.pendingPoiRemovedAutoRelatedIds.push(rid);
+            renderRelBox();
+          };
+        });
+      };
+      renderRelBox();
     }
 
     if ($('btnPoiFormSubmit')) $('btnPoiFormSubmit').textContent = 'Guardar cambios del punto';
@@ -9982,6 +10158,25 @@
     return `${stem}_${n}`;
   }
 
+  function computeRouteCopiaName(baseName) {
+    const raw = String(baseName || 'Ruta editada').trim() || 'Ruta editada';
+    const existing = new Set();
+    const overrides = state.routeNameOverrides || {};
+    (window.SanlucarLibrary.ROUTES || []).forEach((r) => {
+      const nm = overrides[r.id] ? overrides[r.id] : r.name;
+      existing.add(String(nm || '').trim().toLowerCase());
+    });
+    (state.userRoutes || []).forEach((r) => existing.add(String(r.name || '').trim().toLowerCase()));
+
+    const first = `${raw}_copia`;
+    if (!existing.has(first.toLowerCase())) return first;
+    let n = 2;
+    while (existing.has(`${first}_${n}`.toLowerCase())) {
+      n += 1;
+    }
+    return `${first}_${n}`;
+  }
+
   function flattenEditorSegments() {
     const ed = state.editor;
     const flat = [];
@@ -10088,7 +10283,23 @@
     toast('↩ Último cambio deshecho.');
   }
 
-  function startRouteEditor(mode, sourceRoute = null) {
+  function openEditChoiceModal(route) {
+    if (!route) return;
+    if (state.editor && state.editor.active) {
+      toast('Ya hay una edición de ruta en curso.');
+      return;
+    }
+    state.pendingEditChoiceRoute = route;
+    if ($('editorChoiceRouteName')) $('editorChoiceRouteName').textContent = `«${route.name}»`;
+    if ($('editorStartChoiceModal')) {
+      $('editorStartChoiceModal').classList.add('open');
+    } else {
+      const asCopy = confirm(`¿Crear copia de «${route.name}» con "_copia" al final?\nAceptar = Crear copia (_copia) · Cancelar = Modificar original`);
+      startRouteEditor('edit', route, { editChoice: asCopy ? 'copy' : 'original' });
+    }
+  }
+
+  function startRouteEditor(mode, sourceRoute = null, options = {}) {
     if (state.follow.active) stopFollow();
     if (state.mapPickMode) setMapPickMode(null);
     hideMapRouteInfoCard();
@@ -10096,6 +10307,7 @@
     const ed = state.editor;
     ed.active = true;
     ed.mode = mode === 'edit' && sourceRoute ? 'edit' : 'create';
+    ed.editChoice = options && options.editChoice === 'original' ? 'original' : 'copy';
     ed.sourceRouteId = ed.mode === 'edit' ? sourceRoute.id : null;
     ed.sourceIsBuiltIn = ed.mode === 'edit' ? !sourceRoute.isUserRoute : false;
     ed.sourceName = ed.mode === 'edit' ? sourceRoute.name : '';
@@ -10897,11 +11109,12 @@
 
     const defaultCopyName =
       ed.mode === 'edit'
-        ? computeNextCopyName(ed.sourceName || 'Ruta editada', false)
+        ? computeRouteCopiaName(ed.sourceName || 'Ruta editada')
         : computeNextCopyName('Nueva ruta', true);
+    const preferOriginal = ed.mode === 'edit' && ed.editChoice === 'original' && Boolean(ed.sourceRouteId);
 
     if ($('edSaveName')) {
-      $('edSaveName').value = defaultCopyName;
+      $('edSaveName').value = preferOriginal ? (ed.sourceName || defaultCopyName) : defaultCopyName;
       $('edSaveName').dataset.copyDefault = defaultCopyName;
       $('edSaveName').dataset.origName = ed.sourceName || defaultCopyName;
     }
@@ -10913,8 +11126,8 @@
     if (modeBox) {
       if (ed.mode === 'edit' && ed.sourceRouteId) {
         modeBox.style.display = 'block';
-        if ($('edRadioCopy')) $('edRadioCopy').checked = true;
-        if ($('edRadioReplace')) $('edRadioReplace').checked = false;
+        if ($('edRadioCopy')) $('edRadioCopy').checked = !preferOriginal;
+        if ($('edRadioReplace')) $('edRadioReplace').checked = preferOriginal;
         if ($('edReplaceLabel')) {
           $('edReplaceLabel').textContent = ed.sourceIsBuiltIn
             ? 'Sustituir original (oculta la ruta predefinida)'
@@ -10944,7 +11157,8 @@
       return;
     }
 
-    const name = ($('edSaveName') ? $('edSaveName').value : '').trim() || computeNextCopyName(ed.sourceName || 'Nueva ruta', ed.mode === 'create');
+    const name = ($('edSaveName') ? $('edSaveName').value : '').trim()
+      || (ed.mode === 'edit' ? computeRouteCopiaName(ed.sourceName || 'Ruta editada') : computeNextCopyName('Nueva ruta', true));
     const activity = $('edSaveActivity') ? $('edSaveActivity').value : ed.workingActivity || 'senderismo';
     const difficulty = $('edSaveDifficulty') ? $('edSaveDifficulty').value : ed.workingDifficulty || 'Media';
     const description = ($('edSaveDesc') ? $('edSaveDesc').value : '').trim() || (ed.mode === 'create' ? 'Ruta creada manualmente en el mapa.' : ed.workingDescription || '');
@@ -12628,6 +12842,7 @@
     const modals = [
       'routeAnalyticsModal',
       'routeStatsModal',
+      'editorStartChoiceModal',
       'editorSaveModal',
       'lightboxModal',
       'poiModal',
@@ -15264,6 +15479,7 @@
       routeActivityOverrides: state.routeActivityOverrides,
       routePlaceOverrides: state.routePlaceOverrides,
       routeThumbOverrides: state.routeThumbOverrides,
+      routeNameOverrides: state.routeNameOverrides,
       chronology: state.chronology,
       recentRouteIds: state.recentRouteIds,
       userRoutes: state.userRoutes,
@@ -15314,6 +15530,10 @@
         if (data.routeThumbOverrides && typeof data.routeThumbOverrides === 'object') {
           if (!state.routeThumbOverrides) state.routeThumbOverrides = {};
           Object.assign(state.routeThumbOverrides, data.routeThumbOverrides);
+        }
+        if (data.routeNameOverrides && typeof data.routeNameOverrides === 'object') {
+          if (!state.routeNameOverrides) state.routeNameOverrides = {};
+          Object.assign(state.routeNameOverrides, data.routeNameOverrides);
         }
         if (data.chronology && typeof data.chronology === 'object') {
           state.chronology = { ...state.chronology, ...data.chronology };
@@ -16083,6 +16303,10 @@
             lp.lon = lon;
             lp.description = description || '';
             lp.author = author;
+            if (Array.isArray(state.pendingPoiRemovedRelatedIdxs) && state.pendingPoiRemovedRelatedIdxs.length > 0 && Array.isArray(lp.relatedItems)) {
+              const rmSet = new Set(state.pendingPoiRemovedRelatedIdxs);
+              lp.relatedItems = lp.relatedItems.filter((_, idx) => !rmSet.has(idx));
+            }
             if (state.pendingPoiPhoto) {
               lp.photo = state.pendingPoiPhoto.thumbDataUrl;
               lp.exif = state.pendingPoiPhoto.exif;
@@ -16164,6 +16388,28 @@
           author,
           isLibRef: false
         };
+        if (state.pendingPoiUnlinkLib) {
+          patch.libraryPoiId = null;
+          if (target.libraryPoiId) {
+            const linkedLp = (state.libraryPois || []).find((x) => x.id === target.libraryPoiId);
+            if (linkedLp && Array.isArray(linkedLp.linkedRouteIds)) {
+              linkedLp.linkedRouteIds = linkedLp.linkedRouteIds.filter((rid) => rid !== routeId);
+            }
+          }
+        }
+        if (Array.isArray(state.pendingPoiRemovedAutoRelatedIds) && state.pendingPoiRemovedAutoRelatedIds.length > 0) {
+          const prevExcl = (state.userPoiEdits[poiId] && Array.isArray(state.userPoiEdits[poiId].excludedRelatedIds))
+            ? state.userPoiEdits[poiId].excludedRelatedIds
+            : [];
+          patch.excludedRelatedIds = Array.from(new Set([...prevExcl, ...state.pendingPoiRemovedAutoRelatedIds]));
+        }
+        if (Array.isArray(state.pendingPoiRemovedRelatedIdxs) && state.pendingPoiRemovedRelatedIdxs.length > 0 && target.libraryPoiId && !state.pendingPoiUnlinkLib) {
+          const linkedLp = (state.libraryPois || []).find((x) => x.id === target.libraryPoiId);
+          if (linkedLp && Array.isArray(linkedLp.relatedItems)) {
+            const rmSet = new Set(state.pendingPoiRemovedRelatedIdxs);
+            linkedLp.relatedItems = linkedLp.relatedItems.filter((_, idx) => !rmSet.has(idx));
+          }
+        }
         const extraMatch = (state.userPoisByRoute[routeId] || []).find((p) => p.id === poiId);
         if (extraMatch) Object.assign(extraMatch, patch);
         const rawUserRoute = state.userRoutes.find((r) => r.id === routeId);
@@ -16709,6 +16955,32 @@
     if ($('btnEdFinish')) $('btnEdFinish').addEventListener('click', openEditorFinishModal);
     if ($('btnEdCancel')) $('btnEdCancel').addEventListener('click', () => cancelRouteEditor(false));
 
+    const closeEdChoiceModal = () => {
+      if ($('editorStartChoiceModal')) $('editorStartChoiceModal').classList.remove('open');
+      state.pendingEditChoiceRoute = null;
+    };
+    if ($('btnCloseEdChoiceModal')) $('btnCloseEdChoiceModal').addEventListener('click', closeEdChoiceModal);
+    if ($('btnEdChoiceCancel')) $('btnEdChoiceCancel').addEventListener('click', closeEdChoiceModal);
+    if ($('editorStartChoiceModal')) {
+      $('editorStartChoiceModal').addEventListener('click', (e) => {
+        if (e.target === $('editorStartChoiceModal')) closeEdChoiceModal();
+      });
+    }
+    if ($('btnEdChoiceCopy')) {
+      $('btnEdChoiceCopy').addEventListener('click', () => {
+        const r = state.pendingEditChoiceRoute;
+        closeEdChoiceModal();
+        if (r) startRouteEditor('edit', r, { editChoice: 'copy' });
+      });
+    }
+    if ($('btnEdChoiceOriginal')) {
+      $('btnEdChoiceOriginal').addEventListener('click', () => {
+        const r = state.pendingEditChoiceRoute;
+        closeEdChoiceModal();
+        if (r) startRouteEditor('edit', r, { editChoice: 'original' });
+      });
+    }
+
     const closeEdSaveModal = () => {
       if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
     };
@@ -17152,6 +17424,10 @@
         }
         renderTourCandidateMarkers(false);
         renderPoisTab();
+        {
+          const actR = getActiveRoute();
+          if (actR && !(state.editor && state.editor.active)) renderRouteOnMap(actR, false);
+        }
         updateMapSelectionBar();
       });
     }
@@ -17159,6 +17435,8 @@
       $('btnPoiSelScreen').addEventListener('click', () => {
         const checked = getCheckedUnifiedPoiItems();
         if (checked.length === 0) return toast('Marca al menos un elemento en la lista.');
+        state.poisScreenVisible = true;
+        syncPoisVisibilityBtn();
         state.poiScreenFilterActive = true;
         state.poiUi.allSelected = false;
         state.poiUi.showAllOnMap = false;
@@ -17174,6 +17452,10 @@
         }
         renderUnifiedPoisOnMap(lastFilteredUnifiedPois);
         renderTourCandidateMarkers(false);
+        {
+          const actR = getActiveRoute();
+          if (actR && !(state.editor && state.editor.active)) renderRouteOnMap(actR, false);
+        }
         renderPoisTab();
         updateMapSelectionBar();
         if (map) {
@@ -17477,10 +17759,19 @@
     // Auto-link nearby route POIs (<= 60 m across different routes) so related points & routes are visible
     for (let i = 0; i < routePoiItems.length; i++) {
       const a = routePoiItems[i];
+      const exclA = new Set([
+        ...((a.raw && Array.isArray(a.raw.excludedRelatedIds)) ? a.raw.excludedRelatedIds : []),
+        ...((state.userPoiEdits[a.id] && Array.isArray(state.userPoiEdits[a.id].excludedRelatedIds)) ? state.userPoiEdits[a.id].excludedRelatedIds : [])
+      ]);
       for (let j = i + 1; j < routePoiItems.length; j++) {
         const b = routePoiItems[j];
         if (a.routeId === b.routeId) continue;
         if (Math.abs(a.lat - b.lat) > 0.0008 || Math.abs(a.lon - b.lon) > 0.0008) continue;
+        const exclB = new Set([
+          ...((b.raw && Array.isArray(b.raw.excludedRelatedIds)) ? b.raw.excludedRelatedIds : []),
+          ...((state.userPoiEdits[b.id] && Array.isArray(state.userPoiEdits[b.id].excludedRelatedIds)) ? state.userPoiEdits[b.id].excludedRelatedIds : [])
+        ]);
+        if (exclA.has(b.id) || exclB.has(a.id)) continue;
         const d = window.GPXEngine.haversineMeters(a.lat, a.lon, b.lat, b.lon);
         if (d <= 60) {
           a.relatedItems.push({
@@ -18025,7 +18316,11 @@
           if (selAllChk) selAllChk.checked = false;
         }
         renderUnifiedPoisOnMap(items);
-        if (state.poiScreenFilterActive) renderTourCandidateMarkers(false);
+        if (state.poiScreenFilterActive) {
+          renderTourCandidateMarkers(false);
+          const actR = getActiveRoute();
+          if (actR && !(state.editor && state.editor.active)) renderRouteOnMap(actR, false);
+        }
         updatePoiSelectionBar(items);
         updateMapSelectionBar();
       });
@@ -18200,6 +18495,7 @@
   function renderUnifiedPoisOnMap(preFiltered) {
     if (!unifiedPoiLayerGroup || !map) return;
     unifiedPoiLayerGroup.clearLayers();
+    if (state.poisScreenVisible === false) return;
     const selSet = state.selectedMapPoiUids || new Set();
     const screenOnly = Boolean(state.poiScreenFilterActive);
     const showAll = !screenOnly && Boolean(state.poiUi && (state.poiUi.allSelected || state.poiUi.showAllOnMap));
@@ -19417,13 +19713,16 @@
       if (galBtn) galBtn.classList.remove('is-active');
     }
 
-    // 3. Capas GIS buttons & layers (when hidden, hide buttons and all GIS layers)
+    // 3. Capas GIS button & layers (when hidden, hide button and all GIS layers)
     const gisVisBtn = $('btnToggleGisVisibility');
-    const gisEditBtn = $('btnToggleGisEditMode');
     if (gisVisBtn) gisVisBtn.style.display = showGis ? '' : 'none';
-    if (gisEditBtn) gisEditBtn.style.display = showGis ? '' : 'none';
     if (window.GisLayersEngine && typeof window.GisLayersEngine.setModuleVisible === 'function') {
       window.GisLayersEngine.setModuleVisible(showGis);
+    }
+    const poisVisBtn = $('btnTogglePoisVisibility');
+    if (poisVisBtn) {
+      poisVisBtn.style.display = showRoutes || showPoi ? '' : 'none';
+      syncPoisVisibilityBtn();
     }
 
     // 3b. Chronology layer cleanup if tab hidden

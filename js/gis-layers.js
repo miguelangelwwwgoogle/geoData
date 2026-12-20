@@ -2719,7 +2719,10 @@
       <div class="gis-tele-wrap">
         ${selHtml}
         <div class="gis-tele-card">
-          <div class="gis-tele-title">🗂 Capas (${visibleLayers.length}/${gis.layers.length})</div>
+          <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span>🗂 Capas (${visibleLayers.length}/${gis.layers.length})</span>
+            <button type="button" class="btn ${gis.modeActive ? 'btn-danger' : 'btn-primary'} btn-sm" id="btnGisTeleToggleMode" style="padding:2px 8px;font-size:10.5px">${gis.modeActive ? '⏹ Salir edición' : '✏️ Editar capa'}</button>
+          </div>
           <div class="gis-tele-kpis mono">
             <div><span>Área total</span><strong>${escHtml(formatArea(totalAreaM2))}</strong></div>
             <div><span>Perímetro</span><strong>${escHtml(formatDist(totalPerimM))}</strong></div>
@@ -2740,6 +2743,11 @@
           ${teleLayersHtml}
         </div>
       </div>`;
+
+    const teleModeBtn = panel.querySelector('#btnGisTeleToggleMode');
+    if (teleModeBtn) {
+      teleModeBtn.onclick = () => toggleGisMode();
+    }
 
     panel.querySelectorAll('[data-gis-task-sort]').forEach((btn) => {
       btn.onclick = () => {

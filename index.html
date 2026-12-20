@@ -294,6 +294,28 @@
                ============================================================ -->
           <section class="tab-panel" id="panel-detail">
             <div id="detailContent"></div>
+            <!-- Import / Export (Ruta) -->
+            <div class="panel-card" id="detailImportExportCard" style="margin-top:8px">
+              <div class="panel-card-title" data-help="Importa archivos GPX (con pulso), TCX (Mi Fitness/Garmin/Strava), KMZ (con fotos) o KML, o exporta la ruta activa.">📂 Importar / Exportar ruta</div>
+              <button class="btn btn-primary btn-sm btn-block" id="gpxDropzone" type="button" style="margin-bottom:7px" data-help="Abre el selector de archivos para cargar una ruta .GPX, .TCX, .KMZ o .KML.">
+                📂 Elegir archivo GPX / TCX / KMZ / KML
+              </button>
+              <input type="file" id="gpxFileInput" accept=".gpx,.tcx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px">
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir miniaturas de fotos al exportar KMZ.">
+                  <input type="checkbox" id="chkKmzPhotos" checked />
+                  <span>Fotos KMZ</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir comentarios y metadatos EXIF al exportar KMZ.">
+                  <input type="checkbox" id="chkKmzComments" checked />
+                  <span>Notas KMZ</span>
+                </label>
+              </div>
+              <div class="form-row">
+                <button class="btn btn-secondary btn-sm" id="btnExportCurrentKmz" data-help="Descarga la ruta activa empaquetada en KMZ.">⬇ KMZ</button>
+                <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx" data-help="Descarga la ruta activa en formato GPX.">⬇ GPX</button>
+              </div>
+            </div>
           </section>
 
           <!-- ============================================================
@@ -538,47 +560,6 @@
                   <input type="checkbox" id="chkVisGallery" />
                   <span>🖼 Botón Galería</span>
                 </label>
-              </div>
-            </div>
-
-            <!-- GIS Objects & Task Actions Configuration -->
-            <div class="panel-card" id="gisSettingsCard">
-              <div class="panel-card-title" data-help="Elige qué objetos GIS aparecen en la barra de edición de capas y personaliza la lista de acciones disponibles para las tareas.">🗂 Objetos y Tareas GIS</div>
-              <div style="font-size:11px;font-weight:700;color:var(--ink-secondary);margin-bottom:4px">Objetos disponibles en capas</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-bottom:8px">
-                <label class="check-row" style="margin:0;font-size:11.5px">
-                  <input type="checkbox" id="chkGisObjTree" data-gis-obj-toggle="tree" checked />
-                  <span>🌲 Árbol</span>
-                </label>
-                <label class="check-row" style="margin:0;font-size:11.5px">
-                  <input type="checkbox" id="chkGisObjTask" data-gis-obj-toggle="task" checked />
-                  <span>📋 Tarea</span>
-                </label>
-                <label class="check-row" style="margin:0;font-size:11.5px">
-                  <input type="checkbox" id="chkGisObjPoint" data-gis-obj-toggle="point" checked />
-                  <span>📌 Punto campo</span>
-                </label>
-                <label class="check-row" style="margin:0;font-size:11.5px">
-                  <input type="checkbox" id="chkGisObjMushroom" data-gis-obj-toggle="mushroom" checked />
-                  <span>🍄 Setas (CA/HU)</span>
-                </label>
-                <label class="check-row" style="margin:0;font-size:11.5px">
-                  <input type="checkbox" id="chkGisObjArchaeology" data-gis-obj-toggle="archaeology" checked />
-                  <span>🏺 Arqueología</span>
-                </label>
-                <label class="check-row" style="margin:0;font-size:11.5px">
-                  <input type="checkbox" id="chkGisObjCustom" data-gis-obj-toggle="custom" checked />
-                  <span>✨ Personalizado</span>
-                </label>
-              </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
-                <span style="font-size:11px;font-weight:700;color:var(--ink-secondary)">Acciones de tarea</span>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnGisResetTaskActions" style="padding:1px 6px;font-size:10.5px" title="Restaurar acciones por defecto">↺ Restaurar</button>
-              </div>
-              <div id="gisTaskActionsList" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px"></div>
-              <div style="display:flex;gap:5px">
-                <input class="input" id="gisNewTaskActionInput" type="text" placeholder="Nueva acción (ej: Desbroce, Vallado...)" maxlength="45" style="font-size:11.5px;padding:4px 7px;flex:1" />
-                <button type="button" class="btn btn-primary btn-sm" id="btnGisAddTaskAction" style="padding:4px 9px">➕</button>
               </div>
             </div>
 
@@ -851,26 +832,44 @@
               </button>
             </div>
 
-            <!-- Import / Export -->
-            <div class="panel-card">
-              <div class="panel-card-title" data-help="Importa archivos GPX (con pulso), TCX (Mi Fitness/Garmin/Strava), KMZ (con fotos) o KML, o exporta la ruta activa.">📂 Importar / Exportar</div>
-              <button class="btn btn-primary btn-sm btn-block" id="gpxDropzone" type="button" style="margin-bottom:7px" data-help="Abre el selector de archivos para cargar una ruta .GPX, .TCX, .KMZ o .KML.">
-                📂 Elegir archivo GPX / TCX / KMZ / KML
-              </button>
-              <input type="file" id="gpxFileInput" accept=".gpx,.tcx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px">
-                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir miniaturas de fotos al exportar KMZ.">
-                  <input type="checkbox" id="chkKmzPhotos" checked />
-                  <span>Fotos KMZ</span>
+            <!-- GIS Objects & Task Actions Configuration -->
+            <div class="panel-card" id="gisSettingsCard">
+              <div class="panel-card-title" data-help="Elige qué objetos GIS aparecen en la barra de edición de capas y personaliza la lista de acciones disponibles para las tareas.">🗂 Objetos y Tareas GIS</div>
+              <div style="font-size:11px;font-weight:700;color:var(--ink-secondary);margin-bottom:4px">Objetos disponibles en capas</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-bottom:8px">
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjTree" data-gis-obj-toggle="tree" checked />
+                  <span>🌲 Árbol</span>
                 </label>
-                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir comentarios y metadatos EXIF al exportar KMZ.">
-                  <input type="checkbox" id="chkKmzComments" checked />
-                  <span>Notas KMZ</span>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjTask" data-gis-obj-toggle="task" checked />
+                  <span>📋 Tarea</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjPoint" data-gis-obj-toggle="point" checked />
+                  <span>📌 Punto campo</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjMushroom" data-gis-obj-toggle="mushroom" checked />
+                  <span>🍄 Setas (CA/HU)</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjArchaeology" data-gis-obj-toggle="archaeology" checked />
+                  <span>🏺 Arqueología</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjCustom" data-gis-obj-toggle="custom" checked />
+                  <span>✨ Personalizado</span>
                 </label>
               </div>
-              <div class="form-row">
-                <button class="btn btn-secondary btn-sm" id="btnExportCurrentKmz" data-help="Descarga la ruta activa empaquetada en KMZ.">⬇ KMZ</button>
-                <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx" data-help="Descarga la ruta activa en formato GPX.">⬇ GPX</button>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+                <span style="font-size:11px;font-weight:700;color:var(--ink-secondary)">Acciones de tarea</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnGisResetTaskActions" style="padding:1px 6px;font-size:10.5px" title="Restaurar acciones por defecto">↺ Restaurar</button>
+              </div>
+              <div id="gisTaskActionsList" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px"></div>
+              <div style="display:flex;gap:5px">
+                <input class="input" id="gisNewTaskActionInput" type="text" placeholder="Nueva acción (ej: Desbroce, Vallado...)" maxlength="45" style="font-size:11.5px;padding:4px 7px;flex:1" />
+                <button type="button" class="btn btn-primary btn-sm" id="btnGisAddTaskAction" style="padding:4px 9px">➕</button>
               </div>
             </div>
 
@@ -931,8 +930,8 @@
             <button type="button" class="map-zone-btn map-icon-only-btn" id="btnToggleGisVisibility" data-help="Muestra u oculta en el mapa las capas GIS seleccionadas." aria-label="Visualizar capas">
               🗂
             </button>
-            <button type="button" class="map-zone-btn map-icon-only-btn" id="btnToggleGisEditMode" data-help="Activa o sale del modo edición de capas GIS (dibujar, medir, árboles, tareas y puntos)." aria-label="Edición de capas">
-              ✏️
+            <button type="button" class="map-zone-btn map-icon-only-btn is-active" id="btnTogglePoisVisibility" data-help="Muestra u oculta temporalmente los puntos de interés (POI) en pantalla sin cambiar los seleccionados en la pestaña POI." aria-label="Mostrar u ocultar POIs">
+              📍
             </button>
           </div>
 
@@ -1249,6 +1248,7 @@
           <label class="form-label" for="poiDescInput">Descripción y qué ver aquí</label>
           <textarea class="textarea" id="poiDescInput" placeholder="Describe qué hace especial a este lugar, mejor hora o consejo..." required maxlength="400"></textarea>
         </div>
+        <div class="form-group" id="poiModalRelatedBox" style="display:none"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" id="btnPoiFormSubmit" type="submit" style="flex:1">Guardar punto en la ruta</button>
           <button class="btn btn-danger btn-sm" id="btnDeletePoiFromModal" type="button" style="display:none">🗑 Eliminar punto</button>
@@ -1507,7 +1507,35 @@
     </div>
   </div>
 
-  <!-- Modal: Save Created / Edited Route (Copy _1/_2 by default or Replace Original) -->
+  <!-- Modal: Ask Copy (_copia) vs Modify Original BEFORE starting route edit -->
+  <div class="modal-backdrop" id="editorStartChoiceModal" role="dialog" aria-modal="true" aria-labelledby="editorStartChoiceTitle">
+    <div class="modal" style="max-width:420px">
+      <div class="modal-head">
+        <span class="modal-title" id="editorStartChoiceTitle">✏️ Editar ruta</span>
+        <button class="btn btn-ghost btn-sm" type="button" id="btnCloseEdChoiceModal">✕</button>
+      </div>
+      <div style="font-size:12.5px;color:var(--ink-secondary);margin-bottom:10px">
+        Vas a editar <strong id="editorChoiceRouteName" style="color:var(--ink-primary)">esta ruta</strong>. ¿Cómo quieres editarla?
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+        <button type="button" class="btn btn-primary btn-block" id="btnEdChoiceCopy" style="justify-content:flex-start;text-align:left;padding:9px 11px">
+          <div>
+            <div style="font-weight:700">📄 Crear copia (<code style="font-size:11px">_copia</code>)</div>
+            <div style="font-size:11px;opacity:0.9;font-weight:400">Trabaja sobre una ruta nueva añadiendo <code>_copia</code> al nombre; la original queda intacta.</div>
+          </div>
+        </button>
+        <button type="button" class="btn btn-secondary btn-block" id="btnEdChoiceOriginal" style="justify-content:flex-start;text-align:left;padding:9px 11px">
+          <div>
+            <div style="font-weight:700">✏️ Modificar original</div>
+            <div style="font-size:11px;color:var(--ink-muted);font-weight:400">Sustituye la ruta original al guardar los cambios.</div>
+          </div>
+        </button>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm btn-block" id="btnEdChoiceCancel">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- Modal: Save Created / Edited Route (Copy _copia by default or Replace Original) -->
   <div class="modal-backdrop" id="editorSaveModal" role="dialog" aria-modal="true" aria-labelledby="editorSaveTitle">
     <div class="modal" style="max-width:460px">
       <div class="modal-head">
@@ -1547,8 +1575,8 @@
           <label class="editor-save-radio">
             <input type="radio" name="edSaveMode" id="edRadioCopy" value="copy" checked />
             <div>
-              <strong>Crear copia nueva (por defecto)</strong>
-              <div style="font-size:11px;color:var(--ink-muted)">Guarda una copia independiente (<code>_1</code>, <code>_2</code>…) con todos los cambios, puntos y comentarios; la original queda intacta.</div>
+              <strong>Crear copia nueva</strong>
+              <div style="font-size:11px;color:var(--ink-muted)">Guarda una copia independiente (<code>_copia</code>) con todos los cambios, puntos y comentarios; la original queda intacta.</div>
             </div>
           </label>
           <label class="editor-save-radio">
@@ -1786,7 +1814,7 @@
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/gis-layers.js?v=20261220-gis11"></script>
-  <script src="js/app.js?v=20261216-crono1"></script>
+  <script src="js/gis-layers.js?v=20261220-gis12"></script>
+  <script src="js/app.js?v=20261220-ui12"></script>
 </body>
 </html>
