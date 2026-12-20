@@ -541,6 +541,47 @@
               </div>
             </div>
 
+            <!-- GIS Objects & Task Actions Configuration -->
+            <div class="panel-card" id="gisSettingsCard">
+              <div class="panel-card-title" data-help="Elige qué objetos GIS aparecen en la barra de edición de capas y personaliza la lista de acciones disponibles para las tareas.">🗂 Objetos y Tareas GIS</div>
+              <div style="font-size:11px;font-weight:700;color:var(--ink-secondary);margin-bottom:4px">Objetos disponibles en capas</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-bottom:8px">
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjTree" data-gis-obj-toggle="tree" checked />
+                  <span>🌲 Árbol</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjTask" data-gis-obj-toggle="task" checked />
+                  <span>📋 Tarea</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjPoint" data-gis-obj-toggle="point" checked />
+                  <span>📌 Punto campo</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjMushroom" data-gis-obj-toggle="mushroom" checked />
+                  <span>🍄 Setas (CA/HU)</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjArchaeology" data-gis-obj-toggle="archaeology" checked />
+                  <span>🏺 Arqueología</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px">
+                  <input type="checkbox" id="chkGisObjCustom" data-gis-obj-toggle="custom" checked />
+                  <span>✨ Personalizado</span>
+                </label>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+                <span style="font-size:11px;font-weight:700;color:var(--ink-secondary)">Acciones de tarea</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnGisResetTaskActions" style="padding:1px 6px;font-size:10.5px" title="Restaurar acciones por defecto">↺ Restaurar</button>
+              </div>
+              <div id="gisTaskActionsList" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px"></div>
+              <div style="display:flex;gap:5px">
+                <input class="input" id="gisNewTaskActionInput" type="text" placeholder="Nueva acción (ej: Desbroce, Vallado...)" maxlength="45" style="font-size:11.5px;padding:4px 7px;flex:1" />
+                <button type="button" class="btn btn-primary btn-sm" id="btnGisAddTaskAction" style="padding:4px 9px">➕</button>
+              </div>
+            </div>
+
             <!-- Biometric User Profile (Weight, Age, Gender, Height) -->
             <div class="panel-card">
               <div class="panel-card-title">
@@ -1015,14 +1056,23 @@
               <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="measure" data-help="Medir distancia punto a punto, perímetro y área.">
                 <span class="ed-ico">📏</span><span class="ed-lbl">Medir</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="tree" data-help="Marcar plantación de árboles (especie, cantidad, año, estado).">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="tree" data-help="Marcar árbol (especie, cantidad, año, estado).">
                 <span class="ed-ico">🌲</span><span class="ed-lbl">Árbol</span>
               </button>
-              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="task" data-help="Añadir tarea forestal (poda, desbroce, riego, fitosanitario...).">
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="task" data-help="Añadir tarea (acciones configurables en Ajustes).">
                 <span class="ed-ico">📋</span><span class="ed-lbl">Tarea</span>
               </button>
               <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="point" data-help="Añadir punto de campo GIS (mojón, pozo, caseta...).">
                 <span class="ed-ico">📌</span><span class="ed-lbl">Punto</span>
+              </button>
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="mushroom" data-help="Marcar setas de Cádiz y Huelva (especie, cantidad, hábitat, estado, fecha).">
+                <span class="ed-ico">🍄</span><span class="ed-lbl">Setas</span>
+              </button>
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="archaeology" data-help="Marcar hallazgo arqueológico (elemento, época, material, conservación).">
+                <span class="ed-ico">🏺</span><span class="ed-lbl">Arqueo.</span>
+              </button>
+              <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="custom" data-help="Añadir objeto personalizado (nombre, icono, fecha y observaciones).">
+                <span class="ed-ico">✨</span><span class="ed-lbl">Person.</span>
               </button>
               <button type="button" class="ed-tool-btn gis-tool-btn" data-gis-tool="delete" data-help="Borrar vértices (pulsa punto) o polígono/línea completo (pulsa tramo).">
                 <span class="ed-ico">🗑</span><span class="ed-lbl">Borrar</span>

@@ -15366,6 +15366,9 @@
         if (Array.isArray(data.gisLayers) && window.GisLayersEngine && typeof window.GisLayersEngine.mergeImportedLayers === 'function') {
           importedLayers = window.GisLayersEngine.mergeImportedLayers(data.gisLayers);
         }
+        if (data.gisConfig && window.GisLayersEngine && typeof window.GisLayersEngine.applyConfigSnapshot === 'function') {
+          window.GisLayersEngine.applyConfigSnapshot(data.gisConfig);
+        }
         savePersistedState();
         syncUserProfileUI();
         syncGpsSettingsUI();

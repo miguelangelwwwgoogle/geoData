@@ -42,7 +42,9 @@
     'Otra especie'
   ];
 
-  const FOREST_TASKS = [
+  const CONFIG_STORAGE_KEY = 'geodata_gis_config_v1';
+
+  const DEFAULT_FOREST_TASKS = [
     'Poda',
     'Desbroce',
     'Riego',
@@ -59,9 +61,130 @@
     { icon: '💧', label: 'Pozo / Agua' },
     { icon: '🏚', label: 'Caseta / Nave' },
     { icon: '🚧', label: 'Acceso / Cancela' },
-    { icon: '🔥', label: 'Hidrant / Incendio' },
+    { icon: '🔥', label: 'Hidrante / Incendio' },
     { icon: '🐝', label: 'Colmenar / Fauna' }
   ];
+
+  const MUSHROOM_SPECIES = [
+    'Boletus aereus (Hongo negro / Tentullo)',
+    'Boletus edulis / pinophilus (Boleto)',
+    'Lactarius deliciosus (Níscalo / Rovellón)',
+    'Amanita ponderosa (Gurumelo)',
+    'Amanita caesarea (Oronja / Yema de huevo)',
+    'Cantharellus cibarius (Chantarela / Rebozuelo)',
+    'Macrolepiota procera (Parasol / Apagador)',
+    'Lepista nuda (Pie azul)',
+    'Marasmius oreades (Senderuela)',
+    'Pleurotus eryngii (Seta de cardo)',
+    'Terfezia arenaria (Criadilla / Turma)',
+    'Otra seta'
+  ];
+
+  const MUSHROOM_HABITATS = [
+    'Alcornocal',
+    'Pinar',
+    'Encinar',
+    'Jara / Monte bajo',
+    'Dehesa / Prado',
+    'Castañar',
+    'Otro hábitat'
+  ];
+
+  const ARCHAEOLOGY_ELEMENTS = [
+    'Cerámica / Ánfora',
+    'Moneda',
+    'Industria lítica / Sílex',
+    'Estructura / Muro',
+    'Inscripción / Estela',
+    'Megalito / Dolmen',
+    'Tumba / Necrópolis',
+    'Escoria / Metalurgia',
+    'Fósil',
+    'Otro hallazgo'
+  ];
+
+  const ARCHAEOLOGY_ERAS = [
+    'Prehistoria / Paleolítico',
+    'Neolítico / Calcolítico',
+    'Bronce / Tartésico',
+    'Fenicio / Púnico',
+    'Romano',
+    'Visigodo',
+    'Islámico / Andalusí',
+    'Medieval / Moderno',
+    'Indeterminada'
+  ];
+
+  const ARCHAEOLOGY_MATERIALS = [
+    'Cerámica',
+    'Piedra / Sílex',
+    'Bronce / Cobre',
+    'Hierro',
+    'Plata / Oro',
+    'Hueso / Concha',
+    'Otro material'
+  ];
+
+  const ARCHAEOLOGY_CONDITIONS = [
+    'Bueno / Completo',
+    'Fragmentado',
+    'Muy erosionado',
+    'En peligro'
+  ];
+
+  const ARCHAEOLOGY_CONTEXTS = [
+    'Superficie',
+    'Talud / Corte',
+    'Cauce / Rambla',
+    'Abrigo / Cueva',
+    'Yacimiento conocido'
+  ];
+
+  const CUSTOM_OBJECT_ICONS = [
+    '✨', '🏷️', '⭐', '🔍', '🦅', '🦊', '🌸', '💧', '🪨', '🪵', '🧭', '⚠️', '🏠', '📷', '🌱', '🍄', '🏺', '📌'
+  ];
+
+  const POINT_KINDS = ['tree', 'task', 'point', 'mushroom', 'archaeology', 'custom'];
+
+  const DEFAULT_ENABLED_OBJECTS = {
+    tree: true,
+    task: true,
+    point: true,
+    mushroom: true,
+    archaeology: true,
+    custom: true
+  };
+
+  const gisConfig = {
+    enabledObjects: { ...DEFAULT_ENABLED_OBJECTS },
+    taskActions: [...DEFAULT_FOREST_TASKS]
+  };
+
+  function loadGisConfig() {
+    try {
+      const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.enabledObjects && typeof parsed.enabledObjects === 'object') {
+            POINT_KINDS.forEach((k) => {
+              gisConfig.enabledObjects[k] = parsed.enabledObjects[k] !== false;
+            });
+          }
+          if (Array.isArray(parsed.taskActions) && parsed.taskActions.length > 0) {
+            const clean = parsed.taskActions.map((s) => String(s || '').trim()).filter(Boolean);
+            if (clean.length > 0) gisConfig.taskActions = Array.from(new Set(clean));
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  function saveGisConfig() {
+    try {
+      localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(gisConfig));
+    } catch (_) {}
+  }
 
   function escHtml(str) {
     return String(str == null ? '' : str)
@@ -782,6 +905,31 @@
         <button type="button" class="btn btn-primary btn-sm btn-block" style="margin-bottom:5px" onclick="window.__gisToggleTaskStatus('${safeLayerId}','${safeFeatId}','${nextStatus}')">
           ${feat.status === 'Completada' ? '↩ Marcar pendiente' : '✅ Marcar completada'}
         </button>`;
+    } else if (feat.type === 'mushroom') {
+      body = `
+        <div style="font-size:11.5px;margin:4px 0">
+          <div>🍄 <strong>Especie:</strong> ${escHtml(feat.mushroomSpecies || 'Seta')}</div>
+          ${feat.mushroomQuantity ? `<div>⚖️ <strong>Cantidad:</strong> ${escHtml(feat.mushroomQuantity)}</div>` : ''}
+          ${feat.mushroomHabitat ? `<div>🌳 <strong>Hábitat:</strong> ${escHtml(feat.mushroomHabitat)}</div>` : ''}
+          ${feat.mushroomState ? `<div>🔍 <strong>Estado:</strong> ${escHtml(feat.mushroomState)}</div>` : ''}
+          ${feat.foundDate ? `<div>📅 <strong>Fecha:</strong> ${escHtml(feat.foundDate)}</div>` : ''}
+        </div>`;
+    } else if (feat.type === 'archaeology') {
+      body = `
+        <div style="font-size:11.5px;margin:4px 0">
+          <div>🏺 <strong>Elemento:</strong> ${escHtml(feat.archElement || 'Hallazgo')}</div>
+          ${feat.archEra ? `<div>⏳ <strong>Época:</strong> ${escHtml(feat.archEra)}</div>` : ''}
+          ${feat.archMaterial ? `<div>🪨 <strong>Material:</strong> ${escHtml(feat.archMaterial)}</div>` : ''}
+          ${feat.archCondition ? `<div>🛡 <strong>Conservación:</strong> ${escHtml(feat.archCondition)}</div>` : ''}
+          ${feat.archContext ? `<div>📍 <strong>Contexto:</strong> ${escHtml(feat.archContext)}</div>` : ''}
+          ${feat.foundDate ? `<div>📅 <strong>Fecha:</strong> ${escHtml(feat.foundDate)}</div>` : ''}
+        </div>`;
+    } else if (feat.type === 'custom') {
+      body = `
+        <div style="font-size:11.5px;margin:4px 0">
+          <div>${escHtml(feat.icon || '✨')} <strong>Tipo:</strong> Personalizado</div>
+          ${feat.customDate ? `<div>📅 <strong>Fecha:</strong> ${escHtml(feat.customDate)}</div>` : ''}
+        </div>`;
     }
 
     return `<div class="popup-card">
@@ -790,7 +938,7 @@
       ${body}
       ${feat.notes ? `<div class="popup-desc">${escHtml(feat.notes)}</div>` : ''}
       <div style="display:flex;gap:5px;margin-top:6px">
-        <button type="button" class="btn btn-secondary btn-sm" style="flex:1" onclick="window.__gisRenameFeature('${safeLayerId}','${safeFeatId}')">✏️ Renombrar</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="flex:1" onclick="window.__gisEditFeature('${safeLayerId}','${safeFeatId}')">✏️ Editar</button>
         <button type="button" class="btn btn-danger btn-sm" onclick="window.__gisDeleteFeature('${safeLayerId}','${safeFeatId}')">🗑</button>
       </div>
     </div>`;
@@ -953,15 +1101,27 @@
     }
 
     if (gis.tool === 'tree') {
-      el.textContent = `🌲 Plantación (${layerLbl}) · Pulsa en el mapa`;
+      el.textContent = `🌲 Árbol (${layerLbl}) · Pulsa en el mapa`;
       return;
     }
     if (gis.tool === 'task') {
-      el.textContent = `📋 Tarea forestal (${layerLbl}) · Pulsa en el mapa`;
+      el.textContent = `📋 Tarea (${layerLbl}) · Pulsa en el mapa`;
       return;
     }
     if (gis.tool === 'point') {
       el.textContent = `📌 Punto campo (${layerLbl}) · Pulsa en el mapa`;
+      return;
+    }
+    if (gis.tool === 'mushroom') {
+      el.textContent = `🍄 Setas (${layerLbl}) · Pulsa en el mapa`;
+      return;
+    }
+    if (gis.tool === 'archaeology') {
+      el.textContent = `🏺 Arqueología (${layerLbl}) · Pulsa en el mapa`;
+      return;
+    }
+    if (gis.tool === 'custom') {
+      el.textContent = `✨ Personalizado (${layerLbl}) · Pulsa en el mapa`;
       return;
     }
 
@@ -1024,8 +1184,75 @@
     );
   }
 
-  function openFieldFeatureModal(kind, lat, lon) {
-    const layer = ensureActiveLayer();
+  function openGeometryEditModal(layer, feat) {
+    if (!layer || !feat) return;
+    let overlay = document.getElementById('gisFieldFeatureModal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'gisFieldFeatureModal';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9400';
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.classList.remove('open');
+      });
+      document.body.appendChild(overlay);
+    }
+    const isPoly = feat.type === 'polygon';
+    const metaInfo = isPoly
+      ? `Área: ${formatArea(feat.areaM2 || computePolygonAreaM2(feat.coords))} · Perím: ${formatDist(feat.perimeterM || computePathLengthM(feat.coords, true))}`
+      : `Longitud: ${formatDist(feat.lengthM || computePathLengthM(feat.coords, false))}`;
+
+    overlay.innerHTML = `
+      <div class="modal-card" style="max-width:410px;width:94vw">
+        <div class="modal-head">
+          <h3>${isPoly ? '⬟ Editar Polígono' : '〰️ Editar Línea'}</h3>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseGisFieldModal">✕</button>
+        </div>
+        <form id="gisFieldForm" class="modal-body">
+          <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">
+            Capa: <strong>${escHtml(layer.name)}</strong> · <span class="mono">${escHtml(metaInfo)}</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisFeatName">Nombre</label>
+            <input class="input" id="gisFeatName" type="text" value="${escHtml(feat.name || '')}" maxlength="60" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisFeatNotes">Observaciones / Notas</label>
+            <textarea class="textarea" id="gisFeatNotes" rows="3" placeholder="Observaciones..." maxlength="400">${escHtml(feat.notes || '')}</textarea>
+          </div>
+          <div class="form-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCancelGisField">Cancelar</button>
+            <button type="submit" class="btn btn-primary btn-sm">Guardar cambios</button>
+          </div>
+        </form>
+      </div>`;
+
+    document.getElementById('btnCloseGisFieldModal').onclick = () => overlay.classList.remove('open');
+    document.getElementById('btnCancelGisField').onclick = () => overlay.classList.remove('open');
+    document.getElementById('gisFieldForm').onsubmit = (ev) => {
+      ev.preventDefault();
+      const nextName = (document.getElementById('gisFeatName').value || '').trim();
+      const nextNotes = (document.getElementById('gisFeatNotes').value || '').trim();
+      if (nextName) feat.name = nextName;
+      feat.notes = nextNotes;
+      saveLayers();
+      overlay.classList.remove('open');
+      if (gis.map) gis.map.closePopup();
+      renderAllGisLayers();
+      renderGisPanel();
+      renderGisTelemetryTab();
+      updateGisToolbarStatus();
+      gis.toast(`✅ «${feat.name}» actualizado.`);
+    };
+    overlay.classList.add('open');
+  }
+
+  function openFieldFeatureModal(kind, lat, lon, opts = {}) {
+    const editFeat = opts && opts.editFeat ? opts.editFeat : null;
+    const layer = (opts && opts.layer) || ensureActiveLayer();
+    const isEdit = Boolean(editFeat);
+    const todayStr = new Date().toISOString().slice(0, 10);
+
     let overlay = document.getElementById('gisFieldFeatureModal');
     if (!overlay) {
       overlay = document.createElement('div');
@@ -1038,109 +1265,241 @@
       document.body.appendChild(overlay);
     }
 
-    const title =
-      kind === 'tree'
-        ? '🌲 Marcar Plantación de Árboles'
-        : kind === 'task'
-          ? '📋 Nueva Tarea Forestal'
-          : '📌 Nuevo Punto de Campo GIS';
+    const titleMap = {
+      tree: isEdit ? '✏️ Editar Árbol' : '🌲 Marcar Árbol',
+      task: isEdit ? '✏️ Editar Tarea' : '📋 Nueva Tarea',
+      mushroom: isEdit ? '✏️ Editar Seta (CA/HU)' : '🍄 Marcar Seta (Cádiz / Huelva)',
+      archaeology: isEdit ? '✏️ Editar Hallazgo Arqueológico' : '🏺 Nuevo Hallazgo Arqueológico',
+      custom: isEdit ? '✏️ Editar Objeto Personalizado' : '✨ Nuevo Objeto Personalizado',
+      point: isEdit ? '✏️ Editar Punto de Campo' : '📌 Nuevo Punto de Campo GIS'
+    };
+    const title = titleMap[kind] || titleMap.point;
+    const ef = editFeat || {};
 
     let fieldsHtml = '';
     if (kind === 'tree') {
+      const spVal = ef.species || TREE_SPECIES[0];
+      const spOpts = TREE_SPECIES.includes(spVal) ? TREE_SPECIES : [spVal, ...TREE_SPECIES];
+      const stVal = ef.status || 'Sano';
       fieldsHtml = `
         <div class="form-group">
           <label class="form-label" for="gisTreeSpecies">Especie</label>
           <select class="select" id="gisTreeSpecies">
-            ${TREE_SPECIES.map((s) => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join('')}
+            ${spOpts.map((s) => `<option value="${escHtml(s)}" ${s === spVal ? 'selected' : ''}>${escHtml(s)}</option>`).join('')}
           </select>
         </div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="gisTreeCount">Nº árboles</label>
-            <input class="input mono" id="gisTreeCount" type="number" min="1" max="50000" value="1" />
+            <input class="input mono" id="gisTreeCount" type="number" min="1" max="50000" value="${Number(ef.count) || 1}" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="gisTreeYear">Año plant.</label>
-            <input class="input mono" id="gisTreeYear" type="number" min="1950" max="2040" value="${new Date().getFullYear()}" />
+            <label class="form-label" for="gisTreeYear">Año</label>
+            <input class="input mono" id="gisTreeYear" type="number" min="1950" max="2040" value="${escHtml(ef.year || new Date().getFullYear())}" />
           </div>
         </div>
         <div class="form-group">
           <label class="form-label" for="gisTreeStatus">Estado</label>
           <select class="select" id="gisTreeStatus">
-            <option value="Sano">💚 Sano</option>
-            <option value="Riego necesario">💧 Riego necesario</option>
-            <option value="Plaga / Seco">⚠ Plaga / Seco</option>
-            <option value="Reposición">🌱 Reposición</option>
+            <option value="Sano" ${stVal === 'Sano' ? 'selected' : ''}>💚 Sano</option>
+            <option value="Riego necesario" ${stVal === 'Riego necesario' ? 'selected' : ''}>💧 Riego necesario</option>
+            <option value="Plaga / Seco" ${stVal === 'Plaga / Seco' ? 'selected' : ''}>⚠ Plaga / Seco</option>
+            <option value="Reposición" ${stVal === 'Reposición' ? 'selected' : ''}>🌱 Reposición</option>
           </select>
         </div>`;
     } else if (kind === 'task') {
+      const actions = Array.isArray(gisConfig.taskActions) && gisConfig.taskActions.length > 0 ? gisConfig.taskActions : DEFAULT_FOREST_TASKS;
+      const curAction = ef.taskType || actions[0];
+      const actionOpts = actions.includes(curAction) ? actions : [curAction, ...actions];
+      const prioVal = ef.priority || 'Media';
+      const statusVal = ef.status || 'Pendiente';
       fieldsHtml = `
         <div class="form-group">
-          <label class="form-label" for="gisTaskType">Tipo de tarea</label>
+          <label class="form-label" for="gisTaskType">Acción / Tipo de tarea</label>
           <select class="select" id="gisTaskType">
-            ${FOREST_TASKS.map((t) => `<option value="${escHtml(t)}">${escHtml(t)}</option>`).join('')}
+            ${actionOpts.map((t) => `<option value="${escHtml(t)}" ${t === curAction ? 'selected' : ''}>${escHtml(t)}</option>`).join('')}
           </select>
         </div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="gisTaskPriority">Prioridad</label>
             <select class="select" id="gisTaskPriority">
-              <option value="Media">Media</option>
-              <option value="Alta">Alta</option>
-              <option value="Baja">Baja</option>
+              <option value="Media" ${prioVal === 'Media' ? 'selected' : ''}>Media</option>
+              <option value="Alta" ${prioVal === 'Alta' ? 'selected' : ''}>Alta</option>
+              <option value="Baja" ${prioVal === 'Baja' ? 'selected' : ''}>Baja</option>
             </select>
           </div>
           <div class="form-group">
             <label class="form-label" for="gisTaskStatus">Estado</label>
             <select class="select" id="gisTaskStatus">
-              <option value="Pendiente">Pendiente</option>
-              <option value="En curso">En curso</option>
-              <option value="Completada">Completada</option>
+              <option value="Pendiente" ${statusVal === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
+              <option value="En curso" ${statusVal === 'En curso' ? 'selected' : ''}>En curso</option>
+              <option value="Completada" ${statusVal === 'Completada' ? 'selected' : ''}>Completada</option>
             </select>
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="gisTaskDate">Fecha prevista</label>
-            <input class="input mono" id="gisTaskDate" type="date" value="${new Date().toISOString().slice(0, 10)}" />
+            <input class="input mono" id="gisTaskDate" type="date" value="${escHtml(ef.dueDate || todayStr)}" />
           </div>
           <div class="form-group">
             <label class="form-label" for="gisTaskDuration">Duración est. (opc.)</label>
-            <input class="input" id="gisTaskDuration" type="text" placeholder="Ej: 2 h, 1 día" maxlength="30" />
+            <input class="input" id="gisTaskDuration" type="text" placeholder="Ej: 2 h, 1 día" value="${escHtml(ef.estimatedDuration || '')}" maxlength="30" />
+          </div>
+        </div>`;
+    } else if (kind === 'mushroom') {
+      const spVal = ef.mushroomSpecies || MUSHROOM_SPECIES[0];
+      const spOpts = MUSHROOM_SPECIES.includes(spVal) ? MUSHROOM_SPECIES : [spVal, ...MUSHROOM_SPECIES];
+      const habVal = ef.mushroomHabitat || MUSHROOM_HABITATS[0];
+      const habOpts = MUSHROOM_HABITATS.includes(habVal) ? MUSHROOM_HABITATS : [habVal, ...MUSHROOM_HABITATS];
+      const mState = ef.mushroomState || 'Joven / Óptimo';
+      fieldsHtml = `
+        <div class="form-group">
+          <label class="form-label" for="gisMushroomSpecies">Especie (Cádiz / Huelva)</label>
+          <select class="select" id="gisMushroomSpecies">
+            ${spOpts.map((s) => `<option value="${escHtml(s)}" ${s === spVal ? 'selected' : ''}>${escHtml(s)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="gisMushroomQty">Cantidad / Peso</label>
+            <input class="input" id="gisMushroomQty" type="text" placeholder="Ej: 5 ej. / 0.8 kg" value="${escHtml(ef.mushroomQuantity || '')}" maxlength="30" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisMushroomDate">Fecha</label>
+            <input class="input mono" id="gisMushroomDate" type="date" value="${escHtml(ef.foundDate || todayStr)}" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="gisMushroomHabitat">Hábitat</label>
+            <select class="select" id="gisMushroomHabitat">
+              ${habOpts.map((h) => `<option value="${escHtml(h)}" ${h === habVal ? 'selected' : ''}>${escHtml(h)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisMushroomState">Estado / Tamaño</label>
+            <select class="select" id="gisMushroomState">
+              <option value="Joven / Óptimo" ${mState === 'Joven / Óptimo' ? 'selected' : ''}>Joven / Óptimo</option>
+              <option value="Maduro" ${mState === 'Maduro' ? 'selected' : ''}>Maduro</option>
+              <option value="Pasado / No recoger" ${mState === 'Pasado / No recoger' ? 'selected' : ''}>Pasado / No recoger</option>
+              <option value="Solo observación" ${mState === 'Solo observación' ? 'selected' : ''}>Solo observación</option>
+            </select>
+          </div>
+        </div>`;
+    } else if (kind === 'archaeology') {
+      const elVal = ef.archElement || ARCHAEOLOGY_ELEMENTS[0];
+      const elOpts = ARCHAEOLOGY_ELEMENTS.includes(elVal) ? ARCHAEOLOGY_ELEMENTS : [elVal, ...ARCHAEOLOGY_ELEMENTS];
+      const eraVal = ef.archEra || 'Indeterminada';
+      const eraOpts = ARCHAEOLOGY_ERAS.includes(eraVal) ? ARCHAEOLOGY_ERAS : [eraVal, ...ARCHAEOLOGY_ERAS];
+      const matVal = ef.archMaterial || ARCHAEOLOGY_MATERIALS[0];
+      const matOpts = ARCHAEOLOGY_MATERIALS.includes(matVal) ? ARCHAEOLOGY_MATERIALS : [matVal, ...ARCHAEOLOGY_MATERIALS];
+      const condVal = ef.archCondition || ARCHAEOLOGY_CONDITIONS[0];
+      const ctxVal = ef.archContext || ARCHAEOLOGY_CONTEXTS[0];
+      fieldsHtml = `
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="gisArchElement">Tipo de hallazgo</label>
+            <select class="select" id="gisArchElement">
+              ${elOpts.map((e) => `<option value="${escHtml(e)}" ${e === elVal ? 'selected' : ''}>${escHtml(e)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisArchEra">Época / Cultura</label>
+            <select class="select" id="gisArchEra">
+              ${eraOpts.map((e) => `<option value="${escHtml(e)}" ${e === eraVal ? 'selected' : ''}>${escHtml(e)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="gisArchMaterial">Material</label>
+            <select class="select" id="gisArchMaterial">
+              ${matOpts.map((m) => `<option value="${escHtml(m)}" ${m === matVal ? 'selected' : ''}>${escHtml(m)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisArchCondition">Conservación</label>
+            <select class="select" id="gisArchCondition">
+              ${ARCHAEOLOGY_CONDITIONS.map((c) => `<option value="${escHtml(c)}" ${c === condVal ? 'selected' : ''}>${escHtml(c)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="gisArchContext">Contexto</label>
+            <select class="select" id="gisArchContext">
+              ${ARCHAEOLOGY_CONTEXTS.map((c) => `<option value="${escHtml(c)}" ${c === ctxVal ? 'selected' : ''}>${escHtml(c)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisArchDate">Fecha</label>
+            <input class="input mono" id="gisArchDate" type="date" value="${escHtml(ef.foundDate || todayStr)}" />
+          </div>
+        </div>`;
+    } else if (kind === 'custom') {
+      const iconVal = ef.icon || '✨';
+      const iconOpts = CUSTOM_OBJECT_ICONS.includes(iconVal) ? CUSTOM_OBJECT_ICONS : [iconVal, ...CUSTOM_OBJECT_ICONS];
+      fieldsHtml = `
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="gisCustomIcon">Icono</label>
+            <select class="select" id="gisCustomIcon">
+              ${iconOpts.map((ic) => `<option value="${escHtml(ic)}" ${ic === iconVal ? 'selected' : ''}>${ic}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gisCustomDate">Fecha</label>
+            <input class="input mono" id="gisCustomDate" type="date" value="${escHtml(ef.customDate || todayStr)}" />
           </div>
         </div>`;
     } else {
+      const curIcon = ef.icon || '📌';
       fieldsHtml = `
         <div class="form-group">
           <label class="form-label" for="gisPointIcon">Símbolo</label>
           <select class="select" id="gisPointIcon">
-            ${FIELD_POINT_ICONS.map((ic) => `<option value="${escHtml(ic.icon)}">${ic.icon} ${escHtml(ic.label)}</option>`).join('')}
+            ${FIELD_POINT_ICONS.map((ic) => `<option value="${escHtml(ic.icon)}" ${ic.icon === curIcon ? 'selected' : ''}>${ic.icon} ${escHtml(ic.label)}</option>`).join('')}
           </select>
         </div>`;
     }
 
+    const namePlaceholder =
+      kind === 'tree'
+        ? 'Ej: Rodal pinos norte'
+        : kind === 'task'
+          ? 'Ej: Desbroce linde sur'
+          : kind === 'mushroom'
+            ? 'Ej: Rodal níscalos pinar'
+            : kind === 'archaeology'
+              ? 'Ej: Fragmento ánfora romana'
+              : kind === 'custom'
+                ? 'Nombre del objeto personalizado'
+                : 'Ej: Mojón 3 / Pozo';
+
     overlay.innerHTML = `
-      <div class="modal-card" style="max-width:410px;width:94vw">
+      <div class="modal-card" style="max-width:420px;width:94vw">
         <div class="modal-head">
           <h3>${title}</h3>
           <button type="button" class="btn btn-ghost btn-sm" id="btnCloseGisFieldModal">✕</button>
         </div>
         <form id="gisFieldForm" class="modal-body">
           <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">
-            Capa: <strong>${escHtml(layer.name)}</strong> · <span class="mono">${lat.toFixed(5)}, ${lon.toFixed(5)}</span>
+            Capa: <strong>${escHtml(layer.name)}</strong> · <span class="mono">${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}</span>
           </div>
           <div class="form-group">
-            <label class="form-label" for="gisFeatName">Nombre / Referencia</label>
-            <input class="input" id="gisFeatName" type="text" placeholder="${kind === 'tree' ? 'Ej: Rodal pinos norte' : kind === 'task' ? 'Ej: Desbroce linde sur' : 'Ej: Mojón 3 / Pozo'}" maxlength="60" />
+            <label class="form-label" for="gisFeatName">${kind === 'custom' ? 'Nombre' : 'Nombre / Referencia'}</label>
+            <input class="input" id="gisFeatName" type="text" placeholder="${namePlaceholder}" value="${escHtml(ef.name || '')}" ${kind === 'custom' ? 'required' : ''} maxlength="60" />
           </div>
           ${fieldsHtml}
           <div class="form-group">
-            <label class="form-label" for="gisFeatNotes">Notas de campo</label>
-            <textarea class="textarea" id="gisFeatNotes" rows="2" placeholder="Observaciones..." maxlength="400"></textarea>
+            <label class="form-label" for="gisFeatNotes">${kind === 'custom' ? 'Observaciones' : 'Notas / Observaciones'}</label>
+            <textarea class="textarea" id="gisFeatNotes" rows="2" placeholder="Observaciones..." maxlength="400">${escHtml(ef.notes || '')}</textarea>
           </div>
           <div class="form-row">
             <button type="button" class="btn btn-secondary btn-sm" id="btnCancelGisField">Cancelar</button>
-            <button type="submit" class="btn btn-primary btn-sm">Guardar en capa</button>
+            <button type="submit" class="btn btn-primary btn-sm">${isEdit ? 'Guardar cambios' : 'Guardar en capa'}</button>
           </div>
         </form>
       </div>`;
@@ -1151,13 +1510,16 @@
       ev.preventDefault();
       const customName = (document.getElementById('gisFeatName').value || '').trim();
       const notes = (document.getElementById('gisFeatNotes').value || '').trim();
-      const feat = {
-        id: 'gis-f-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
-        type: kind,
-        lat: Number(lat.toFixed(6)),
-        lon: Number(lon.toFixed(6)),
-        notes
-      };
+      const feat = isEdit
+        ? editFeat
+        : {
+            id: 'gis-f-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
+            type: kind,
+            lat: Number(lat.toFixed(6)),
+            lon: Number(lon.toFixed(6))
+          };
+      feat.notes = notes;
+
       if (kind === 'tree') {
         feat.species = document.getElementById('gisTreeSpecies').value;
         feat.count = Math.max(1, parseInt(document.getElementById('gisTreeCount').value, 10) || 1);
@@ -1172,20 +1534,48 @@
         const durEl = document.getElementById('gisTaskDuration');
         feat.estimatedDuration = durEl ? (durEl.value || '').trim() : '';
         feat.name = customName || feat.taskType;
+      } else if (kind === 'mushroom') {
+        feat.mushroomSpecies = document.getElementById('gisMushroomSpecies').value;
+        feat.mushroomQuantity = (document.getElementById('gisMushroomQty').value || '').trim();
+        feat.foundDate = document.getElementById('gisMushroomDate').value;
+        feat.mushroomHabitat = document.getElementById('gisMushroomHabitat').value;
+        feat.mushroomState = document.getElementById('gisMushroomState').value;
+        feat.name = customName || feat.mushroomSpecies.split(' (')[0];
+      } else if (kind === 'archaeology') {
+        feat.archElement = document.getElementById('gisArchElement').value;
+        feat.archEra = document.getElementById('gisArchEra').value;
+        feat.archMaterial = document.getElementById('gisArchMaterial').value;
+        feat.archCondition = document.getElementById('gisArchCondition').value;
+        feat.archContext = document.getElementById('gisArchContext').value;
+        feat.foundDate = document.getElementById('gisArchDate').value;
+        feat.name = customName || feat.archElement;
+      } else if (kind === 'custom') {
+        feat.icon = document.getElementById('gisCustomIcon').value || '✨';
+        feat.customDate = document.getElementById('gisCustomDate').value;
+        feat.name = customName || 'Personalizado';
       } else {
         feat.icon = document.getElementById('gisPointIcon').value;
         feat.name = customName || 'Punto campo';
       }
-      layer.features.push(feat);
+
+      if (!isEdit) {
+        layer.features.push(feat);
+      }
       gis.selectedFeature = { layerId: layer.id, featureId: feat.id };
       saveLayers();
       overlay.classList.remove('open');
+      if (gis.map) gis.map.closePopup();
       renderAllGisLayers();
       renderGisPanel();
       renderGisTelemetryTab();
       syncDeleteSelectedButton();
+      updateGisToolbarStatus();
       notifyVisibility();
-      gis.toast(`✅ «${feat.name}» guardado en capa «${layer.name}».`);
+      gis.toast(
+        isEdit
+          ? `✅ «${feat.name}» actualizado.`
+          : `✅ «${feat.name}» guardado en capa «${layer.name}».`
+      );
     };
     overlay.classList.add('open');
   }
@@ -1271,7 +1661,7 @@
       return true;
     }
 
-    if (gis.tool === 'tree' || gis.tool === 'task' || gis.tool === 'point') {
+    if (POINT_KINDS.includes(gis.tool)) {
       openFieldFeatureModal(gis.tool, lat, lon);
       return true;
     }
@@ -1578,6 +1968,22 @@
           props.status = f.status;
           props.dueDate = f.dueDate;
           if (f.estimatedDuration) props.estimatedDuration = f.estimatedDuration;
+        } else if (f.type === 'mushroom') {
+          props.mushroomSpecies = f.mushroomSpecies;
+          if (f.mushroomQuantity) props.mushroomQuantity = f.mushroomQuantity;
+          props.mushroomHabitat = f.mushroomHabitat;
+          props.mushroomState = f.mushroomState;
+          if (f.foundDate) props.foundDate = f.foundDate;
+        } else if (f.type === 'archaeology') {
+          props.archElement = f.archElement;
+          props.archEra = f.archEra;
+          props.archMaterial = f.archMaterial;
+          props.archCondition = f.archCondition;
+          props.archContext = f.archContext;
+          if (f.foundDate) props.foundDate = f.foundDate;
+        } else if (f.type === 'custom') {
+          props.icon = f.icon || '✨';
+          if (f.customDate) props.customDate = f.customDate;
         } else if (f.icon) {
           props.icon = f.icon;
         }
@@ -1613,7 +2019,13 @@
             ? `Especie: ${f.species} | Cantidad: ${f.count} | Año: ${f.year} | Estado: ${f.status}${f.notes ? ' | ' + f.notes : ''}`
             : f.type === 'task'
               ? `Tarea: ${f.taskType} | Prioridad: ${f.priority} | Estado: ${f.status}${f.dueDate ? ' | Fecha: ' + f.dueDate : ''}${f.estimatedDuration ? ' | Duración est.: ' + f.estimatedDuration : ''}${f.notes ? ' | ' + f.notes : ''}`
-              : f.notes || ''
+              : f.type === 'mushroom'
+                ? `Seta: ${f.mushroomSpecies}${f.mushroomQuantity ? ' | Cantidad: ' + f.mushroomQuantity : ''} | Hábitat: ${f.mushroomHabitat} | Estado: ${f.mushroomState}${f.foundDate ? ' | Fecha: ' + f.foundDate : ''}${f.notes ? ' | ' + f.notes : ''}`
+                : f.type === 'archaeology'
+                  ? `Hallazgo: ${f.archElement} | Época: ${f.archEra} | Material: ${f.archMaterial} | Conservación: ${f.archCondition} | Contexto: ${f.archContext}${f.foundDate ? ' | Fecha: ' + f.foundDate : ''}${f.notes ? ' | ' + f.notes : ''}`
+                  : f.type === 'custom'
+                    ? `${f.icon || '✨'} ${f.name || 'Personalizado'}${f.customDate ? ' | Fecha: ' + f.customDate : ''}${f.notes ? ' | ' + f.notes : ''}`
+                    : f.notes || ''
         );
         if (f.type === 'polygon') {
           const ring = [...f.coords, f.coords[0]].map((c) => `${c[1]},${c[0]},0`).join(' ');
@@ -1727,12 +2139,18 @@
             const nLines = (l.features || []).filter((f) => f.type === 'polyline').length;
             const nTrees = (l.features || []).filter((f) => f.type === 'tree').reduce((a, f) => a + (Number(f.count) || 1), 0);
             const nTasks = (l.features || []).filter((f) => f.type === 'task' && f.status !== 'Completada').length;
+            const nMushrooms = (l.features || []).filter((f) => f.type === 'mushroom').length;
+            const nArch = (l.features || []).filter((f) => f.type === 'archaeology').length;
+            const nCustom = (l.features || []).filter((f) => f.type === 'custom').length;
             const nPts = (l.features || []).filter((f) => f.type === 'point').length;
             const summary = [
               nPolys ? `⬟${nPolys}` : '',
               nLines ? `〰️${nLines}` : '',
               nTrees ? `🌲${nTrees}` : '',
               nTasks ? `📋${nTasks}` : '',
+              nMushrooms ? `🍄${nMushrooms}` : '',
+              nArch ? `🏺${nArch}` : '',
+              nCustom ? `✨${nCustom}` : '',
               nPts ? `📌${nPts}` : ''
             ]
               .filter(Boolean)
@@ -1998,6 +2416,9 @@
     const linesList = [];
     const treesList = [];
     const tasksList = [];
+    const mushroomsList = [];
+    const archList = [];
+    const customList = [];
     const pointsList = [];
 
     visibleLayers.forEach((l) => {
@@ -2018,6 +2439,12 @@
         } else if (f.type === 'task') {
           if (f.status !== 'Completada') pendingTasks++;
           tasksList.push({ layer: l, feat: f });
+        } else if (f.type === 'mushroom') {
+          mushroomsList.push({ layer: l, feat: f });
+        } else if (f.type === 'archaeology') {
+          archList.push({ layer: l, feat: f });
+        } else if (f.type === 'custom') {
+          customList.push({ layer: l, feat: f });
         } else if (f.type === 'point') {
           pointsList.push({ layer: l, feat: f });
         }
@@ -2029,12 +2456,22 @@
       const sl = gis.layers.find((x) => x.id === gis.selectedFeature.layerId);
       const sf = sl && (sl.features || []).find((x) => x.id === gis.selectedFeature.featureId);
       if (sl && sf) {
+        const sLid = escHtml(sl.id);
+        const sFid = escHtml(sf.id);
+        const selActionBtns = `<span style="display:inline-flex;gap:4px;flex-shrink:0">
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px;font-size:10px" onclick="window.__gisEditFeature('${sLid}','${sFid}')">✏️ Editar</button>
+          <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:10px;color:var(--accent-danger)" onclick="window.__gisDeleteFeature('${sLid}','${sFid}')">🗑</button>
+        </span>`;
+
         if (sf.type === 'polygon') {
           const a = sf.areaM2 || computePolygonAreaM2(sf.coords);
           const p = sf.perimeterM || computePathLengthM(sf.coords, true);
           selHtml = `
             <div class="gis-tele-card is-sel">
-              <div class="gis-tele-title">⬟ ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></div>
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>⬟ ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
+                ${selActionBtns}
+              </div>
               <div class="gis-tele-kpis mono">
                 <div><span>Área</span><strong>${escHtml(formatArea(a))}</strong></div>
                 <div><span>Perímetro</span><strong>${escHtml(formatDist(p))}</strong></div>
@@ -2045,14 +2482,20 @@
           const len = sf.lengthM || computePathLengthM(sf.coords, false);
           selHtml = `
             <div class="gis-tele-card is-sel">
-              <div class="gis-tele-title">〰️ ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></div>
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>〰️ ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
+                ${selActionBtns}
+              </div>
               <div class="gis-tele-kpis mono"><div><span>Longitud</span><strong>${escHtml(formatDist(len))}</strong></div></div>
               ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
             </div>`;
         } else if (sf.type === 'tree') {
           selHtml = `
             <div class="gis-tele-card is-sel">
-              <div class="gis-tele-title">🌲 ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></div>
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>🌲 ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
+                ${selActionBtns}
+              </div>
               <div class="gis-tele-kpis mono">
                 <div><span>Especie</span><strong>${escHtml(sf.species || 'Árbol')}</strong></div>
                 <div><span>Ejemplares</span><strong>${Number(sf.count) || 1}</strong></div>
@@ -2065,12 +2508,15 @@
           const nextStatus = sf.status === 'Completada' ? 'Pendiente' : 'Completada';
           selHtml = `
             <div class="gis-tele-card is-sel">
-              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
                 <span>📋 ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
-                <button type="button" class="btn btn-primary btn-sm" style="padding:2px 7px;font-size:10px" onclick="window.__gisToggleTaskStatus('${escHtml(sl.id)}','${escHtml(sf.id)}','${nextStatus}')">${sf.status === 'Completada' ? '↩ Pendiente' : '✅ Completar'}</button>
+                <span style="display:inline-flex;gap:4px">
+                  <button type="button" class="btn btn-primary btn-sm" style="padding:2px 7px;font-size:10px" onclick="window.__gisToggleTaskStatus('${sLid}','${sFid}','${nextStatus}')">${sf.status === 'Completada' ? '↩ Pendiente' : '✅ Completar'}</button>
+                  ${selActionBtns}
+                </span>
               </div>
               <div class="gis-tele-kpis mono">
-                <div><span>Tipo</span><strong>${escHtml(sf.taskType || 'Tarea')}</strong></div>
+                <div><span>Acción</span><strong>${escHtml(sf.taskType || 'Tarea')}</strong></div>
                 <div><span>Estado</span><strong>${escHtml(sf.status || 'Pendiente')}</strong></div>
                 <div><span>Prioridad</span><strong>${escHtml(sf.priority || 'Media')}</strong></div>
                 ${sf.dueDate ? `<div><span>Fecha</span><strong>${escHtml(sf.dueDate)}</strong></div>` : ''}
@@ -2078,10 +2524,59 @@
               </div>
               ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
             </div>`;
+        } else if (sf.type === 'mushroom') {
+          selHtml = `
+            <div class="gis-tele-card is-sel">
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>🍄 ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
+                ${selActionBtns}
+              </div>
+              <div class="gis-tele-kpis mono">
+                <div><span>Especie</span><strong>${escHtml(sf.mushroomSpecies || 'Seta')}</strong></div>
+                ${sf.mushroomQuantity ? `<div><span>Cantidad</span><strong>${escHtml(sf.mushroomQuantity)}</strong></div>` : ''}
+                ${sf.mushroomHabitat ? `<div><span>Hábitat</span><strong>${escHtml(sf.mushroomHabitat)}</strong></div>` : ''}
+                ${sf.mushroomState ? `<div><span>Estado</span><strong>${escHtml(sf.mushroomState)}</strong></div>` : ''}
+                ${sf.foundDate ? `<div><span>Fecha</span><strong>${escHtml(sf.foundDate)}</strong></div>` : ''}
+              </div>
+              ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
+            </div>`;
+        } else if (sf.type === 'archaeology') {
+          selHtml = `
+            <div class="gis-tele-card is-sel">
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>🏺 ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
+                ${selActionBtns}
+              </div>
+              <div class="gis-tele-kpis mono">
+                <div><span>Elemento</span><strong>${escHtml(sf.archElement || 'Hallazgo')}</strong></div>
+                ${sf.archEra ? `<div><span>Época</span><strong>${escHtml(sf.archEra)}</strong></div>` : ''}
+                ${sf.archMaterial ? `<div><span>Material</span><strong>${escHtml(sf.archMaterial)}</strong></div>` : ''}
+                ${sf.archCondition ? `<div><span>Estado</span><strong>${escHtml(sf.archCondition)}</strong></div>` : ''}
+                ${sf.archContext ? `<div><span>Contexto</span><strong>${escHtml(sf.archContext)}</strong></div>` : ''}
+                ${sf.foundDate ? `<div><span>Fecha</span><strong>${escHtml(sf.foundDate)}</strong></div>` : ''}
+              </div>
+              ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
+            </div>`;
+        } else if (sf.type === 'custom') {
+          selHtml = `
+            <div class="gis-tele-card is-sel">
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>${escHtml(sf.icon || '✨')} ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
+                ${selActionBtns}
+              </div>
+              <div class="gis-tele-kpis mono">
+                ${sf.customDate ? `<div><span>Fecha</span><strong>${escHtml(sf.customDate)}</strong></div>` : ''}
+                <div><span>Coord.</span><strong>${Number(sf.lat).toFixed(5)}, ${Number(sf.lon).toFixed(5)}</strong></div>
+              </div>
+              ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
+            </div>`;
         } else if (sf.type === 'point') {
           selHtml = `
             <div class="gis-tele-card is-sel">
-              <div class="gis-tele-title">${escHtml(sf.icon || '📌')} ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></div>
+              <div class="gis-tele-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>${escHtml(sf.icon || '📌')} ${escHtml(sf.name)} <span style="color:var(--ink-muted);font-weight:500">(${escHtml(sl.name)})</span></span>
+                ${selActionBtns}
+              </div>
               <div class="gis-tele-kpis mono"><div><span>Coord.</span><strong>${Number(sf.lat).toFixed(5)}, ${Number(sf.lon).toFixed(5)}</strong></div></div>
               ${sf.notes ? `<div class="gis-tele-notes">${escHtml(sf.notes)}</div>` : ''}
             </div>`;
@@ -2116,6 +2611,36 @@
              const isSel = gis.selectedFeature && gis.selectedFeature.featureId === tr.feat.id;
              const cnt = Number(tr.feat.count) || 1;
              return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(tr.layer.id)}|${escHtml(tr.feat.id)}">🌲 ${escHtml(tr.feat.name || tr.feat.species)} (${cnt})</button>`;
+           })
+           .join('')}</div>`
+      : '';
+
+    const mushroomChipsHtml = mushroomsList.length
+      ? `<div class="gis-tele-section-head"><span>🍄 Setas (${mushroomsList.length})</span></div>
+         <div class="gis-tele-chips">${mushroomsList
+           .map((ms) => {
+             const isSel = gis.selectedFeature && gis.selectedFeature.featureId === ms.feat.id;
+             return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(ms.layer.id)}|${escHtml(ms.feat.id)}">🍄 ${escHtml(ms.feat.name || ms.feat.mushroomSpecies)}</button>`;
+           })
+           .join('')}</div>`
+      : '';
+
+    const archChipsHtml = archList.length
+      ? `<div class="gis-tele-section-head"><span>🏺 Arqueología (${archList.length})</span></div>
+         <div class="gis-tele-chips">${archList
+           .map((ar) => {
+             const isSel = gis.selectedFeature && gis.selectedFeature.featureId === ar.feat.id;
+             return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(ar.layer.id)}|${escHtml(ar.feat.id)}">🏺 ${escHtml(ar.feat.name || ar.feat.archElement)}</button>`;
+           })
+           .join('')}</div>`
+      : '';
+
+    const customChipsHtml = customList.length
+      ? `<div class="gis-tele-section-head"><span>✨ Personalizados (${customList.length})</span></div>
+         <div class="gis-tele-chips">${customList
+           .map((cu) => {
+             const isSel = gis.selectedFeature && gis.selectedFeature.featureId === cu.feat.id;
+             return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-secondary'} btn-sm" style="padding:2px 7px;font-size:10.5px" data-gis-tele-sel="${escHtml(cu.layer.id)}|${escHtml(cu.feat.id)}">${escHtml(cu.feat.icon || '✨')} ${escHtml(cu.feat.name)}</button>`;
            })
            .join('')}</div>`
       : '';
@@ -2189,11 +2714,16 @@
             ${totalLineM ? `<div><span>Líneas</span><strong>${escHtml(formatDist(totalLineM))}</strong></div>` : ''}
             ${totalTrees ? `<div><span>🌲 Árboles</span><strong>${totalTrees}</strong></div>` : ''}
             ${pendingTasks ? `<div><span>📋 Tareas pend.</span><strong>${pendingTasks}</strong></div>` : ''}
+            ${mushroomsList.length ? `<div><span>🍄 Setas</span><strong>${mushroomsList.length}</strong></div>` : ''}
+            ${archList.length ? `<div><span>🏺 Arqueo.</span><strong>${archList.length}</strong></div>` : ''}
           </div>
           ${polyChipsHtml}
           ${lineChipsHtml}
           ${tasksHtml}
           ${treeChipsHtml}
+          ${mushroomChipsHtml}
+          ${archChipsHtml}
+          ${customChipsHtml}
           ${pointChipsHtml}
           ${teleLayersHtml}
         </div>
@@ -2375,6 +2905,92 @@
     notifyVisibility();
   }
 
+  function syncToolbarObjectButtons() {
+    POINT_KINDS.forEach((kind) => {
+      const btn = document.querySelector(`.gis-tool-btn[data-gis-tool="${kind}"]`);
+      if (btn) {
+        btn.style.display = gisConfig.enabledObjects[kind] !== false ? '' : 'none';
+      }
+    });
+    if (POINT_KINDS.includes(gis.tool) && gisConfig.enabledObjects[gis.tool] === false) {
+      setGisTool('select');
+    }
+  }
+
+  function renderGisConfigSettings() {
+    document.querySelectorAll('input[data-gis-obj-toggle]').forEach((chk) => {
+      const k = chk.dataset.gisObjToggle;
+      if (k) chk.checked = gisConfig.enabledObjects[k] !== false;
+    });
+    const listEl = document.getElementById('gisTaskActionsList');
+    if (listEl) {
+      const actions = Array.isArray(gisConfig.taskActions) ? gisConfig.taskActions : [];
+      listEl.innerHTML = actions
+        .map(
+          (act, idx) => `
+          <span class="badge" style="display:inline-flex;align-items:center;gap:4px;background:var(--bg-surface-alt);color:var(--ink-primary);border:1px solid var(--border-subtle);padding:3px 7px;font-size:11px">
+            ${escHtml(act)}
+            ${actions.length > 1 ? `<button type="button" data-gis-rm-task-act="${idx}" style="border:none;background:none;color:var(--accent-danger);cursor:pointer;padding:0 1px;font-size:11px;line-height:1" title="Quitar acción">✕</button>` : ''}
+          </span>`
+        )
+        .join('');
+      listEl.querySelectorAll('button[data-gis-rm-task-act]').forEach((btn) => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.gisRmTaskAct);
+          if (!Number.isFinite(i) || gisConfig.taskActions.length <= 1) return;
+          gisConfig.taskActions.splice(i, 1);
+          saveGisConfig();
+          renderGisConfigSettings();
+        };
+      });
+    }
+  }
+
+  function bindGisConfigSettings() {
+    document.querySelectorAll('input[data-gis-obj-toggle]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const k = chk.dataset.gisObjToggle;
+        if (!k) return;
+        gisConfig.enabledObjects[k] = Boolean(chk.checked);
+        saveGisConfig();
+        syncToolbarObjectButtons();
+      });
+    });
+
+    const addInp = document.getElementById('gisNewTaskActionInput');
+    const addBtn = document.getElementById('btnGisAddTaskAction');
+    const addAction = () => {
+      if (!addInp) return;
+      const val = addInp.value.trim();
+      if (!val) return;
+      if (!gisConfig.taskActions.some((x) => x.toLowerCase() === val.toLowerCase())) {
+        gisConfig.taskActions.push(val);
+        saveGisConfig();
+        renderGisConfigSettings();
+      }
+      addInp.value = '';
+    };
+    if (addBtn) addBtn.addEventListener('click', addAction);
+    if (addInp) {
+      addInp.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          addAction();
+        }
+      });
+    }
+
+    const resetBtn = document.getElementById('btnGisResetTaskActions');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        gisConfig.taskActions = [...DEFAULT_FOREST_TASKS];
+        saveGisConfig();
+        renderGisConfigSettings();
+        gis.toast('↺ Acciones de tarea restauradas por defecto.');
+      });
+    }
+  }
+
   function init({ L, map, toast, onVisibilityChange, onOpenPanel, onCloseSidebar, onEditModeChange }) {
     gis.L = L;
     gis.map = map;
@@ -2398,10 +3014,14 @@
     gis.draftLayerGroup = L.layerGroup().addTo(map);
     gis.measureLayerGroup = L.layerGroup().addTo(map);
 
+    loadGisConfig();
     loadLayers();
     renderAllGisLayers();
     renderGisPanel();
     renderGisTelemetryTab();
+    syncToolbarObjectButtons();
+    renderGisConfigSettings();
+    bindGisConfigSettings();
 
     // Prevent map clicks from firing through GIS toolbar
     const barEl = document.getElementById('gisEditorToolbar');
@@ -2464,21 +3084,18 @@
       renderAllGisLayers();
       renderGisPanel();
       renderGisTelemetryTab();
+      syncDeleteSelectedButton();
       gis.toast('🗑 Elemento eliminado.');
     };
 
-    global.__gisRenameFeature = (layerId, featId) => {
+    global.__gisEditFeature = (layerId, featId) => {
       const l = gis.layers.find((x) => x.id === layerId);
       const f = l && (l.features || []).find((x) => x.id === featId);
       if (!f) return;
-      const n = prompt('Nuevo nombre:', f.name || '');
-      if (n && n.trim()) {
-        f.name = n.trim();
-        saveLayers();
-        if (gis.map) gis.map.closePopup();
-        renderAllGisLayers();
-        renderGisPanel();
-        renderGisTelemetryTab();
+      if (f.type === 'polygon' || f.type === 'polyline') {
+        openGeometryEditModal(l, f);
+      } else {
+        openFieldFeatureModal(f.type || 'point', f.lat, f.lon, { layer: l, editFeat: f });
       }
     };
 
@@ -2498,6 +3115,26 @@
 
   function getLayersSnapshot() {
     return JSON.parse(JSON.stringify(gis.layers || []));
+  }
+
+  function getConfigSnapshot() {
+    return JSON.parse(JSON.stringify(gisConfig));
+  }
+
+  function applyConfigSnapshot(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    if (cfg.enabledObjects && typeof cfg.enabledObjects === 'object') {
+      POINT_KINDS.forEach((k) => {
+        gisConfig.enabledObjects[k] = cfg.enabledObjects[k] !== false;
+      });
+    }
+    if (Array.isArray(cfg.taskActions) && cfg.taskActions.length > 0) {
+      const clean = cfg.taskActions.map((s) => String(s || '').trim()).filter(Boolean);
+      if (clean.length > 0) gisConfig.taskActions = Array.from(new Set(clean));
+    }
+    saveGisConfig();
+    syncToolbarObjectButtons();
+    renderGisConfigSettings();
   }
 
   function mergeImportedLayers(incoming) {
@@ -2544,6 +3181,9 @@
     renderAllGisLayers,
     renderGisPanel,
     renderGisTelemetryTab,
+    renderGisConfigSettings,
+    getConfigSnapshot,
+    applyConfigSnapshot,
     getLayersSnapshot,
     mergeImportedLayers
   };
