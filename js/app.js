@@ -199,6 +199,8 @@
 
     // Batch Photo Geotagger
     photoBatch: [],           // [{ id, exif, thumbDataUrl, jpegDataUrl, assignedLat, assignedLon, assignedEle, assignedDistKm, matchMethod }]
+    geotagIncludeNearbyGps: false,
+    previewPhotoBatchIdx: null,
 
     // Follow / Navigation Mode
     follow: {
@@ -2455,10 +2457,11 @@
         .addTo(overlayLayerGroup);
     }
 
-    // 3. Batch Photo Geotagger Preview Pins
-    if (state.photoBatch.length > 0) {
-      state.photoBatch.forEach((it, idx) => {
-        if (!Number.isFinite(it.assignedLat) || !Number.isFinite(it.assignedLon)) return;
+    // 3. Single Temporary Preview Pin (only when inspecting a specific batch item via Ver mapa / slider before Añadir)
+    if (Number.isInteger(state.previewPhotoBatchIdx) && state.photoBatch[state.previewPhotoBatchIdx]) {
+      const idx = state.previewPhotoBatchIdx;
+      const it = state.photoBatch[idx];
+      if (Number.isFinite(it.assignedLat) && Number.isFinite(it.assignedLon)) {
         const icon = L.divIcon({
           className: '',
           html: `<div class="photo-preview-pin" title="${escapeAttr(it.exif.fileName)}">📷</div>`,
@@ -2468,14 +2471,14 @@
         L.marker([it.assignedLat, it.assignedLon], { icon, zIndexOffset: 720 })
           .bindPopup(`
             <div class="popup-card">
-              <div class="popup-cat">📷 Foto #${idx + 1} · Km ${it.assignedDistKm}</div>
+              <div class="popup-cat">📷 Vista previa #${idx + 1} · Km ${it.assignedDistKm}</div>
               <img class="popup-photo-img" src="${it.thumbDataUrl}" alt="" />
               <div class="popup-title">${escapeHtml(it.exif.fileName)}</div>
               <div class="popup-meta mono">${it.assignedLat.toFixed(5)}, ${it.assignedLon.toFixed(5)} · ${it.assignedEle} m</div>
             </div>
           `)
           .addTo(overlayLayerGroup);
-      });
+      }
     }
   }
 
@@ -6741,7 +6744,7 @@
           <div class="detail-geotag-body">
             <div class="form-row" style="margin-bottom:6px">
               <button type="button" class="btn btn-primary btn-sm" id="btnChooseBatchPhotos" data-help="Abre el directorio de tu móvil u ordenador para elegir una o varias fotos.">📂 Elegir fotos</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="Busca fotos ya indexadas en tu galería que coincidan por GPS o por fecha/hora con ${isExecView ? 'este recorrido' : 'esta ruta'}.">🖼 De galería</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="Busca fotos de tu galería que coincidan en hora con ${isExecView ? 'este recorrido' : 'esta ruta'} (y opcionalmente cercanas por GPS si marcas la casilla).">🖼 De galería</button>
             </div>
             <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
             <div class="form-group" style="margin-bottom:5px">
@@ -6752,6 +6755,10 @@
                 <option value="time" ${curGeotagMode === 'time' ? 'selected' : ''}>🕒 Hora (timestamps)</option>
               </select>
             </div>
+            <label class="check-row" style="margin:0 0 6px;font-size:11px" data-help="Incluye también fotos de galería cuyas coordenadas GPS estén a ≤ 250 m del trazado aunque no coincida la fecha u hora.">
+              <input type="checkbox" id="chkGeotagIncludeNearbyGps" ${state.geotagIncludeNearbyGps ? 'checked' : ''} />
+              <span>Incluir cercanas por GPS (aunque no coincida la hora)</span>
+            </label>
             <div class="form-row" style="margin-bottom:5px">
               <div class="form-group" style="margin-bottom:0">
                 <label class="form-label" for="geotagOffsetMin" data-help="Desfase en minutos (+ o −) entre el reloj de tu cámara y el móvil.">Desfase (m)</label>
@@ -7025,6 +7032,11 @@
     if ($('btnMatchGalleryPhotos')) {
       $('btnMatchGalleryPhotos').addEventListener('click', () => matchGalleryPhotosForCurrentTarget());
     }
+    if ($('chkGeotagIncludeNearbyGps')) {
+      $('chkGeotagIncludeNearbyGps').addEventListener('change', (ev) => {
+        state.geotagIncludeNearbyGps = Boolean(ev.target.checked);
+      });
+    }
     if ($('geotagMatchMode')) {
       $('geotagMatchMode').addEventListener('change', (ev) => {
         state.geotagMatchMode = ev.target.value === 'gps' || ev.target.value === 'time' ? ev.target.value : 'auto';
@@ -7040,6 +7052,7 @@
     if ($('btnClearPhotoBatch')) {
       $('btnClearPhotoBatch').addEventListener('click', () => {
         state.photoBatch = [];
+        state.previewPhotoBatchIdx = null;
         renderPhotoBatchCards();
         renderMapOverlays();
       });
@@ -11509,6 +11522,8 @@
     const modeEl = $('geotagMatchMode');
     const mode = modeEl ? modeEl.value : (state.geotagMatchMode || 'auto');
     state.geotagMatchMode = mode === 'gps' || mode === 'time' ? mode : 'auto';
+    const includeNearbyGps = Boolean($('chkGeotagIncludeNearbyGps') ? $('chkGeotagIncludeNearbyGps').checked : state.geotagIncludeNearbyGps);
+    state.geotagIncludeNearbyGps = includeNearbyGps;
     const offsetMs = (Number($('geotagOffsetMin')?.value) || 0) * 60000;
     const pts = target.analyzed && Array.isArray(target.analyzed.points) ? target.analyzed.points : [];
 
@@ -11526,8 +11541,8 @@
       }
     }
 
-    if (state.geotagMatchMode === 'time' && (rangeStartMs === null || rangeEndMs === null)) {
-      return toast('Este trazado no tiene marcas de hora. Indica «Inicio» o usa el modo «Metadatos (GPS)».');
+    if (!includeNearbyGps && (rangeStartMs === null || rangeEndMs === null)) {
+      return toast('Este trazado no tiene marcas de hora. Indica «Inicio» o marca «Incluir cercanas por GPS».');
     }
 
     const existingGalleryIds = new Set(state.photoBatch.map((b) => b.galleryPhotoId).filter(Boolean));
@@ -11554,12 +11569,9 @@
       const hasGpsMatch =
         hasValidGps && minDistToTrackMeters(Number(ph.lat), Number(ph.lon), target.track) <= 250;
 
-      const ok =
-        state.geotagMatchMode === 'time'
-          ? hasTimeMatch
-          : state.geotagMatchMode === 'gps'
-            ? hasGpsMatch
-            : (hasTimeMatch || hasGpsMatch);
+      const ok = includeNearbyGps
+        ? (hasTimeMatch || hasGpsMatch)
+        : (state.geotagMatchMode === 'gps' ? (hasTimeMatch && hasValidGps) : hasTimeMatch);
       if (!ok) continue;
 
       const dataUrl = ph.viewThumb || ph.pinThumb || '';
@@ -11585,17 +11597,16 @@
 
     if (matched.length === 0) {
       return toast(
-        state.geotagMatchMode === 'time'
-          ? 'Ninguna foto de galería coincide con el horario de este trazado.'
-          : state.geotagMatchMode === 'gps'
-            ? 'Ninguna foto de galería está a menos de 250 m del trazado.'
-            : 'No se encontraron fotos de galería coincidentes por GPS ni por hora.'
+        includeNearbyGps
+          ? 'No se encontraron fotos de galería coincidentes por hora ni a ≤ 250 m.'
+          : 'Ninguna foto de galería coincide con el horario de este trazado.'
       );
     }
 
+    state.previewPhotoBatchIdx = null;
     state.photoBatch = [...state.photoBatch, ...matched];
     recalcPhotoBatchGeotags();
-    toast(`🖼 ${matched.length} foto(s) de galería encontradas para «${target.name}».`);
+    toast(`🖼 ${matched.length} foto(s) encontradas para «${target.name}». Pulsa «✨ Añadir» para guardarlas.`);
   }
 
   function renderPhotoBatchPanel(route) {
@@ -11730,6 +11741,7 @@
         it.matchMethod = 'Ajuste manual en ruta';
         const lbl = $('gtKmVal-' + idx);
         if (lbl) lbl.textContent = geo.distKm;
+        state.previewPhotoBatchIdx = idx;
         renderMapOverlays();
       });
       sl.addEventListener('change', () => renderPhotoBatchCards());
@@ -11737,7 +11749,11 @@
 
     listEl.querySelectorAll('button[data-gt-fly]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const it = state.photoBatch[Number(btn.dataset.gtFly)];
+        const idx = Number(btn.dataset.gtFly);
+        const it = state.photoBatch[idx];
+        if (!it) return;
+        state.previewPhotoBatchIdx = idx;
+        renderMapOverlays();
         map.flyTo([it.assignedLat, it.assignedLon], 15, { duration: 0.6 });
       });
     });
@@ -11765,6 +11781,7 @@
     listEl.querySelectorAll('button[data-gt-rm]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.photoBatch.splice(Number(btn.dataset.gtRm), 1);
+        state.previewPhotoBatchIdx = null;
         renderPhotoBatchCards();
         renderMapOverlays();
       });
@@ -11840,8 +11857,11 @@
       }
     });
 
-    savePersistedState();
     const count = state.photoBatch.length;
+    state.photoBatch = [];
+    state.previewPhotoBatchIdx = null;
+    savePersistedState();
+    renderMapOverlays();
     if (activeExec) {
       toast(`¡${count} foto(s) añadidas al recorrido con sus metadatos GPS EXIF!`);
       refreshActiveExecutionViews(route, activeExec);
