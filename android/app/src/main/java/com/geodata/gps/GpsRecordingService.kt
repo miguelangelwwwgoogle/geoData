@@ -150,6 +150,7 @@ class GpsRecordingService : Service() {
     private var pointCount: Int = 0
     private var sleepWakeRunnable: Runnable? = null
     private var singleFixTimeoutRunnable: Runnable? = null
+    private var sleepGpsEscalationRunnable: Runnable? = null
     private var activeSingleFixListener: LocationListener? = null
 
     private var isChronologyActive: Boolean = false
@@ -158,7 +159,28 @@ class GpsRecordingService : Service() {
     private var chronoPointCount: Int = 0
     private var chronoWakeRunnable: Runnable? = null
     private var chronoFixTimeoutRunnable: Runnable? = null
+    private var chronoGpsEscalationRunnable: Runnable? = null
     private var activeChronoFixListener: LocationListener? = null
+
+    private fun findBestFreshCachedLocation(maxAgeMs: Long, maxAccuracyMeters: Float): Location? {
+        if (!hasLocationPermission()) return null
+        val now = System.currentTimeMillis()
+        val providers = listOf(
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER,
+            LocationManager.GPS_PROVIDER
+        )
+        return try {
+            providers.mapNotNull { prov ->
+                try { locationManager.getLastKnownLocation(prov) } catch (_: SecurityException) { null }
+            }.filter { loc ->
+                val age = now - loc.time
+                age in 0..maxAgeMs && loc.accuracy <= maxAccuracyMeters
+            }.minWithOrNull(compareBy<Location> { it.accuracy }.thenByDescending { it.time })
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private val continuousListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -268,7 +290,7 @@ class GpsRecordingService : Service() {
             if (nightPause) {
                 parts.add("Cronología en reposo (22–08h)")
             } else {
-                parts.add("Cronología cada ${chronoIntervalMin}m ($chronoPointCount pts)")
+                parts.add("Cronología ahorro ${chronoIntervalMin}m ($chronoPointCount pts)")
             }
         }
         return if (parts.isEmpty()) "geoData GPS activo" else parts.joinToString(" · ")
@@ -293,6 +315,8 @@ class GpsRecordingService : Service() {
         sleepWakeRunnable = null
         singleFixTimeoutRunnable?.let { handler.removeCallbacks(it) }
         singleFixTimeoutRunnable = null
+        sleepGpsEscalationRunnable?.let { handler.removeCallbacks(it) }
+        sleepGpsEscalationRunnable = null
     }
 
     private fun stopChronoRequests() {
@@ -306,6 +330,8 @@ class GpsRecordingService : Service() {
         chronoWakeRunnable = null
         chronoFixTimeoutRunnable?.let { handler.removeCallbacks(it) }
         chronoFixTimeoutRunnable = null
+        chronoGpsEscalationRunnable?.let { handler.removeCallbacks(it) }
+        chronoGpsEscalationRunnable = null
     }
 
     private fun configureLocationMode() {
@@ -343,11 +369,27 @@ class GpsRecordingService : Service() {
 
     private fun captureOneSleepFix(intervalMs: Long) {
         if (!isTrackRecordingActive || isPaused || !hasLocationPermission()) return
+        val approxAccThreshold = if (intervalMs >= 300_000L) 110f else 65f
+        val cachedFresh = findBestFreshCachedLocation(15_000L, approxAccThreshold)
+        if (cachedFresh != null) {
+            emitLocation(cachedFresh, isSleepFix = true)
+            if (isTrackRecordingActive && !isPaused) {
+                val nextWakeAt = System.currentTimeMillis() + intervalMs
+                onSleepStateChanged?.invoke(true, nextWakeAt)
+                updateNotification(modeLabelText())
+                val nextRun = Runnable { captureOneSleepFix(intervalMs) }
+                sleepWakeRunnable = nextRun
+                handler.postDelayed(nextRun, intervalMs)
+            }
+            return
+        }
+
         onSleepStateChanged?.invoke(false, 0L)
-        acquirePartialWakeLock(25_000L)
-        updateNotification("Obteniendo lectura GPS (Ahorro máx.) · $pointCount pts")
+        acquirePartialWakeLock(16_000L)
+        updateNotification("Obteniendo ubicación (Ahorro máx.) · $pointCount pts")
 
         var finished = false
+        var bestNetworkLoc: Location? = null
         val finishCycle: (Location?) -> Unit = { loc ->
             if (!finished) {
                 finished = true
@@ -357,6 +399,8 @@ class GpsRecordingService : Service() {
                 }
                 singleFixTimeoutRunnable?.let { handler.removeCallbacks(it) }
                 singleFixTimeoutRunnable = null
+                sleepGpsEscalationRunnable?.let { handler.removeCallbacks(it) }
+                sleepGpsEscalationRunnable = null
 
                 if (loc != null && isTrackRecordingActive && !isPaused) {
                     emitLocation(loc, isSleepFix = true)
@@ -378,7 +422,12 @@ class GpsRecordingService : Service() {
 
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                if (location.accuracy <= 65f) {
+                if (location.provider == LocationManager.NETWORK_PROVIDER || location.provider == LocationManager.PASSIVE_PROVIDER) {
+                    if (bestNetworkLoc == null || location.accuracy < bestNetworkLoc!!.accuracy) {
+                        bestNetworkLoc = location
+                    }
+                }
+                if (location.accuracy <= approxAccThreshold) {
                     finishCycle(location)
                 }
             }
@@ -389,16 +438,9 @@ class GpsRecordingService : Service() {
         }
         activeSingleFixListener = listener
 
+        var netRequested = false
         try {
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    500L,
-                    0f,
-                    listener,
-                    Looper.getMainLooper()
-                )
-            } else if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                 locationManager.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
                     500L,
@@ -406,26 +448,62 @@ class GpsRecordingService : Service() {
                     listener,
                     Looper.getMainLooper()
                 )
-            } else {
-                finishCycle(null)
-                return
+                netRequested = true
+            }
+            if (locationManager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER)) {
+                locationManager.requestLocationUpdates(
+                    LocationManager.PASSIVE_PROVIDER,
+                    500L,
+                    0f,
+                    listener,
+                    Looper.getMainLooper()
+                )
             }
         } catch (_: SecurityException) {
             finishCycle(null)
             return
         }
 
-        val timeout = Runnable {
-            val fallback = try {
-                locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                    ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            } catch (_: SecurityException) {
-                null
+        val startGpsIfNeeded = {
+            if (!finished) {
+                val netOk = bestNetworkLoc
+                if (netOk != null && netOk.accuracy <= (approxAccThreshold * 1.4f)) {
+                    finishCycle(netOk)
+                } else {
+                    var gpsStarted = false
+                    try {
+                        if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                            locationManager.requestLocationUpdates(
+                                LocationManager.GPS_PROVIDER,
+                                500L,
+                                0f,
+                                listener,
+                                Looper.getMainLooper()
+                            )
+                            gpsStarted = true
+                        }
+                    } catch (_: SecurityException) {}
+                    if (!gpsStarted && !netRequested) {
+                        finishCycle(bestNetworkLoc)
+                    }
+                }
             }
+        }
+
+        if (!netRequested) {
+            startGpsIfNeeded()
+        } else {
+            val escRun = Runnable { startGpsIfNeeded() }
+            sleepGpsEscalationRunnable = escRun
+            handler.postDelayed(escRun, 2_500L)
+        }
+
+        val timeout = Runnable {
+            val fallback = bestNetworkLoc ?: findBestFreshCachedLocation(300_000L, 500f)
             finishCycle(fallback)
         }
         singleFixTimeoutRunnable = timeout
-        handler.postDelayed(timeout, 18_000L)
+        handler.postDelayed(timeout, 13_000L)
     }
 
     private fun dateKeyForMillis(ts: Long): String {
@@ -501,10 +579,21 @@ class GpsRecordingService : Service() {
             return
         }
 
+        // Ultra-low-power step 1: reuse fresh cached / passive / network location without waking radios
+        val maxCacheAgeMs = (chronoIntervalMin.toLong() * 20_000L).coerceIn(60_000L, 180_000L)
+        val cachedFresh = findBestFreshCachedLocation(maxCacheAgeMs, 250f)
+        if (cachedFresh != null) {
+            emitChronoLocation(cachedFresh)
+            updateNotification(modeLabelText())
+            scheduleNextChronologyCycle(immediate = false)
+            return
+        }
+
         val needTempLock = !(isTrackRecordingActive && !isPaused && sleepIntervalMs(currentMode) == 0L)
-        if (needTempLock) acquirePartialWakeLock(22_000L)
+        if (needTempLock) acquirePartialWakeLock(14_000L)
 
         var finished = false
+        var bestPassiveOrNet: Location? = null
         val finishCycle: (Location?) -> Unit = { loc ->
             if (!finished) {
                 finished = true
@@ -514,6 +603,8 @@ class GpsRecordingService : Service() {
                 }
                 chronoFixTimeoutRunnable?.let { handler.removeCallbacks(it) }
                 chronoFixTimeoutRunnable = null
+                chronoGpsEscalationRunnable?.let { handler.removeCallbacks(it) }
+                chronoGpsEscalationRunnable = null
 
                 if (loc != null && isChronologyActive) {
                     emitChronoLocation(loc)
@@ -528,7 +619,10 @@ class GpsRecordingService : Service() {
 
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                if (location.accuracy <= 100f) {
+                if (bestPassiveOrNet == null || location.accuracy < bestPassiveOrNet!!.accuracy) {
+                    bestPassiveOrNet = location
+                }
+                if (location.accuracy <= 300f) {
                     finishCycle(location)
                 }
             }
@@ -539,36 +633,54 @@ class GpsRecordingService : Service() {
         }
         activeChronoFixListener = listener
 
+        var netOrPassiveRequested = false
         try {
-            var requested = false
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, listener, Looper.getMainLooper())
-                requested = true
-            }
             if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                 locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 500L, 0f, listener, Looper.getMainLooper())
-                requested = true
+                netOrPassiveRequested = true
             }
-            if (!requested) {
-                finishCycle(null)
-                return
+            if (locationManager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 500L, 0f, listener, Looper.getMainLooper())
             }
         } catch (_: SecurityException) {
             finishCycle(null)
             return
         }
 
-        val timeout = Runnable {
-            val fallback = try {
-                locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                    ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            } catch (_: SecurityException) {
-                null
+        val escalateToGps = {
+            if (!finished) {
+                val cachedFallback = bestPassiveOrNet ?: findBestFreshCachedLocation(600_000L, 500f)
+                if (cachedFallback != null) {
+                    finishCycle(cachedFallback)
+                } else {
+                    var gpsStarted = false
+                    try {
+                        if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, listener, Looper.getMainLooper())
+                            gpsStarted = true
+                        }
+                    } catch (_: SecurityException) {}
+                    if (!gpsStarted) {
+                        finishCycle(null)
+                    } else {
+                        val finalTimeout = Runnable {
+                            val fallback = bestPassiveOrNet ?: findBestFreshCachedLocation(Long.MAX_VALUE / 2, 1000f)
+                            finishCycle(fallback)
+                        }
+                        chronoFixTimeoutRunnable = finalTimeout
+                        handler.postDelayed(finalTimeout, 6_500L)
+                    }
+                }
             }
-            finishCycle(fallback)
         }
-        chronoFixTimeoutRunnable = timeout
-        handler.postDelayed(timeout, 16_000L)
+
+        if (!netOrPassiveRequested) {
+            escalateToGps()
+        } else {
+            val netTimeout = Runnable { escalateToGps() }
+            chronoGpsEscalationRunnable = netTimeout
+            handler.postDelayed(netTimeout, 5_500L)
+        }
     }
 
     private fun emitChronoLocation(location: Location) {

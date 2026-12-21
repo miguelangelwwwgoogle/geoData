@@ -404,11 +404,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.6.10"
+            val verName = pInfo.versionName ?: "1.6.11"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.6.10", 30L)
+            Pair("1.6.11", 31L)
         }
     }
 
@@ -759,6 +759,106 @@ class MainActivity : AppCompatActivity() {
         }
 
         // --- Foreground GPS Service Controls & Single Fix Locate ---
+
+        @JavascriptInterface
+        fun getLowPowerFix(callbackId: String) {
+            runOnUiThread {
+                val hasFine = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                if (!hasFine && !hasCoarse) {
+                    val err = JSONObject().apply {
+                        put("ok", false)
+                        put("error", "Concede permiso de ubicación")
+                    }.toString()
+                    deliverNativeCallback(callbackId, err)
+                    return@runOnUiThread
+                }
+                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val now = System.currentTimeMillis()
+                val bestRecent: Location? = try {
+                    listOfNotNull(
+                        lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER),
+                        lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER),
+                        lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ).filter { (now - it.time) in 0..120_000L && it.accuracy <= 250f }
+                        .minByOrNull { it.accuracy }
+                } catch (_: SecurityException) {
+                    null
+                }
+                if (bestRecent != null) {
+                    val okJson = JSONObject().apply {
+                        put("ok", true)
+                        put("lat", bestRecent.latitude)
+                        put("lon", bestRecent.longitude)
+                        put("ele", if (bestRecent.hasAltitude()) bestRecent.altitude else 5.0)
+                        put("accuracy", bestRecent.accuracy.toDouble())
+                    }.toString()
+                    deliverNativeCallback(callbackId, okJson)
+                    return@runOnUiThread
+                }
+
+                val localHandler = Handler(Looper.getMainLooper())
+                var finished = false
+                var singleListener: LocationListener? = null
+                var timeoutRun: Runnable? = null
+
+                val finishFix: (Location?) -> Unit = { loc ->
+                    if (!finished) {
+                        finished = true
+                        singleListener?.let { l ->
+                            try { lm.removeUpdates(l) } catch (_: Exception) {}
+                        }
+                        timeoutRun?.let { r -> localHandler.removeCallbacks(r) }
+                        if (loc != null) {
+                            val okJson = JSONObject().apply {
+                                put("ok", true)
+                                put("lat", loc.latitude)
+                                put("lon", loc.longitude)
+                                put("ele", if (loc.hasAltitude()) loc.altitude else 5.0)
+                                put("accuracy", loc.accuracy.toDouble())
+                            }.toString()
+                            deliverNativeCallback(callbackId, okJson)
+                        } else {
+                            getSingleGpsFix(callbackId)
+                        }
+                    }
+                }
+
+                val listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        finishFix(location)
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                    override fun onProviderEnabled(provider: String) {}
+                    override fun onProviderDisabled(provider: String) {}
+                }
+                singleListener = listener
+
+                var requested = false
+                try {
+                    if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                        lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 400L, 0f, listener, Looper.getMainLooper())
+                        requested = true
+                    }
+                    if (lm.isProviderEnabled(LocationManager.PASSIVE_PROVIDER)) {
+                        lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 400L, 0f, listener, Looper.getMainLooper())
+                    }
+                } catch (_: SecurityException) {
+                    finishFix(null)
+                    return@runOnUiThread
+                }
+
+                if (!requested) {
+                    finishFix(null)
+                    return@runOnUiThread
+                }
+
+                val tRun = Runnable { finishFix(null) }
+                timeoutRun = tRun
+                localHandler.postDelayed(tRun, 4_500L)
+            }
+        }
 
         @JavascriptInterface
         fun getSingleGpsFix(callbackId: String) {

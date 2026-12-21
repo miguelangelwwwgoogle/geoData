@@ -641,7 +641,7 @@
     }
   }
 
-  function createAsyncProgressController({ title = 'Procesando...', subtitle = '' } = {}) {
+  function createAsyncProgressController({ title = 'Procesando...', subtitle = '', cancelLabel = 'Cancelar' } = {}) {
     let overlay = document.getElementById('asyncTaskProgressModal');
     if (!overlay) {
       overlay = document.createElement('div');
@@ -684,11 +684,11 @@
     if (logEl) logEl.innerHTML = '';
     if (cancelBtn) {
       cancelBtn.disabled = false;
-      cancelBtn.textContent = 'Cancelar';
+      cancelBtn.textContent = cancelLabel || 'Cancelar';
       cancelBtn.onclick = () => {
         cancelled = true;
         cancelBtn.disabled = true;
-        cancelBtn.textContent = 'Cancelando...';
+        cancelBtn.textContent = (cancelLabel && cancelLabel.includes('Parar')) ? '⏹ Parando...' : 'Cancelando...';
       };
     }
     overlay.classList.add('open');
@@ -3013,15 +3013,14 @@
     const floatClear = $('btnFloatingClearMap');
     const zoneBtn = $('btnShowVisibleAreaRoutes');
     const hasActive = Boolean(state.activeRouteId && getActiveRoute());
-    const extraVisibleCount = Array.from(state.selectedMapRouteIds).filter(
-      (id) => id !== state.activeRouteId && Boolean(getRouteById(id))
-    ).length;
+    const selectedIds = Array.from(state.selectedMapRouteIds).filter((id) => Boolean(getRouteById(id)));
+    const extraVisibleCount = selectedIds.filter((id) => id !== state.activeRouteId).length;
     const publicCount = Array.isArray(state.publicResults) ? state.publicResults.length : 0;
     const poiVisCount =
       (state.selectedMapPoiUids ? state.selectedMapPoiUids.size : 0) +
       (unifiedPoiLayerGroup ? unifiedPoiLayerGroup.getLayers().length : 0);
 
-    const anyShown = hasActive || extraVisibleCount > 0 || publicCount > 0 || poiVisCount > 0;
+    const anyShown = hasActive || extraVisibleCount > 0 || selectedIds.length > 0 || publicCount > 0 || poiVisCount > 0;
     if (floatClear) {
       floatClear.style.display = 'inline-flex';
     }
@@ -3043,16 +3042,19 @@
 
     bar.style.display = 'block';
     bar.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:var(--radius-sm);background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 8px;border-radius:var(--radius-sm);background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
         <span class="mono" style="font-size:11px;font-weight:700;color:var(--ink-primary)">${parts.join(' · ')}</span>
-        <div style="display:flex;gap:4px">
+        <div style="display:flex;gap:4px;flex-wrap:wrap">
           <button type="button" class="btn btn-secondary btn-sm" id="btnFitAllVisibleRoutes" style="padding:3px 7px;font-size:11px" title="Encuadrar todas las rutas visibles en el mapa">🔍 Encuadrar</button>
+          ${selectedIds.length > 0 ? `<button type="button" class="btn btn-danger btn-sm" id="btnDeleteSelectedRoutes" style="padding:3px 7px;font-size:11px;background:#dc2626;color:#fff" title="Borrar masivamente las rutas seleccionadas">🗑 Borrar (${selectedIds.length})</button>` : ''}
           <button type="button" class="btn btn-ghost btn-sm" id="btnClearAllSelections" style="padding:3px 7px;font-size:11px;color:#ef4444;font-weight:700" title="Quitar todas las rutas y trazados visibles del mapa">🧹 Limpiar mapa</button>
         </div>
       </div>`;
 
     const fitBtn = $('btnFitAllVisibleRoutes');
     if (fitBtn) fitBtn.addEventListener('click', fitAllVisibleRoutesOnMap);
+    const delSelBtn = $('btnDeleteSelectedRoutes');
+    if (delSelBtn) delSelBtn.addEventListener('click', () => openBulkDeleteRoutesModal('selected'));
     const clearBtn = $('btnClearAllSelections');
     if (clearBtn) clearBtn.addEventListener('click', clearAllRoutesSelection);
   }
@@ -6627,10 +6629,15 @@
     }
   }
 
-  function openBulkDeleteRoutesModal() {
-    const targets = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route);
+  function openBulkDeleteRoutesModal(scope = 'filtered') {
+    const isSelectedScope = scope === 'selected';
+    const targets = isSelectedScope
+      ? Array.from(state.selectedMapRouteIds || []).map((id) => getRouteById(id)).filter(Boolean)
+      : getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route);
     if (targets.length === 0) {
-      toast('No hay rutas que cumplan el filtro actual para borrar.');
+      toast(isSelectedScope
+        ? 'No hay rutas seleccionadas para borrar.'
+        : 'No hay rutas que cumplan el filtro actual para borrar.');
       return;
     }
     const totalPois = targets.reduce((acc, r) => acc + ((r.pois && r.pois.length) || 0), 0);
@@ -6650,14 +6657,14 @@
 
     overlay.innerHTML = `<div class="modal" style="max-width:440px;max-height:86vh;overflow-y:auto;padding:14px">
       <div class="modal-head" style="margin-bottom:6px">
-        <h3 class="modal-title" style="font-size:14px;color:var(--accent-danger)">🗑 Borrado masivo de rutas</h3>
+        <h3 class="modal-title" style="font-size:14px;color:var(--accent-danger)">🗑 ${isSelectedScope ? 'Borrar rutas seleccionadas' : 'Borrado masivo de rutas'}</h3>
         <button type="button" class="btn btn-ghost btn-sm" id="bulkDelRouteCloseX">✕</button>
       </div>
       <div style="font-size:12px;color:var(--ink-primary);margin-bottom:6px">
-        Se van a eliminar/ocultar <strong>${targets.length} ruta(s)</strong> que cumplen el filtro actual (${totalPois} POI(s) en total).
+        Se van a eliminar/ocultar <strong>${targets.length} ruta(s)</strong> ${isSelectedScope ? 'seleccionadas' : 'que cumplen el filtro actual'} (${totalPois} POI(s) en total).
       </div>
       <div style="font-size:11px;color:var(--accent-danger);background:var(--bg-surface-alt);border:1px solid rgba(220,38,38,0.35);border-radius:6px;padding:6px 8px;margin-bottom:8px">
-        ⚠️ Durante el borrado podrás pulsar <strong>Cancelar</strong> para detener el proceso, pero las rutas ya borradas <strong>no se pueden recuperar</strong>.
+        ⚠️ Durante el borrado podrás pulsar <strong>⏹ Parar</strong> para detener el proceso en cualquier momento, pero las rutas ya borradas <strong>no se pueden recuperar</strong>.
       </div>
       <div style="max-height:140px;overflow-y:auto;padding:6px 8px;border-radius:6px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px;display:flex;flex-direction:column;gap:3px">
         ${previewHtml}
@@ -6683,8 +6690,9 @@
         const poiMode = modeEl ? modeEl.value : 'all_exclusive';
         closeModal();
         const prog = createAsyncProgressController({
-          title: '🗑 Borrando rutas filtradas',
-          subtitle: 'Si cancelas, las rutas ya eliminadas no se pueden recuperar.'
+          title: isSelectedScope ? '🗑 Borrando rutas seleccionadas' : '🗑 Borrando rutas filtradas',
+          subtitle: 'Si pulsas ⏹ Parar se detiene el proceso; las rutas ya eliminadas no se pueden recuperar.',
+          cancelLabel: '⏹ Parar'
         });
         let deletedCount = 0;
         const deletedIds = new Set();
@@ -6719,7 +6727,7 @@
         updateMapSelectionBar();
         updateHiddenOriginInfo();
         toast(wasCancelled
-          ? `Borrado cancelado: ${deletedCount} de ${targets.length} ruta(s) eliminadas.`
+          ? `⏹ Borrado detenido: ${deletedCount} de ${targets.length} ruta(s) eliminadas.`
           : `🗑 ${deletedCount} ruta(s) eliminadas correctamente.`);
       };
     }
@@ -6764,6 +6772,10 @@
     if (!poi) return;
     if (!confirm(`¿Eliminar el punto "${poi.name}"?`)) return;
 
+    const edit = state.userPoiEdits[poiId];
+    const effLibId = (edit && edit.libraryPoiId !== undefined) ? edit.libraryPoiId : poi.libraryPoiId;
+    const isRouteCustom = Boolean(poi.isRouteCustom || (edit && edit.isRouteCustom));
+
     let removedFromUser = false;
     if (state.userPoisByRoute[route.id]) {
       const before = state.userPoisByRoute[route.id].length;
@@ -6781,10 +6793,35 @@
       delSet.add(poiId);
       state.deletedPoiIds = Array.from(delSet);
     }
+    if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`route:${route.id}:${poiId}`);
+    if (state.routePlanPoiUids) state.routePlanPoiUids.delete(`route:${route.id}:${poiId}`);
     delete state.userPoiEdits[poiId];
     delete state.userPoiPhotos[poiId];
     delete state.userPoiComments[poiId];
     markRouteModified(route.id);
+
+    if (effLibId) {
+      const lp = (state.libraryPois || []).find((x) => x.id === effLibId);
+      if (lp) {
+        lp.linkedRouteIds = (lp.linkedRouteIds || []).filter((rid) => rid !== route.id);
+        const stillUsedInOtherRoute = getAllRoutes().some((r) =>
+          (r.pois || []).some((p) => {
+            const pe = state.userPoiEdits[p.id];
+            const eLib = (pe && pe.libraryPoiId !== undefined) ? pe.libraryPoiId : p.libraryPoiId;
+            return eLib === effLibId;
+          })
+        );
+        if (!isRouteCustom && lp.linkedRouteIds.length === 0 && !stillUsedInOtherRoute) {
+          state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== effLibId);
+          if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${effLibId}`);
+          if (state.routePlanPoiUids) state.routePlanPoiUids.delete(`lib:${effLibId}`);
+          delete state.userPoiComments[effLibId];
+          delete state.userPoiPhotos[effLibId];
+          delete state.userPoiEdits[effLibId];
+        }
+      }
+    }
+
     savePersistedState();
     map.closePopup();
     toast(`Punto «${poi.name}» eliminado.`);
@@ -13967,7 +14004,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.10';
+  const WEB_APP_VERSION = '1.6.11';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14141,7 +14178,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261221-v1610', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261221-v1611', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -15877,11 +15914,12 @@
     updateRecordUI();
     renderLiveTelemetryDrawer();
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        if (!state.record.active) return;
+    const approxLimitM = intervalMs >= 300000 ? 120 : 85;
+    const finishSleepCycle = (pos) => {
+      if (!state.record.active) return;
+      if (pos && pos.coords) {
         const acc = pos.coords.accuracy;
-        if (!acc || acc <= 85) {
+        if (!acc || acc <= 140) {
           const pts = state.record.points;
           const nowMs = pos.timestamp || Date.now();
           let movedEnough = true;
@@ -15907,20 +15945,37 @@
             );
           }
         }
-        // Immediately power down GPS until next scheduled wake cycle
-        state.record.gpsSleeping = true;
-        state.record.nextWakeAt = Date.now() + intervalMs;
-        updateRecordUI();
-        renderLiveTelemetryDrawer();
+      }
+      // Immediately power down GPS until next scheduled wake cycle
+      state.record.gpsSleeping = true;
+      state.record.nextWakeAt = Date.now() + intervalMs;
+      updateRecordUI();
+      renderLiveTelemetryDrawer();
+    };
+
+    const maxApproxAge = Math.min(45000, Math.round(intervalMs * 0.25));
+    navigator.geolocation.getCurrentPosition(
+      (approxPos) => {
+        if (!state.record.active) return;
+        const acc = approxPos && approxPos.coords ? approxPos.coords.accuracy : 9999;
+        if (Number.isFinite(acc) && acc <= approxLimitM) {
+          finishSleepCycle(approxPos);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (gpsPos) => finishSleepCycle(gpsPos),
+          () => finishSleepCycle(approxPos),
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+        );
       },
       () => {
-        if (!state.record.active) return;
-        state.record.gpsSleeping = true;
-        state.record.nextWakeAt = Date.now() + intervalMs;
-        updateRecordUI();
-        renderLiveTelemetryDrawer();
+        navigator.geolocation.getCurrentPosition(
+          (gpsPos) => finishSleepCycle(gpsPos),
+          () => finishSleepCycle(null),
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+        );
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 18000 }
+      { enableHighAccuracy: false, maximumAge: maxApproxAge, timeout: 4500 }
     );
   }
 
@@ -15992,10 +16047,11 @@
     updateCompassHeadingLine();
   }
 
-  async function locateSingleGpsPosition({ silent = false, allowCachedLive = true } = {}) {
+  async function locateSingleGpsPosition({ silent = false, allowCachedLive = true, lowPower = false } = {}) {
     const now = Date.now();
+    const maxCacheAgeMs = lowPower ? 90000 : 5000;
     if (allowCachedLive) {
-      if (state.follow && state.follow.active && state.follow.lastCoord && Number.isFinite(state.follow.lastCoord.lat) && now - (state.follow.lastCoord.time || 0) < 5000) {
+      if (state.follow && state.follow.active && state.follow.lastCoord && Number.isFinite(state.follow.lastCoord.lat) && now - (state.follow.lastCoord.time || 0) < maxCacheAgeMs) {
         return {
           lat: state.follow.lastCoord.lat,
           lon: state.follow.lastCoord.lon,
@@ -16003,7 +16059,7 @@
           accuracy: 12
         };
       }
-      if (state.record && state.record.active && state.record.lastRawCoord && Number.isFinite(state.record.lastRawCoord.lat) && now - (state.record.lastRawCoord.time || 0) < 5000) {
+      if (state.record && state.record.active && state.record.lastRawCoord && Number.isFinite(state.record.lastRawCoord.lat) && now - (state.record.lastRawCoord.time || 0) < maxCacheAgeMs) {
         return {
           lat: state.record.lastRawCoord.lat,
           lon: state.record.lastRawCoord.lon,
@@ -16014,6 +16070,19 @@
     }
 
     const bridge = getNativeBridge();
+    if (lowPower && bridge && typeof bridge.getLowPowerFix === 'function') {
+      try {
+        const res = await callNativeAsync((cbId) => bridge.getLowPowerFix(cbId), 8000);
+        if (res && res.ok && Number.isFinite(Number(res.lat)) && Number.isFinite(Number(res.lon))) {
+          return {
+            lat: Number(res.lat),
+            lon: Number(res.lon),
+            ele: Number.isFinite(Number(res.ele)) ? Number(res.ele) : 5,
+            accuracy: Number.isFinite(Number(res.accuracy)) ? Number(res.accuracy) : 60
+          };
+        }
+      } catch (_) {}
+    }
     if (bridge && typeof bridge.getSingleGpsFix === 'function') {
       try {
         const res = await callNativeAsync((cbId) => bridge.getSingleGpsFix(cbId), 10000);
@@ -16047,6 +16116,14 @@
           opts
         );
       });
+
+    if (lowPower) {
+      let fix = await tryGetPos({ enableHighAccuracy: false, timeout: 5000, maximumAge: 90000 });
+      if (!fix) {
+        fix = await tryGetPos({ enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+      }
+      return fix;
+    }
 
     let fix = await tryGetPos({ enableHighAccuracy: true, timeout: 9000, maximumAge: 5000 });
     if (!fix) {
@@ -19015,6 +19092,9 @@
     if ($('btnPoiSelAppendRoute')) {
       $('btnPoiSelAppendRoute').addEventListener('click', () => applySelectedPoisToRoute('append'));
     }
+    if ($('btnPoiSelDelete')) {
+      $('btnPoiSelDelete').addEventListener('click', () => openBulkDeletePoisModal('selected'));
+    }
     if ($('chkPoiOnlyVisibleMap')) {
       $('chkPoiOnlyVisibleMap').addEventListener('change', (e) => {
         state.poiUi.onlyVisible = Boolean(e.target.checked);
@@ -19049,7 +19129,7 @@
       $('btnPoiOpenMerge').addEventListener('click', () => openMergePoisModal(null));
     }
     if ($('btnPoiBulkDeleteFiltered')) {
-      $('btnPoiBulkDeleteFiltered').addEventListener('click', openBulkDeletePoisModal);
+      $('btnPoiBulkDeleteFiltered').addEventListener('click', () => openBulkDeletePoisModal('filtered'));
     }
     if ($('poiDateField')) {
       $('poiDateField').addEventListener('change', (e) => {
@@ -19090,57 +19170,136 @@
     if ($('btnConfirmMergePois')) $('btnConfirmMergePois').addEventListener('click', confirmMergePois);
   }
 
+  function removeRoutePoiEntrySilent(rid, pid) {
+    if (!rid || !pid) return false;
+    let removedFromUser = false;
+    if (state.userPoisByRoute && Array.isArray(state.userPoisByRoute[rid])) {
+      const before = state.userPoisByRoute[rid].length;
+      state.userPoisByRoute[rid] = state.userPoisByRoute[rid].filter((p) => p && p.id !== pid);
+      if (state.userPoisByRoute[rid].length < before) removedFromUser = true;
+    }
+    const rawUserRoute = (state.userRoutes || []).find((r) => r.id === rid);
+    if (rawUserRoute && Array.isArray(rawUserRoute.pois)) {
+      const before = rawUserRoute.pois.length;
+      rawUserRoute.pois = rawUserRoute.pois.filter((p) => p && p.id !== pid);
+      if (rawUserRoute.pois.length < before) removedFromUser = true;
+    }
+    if (!removedFromUser) {
+      const delSet = new Set(state.deletedPoiIds || []);
+      delSet.add(pid);
+      state.deletedPoiIds = Array.from(delSet);
+    }
+    if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`route:${rid}:${pid}`);
+    if (state.routePlanPoiUids) state.routePlanPoiUids.delete(`route:${rid}:${pid}`);
+    delete state.userPoiEdits[pid];
+    delete state.userPoiPhotos[pid];
+    delete state.userPoiComments[pid];
+    markRouteModified(rid);
+    return true;
+  }
+
   function deleteSinglePoiSilent(item) {
     if (!item) return false;
     if (item.source === 'library') {
       const id = item.id;
+      const itemNorm = normText(item.name || '');
+      const allRoutes = getAllRoutes();
+      allRoutes.forEach((r) => {
+        (r.pois || []).forEach((p) => {
+          if (!p) return;
+          const edit = state.userPoiEdits[p.id];
+          const isRouteCustom = Boolean(p.isRouteCustom || (edit && edit.isRouteCustom));
+          const effLibId = (edit && edit.libraryPoiId !== undefined) ? edit.libraryPoiId : p.libraryPoiId;
+          const matchesLib = effLibId === id || (
+            !isRouteCustom &&
+            itemNorm &&
+            normText(p.name || '') === itemNorm &&
+            Math.abs(item.lat - p.lat) <= 0.0007 &&
+            Math.abs(item.lon - p.lon) <= 0.0008 &&
+            window.GPXEngine.haversineMeters(item.lat, item.lon, p.lat, p.lon) <= 50
+          );
+          if (matchesLib) removeRoutePoiEntrySilent(r.id, p.id);
+        });
+      });
       state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== id);
       if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${id}`);
-      Object.keys(state.userPoisByRoute || {}).forEach((rid) => {
-        const arr = state.userPoisByRoute[rid];
-        if (!Array.isArray(arr)) return;
-        state.userPoisByRoute[rid] = arr.filter((p) => !(p && p.libraryPoiId === id && p.isLibRef));
-      });
+      if (state.routePlanPoiUids) state.routePlanPoiUids.delete(`lib:${id}`);
       delete state.userPoiComments[id];
       delete state.userPoiPhotos[id];
       delete state.userPoiEdits[id];
       return true;
     }
     if (item.source === 'routes' && item.routeId && item.id) {
-      const rid = item.routeId;
-      const pid = item.id;
-      let removedFromUser = false;
-      if (state.userPoisByRoute[rid]) {
-        const before = state.userPoisByRoute[rid].length;
-        state.userPoisByRoute[rid] = state.userPoisByRoute[rid].filter((p) => p.id !== pid);
-        if (state.userPoisByRoute[rid].length < before) removedFromUser = true;
-      }
-      const rawUserRoute = (state.userRoutes || []).find((r) => r.id === rid);
-      if (rawUserRoute && Array.isArray(rawUserRoute.pois)) {
-        const before = rawUserRoute.pois.length;
-        rawUserRoute.pois = rawUserRoute.pois.filter((p) => p.id !== pid);
-        if (rawUserRoute.pois.length < before) removedFromUser = true;
-      }
-      if (!removedFromUser) {
-        const delSet = new Set(state.deletedPoiIds || []);
-        delSet.add(pid);
-        state.deletedPoiIds = Array.from(delSet);
+      const targetRouteIds = new Set([item.routeId]);
+      (item.linkedRoutes || []).forEach((lr) => {
+        if (lr && lr.id) targetRouteIds.add(lr.id);
+      });
+      const itemNorm = normText(item.name || '');
+      const allRoutes = getAllRoutes();
+      let anyRemoved = false;
+      allRoutes.forEach((r) => {
+        if (!targetRouteIds.has(r.id)) return;
+        (r.pois || []).forEach((p) => {
+          if (!p) return;
+          const edit = state.userPoiEdits[p.id];
+          const isRouteCustom = Boolean(p.isRouteCustom || (edit && edit.isRouteCustom));
+          const effLibId = (edit && edit.libraryPoiId !== undefined) ? edit.libraryPoiId : p.libraryPoiId;
+          const matchesPoi =
+            p.id === item.id ||
+            (item.libraryPoiId && effLibId === item.libraryPoiId) ||
+            (!item.isRouteCustom && !isRouteCustom && itemNorm &&
+              normText(p.name || '') === itemNorm &&
+              Math.abs(item.lat - p.lat) <= 0.0008 &&
+              Math.abs(item.lon - p.lon) <= 0.0009 &&
+              window.GPXEngine.haversineMeters(item.lat, item.lon, p.lat, p.lon) <= 60);
+          if (matchesPoi) {
+            if (removeRoutePoiEntrySilent(r.id, p.id)) anyRemoved = true;
+          }
+        });
+      });
+      if (!anyRemoved) {
+        removeRoutePoiEntrySilent(item.routeId, item.id);
       }
       if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(item.uid);
-      delete state.userPoiEdits[pid];
-      delete state.userPoiPhotos[pid];
-      delete state.userPoiComments[pid];
-      markRouteModified(rid);
+      if (state.routePlanPoiUids) state.routePlanPoiUids.delete(item.uid);
+
+      if (item.libraryPoiId) {
+        const libId = item.libraryPoiId;
+        const lp = (state.libraryPois || []).find((x) => x.id === libId);
+        if (lp) {
+          lp.linkedRouteIds = (lp.linkedRouteIds || []).filter((rid) => !targetRouteIds.has(rid));
+          const stillUsedInOtherRoute = getAllRoutes().some((r) =>
+            (r.pois || []).some((p) => {
+              const edit = state.userPoiEdits[p.id];
+              const effLibId = (edit && edit.libraryPoiId !== undefined) ? edit.libraryPoiId : p.libraryPoiId;
+              return effLibId === libId;
+            })
+          );
+          if (lp.linkedRouteIds.length === 0 && !stillUsedInOtherRoute) {
+            state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== libId);
+            if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${libId}`);
+            if (state.routePlanPoiUids) state.routePlanPoiUids.delete(`lib:${libId}`);
+            delete state.userPoiComments[libId];
+            delete state.userPoiPhotos[libId];
+            delete state.userPoiEdits[libId];
+          }
+        }
+      }
       return true;
     }
     return false;
   }
 
-  function openBulkDeletePoisModal() {
-    const filtered = getFilteredUnifiedPois({ ignoreRadius: false });
-    const deletable = filtered.filter((it) => it.source === 'library' || it.source === 'routes');
+  function openBulkDeletePoisModal(scope = 'filtered') {
+    const isSelectedScope = scope === 'selected';
+    const sourceList = isSelectedScope
+      ? getCheckedUnifiedPoiItems()
+      : getFilteredUnifiedPois({ ignoreRadius: false });
+    const deletable = sourceList.filter((it) => it.source === 'library' || it.source === 'routes');
     if (deletable.length === 0) {
-      toast('No hay POIs de Biblioteca ni de rutas que cumplan el filtro actual para borrar.');
+      toast(isSelectedScope
+        ? 'No hay POIs seleccionados (de Biblioteca o rutas) para borrar.'
+        : 'No hay POIs de Biblioteca ni de rutas que cumplan el filtro actual para borrar.');
       return;
     }
     const libCount = deletable.filter((x) => x.source === 'library').length;
@@ -19156,19 +19315,23 @@
     }
 
     const previewHtml = deletable.slice(0, 8)
-      .map((p) => `<div style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.source === 'library' ? '⭐' : '🗺'} ${escapeHtml(p.name)}</div>`)
+      .map((p) => {
+        const rCount = (p.linkedRoutes && p.linkedRoutes.length) || 0;
+        const rLabel = rCount > 0 ? ` · ${rCount} ruta(s)` : '';
+        return `<div style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.source === 'library' ? '⭐' : '🗺'} ${escapeHtml(p.name)}${rLabel}</div>`;
+      })
       .join('') + (deletable.length > 8 ? `<div style="font-size:10.5px;color:var(--ink-muted)">… y ${deletable.length - 8} más</div>` : '');
 
     overlay.innerHTML = `<div class="modal" style="max-width:420px;max-height:86vh;overflow-y:auto;padding:14px">
       <div class="modal-head" style="margin-bottom:6px">
-        <h3 class="modal-title" style="font-size:14px;color:var(--accent-danger)">🗑 Borrado masivo de POIs</h3>
+        <h3 class="modal-title" style="font-size:14px;color:var(--accent-danger)">🗑 ${isSelectedScope ? 'Borrar POIs seleccionados' : 'Borrado masivo de POIs'}</h3>
         <button type="button" class="btn btn-ghost btn-sm" id="bulkDelPoiCloseX">✕</button>
       </div>
       <div style="font-size:12px;color:var(--ink-primary);margin-bottom:6px">
-        Se van a borrar <strong>${deletable.length} POI(s)</strong> que cumplen el filtro actual (${libCount} de Biblioteca · ${routeCount} de rutas).
+        Se van a borrar <strong>${deletable.length} POI(s)</strong> ${isSelectedScope ? 'seleccionados' : 'que cumplen el filtro actual'} (${libCount} de Biblioteca · ${routeCount} de rutas). Se quitarán de las rutas donde estén y, si no quedan en ninguna otra, se eliminarán del todo.
       </div>
       <div style="font-size:11px;color:var(--accent-danger);background:var(--bg-surface-alt);border:1px solid rgba(220,38,38,0.35);border-radius:6px;padding:6px 8px;margin-bottom:8px">
-        ⚠️ Durante el borrado podrás pulsar <strong>Cancelar</strong> para detener el proceso, pero los puntos ya borrados <strong>no se pueden recuperar</strong>.
+        ⚠️ Durante el borrado podrás pulsar <strong>⏹ Parar</strong> para detener el proceso en cualquier momento, pero los puntos ya borrados <strong>no se pueden recuperar</strong>.
       </div>
       <div style="max-height:140px;overflow-y:auto;padding:6px 8px;border-radius:6px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:10px;display:flex;flex-direction:column;gap:3px">
         ${previewHtml}
@@ -19187,8 +19350,9 @@
       $('bulkDelPoiConfirm').onclick = async () => {
         closeModal();
         const prog = createAsyncProgressController({
-          title: '🗑 Borrando POIs filtrados',
-          subtitle: 'Si cancelas, los puntos ya eliminados no se pueden recuperar.'
+          title: isSelectedScope ? '🗑 Borrando POIs seleccionados' : '🗑 Borrando POIs filtrados',
+          subtitle: 'Si pulsas ⏹ Parar se detiene el proceso; los puntos ya eliminados no se pueden recuperar.',
+          cancelLabel: '⏹ Parar'
         });
         let deleted = 0;
         for (let i = 0; i < deletable.length; i++) {
@@ -19209,7 +19373,7 @@
         if (getActiveRoute()) refreshActiveRouteViews();
         updateMapSelectionBar();
         toast(wasCancelled
-          ? `Borrado cancelado: ${deleted} de ${deletable.length} POI(s) eliminados.`
+          ? `⏹ Borrado detenido: ${deleted} de ${deletable.length} POI(s) eliminados.`
           : `🗑 ${deleted} POI(s) eliminados correctamente.`);
       };
     }
@@ -21816,9 +21980,9 @@
   }
 
   async function captureChronologySampleNow({ silent = false, ignoreNightGuard = true } = {}) {
-    const fix = await locateSingleGpsPosition({ silent, allowCachedLive: true });
+    const fix = await locateSingleGpsPosition({ silent, allowCachedLive: true, lowPower: true });
     if (!fix) {
-      if (!silent) toast('No se pudo obtener posición GPS para Cronología.');
+      if (!silent) toast('No se pudo obtener posición aproximada/GPS para Cronología.');
       return null;
     }
     const res = await processChronologySample(
