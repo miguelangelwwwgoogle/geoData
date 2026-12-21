@@ -431,6 +431,8 @@
   let photoGalleryLayerGroup = null; // clustered photo gallery thumbnails on map
   let chronologyLayerGroup = null; // background chronology day route + stay POIs (parallel to active route)
   let lastUserMapDragAt = 0;
+  let lastAutoGpsPanAt = 0;
+  let isUserDraggingMap = false;
   let hoverMarker = null;
   let userGpsMarker = null;
   let compassHeadingLine = null;
@@ -1670,7 +1672,8 @@
     unifiedPoiLayerGroup = L.layerGroup().addTo(map);
     photoGalleryLayerGroup = L.layerGroup().addTo(map);
     chronologyLayerGroup = L.layerGroup().addTo(map);
-    map.on('dragstart', () => { lastUserMapDragAt = Date.now(); });
+    map.on('dragstart', () => { isUserDraggingMap = true; lastUserMapDragAt = Date.now(); });
+    map.on('dragend', () => { isUserDraggingMap = false; lastUserMapDragAt = Date.now(); });
     map.on('popupopen', () => { syncUprightPopups(); });
     map.on('zoomend moveend', () => {
       updateCompassHeadingLine();
@@ -13898,9 +13901,13 @@
       if (!Array.isArray(pts) || pts.length === 0) return;
       pts.forEach((p) => {
         if (state.record.active && !state.record.paused) {
-          pushRecordedPoint(p.lat, p.lon, p.ele, p.time, p.speed, Boolean(p.sleepFix));
+          pushRecordedPoint(p.lat, p.lon, p.ele, p.time, p.speed, Boolean(p.sleepFix), true);
         }
       });
+      const lastPt = pts[pts.length - 1];
+      if (lastPt && Number.isFinite(lastPt.lat) && Number.isFinite(lastPt.lon)) {
+        autoCenterMapOnLiveGps(lastPt.lat, lastPt.lon, { force: true });
+      }
     } catch (_) {}
   }
 
@@ -13955,7 +13962,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.5';
+  const WEB_APP_VERSION = '1.6.6';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14129,7 +14136,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261221-v165', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261221-v166', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -14889,6 +14896,8 @@
     if (!route) return toast('Selecciona una ruta primero.');
     if (!navigator.geolocation) return toast('Tu navegador no soporta GPS. Usa el Simulador.');
     stopFollow();
+    lastUserMapDragAt = 0;
+    lastAutoGpsPanAt = 0;
     state.follow.active = true;
     state.follow.mode = 'gps';
     state.follow.lastCoord = null;
@@ -14911,6 +14920,8 @@
     const route = getActiveRoute();
     if (!route || route.analyzed.points.length < 2) return toast('Selecciona una ruta primero.');
     stopFollow();
+    lastUserMapDragAt = 0;
+    lastAutoGpsPanAt = 0;
     state.follow.active = true;
     state.follow.mode = 'sim';
     state.follow.simIndex = 0;
@@ -15065,10 +15076,8 @@
     if (state.compass.mode === 'heading' && Number.isFinite(moveHeading)) {
       applyMapHeading(moveHeading);
     }
-    // Keep position indicator roughly centered while following (unless user just panned manually)
-    if (map && Date.now() - lastUserMapDragAt > 4000) {
-      map.panTo([lat, lon], { animate: true, duration: 0.25 });
-    }
+    // Keep position indicator roughly centered while following (unless user just panned manually or app is hidden)
+    autoCenterMapOnLiveGps(lat, lon);
 
     if (progress.isOffTrack) {
       triggerOffTrackAlert(progress.offTrackMeters);
@@ -16041,8 +16050,20 @@
     return fix;
   }
 
+  function autoCenterMapOnLiveGps(lat, lon, { force = false } = {}) {
+    if (!map || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (document.visibilityState === 'hidden') return;
+    if (isUserDraggingMap || isMapRotGestureActive) return;
+    const now = Date.now();
+    if (!force && now - lastUserMapDragAt <= 4000) return;
+    if (!force && now - lastAutoGpsPanAt < 900) return;
+    lastAutoGpsPanAt = now;
+    map.panTo([lat, lon], { animate: true, duration: 0.25 });
+  }
+
   async function centerMapOnCurrentGps(silent = false) {
     if (!map) return;
+    lastUserMapDragAt = 0;
     const btn = $('btnMapLocateGps');
     if (btn) btn.classList.add('is-locating');
     if (!silent) toast('Buscando posición GPS...', 1800);
@@ -16150,6 +16171,8 @@
   }
 
   function beginRecordingSession(isDemo = false, opts = {}) {
+    lastUserMapDragAt = 0;
+    lastAutoGpsPanAt = 0;
     if (!isDemo) centerMapOnCurrentGps(true);
 
     state.record.active = true;
@@ -16222,7 +16245,7 @@
     if (!getActiveRoute()) renderRouteDetail(null);
   }
 
-  function pushRecordedPoint(lat, lon, ele, timestamp, gpsSpeedMs = null, bypassSampling = false) {
+  function pushRecordedPoint(lat, lon, ele, timestamp, gpsSpeedMs = null, bypassSampling = false, suppressAutoPan = false) {
     const r = state.record;
     const pts = r.points;
     const nowMs = timestamp || Date.now();
@@ -16286,7 +16309,9 @@
     const mvHeading = getMovementHeadingDeg();
     if (state.compass.mode === 'heading' && !state.follow.active && Number.isFinite(mvHeading)) {
       applyMapHeading(mvHeading);
-      if (map && Date.now() - lastUserMapDragAt > 4000) map.panTo([lat, lon], { animate: true, duration: 0.25 });
+    }
+    if (!suppressAutoPan) {
+      autoCenterMapOnLiveGps(lat, lon);
     }
 
     // Auto-Pause logic (< 0.5 km/h)
@@ -17403,14 +17428,22 @@
         return;
       }
       if (document.visibilityState !== 'visible') return;
-      if (!state.record.active || state.record.isDemo || state.record.paused) return;
-      if (getNativeBridge()) {
-        drainNativeGpsBuffer();
-        return;
+      if (state.record.active && !state.record.isDemo && !state.record.paused) {
+        if (getNativeBridge()) {
+          drainNativeGpsBuffer();
+        } else {
+          const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
+          if (sleepMs > 0 && Date.now() >= (state.record.nextWakeAt || 0)) {
+            captureSingleSleepGpsFix(sleepMs);
+          }
+        }
       }
-      const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
-      if (sleepMs > 0 && Date.now() >= (state.record.nextWakeAt || 0)) {
-        captureSingleSleepGpsFix(sleepMs);
+      const fgCoord =
+        (state.follow && state.follow.active && state.follow.lastCoord) ||
+        (state.record && state.record.active && state.record.lastRawCoord) ||
+        null;
+      if (fgCoord && Number.isFinite(fgCoord.lat) && Number.isFinite(fgCoord.lon)) {
+        autoCenterMapOnLiveGps(fgCoord.lat, fgCoord.lon, { force: true });
       }
     });
     const persistDraftOnExit = () => {

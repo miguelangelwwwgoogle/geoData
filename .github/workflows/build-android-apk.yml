@@ -40,11 +40,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.6.5 (Última versión)
+          name: geoData GPS · Android APK v1.6.6 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.5`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.6`).
 
-            Novedades en `v1.6.5`:
+            Novedades en `v1.6.6`:
+            - **Centrado automático del mapa en GPS al grabar o seguir ruta**: el mapa se mantiene centrado en la posición actual tanto en modo `Norte` como en modo `Rumbo` mientras la pantalla está en primer plano (respeta arrastre manual durante 4 s, se reactiva al pulsar situar GPS y centra en la última posición al volver a primer plano)
+
+            Novedades previas en `v1.6.5`:
             - **Botón `🚀 Actualizar app` reparado en APK Android**: ahora `initNativeAndroidUI()` siempre inicializa los listeners de actualización y versión desde el repositorio (mantiene SW desactivado en WebView nativo)
             - **Cronología inteligente sin duplicar POIs**: la detección de estancias solo asocia un POI existente cercano de `Biblioteca` (≤ 100 m) sin crear nuevos puntos automáticamente
             - **GeoTag fotos mejorado**: explicación movida a bocadillo de pulsación larga, confirmación previa antes de procesos largos, ventana de progreso en directo con botón `Cancelar` y pregunta de deshacer o mantener al cancelar
