@@ -13962,7 +13962,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.8';
+  const WEB_APP_VERSION = '1.6.9';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();

@@ -4,7 +4,7 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v74';
+const CACHE_NAME = 'geodata-pwa-v75';
 
 const APP_SHELL_ASSETS = [
   './',
