@@ -811,23 +811,28 @@ out geom 20;`;
     return sorted;
   }
 
-  async function searchPublicRoutesBetween(ptA, ptB, onStatus = null) {
+  async function searchPublicRoutesBetween(ptA, ptB, onStatus = null, opts = {}) {
     const midLat = (ptA.lat + ptB.lat) / 2;
     const midLon = (ptA.lon + ptB.lon) / 2;
     const spanKm = global.GPXEngine.haversineMeters(ptA.lat, ptA.lon, ptB.lat, ptB.lon) / 1000;
     const radiusKm = Math.max(3, Math.min(25, spanKm * 0.75 + 2));
+    const activity = opts && opts.activity ? opts.activity : 'all';
+    const minDistKm = opts && Number.isFinite(Number(opts.minDistKm)) ? Number(opts.minDistKm) : 0.3;
+    const maxDistKm = opts && Number.isFinite(Number(opts.maxDistKm)) ? Number(opts.maxDistKm) : 250;
 
     const candidates = await searchPublicRoutes({
       lat: midLat,
       lon: midLon,
       radiusKm,
-      minDistKm: 0.3,
-      maxDistKm: 250,
-      activity: 'all',
+      minDistKm,
+      maxDistKm,
+      activity,
       onStatus
     });
 
-    const tol = Math.max(1.5, spanKm * 0.35);
+    const tol = opts && Number.isFinite(Number(opts.toleranceKm))
+      ? Number(opts.toleranceKm)
+      : Math.max(1.5, spanKm * 0.35);
     return candidates
       .map((c) => {
         const distAKm = minDistanceToRouteKm({ track: c.track }, ptA.lat, ptA.lon);
@@ -835,7 +840,7 @@ out geom 20;`;
         return { ...c, distAKm, distBKm, connectsBoth: distAKm <= tol && distBKm <= tol };
       })
       .sort((a, b) => (a.distAKm + a.distBKm) - (b.distAKm + b.distBKm))
-      .slice(0, 8);
+      .slice(0, 12);
   }
 
   function getExternalLibraryLinks(lat, lon, queryText = '') {
@@ -861,111 +866,268 @@ out geom 20;`;
   }
 
   /* ========================================================================
-     5. Pedestrian / Cycling Route Builder over Existing OSM Trails (OSRM)
+     5. Pedestrian / Cycling Multi-Alternative Route Builder
+        (OSRM FOSSGIS + BRouter profiles with comparative tagging)
      ======================================================================== */
 
-  async function buildOsmRoute(ptA, ptB, profile = 'foot') {
+  async function fetchOsrmCandidates(ptA, ptB, isBike) {
     const coords = `${ptA.lon.toFixed(6)},${ptA.lat.toFixed(6)};${ptB.lon.toFixed(6)},${ptB.lat.toFixed(6)}`;
-    const isBike = profile === 'bike';
-
     const endpoints = isBike
       ? [
-          `https://routing.openstreetmap.de/routed-bike/route/v1/bike/${coords}?overview=full&geometries=geojson&steps=true`,
-          `https://router.project-osrm.org/route/v1/cycling/${coords}?overview=full&geometries=geojson&steps=true`
+          { url: `https://routing.openstreetmap.de/routed-bike/route/v1/bike/${coords}?overview=full&geometries=geojson&steps=true&alternatives=3`, engine: 'OSM Bici (OSRM FOSSGIS)' },
+          { url: `https://router.project-osrm.org/route/v1/cycling/${coords}?overview=full&geometries=geojson&steps=true&alternatives=3`, engine: 'OSRM Bici' }
         ]
       : [
-          `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${coords}?overview=full&geometries=geojson&steps=true`,
-          `https://router.project-osrm.org/route/v1/foot/${coords}?overview=full&geometries=geojson&steps=true`
+          { url: `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${coords}?overview=full&geometries=geojson&steps=true&alternatives=3`, engine: 'OSM A pie (OSRM FOSSGIS)' },
+          { url: `https://router.project-osrm.org/route/v1/foot/${coords}?overview=full&geometries=geojson&steps=true&alternatives=3`, engine: 'OSRM A pie' }
         ];
-
-    let routeJson = null;
-    let usedEngine = 'OpenStreetMap (OSRM FOSSGIS)';
-    let lastErr = null;
 
     for (let i = 0; i < endpoints.length; i++) {
       try {
-        const res = await fetchWithTimeout(endpoints[i], {}, 12000);
+        const res = await fetchWithTimeout(endpoints[i].url, {}, 11000);
         if (!res.ok) continue;
         const data = await res.json();
-        if (data.code === 'Ok' && data.routes && data.routes.length > 0) {
-          routeJson = data.routes[0];
-          usedEngine = i === 0
-            ? (isBike ? 'OSM Caminos Ciclistas (FOSSGIS)' : 'OSM Caminos Peatonales (FOSSGIS)')
-            : 'OSRM OpenStreetMap';
-          break;
+        if (data.code === 'Ok' && Array.isArray(data.routes) && data.routes.length > 0) {
+          return data.routes
+            .filter((r) => r && r.geometry && Array.isArray(r.geometry.coordinates) && r.geometry.coordinates.length >= 2)
+            .slice(0, 3)
+            .map((r, idx) => {
+              const streetNames = [];
+              for (const leg of r.legs || []) {
+                for (const st of leg.steps || []) {
+                  if (st.name && st.name.trim() && !streetNames.includes(st.name.trim())) {
+                    streetNames.push(st.name.trim());
+                  }
+                }
+              }
+              return {
+                track: r.geometry.coordinates.map(([lon, lat]) => ({
+                  lat: Number(lat.toFixed(6)),
+                  lon: Number(lon.toFixed(6)),
+                  ele: 0
+                })),
+                engine: endpoints[i].engine,
+                profileHint: idx === 0 ? 'standard' : 'alt',
+                profileLabel: idx === 0 ? 'Directa OSM' : `Alternativa ${idx + 1}`,
+                streetNames,
+                durationMin: Number.isFinite(Number(r.duration)) ? Math.max(1, Math.round(Number(r.duration) / 60)) : null
+              };
+            });
         }
-      } catch (err) {
-        lastErr = err;
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  async function fetchBrouterCandidate(ptA, ptB, brouterProfile, profileHint, profileLabel) {
+    const lonlats = `${ptA.lon.toFixed(6)},${ptA.lat.toFixed(6)}|${ptB.lon.toFixed(6)},${ptB.lat.toFixed(6)}`;
+    const url = `https://brouter.de/brouter?lonlats=${encodeURIComponent(lonlats)}&profile=${encodeURIComponent(brouterProfile)}&alternativeidx=0&format=geojson`;
+    try {
+      const res = await fetchWithTimeout(url, {}, 12000);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const feat = data && Array.isArray(data.features) ? data.features[0] : null;
+      const coords = feat && feat.geometry && Array.isArray(feat.geometry.coordinates) ? feat.geometry.coordinates : [];
+      if (coords.length < 2) return null;
+      const track = coords.map((c) => ({
+        lat: Number(Number(c[1]).toFixed(6)),
+        lon: Number(Number(c[0]).toFixed(6)),
+        ele: Number.isFinite(Number(c[2])) ? Number(Number(c[2]).toFixed(1)) : 0
+      }));
+      const props = feat.properties || {};
+      const totalTimeSec = Number(props['total-time']);
+      const filteredAsc = Number(props['filtered ascend']);
+      return {
+        track,
+        engine: `BRouter (${brouterProfile})`,
+        profileHint,
+        profileLabel,
+        streetNames: [],
+        brouterAscentM: Number.isFinite(filteredAsc) ? Math.round(filteredAsc) : null,
+        durationMin: Number.isFinite(totalTimeSec) && totalTimeSec > 0 ? Math.max(1, Math.round(totalTimeSec / 60)) : null
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function isCandidateNearDuplicate(cand, existingList) {
+    const midA = cand.track[Math.floor(cand.track.length / 2)];
+    for (const ex of existingList) {
+      const dMax = Math.max(cand.distanceKm, ex.distanceKm, 0.1);
+      const distDiffRatio = Math.abs(cand.distanceKm - ex.distanceKm) / dMax;
+      const ascDiff = Math.abs(cand.ascentM - ex.ascentM);
+      const midB = ex.track[Math.floor(ex.track.length / 2)];
+      const midGapM = global.GPXEngine.haversineMeters(midA.lat, midA.lon, midB.lat, midB.lon);
+      if (distDiffRatio <= 0.03 && ascDiff <= 15 && midGapM <= 120) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function buildOsmRoutesMulti(ptA, ptB, profile = 'foot', pref = 'all') {
+    const isBike = profile === 'bike';
+    const activity = isBike ? 'bici' : 'senderismo';
+
+    // Select up to 2 complementary BRouter profiles based on preference
+    const brouterProfiles = isBike
+      ? (pref === 'shortest'
+          ? [
+              { id: 'shortest', hint: 'shortest', label: 'Más corta' },
+              { id: 'trekking', hint: 'flat', label: 'Equilibrada / menos pendiente' }
+            ]
+          : pref === 'flat'
+            ? [
+                { id: 'trekking', hint: 'flat', label: 'Menos pendiente / suave' },
+                { id: 'shortest', hint: 'shortest', label: 'Más corta' }
+              ]
+            : [
+                { id: 'mtb', hint: 'no_roads', label: 'Caminos / evita carretera' },
+                { id: 'trekking', hint: 'flat', label: 'Cicloturismo / suave' }
+              ])
+      : (pref === 'shortest'
+          ? [
+              { id: 'shortest', hint: 'shortest', label: 'Más corta' },
+              { id: 'hiking-mountain', hint: 'trails', label: 'Senderos / evita carretera' }
+            ]
+          : [
+              { id: 'hiking-mountain', hint: 'no_roads', label: 'Senderos / evita carretera' },
+              { id: 'shortest', hint: 'shortest', label: 'Más corta' }
+            ]);
+
+    const tasks = [
+      fetchOsrmCandidates(ptA, ptB, isBike),
+      ...brouterProfiles.map((bp) =>
+        fetchBrouterCandidate(ptA, ptB, bp.id, bp.hint, bp.label).then((r) => (r ? [r] : []))
+      )
+    ];
+
+    const settled = await Promise.allSettled(tasks);
+    const rawCandidates = [];
+    for (const st of settled) {
+      if (st.status === 'fulfilled' && Array.isArray(st.value)) {
+        for (const c of st.value) {
+          if (c && Array.isArray(c.track) && c.track.length >= 2) rawCandidates.push(c);
+        }
       }
     }
 
-    if (!routeJson || !routeJson.geometry || !routeJson.geometry.coordinates) {
-      throw lastErr || new Error('No se pudo calcular la ruta sobre caminos existentes.');
+    if (rawCandidates.length === 0) {
+      throw new Error('No se pudo calcular la ruta sobre caminos existentes.');
     }
 
-    let track = routeJson.geometry.coordinates.map(([lon, lat]) => ({
-      lat: Number(lat.toFixed(6)),
-      lon: Number(lon.toFixed(6)),
-      ele: 0
-    }));
-
-    // Enrich with real Copernicus DEM terrain elevation from Open-Meteo
-    track = await enrichTrackElevation(track);
-
-    // Extract notable street/trail names from steps
-    const streetNames = [];
-    for (const leg of routeJson.legs || []) {
-      for (const st of leg.steps || []) {
-        if (st.name && st.name.trim() && !streetNames.includes(st.name.trim())) {
-          streetNames.push(st.name.trim());
-        }
+    // Enrich missing elevations & analyze metrics
+    const analyzedCandidates = [];
+    for (const c of rawCandidates) {
+      const hasEle = c.track.some((p) => Number.isFinite(p.ele) && Math.abs(p.ele) > 0.01);
+      const track = hasEle ? c.track : await enrichTrackElevation(c.track);
+      const analyzed = global.GPXEngine.analyzeTrack(track, activity);
+      const obj = {
+        ...c,
+        track,
+        analyzed,
+        distanceKm: analyzed.stats.distanceKm,
+        ascentM: Number.isFinite(c.brouterAscentM) && c.brouterAscentM > 0 && hasEle ? c.brouterAscentM : analyzed.stats.ascentM,
+        descentM: analyzed.stats.descentM,
+        durationMin: c.durationMin || analyzed.stats.durationMin
+      };
+      if (!isCandidateNearDuplicate(obj, analyzedCandidates)) {
+        analyzedCandidates.push(obj);
       }
     }
+
+    if (analyzedCandidates.length === 0) {
+      throw new Error('No se obtuvieron trazados válidos entre A y B.');
+    }
+
+    const minDist = Math.min(...analyzedCandidates.map((c) => c.distanceKm));
+    const minAsc = Math.min(...analyzedCandidates.map((c) => c.ascentM));
+    const minDur = Math.min(...analyzedCandidates.map((c) => c.durationMin || Infinity));
+
+    analyzedCandidates.forEach((c) => {
+      const tags = [];
+      if (c.distanceKm <= minDist + 0.05) tags.push('📏 Más corta');
+      if (c.ascentM <= minAsc + 5) tags.push('📉 Menos pendiente');
+      if (c.profileHint === 'no_roads' || c.profileHint === 'trails') tags.push('🌲 Evita carretera / pistas');
+      if (c.durationMin && c.durationMin <= minDur + 1) tags.push('⚡ Más rápida');
+      if (tags.length === 0 && c.profileLabel) tags.push(`🧭 ${c.profileLabel}`);
+      c.buildTags = tags;
+    });
+
+    // Order candidates according to user preference
+    const prefScore = (c) => {
+      if (pref === 'shortest') return c.distanceKm;
+      if (pref === 'flat') return c.ascentM * 10 + c.distanceKm;
+      if (pref === 'no_roads' || pref === 'trails') {
+        const isOffRoad = c.profileHint === 'no_roads' || c.profileHint === 'trails';
+        return (isOffRoad ? 0 : 1000) + c.distanceKm;
+      }
+      // 'all': prioritize balanced mix (shortest/no_roads first)
+      return c.distanceKm - (c.buildTags.length * 0.4);
+    };
+    analyzedCandidates.sort((a, b) => prefScore(a) - prefScore(b));
 
     const nameA = ptA.name || `${ptA.lat.toFixed(4)}, ${ptA.lon.toFixed(4)}`;
     const nameB = ptB.name || `${ptB.lat.toFixed(4)}, ${ptB.lon.toFixed(4)}`;
-    const distKm = Number((routeJson.distance / 1000).toFixed(2));
-    const activity = isBike ? 'bici' : 'senderismo';
-    const analyzed = global.GPXEngine.analyzeTrack(track, activity);
+    const stamp = Date.now().toString(36);
+    const today = new Date().toLocaleDateString('es-ES');
 
-    return {
-      id: 'osm-gen-' + Date.now().toString(36),
-      name: `${isBike ? 'Ruta Bici' : 'Ruta Peatonal'}: ${nameA} → ${nameB}`,
-      zone: 'Mis Rutas',
-      activity,
-      difficulty: distKm > 15 || analyzed.stats.ascentM > 250 ? 'Media' : 'Baja',
-      circular: false,
-      source: usedEngine,
-      description: `Ruta ${isBike ? 'ciclista' : 'peatonal'} generada automáticamente por caminos y calles existentes de OpenStreetMap (${distKm} km, +${analyzed.stats.ascentM} m).${
-        streetNames.length ? ' Pasa por: ' + streetNames.slice(0, 6).join(', ') + '.' : ''
-      }`,
-      tips: 'Ruta calculada sobre la red cartográfica de OpenStreetMap con altitudes reales (Open-Meteo DEM). Revisa cruces y señalización sobre el terreno.',
-      isUserRoute: true,
-      track,
-      pois: [
-        {
-          id: 'gen-poi-a-' + Date.now().toString(36),
-          name: 'Origen: ' + nameA,
-          category: 'fuente',
-          lat: ptA.lat,
-          lon: ptA.lon,
-          description: `Punto de salida seleccionado (${ptA.lat.toFixed(5)}, ${ptA.lon.toFixed(5)}).`,
-          author: 'geoData Router',
-          comments: []
-        },
-        {
-          id: 'gen-poi-b-' + Date.now().toString(36),
-          name: 'Destino: ' + nameB,
-          category: 'mirador',
-          lat: ptB.lat,
-          lon: ptB.lon,
-          description: `Punto de llegada seleccionado (${ptB.lat.toFixed(5)}, ${ptB.lon.toFixed(5)}).`,
-          author: 'geoData Router',
-          comments: []
-        }
-      ],
-      comments: []
-    };
+    return analyzedCandidates.slice(0, 4).map((c, idx) => {
+      const tagsShort = c.buildTags.slice(0, 2).map((t) => t.replace(/^[^\wÁÉÍÓÚáéíóúÑñ]+/u, '').trim()).join(' · ');
+      const labelSuffix = tagsShort || `Opción ${idx + 1}`;
+      const viaText = c.streetNames && c.streetNames.length ? ` Pasa por: ${c.streetNames.slice(0, 6).join(', ')}.` : '';
+      return {
+        id: `osm-gen-${stamp}-${idx}`,
+        name: `${isBike ? 'Bici' : 'A pie'}: ${nameA} → ${nameB} (${labelSuffix})`,
+        zone: 'Mis Rutas',
+        activity,
+        difficulty: c.distanceKm > 15 || c.ascentM > 250 ? 'Media' : 'Baja',
+        circular: false,
+        source: c.engine,
+        description: `Ruta ${isBike ? 'ciclista' : 'peatonal'} generada entre A y B (${c.distanceKm} km, +${c.ascentM} m). Etiquetas: ${c.buildTags.join(' · ')}.${viaText}`,
+        tips: `Calculada con ${c.engine}. Compara las alternativas generadas antes de salir.`,
+        isUserRoute: true,
+        track: c.track,
+        buildTags: c.buildTags,
+        pois: [
+          {
+            id: `gen-poi-a-${stamp}-${idx}`,
+            name: 'Origen: ' + nameA,
+            category: 'fuente',
+            lat: ptA.lat,
+            lon: ptA.lon,
+            description: `Punto de salida seleccionado (${ptA.lat.toFixed(5)}, ${ptA.lon.toFixed(5)}).`,
+            author: 'geoData Router',
+            comments: []
+          },
+          {
+            id: `gen-poi-b-${stamp}-${idx}`,
+            name: 'Destino: ' + nameB,
+            category: 'mirador',
+            lat: ptB.lat,
+            lon: ptB.lon,
+            description: `Punto de llegada seleccionado (${ptB.lat.toFixed(5)}, ${ptB.lon.toFixed(5)}).`,
+            author: 'geoData Router',
+            comments: []
+          }
+        ],
+        comments: [
+          {
+            id: `gen-cmt-${stamp}-${idx}`,
+            author: 'geoData Router',
+            tag: 'Construcción A→B',
+            date: today,
+            text: `Etiquetas: ${c.buildTags.join(' · ')} — ${c.distanceKm} km · +${c.ascentM} m · ${c.durationMin} min (${c.engine}).`
+          }
+        ]
+      };
+    });
+  }
+
+  async function buildOsmRoute(ptA, ptB, profile = 'foot') {
+    const routes = await buildOsmRoutesMulti(ptA, ptB, profile, 'all');
+    return routes[0];
   }
 
   /* ========================================================================
@@ -2076,6 +2238,7 @@ out center 250;`;
     searchPublicRoutesBetween,
     getExternalLibraryLinks,
     buildOsmRoute,
+    buildOsmRoutesMulti,
     discoverNearbySightseeingPois,
     optimizeWaypointOrder,
     buildOptimizedWalkingTour

@@ -72,126 +72,77 @@
                TAB 1: Biblioteca + Buscadores + Filtros Avanzados
                ============================================================ -->
           <section class="tab-panel active" id="panel-library">
-            <!-- Place Search -->
-            <div class="accordion-card" id="accPlaceSearch">
-              <button class="accordion-head" type="button" data-acc="accPlaceSearch" data-help="Busca cualquier lugar, dirección o enlace de Google Maps / OpenStreetMap y céntralo en el mapa.">
-                <span>🔍 Buscar lugar</span>
-                <span>▾</span>
-              </button>
-              <div class="accordion-body">
-                <form id="placeSearchForm" class="search-row" style="margin-bottom:6px">
-                  <input class="input" id="placeSearchInput" type="search" placeholder="Lugar o enlace Maps" aria-label="Buscar lugar" data-help="Escribe un nombre de lugar, monumento o pega un enlace de Google Maps." />
-                  <button class="btn btn-primary btn-sm" type="submit" id="btnPlaceSearch">Ir</button>
-                </form>
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <a class="ext-link-pill" id="btnOpenGoogleMapsTerm" href="https://www.google.com/maps/search/?api=1&query=Sanl%C3%BAcar+de+Barrameda" target="_blank" rel="noopener" data-help="Abre el término buscado directamente en Google Maps.">
-                    🗺 Google Maps ↗
-                  </a>
+            <!-- Unified Place Search + Nearby / A↔B + Route Builder (always open, no section titles) -->
+            <div class="panel-card" id="libUnifiedSearchCard" style="margin-bottom:8px;padding:8px 9px">
+              <form id="placeSearchForm" class="search-row" style="gap:4px;margin-bottom:5px">
+                <input class="input" id="placeSearchInput" type="search" placeholder="Lugar o enlace Maps" aria-label="Buscar lugar" data-help="Escribe un nombre de lugar, monumento o pega un enlace de Google Maps." style="min-width:0" />
+                <button class="btn btn-primary btn-sm" type="submit" id="btnPlaceSearch" style="padding:5px 8px;flex-shrink:0">Ir</button>
+                <a class="btn btn-secondary btn-sm" id="btnOpenGoogleMapsTerm" href="https://www.google.com/maps/search/?api=1&query=Sanl%C3%BAcar+de+Barrameda" target="_blank" rel="noopener" style="padding:5px 7px;flex-shrink:0;text-decoration:none" data-help="Abre el término buscado directamente en Google Maps." aria-label="Google Maps">🗺 ↗</a>
+              </form>
+              <div class="place-results" id="placeSearchResults" style="margin-bottom:5px"></div>
+
+              <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:6px">
+                <div style="display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-surface-alt)">
+                  <span class="ab-badge a" style="width:20px;height:20px;font-size:11px;flex-shrink:0">A</span>
+                  <span id="labelPointA" class="mono" style="flex:1;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-secondary)">Centro del mapa</span>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointA" style="padding:2px 6px;font-size:11px;flex-shrink:0" data-help="Fija A tocando el mapa." aria-label="Fijar A en mapa">📍</button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnRefFromGps" style="padding:2px 6px;font-size:11px;flex-shrink:0" data-help="Fija A en tu posición GPS actual." aria-label="Fijar A en GPS">🛰</button>
+                  <button class="btn btn-ghost btn-sm" type="button" id="btnClearPointA" style="padding:2px 5px;font-size:11px;flex-shrink:0;display:none" title="Limpiar A" aria-label="Limpiar A">✕</button>
                 </div>
-                <div class="place-results" id="placeSearchResults"></div>
+                <div style="display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-surface-alt)">
+                  <span class="ab-badge b" style="width:20px;height:20px;font-size:11px;flex-shrink:0">B</span>
+                  <span id="labelPointB" class="mono" style="flex:1;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-muted)">Opcional (para buscar/crear A↔B)</span>
+                  <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointB" style="padding:2px 6px;font-size:11px;flex-shrink:0" data-help="Fija B tocando el mapa." aria-label="Fijar B en mapa">📍</button>
+                  <button class="btn btn-ghost btn-sm" type="button" id="btnClearPointB" style="padding:2px 5px;font-size:11px;flex-shrink:0;display:none" title="Limpiar B" aria-label="Limpiar B">✕</button>
+                </div>
               </div>
-            </div>
 
-            <!-- Proximity & Public Route Libraries -->
-            <div class="accordion-card" id="accProximity">
-              <button class="accordion-head" type="button" data-acc="accProximity" data-help="Busca rutas públicas (OSM/Waymarked) o de tu biblioteca alrededor de un punto en el mapa o tu GPS.">
-                <span>📡 Cercanas / Públicas</span>
-                <span>▾</span>
-              </button>
-              <div class="accordion-body">
-                <div class="form-row" style="margin-bottom:6px">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnPickRefPoint" data-help="Pulsa en el mapa para fijar el punto central de búsqueda.">📍 Mapa</button>
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnRefFromGps" data-help="Usa tu posición GPS actual como punto de referencia.">🛰 GPS</button>
-                </div>
-                <div id="refPointStatus" class="status-banner status-ok" style="display:none;margin-top:0;margin-bottom:6px;justify-content:space-between">
-                  <span id="refPointLabel" class="mono" style="font-size:11px"></span>
-                  <button class="btn btn-ghost btn-sm" type="button" id="btnClearRefPoint" style="padding:2px 5px">✕</button>
-                </div>
-
-                <div class="form-group" style="margin-bottom:6px">
-                  <label class="form-label" for="proxRadiusRange" data-help="Radio máximo desde el punto elegido para buscar rutas.">
-                    Radio: <strong class="mono" id="proxRadiusVal">10 km</strong>
-                  </label>
-                  <input class="range-slider" id="proxRadiusRange" type="range" min="1" max="40" step="1" value="10" />
-                </div>
-
-                <div class="form-row">
-                  <div class="form-group" style="margin-bottom:6px">
-                    <label class="form-label" for="distMinInput" data-help="Distancia mínima de la ruta en kilómetros.">Mín (km)</label>
-                    <input class="input mono" id="distMinInput" type="number" min="0" max="200" step="1" value="0" />
-                  </div>
-                  <div class="form-group" style="margin-bottom:6px">
-                    <label class="form-label" for="distMaxInput" data-help="Distancia máxima de la ruta en kilómetros.">Máx (km)</label>
-                    <input class="input mono" id="distMaxInput" type="number" min="1" max="300" step="1" value="50" />
-                  </div>
-                </div>
-
-                <div class="form-row" style="margin-top:0;margin-bottom:5px">
-                  <select class="select" id="publicActSelect" style="flex:1" data-help="Tipo de actividad al buscar rutas públicas o cercanas.">
-                    <option value="all">Todas</option>
-                    <option value="senderismo">🥾 Andar</option>
-                    <option value="correr">🏃 Correr</option>
-                    <option value="bici">🚴 Bici</option>
-                  </select>
-                </div>
-                <div class="form-row" style="margin-top:0">
-                  <button class="btn btn-primary btn-sm" type="button" id="btnSearchPublicRoutes" style="flex:1" data-help="Consulta rutas públicas de OpenStreetMap alrededor del punto y las dibuja en el mapa.">
-                    🌐 Públicas
-                  </button>
-                  <button class="btn btn-ochre btn-sm" type="button" id="btnSearchLibraryNearby" style="flex:1" data-help="Oculta rutas públicas y busca rutas de tu biblioteca alrededor de este punto.">
-                    📚 Biblioteca
-                  </button>
-                </div>
-
-                <div id="publicRoutesBox" style="margin-top:6px"></div>
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px">
+                <label class="form-label" for="proxRadiusRange" style="margin:0;white-space:nowrap;font-size:11px" data-help="Radio máximo desde A para buscar rutas.">
+                  Radio <strong class="mono" id="proxRadiusVal">10 km</strong>
+                </label>
+                <input class="range-slider" id="proxRadiusRange" type="range" min="1" max="40" step="1" value="10" style="flex:1" />
               </div>
-            </div>
 
-            <!-- Two-Point A -> B -->
-            <div class="accordion-card" id="accTwoPoints">
-              <button class="accordion-head" type="button" data-acc="accTwoPoints" data-help="Busca rutas existentes o calcula una ruta peatonal/ciclista por caminos OSM entre dos puntos A y B.">
-                <span>🔀 Ruta A → B</span>
-                <span>▾</span>
-              </button>
-              <div class="accordion-body">
-                <div class="ab-point-box">
-                  <div class="ab-point-head">
-                    <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700">
-                      <span class="ab-badge a">A</span> Origen
-                    </span>
-                    <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointA" style="padding:2px 7px;font-size:11px" data-help="Elige el origen tocando el mapa.">📍 Mapa</button>
-                  </div>
-                  <div class="search-row" style="margin-bottom:0">
-                    <input class="input" id="inputPointA" type="text" placeholder="Origen" />
-                    <button class="btn btn-secondary btn-sm" type="button" id="btnGeoA">Ir</button>
-                  </div>
-                  <div id="labelPointA" class="mono" style="font-size:10px;color:var(--ink-muted);margin-top:3px">Sin origen</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:4px;margin-bottom:5px;align-items:end">
+                <div class="form-group" style="margin:0">
+                  <label class="form-label" for="distMinInput" style="font-size:10px;margin-bottom:1px" data-help="Distancia mínima en km.">Mín (km)</label>
+                  <input class="input mono" id="distMinInput" type="number" min="0" max="200" step="1" value="0" style="padding:4px 6px;font-size:11.5px" />
                 </div>
+                <div class="form-group" style="margin:0">
+                  <label class="form-label" for="distMaxInput" style="font-size:10px;margin-bottom:1px" data-help="Distancia máxima en km.">Máx (km)</label>
+                  <input class="input mono" id="distMaxInput" type="number" min="1" max="300" step="1" value="50" style="padding:4px 6px;font-size:11.5px" />
+                </div>
+                <select class="select" id="publicActSelect" style="padding:4px 6px;font-size:11.5px" data-help="Tipo de actividad al buscar rutas cercanas o entre A y B.">
+                  <option value="all">Todas</option>
+                  <option value="senderismo">🥾 Andar</option>
+                  <option value="correr">🏃 Correr</option>
+                  <option value="bici">🚴 Bici</option>
+                </select>
+              </div>
 
-                <div class="ab-point-box">
-                  <div class="ab-point-head">
-                    <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700">
-                      <span class="ab-badge b">B</span> Destino
-                    </span>
-                    <button class="btn btn-secondary btn-sm" type="button" id="btnPickPointB" style="padding:2px 7px;font-size:11px" data-help="Elige el destino tocando el mapa.">📍 Mapa</button>
-                  </div>
-                  <div class="search-row" style="margin-bottom:0">
-                    <input class="input" id="inputPointB" type="text" placeholder="Destino" />
-                    <button class="btn btn-secondary btn-sm" type="button" id="btnGeoB">Ir</button>
-                  </div>
-                  <div id="labelPointB" class="mono" style="font-size:10px;color:var(--ink-muted);margin-top:3px">Sin destino</div>
-                </div>
-
-                <div class="form-row" style="margin-bottom:5px">
-                  <button class="btn btn-secondary btn-sm" type="button" id="btnFindBetweenLocalWeb" data-help="Busca rutas locales y públicas que conecten A y B.">🔎 Buscar</button>
-                  <button class="btn btn-primary btn-sm" type="button" id="btnBuildFootRoute" data-help="Genera ruta a pie por senderos OSM entre A y B.">🚶 A pie</button>
-                </div>
-                <button class="btn btn-ochre btn-sm btn-block" type="button" id="btnBuildBikeRoute" data-help="Genera ruta ciclista por caminos OSM entre A y B.">
-                  🚴 En bici
+              <div style="display:flex;gap:4px;margin-bottom:5px">
+                <button class="btn btn-ochre btn-sm" type="button" id="btnSearchLibraryNearby" style="flex:1" data-help="Busca rutas de tu biblioteca cerca de A, o que pasen por A y B en cualquier sentido si B está definido.">
+                  📚 Biblioteca
                 </button>
-
-                <div id="abResultsBox" style="margin-top:6px"></div>
+                <button class="btn btn-primary btn-sm" type="button" id="btnSearchPublicRoutes" style="flex:1" data-help="Busca rutas públicas OSM cerca de A, o que pasen por A y B en cualquier sentido si B está definido.">
+                  🌐 Públicas
+                </button>
               </div>
+
+              <div style="display:flex;gap:4px;align-items:center">
+                <select class="select" id="abRoutePref" style="flex:1.4;font-size:11px;padding:4px 6px" data-help="Criterio al construir rutas entre A y B (calcula varias alternativas y las etiqueta).">
+                  <option value="all">✨ Varias (comparar)</option>
+                  <option value="shortest">📏 Más corta</option>
+                  <option value="flat">📉 Menos pendiente</option>
+                  <option value="no_roads">🌲 Evitar carretera</option>
+                  <option value="trails">🥾 Senderos / pistas</option>
+                </select>
+                <button class="btn btn-primary btn-sm" type="button" id="btnBuildFootRoute" style="padding:5px 10px;flex-shrink:0" data-help="Construye rutas a pie entre A y B por caminos OSM.">+pie</button>
+                <button class="btn btn-ochre btn-sm" type="button" id="btnBuildBikeRoute" style="padding:5px 10px;flex-shrink:0" data-help="Construye rutas en bici entre A y B por caminos OSM.">+bici</button>
+              </div>
+
+              <div id="publicRoutesBox" style="margin-top:6px"></div>
             </div>
 
             <!-- Local Library Search + Explicit Search Button + Advanced Rule Filter Toggle -->
@@ -274,6 +225,7 @@
                 </select>
                 <select class="select cat-sort-select" id="routeSortBy" aria-label="Ordenar" data-help="Criterio de ordenación de la lista.">
                   <option value="default">Defecto</option>
+                  <option value="date">Fecha (recientes)</option>
                   <option value="length">Distancia</option>
                   <option value="ascent">Desnivel</option>
                   <option value="circular">Circular</option>
@@ -1823,13 +1775,13 @@
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
   <script src="js/photo-gallery.js?v=20261216-crono1"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261215-gis10"></script>
+  <script src="js/geo-services.js?v=20261221-lib18"></script>
   <script src="js/offline-tiles.js?v=20261210-zoomble"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
   <script src="js/charts.js?v=20261210-zoomble"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/gis-layers.js?v=20261220-gis12"></script>
-  <script src="js/app.js?v=20261221-geotag17"></script>
+  <script src="js/app.js?v=20261221-lib18"></script>
 </body>
 </html>

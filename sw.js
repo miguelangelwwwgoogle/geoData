@@ -4,7 +4,7 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v69';
+const CACHE_NAME = 'geodata-pwa-v70';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -25,14 +25,14 @@ const APP_SHELL_ASSETS = [
   './js/photo-exif.js?v=20261210-zoomble',
   './js/photo-gallery.js?v=20261216-crono1',
   './js/kmz.js?v=20261210-zoomble',
-  './js/geo-services.js?v=20261215-gis10',
+  './js/geo-services.js?v=20261221-lib18',
   './js/offline-tiles.js?v=20261210-zoomble',
   './js/health.js?v=20261210-zoomble',
   './js/charts.js?v=20261210-zoomble',
   './js/analytics.js?v=20261210-zoomble',
   './js/excel-export.js?v=20261210-zoomble',
   './js/gis-layers.js?v=20261220-gis12',
-  './js/app.js?v=20261221-geotag17',
+  './js/app.js?v=20261221-lib18',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

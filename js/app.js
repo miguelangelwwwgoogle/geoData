@@ -2123,13 +2123,10 @@
       openPoiModal(lat, lon);
     } else if (mode === 'ref') {
       setReferencePoint(lat, lon, `Punto mapa (${lat.toFixed(4)}, ${lon.toFixed(4)})`, false);
-      openAccordion('accProximity');
     } else if (mode === 'pointA') {
       setPointA(lat, lon, `Punto A (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
-      openAccordion('accTwoPoints');
     } else if (mode === 'pointB') {
       setPointB(lat, lon, `Punto B (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
-      openAccordion('accTwoPoints');
     } else if (mode === 'tourStart') {
       setTourStart(lat, lon, `Punto elegido (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
       openAccordion('accSightseeingTour');
@@ -3555,10 +3552,46 @@
     if (card) card.classList.add('open');
   }
 
+  function updateCompactAbLabels() {
+    const lblA = $('labelPointA');
+    const btnClrA = $('btnClearPointA');
+    const refA = state.pointA || state.refPoint;
+    if (lblA) {
+      if (refA) {
+        lblA.textContent = refA.name || `${refA.lat.toFixed(4)}, ${refA.lon.toFixed(4)}`;
+        lblA.title = `${refA.name || 'Origen A'} (${refA.lat.toFixed(5)}, ${refA.lon.toFixed(5)})`;
+        lblA.style.color = 'var(--ink-primary)';
+      } else {
+        lblA.textContent = 'Centro del mapa';
+        lblA.title = '';
+        lblA.style.color = 'var(--ink-secondary)';
+      }
+    }
+    if (btnClrA) btnClrA.style.display = refA ? 'inline-flex' : 'none';
+
+    const lblB = $('labelPointB');
+    const btnClrB = $('btnClearPointB');
+    if (lblB) {
+      if (state.pointB) {
+        lblB.textContent = state.pointB.name || `${state.pointB.lat.toFixed(4)}, ${state.pointB.lon.toFixed(4)}`;
+        lblB.title = `${state.pointB.name || 'Destino B'} (${state.pointB.lat.toFixed(5)}, ${state.pointB.lon.toFixed(5)})`;
+        lblB.style.color = 'var(--ink-primary)';
+      } else {
+        lblB.textContent = 'Opcional (para buscar/crear A↔B)';
+        lblB.title = '';
+        lblB.style.color = 'var(--ink-muted)';
+      }
+    }
+    if (btnClrB) btnClrB.style.display = state.pointB ? 'inline-flex' : 'none';
+  }
+
   function setReferencePoint(lat, lon, name, fly = true) {
     state.refPoint = { lat, lon, name };
-    $('refPointStatus').style.display = 'flex';
-    $('refPointLabel').textContent = `◎ ${name} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+    state.pointA = { lat, lon, name };
+    if ($('refPointStatus')) $('refPointStatus').style.display = 'flex';
+    if ($('refPointLabel')) $('refPointLabel').textContent = `◎ ${name} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+    if ($('inputPointA')) $('inputPointA').value = name;
+    updateCompactAbLabels();
     renderMapOverlays();
     renderRoutesList();
     if (fly) map.flyTo([lat, lon], 14, { duration: 0.7 });
@@ -3566,25 +3599,44 @@
 
   function clearReferencePoint() {
     state.refPoint = null;
-    $('refPointStatus').style.display = 'none';
+    state.pointA = null;
+    if ($('refPointStatus')) $('refPointStatus').style.display = 'none';
+    if ($('inputPointA')) $('inputPointA').value = '';
+    updateCompactAbLabels();
     renderMapOverlays();
     renderRoutesList();
   }
 
-  function setPointA(lat, lon, name) {
+  function setPointA(lat, lon, name, fly = false) {
     state.pointA = { lat, lon, name };
-    $('inputPointA').value = name;
-    $('labelPointA').textContent = `✓ ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    state.refPoint = { lat, lon, name };
+    if ($('inputPointA')) $('inputPointA').value = name;
+    if ($('refPointStatus')) $('refPointStatus').style.display = 'flex';
+    if ($('refPointLabel')) $('refPointLabel').textContent = `◎ ${name} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+    updateCompactAbLabels();
     renderMapOverlays();
-    map.panTo([lat, lon]);
+    renderRoutesList();
+    if (fly) map.flyTo([lat, lon], 14, { duration: 0.7 });
+    else map.panTo([lat, lon]);
+  }
+
+  function clearPointA() {
+    clearReferencePoint();
   }
 
   function setPointB(lat, lon, name) {
     state.pointB = { lat, lon, name };
-    $('inputPointB').value = name;
-    $('labelPointB').textContent = `✓ ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    if ($('inputPointB')) $('inputPointB').value = name;
+    updateCompactAbLabels();
     renderMapOverlays();
     map.panTo([lat, lon]);
+  }
+
+  function clearPointB() {
+    state.pointB = null;
+    if ($('inputPointB')) $('inputPointB').value = '';
+    updateCompactAbLabels();
+    renderMapOverlays();
   }
 
   async function handlePlaceSearch(e) {
@@ -3592,8 +3644,9 @@
     const q = $('placeSearchInput').value.trim();
     if (!q) return;
 
-    $('btnOpenGoogleMapsTerm').href = window.GeoServices.buildGoogleMapsSearchUrl(q);
+    if ($('btnOpenGoogleMapsTerm')) $('btnOpenGoogleMapsTerm').href = window.GeoServices.buildGoogleMapsSearchUrl(q);
     const box = $('placeSearchResults');
+    if (!box) return;
     box.innerHTML = '<div style="font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> Buscando ubicación en el mapa...</div>';
 
     const center = map.getCenter();
@@ -3608,10 +3661,10 @@
       return;
     }
 
-    // Position the first result automatically!
+    // Position the first result automatically as A/ref
     const top = results[0];
     setReferencePoint(top.lat, top.lon, top.name, true);
-    $('btnOpenGoogleMapsTerm').href = window.GeoServices.buildGoogleMapsSearchUrl(top.name, top.lat, top.lon);
+    if ($('btnOpenGoogleMapsTerm')) $('btnOpenGoogleMapsTerm').href = window.GeoServices.buildGoogleMapsSearchUrl(top.name, top.lat, top.lon);
 
     box.innerHTML = results
       .map(
@@ -3637,16 +3690,14 @@
         const r = results[Number(btn.dataset.idx)];
         if (btn.dataset.action === 'ref') {
           setReferencePoint(r.lat, r.lon, r.name, true);
-          toast(`Centrado en ${r.name} (y fijado como punto de cercanía).`);
+          toast(`Centrado en ${r.name} (fijado como A).`);
         } else if (btn.dataset.action === 'short') {
           addItemToShortRoute({ name: r.name, lat: r.lat, lon: r.lon, description: r.subtitle || '', category: 'historia' });
         } else if (btn.dataset.action === 'setA') {
-          setPointA(r.lat, r.lon, r.name);
-          openAccordion('accTwoPoints');
+          setPointA(r.lat, r.lon, r.name, true);
           toast(`Origen A fijado en ${r.name}.`);
         } else if (btn.dataset.action === 'setB') {
           setPointB(r.lat, r.lon, r.name);
-          openAccordion('accTwoPoints');
           toast(`Destino B fijado en ${r.name}.`);
         }
       });
@@ -3798,7 +3849,11 @@
     publicRouteMapRefs = [];
     if (publicRoutesLayerGroup) publicRoutesLayerGroup.clearLayers();
     const box = $('publicRoutesBox');
-    if (box) box.innerHTML = '';
+    if (box) {
+      const pubSec = box.querySelector('[data-pub-section="1"]');
+      if (pubSec) pubSec.remove();
+      else if (!box.querySelector('[data-lib-section]')) box.innerHTML = '';
+    }
     updatePublicRoutesSummaryAndBar();
   }
 
@@ -3963,14 +4018,18 @@
     const box = $('publicRoutesBox');
     const items = state.publicResults || [];
     if (!box) return;
+    const prevPub = box.querySelector('[data-pub-section="1"]');
+    if (prevPub) prevPub.remove();
     if (items.length === 0) {
-      box.innerHTML = '';
       return;
     }
 
     const selected = items.filter((r) => r.selected);
+    const section = document.createElement('div');
+    section.dataset.pubSection = '1';
+    section.style.marginBottom = '6px';
 
-    box.innerHTML =
+    section.innerHTML =
       `<div style="margin-bottom:6px">
         <div id="publicSummaryHeader" style="font-size:11.5px;font-weight:700;color:var(--accent-pine);margin-bottom:5px">
           ✓ ${items.length} rutas públicas en el mapa · ${selected.length} seleccionadas:
@@ -3999,7 +4058,7 @@
               <span class="prox-pill mono">${r.distanceKm} km</span>
             </div>
             <div class="public-route-meta mono">
-              ${escapeHtml(r.difficulty || 'Media')} · ${r.circular ? 'Circular' : 'Lineal'} · a ${r.proximityKm} km · ${r.trackPoints || r.track.length} pts${r.comments && r.comments.length ? ` · 💬 ${r.comments.length}` : ''}
+              ${escapeHtml(r.difficulty || 'Media')} · ${r.circular ? 'Circular' : 'Lineal'} · ${r.distAKm !== undefined && r.distBKm !== undefined ? `A ${r.distAKm} km · B ${r.distBKm} km` : `a ${r.proximityKm} km`} · ${r.trackPoints || r.track.length} pts${r.comments && r.comments.length ? ` · 💬 ${r.comments.length}` : ''}
             </div>
             ${snippet ? `<div style="font-size:11px;color:var(--ink-secondary);line-height:1.35;margin-bottom:4px">${escapeHtml(snippet)}</div>` : ''}
           </div>`;
@@ -4007,30 +4066,32 @@
         .join('') +
       (linksHtml || '');
 
-    const btnAll = $('btnPubSelectAll');
+    box.appendChild(section);
+
+    const btnAll = section.querySelector('#btnPubSelectAll');
     if (btnAll) {
       btnAll.addEventListener('click', () => {
         state.publicResults.forEach((_, i) => togglePublicRouteSelection(i, true));
       });
     }
-    const btnNone = $('btnPubSelectNone');
+    const btnNone = section.querySelector('#btnPubSelectNone');
     if (btnNone) {
       btnNone.addEventListener('click', () => {
         state.publicResults.forEach((_, i) => togglePublicRouteSelection(i, false));
       });
     }
-    const btnViewMap = $('btnPubViewOnMap');
+    const btnViewMap = section.querySelector('#btnPubViewOnMap');
     if (btnViewMap) {
       btnViewMap.addEventListener('click', () => {
         renderPublicRoutesOnMap(true);
         if (window.innerWidth <= 920) closeSidebarPanel();
       });
     }
-    const btnClear = $('btnPubClearMap');
+    const btnClear = section.querySelector('#btnPubClearMap');
     if (btnClear) {
       btnClear.addEventListener('click', () => clearPublicRoutesFromMap());
     }
-    const btnAssignSel = $('btnAssignSelectedPublicCats');
+    const btnAssignSel = section.querySelector('#btnAssignSelectedPublicCats');
     if (btnAssignSel) {
       btnAssignSel.addEventListener('click', () => {
         const sel = state.publicResults.filter((r) => r.selected);
@@ -4042,13 +4103,13 @@
       });
     }
 
-    box.querySelectorAll('input[data-pub-select]').forEach((chk) => {
+    section.querySelectorAll('input[data-pub-select]').forEach((chk) => {
       chk.addEventListener('change', () => {
         togglePublicRouteSelection(Number(chk.dataset.pubSelect), chk.checked);
       });
     });
 
-    box.querySelectorAll('.public-route-card[data-focus-public]').forEach((card) => {
+    section.querySelectorAll('.public-route-card[data-focus-public]').forEach((card) => {
       card.addEventListener('click', () => {
         focusPublicRouteOnMap(Number(card.dataset.focusPublic));
       });
@@ -4071,41 +4132,210 @@
     }
   }
 
-  function handleSearchLibraryNearby() {
-    // Mutually exclusive: hide/remove any previously shown public routes first!
-    clearPublicRoutesFromMap();
-    clearNearbyLibrarySearchResults(true);
+  function askSearchListMode() {
+    const box = $('publicRoutesBox');
+    const hasExisting =
+      (Array.isArray(state.publicResults) && state.publicResults.length > 0) ||
+      (state.nearbyLibRouteIds && state.nearbyLibRouteIds.size > 0) ||
+      (state.builtAbRouteIds && state.builtAbRouteIds.size > 0) ||
+      Boolean(box && box.querySelector('.public-route-card'));
+    if (!hasExisting) return 'reset';
+    return confirm(
+      'Ya hay resultados en la lista.\n\n' +
+      'Aceptar → Añadir a la lista actual\n' +
+      'Cancelar → Resetear lista y mostrar solo la nueva búsqueda'
+    )
+      ? 'append'
+      : 'reset';
+  }
 
-    const center = state.refPoint || { lat: map.getCenter().lat, lon: map.getCenter().lng, name: 'Centro del mapa' };
+  function clearBuiltAbResults(silent = false) {
+    if (state.builtAbRouteIds && state.builtAbRouteIds.size > 0) {
+      state.builtAbRouteIds.forEach((rid) => {
+        if (rid !== state.activeRouteId) state.selectedMapRouteIds.delete(rid);
+      });
+      state.builtAbRouteIds.clear();
+      if (!silent) {
+        renderMultiRoutesOnMap();
+        renderRoutesList();
+        updateMapSelectionBar();
+      }
+    }
+  }
+
+  function renderUnifiedLibraryCards(matches, opts = {}) {
+    const box = $('publicRoutesBox');
+    if (!box) return;
+    const { titleHtml = '', append = false, builtMode = false } = opts;
+    const section = document.createElement('div');
+    section.dataset.libSection = builtMode ? 'built' : 'nearby';
+    section.style.marginBottom = '6px';
+    section.innerHTML =
+      `<div style="margin-bottom:6px">
+        <div style="font-size:11.5px;font-weight:700;color:${builtMode ? 'var(--accent-pine)' : 'var(--accent-ochre)'};margin-bottom:5px">
+          ${titleHtml}
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
+          <button type="button" class="btn btn-ochre btn-sm" data-lib-fit="1" style="padding:3px 7px;font-size:11px">🗺 Ver en mapa</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-lib-assign-all="1" style="padding:3px 7px;font-size:11px">🏷 Asignar todas</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-lib-clear="1" style="padding:3px 7px;font-size:11px">✕ Quitar</button>
+        </div>
+      </div>` +
+      matches
+        .map((m) => {
+          const route = m.route;
+          const col = route.id === state.activeRouteId ? '#dc2626' : getMultiRouteColor(route.id);
+          const analyzed = route.analyzed || window.GPXEngine.analyzeTrack(route.track || [], route.activity || 'senderismo');
+          const s = analyzed.stats;
+          const tags = Array.isArray(m.tags) && m.tags.length ? m.tags : (Array.isArray(route.buildTags) ? route.buildTags : []);
+          const tagsHtml = tags.length
+            ? `<div style="display:flex;gap:3px;flex-wrap:wrap;margin:3px 0">${tags.map((t) => `<span style="font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:99px;background:var(--accent-pine-soft,#e6f4ee);color:var(--accent-pine)">${escapeHtml(t)}</span>`).join('')}</div>`
+            : '';
+          const metaLine = m.distAKm !== undefined && m.distBKm !== undefined
+            ? `A ${m.distAKm} km de A · A ${m.distBKm} km de B · +${s.ascentM} m`
+            : builtMode
+              ? `+${s.ascentM} m · ${s.durationMin} min · ${escapeHtml(route.source || '')}`
+              : `A ${m.proxKm} km · ${escapeHtml(route.difficulty)} · +${s.ascentM} m · 📍 ${(route.pois || []).length} · 💬 ${(route.comments || []).length}`;
+          return `
+            <div class="public-route-card" style="--pub-color:${col}" data-lib-nearby-id="${escapeAttr(route.id)}">
+              <div class="public-route-head">
+                <div class="public-route-title">${route.activity === 'bici' ? '🚴' : route.activity === 'correr' ? '🏃' : '🥾'} ${escapeHtml(route.name)}</div>
+                <span class="prox-pill mono">${(m.distKm ?? s.distanceKm).toFixed(1)} km</span>
+              </div>
+              ${tagsHtml}
+              <div class="public-route-meta mono">${metaLine}</div>
+              <div style="display:flex;gap:5px">
+                <button type="button" class="btn btn-danger btn-sm" style="flex:1;background:#dc2626;padding:3px 7px;font-size:11px" data-lib-activate="${escapeAttr(route.id)}">★ Activar</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:11px" data-lib-info="${escapeAttr(route.id)}">👁 Ver mapa</button>
+                <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;font-size:11px" data-lib-cat="${escapeAttr(route.id)}" title="Asignar a categoría">🏷</button>
+              </div>
+            </div>`;
+        })
+        .join('');
+
+    if (!append) box.innerHTML = '';
+    box.appendChild(section);
+
+    const fitBtn = section.querySelector('[data-lib-fit]');
+    if (fitBtn) {
+      fitBtn.addEventListener('click', () => {
+        fitAllVisibleRoutesOnMap();
+        if (window.innerWidth <= 920) closeSidebarPanel();
+      });
+    }
+    const assignAllBtn = section.querySelector('[data-lib-assign-all]');
+    if (assignAllBtn) {
+      assignAllBtn.addEventListener('click', () => {
+        openAssignCategoryModal({
+          title: `Asignar ${matches.length} ruta(s) a categoría(s)`,
+          routeIds: matches.map((m) => m.route.id)
+        });
+      });
+    }
+    const clearBtn = section.querySelector('[data-lib-clear]');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        section.remove();
+        if (builtMode) clearBuiltAbResults(false);
+        else clearNearbyLibrarySearchResults(false);
+      });
+    }
+
+    section.querySelectorAll('button[data-lib-activate]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        selectRoute(btn.dataset.libActivate, true);
+        switchTab('detail');
+      });
+    });
+    section.querySelectorAll('button[data-lib-info]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const r = getRouteById(btn.dataset.libInfo);
+        if (!r) return;
+        const pts = (r.analyzed && r.analyzed.points) || r.track || [];
+        if (pts.length) {
+          const b = L.latLngBounds(pts.map((p) => [p.lat, p.lon]));
+          map.fitBounds(b, { padding: [46, 56], maxZoom: 15 });
+        }
+        showMapRouteInfoCard(r, r.id === state.activeRouteId ? '#dc2626' : getMultiRouteColor(r.id), r.id === state.activeRouteId);
+        if (window.innerWidth <= 920) closeSidebarPanel();
+      });
+    });
+    section.querySelectorAll('button[data-lib-cat]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const r = getRouteById(btn.dataset.libCat);
+        if (!r) return;
+        openAssignCategoryModal({ title: `Categorías de «${r.name}»`, routeIds: [r.id] });
+      });
+    });
+  }
+
+  function handleSearchLibraryNearby() {
+    const listMode = askSearchListMode();
+    if (listMode === 'reset') {
+      clearPublicRoutesFromMap();
+      clearNearbyLibrarySearchResults(true);
+      clearBuiltAbResults(true);
+      if ($('publicRoutesBox')) $('publicRoutesBox').innerHTML = '';
+    }
+
+    const ptA = state.pointA || state.refPoint || { lat: map.getCenter().lat, lon: map.getCenter().lng, name: 'Centro del mapa' };
+    const ptB = state.pointB || null;
     const radiusKm = state.proxRadiusKm;
     const minDistKm = state.minDistKm;
     const maxDistKm = state.maxDistKm;
     const activity = $('publicActSelect') ? $('publicActSelect').value : 'all';
     const box = $('publicRoutesBox');
 
-    const matches = getAllRoutes()
-      .map((r) => ({
-        route: r,
-        proxKm: window.GeoServices.minDistanceToRouteKm(r, center.lat, center.lon),
-        distKm: r.analyzed.stats.distanceKm
-      }))
-      .filter((x) => {
-        if (x.proxKm > radiusKm) return false;
-        if (x.distKm < minDistKm || x.distKm > maxDistKm) return false;
-        if (activity !== 'all' && x.route.activity !== activity) return false;
-        return true;
-      })
-      .sort((a, b) => a.proxKm - b.proxKm);
+    let matches = [];
+    if (ptB) {
+      const tolKm = Math.max(1.5, Math.min(radiusKm, 3.0));
+      matches = window.GeoServices.findLocalRoutesBetween(getAllRoutes(), ptA, ptB, tolKm)
+        .filter((m) => {
+          const d = m.route.analyzed.stats.distanceKm;
+          if (d < minDistKm || d > maxDistKm) return false;
+          if (activity !== 'all' && m.route.activity !== activity) return false;
+          return true;
+        })
+        .map((m) => ({
+          route: m.route,
+          distKm: m.route.analyzed.stats.distanceKm,
+          distAKm: m.distAKm,
+          distBKm: m.distBKm,
+          proxKm: m.scoreKm
+        }));
+    } else {
+      matches = getAllRoutes()
+        .map((r) => ({
+          route: r,
+          proxKm: window.GeoServices.minDistanceToRouteKm(r, ptA.lat, ptA.lon),
+          distKm: r.analyzed.stats.distanceKm
+        }))
+        .filter((x) => {
+          if (x.proxKm > radiusKm) return false;
+          if (x.distKm < minDistKm || x.distKm > maxDistKm) return false;
+          if (activity !== 'all' && x.route.activity !== activity) return false;
+          return true;
+        })
+        .sort((a, b) => a.proxKm - b.proxKm);
+    }
 
     if (matches.length === 0) {
       renderMultiRoutesOnMap();
       renderRoutesList();
       updateMapSelectionBar();
       if (box) {
-        box.innerHTML = `
-          <div class="status-banner status-warn" style="margin-top:0">
-            No hay rutas en tu biblioteca entre ${minDistKm} y ${maxDistKm} km en un radio de ${radiusKm} km de ${escapeHtml(center.name)}. Prueba ampliar el radio o pulsa «🌐 Buscar públicas».
-          </div>`;
+        const msg = ptB
+          ? `No hay rutas en tu biblioteca que pasen por A (${escapeHtml(ptA.name)}) y B (${escapeHtml(ptB.name)}) en cualquier sentido con esos filtros.`
+          : `No hay rutas en tu biblioteca entre ${minDistKm} y ${maxDistKm} km en un radio de ${radiusKm} km de ${escapeHtml(ptA.name)}.`;
+        const warn = document.createElement('div');
+        warn.className = 'status-banner status-warn';
+        warn.style.marginTop = '4px';
+        warn.textContent = msg;
+        if (listMode === 'reset') box.innerHTML = '';
+        box.appendChild(warn);
       }
       return;
     }
@@ -4121,93 +4351,16 @@
     updateMapSelectionBar();
     fitAllVisibleRoutesOnMap();
 
-    if (box) {
-      box.innerHTML =
-        `<div style="margin-bottom:6px">
-          <div style="font-size:11.5px;font-weight:700;color:var(--accent-ochre);margin-bottom:5px">
-            📚 ${matches.length} ruta(s) de tu biblioteca a ≤ ${radiusKm} km (${escapeHtml(center.name)}):
-          </div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
-            <button type="button" class="btn btn-ochre btn-sm" id="btnLibNearbyFit" style="padding:3px 7px;font-size:11px">🗺 Ver en mapa</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnLibNearbyAssignAll" style="padding:3px 7px;font-size:11px">🏷 Asignar todas a categoría</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnLibNearbyClear" style="padding:3px 7px;font-size:11px">✕ Quitar</button>
-          </div>
-        </div>` +
-        matches
-          .map(({ route, proxKm, distKm }) => {
-            const col = route.id === state.activeRouteId ? '#dc2626' : getMultiRouteColor(route.id);
-            const s = route.analyzed.stats;
-            return `
-              <div class="public-route-card" style="--pub-color:${col}" data-lib-nearby-id="${escapeAttr(route.id)}">
-                <div class="public-route-head">
-                  <div class="public-route-title">${route.activity === 'bici' ? '🚴' : '🥾'} ${escapeHtml(route.name)}</div>
-                  <span class="prox-pill mono">${distKm.toFixed(1)} km</span>
-                </div>
-                <div class="public-route-meta mono">
-                  A ${proxKm} km · ${escapeHtml(route.difficulty)} · +${s.ascentM} m · 📍 ${route.pois.length} · 💬 ${route.comments.length}
-                </div>
-                <div style="display:flex;gap:5px">
-                  <button type="button" class="btn btn-danger btn-sm" style="flex:1;background:#dc2626;padding:3px 7px;font-size:11px" data-lib-activate="${escapeAttr(route.id)}">★ Activar</button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;font-size:11px" data-lib-info="${escapeAttr(route.id)}">👁 Ver mapa</button>
-                  <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 7px;font-size:11px" data-lib-cat="${escapeAttr(route.id)}" title="Asignar a categoría">🏷</button>
-                </div>
-              </div>`;
-          })
-          .join('');
+    const titleHtml = ptB
+      ? `📚 ${matches.length} ruta(s) en biblioteca por A ↔ B:`
+      : `📚 ${matches.length} ruta(s) de tu biblioteca a ≤ ${radiusKm} km (${escapeHtml(ptA.name)}):`;
+    renderUnifiedLibraryCards(matches, { titleHtml, append: listMode === 'append', builtMode: false });
 
-      const fitBtn = $('btnLibNearbyFit');
-      if (fitBtn) {
-        fitBtn.addEventListener('click', () => {
-          fitAllVisibleRoutesOnMap();
-          if (window.innerWidth <= 920) closeSidebarPanel();
-        });
-      }
-      const assignAllBtn = $('btnLibNearbyAssignAll');
-      if (assignAllBtn) {
-        assignAllBtn.addEventListener('click', () => {
-          openAssignCategoryModal({
-            title: `Asignar ${matches.length} ruta(s) de la biblioteca en esta zona a categoría(s)`,
-            routeIds: matches.map((m) => m.route.id)
-          });
-        });
-      }
-      const clearBtn = $('btnLibNearbyClear');
-      if (clearBtn) {
-        clearBtn.addEventListener('click', () => {
-          clearNearbyLibrarySearchResults(false);
-          box.innerHTML = '';
-        });
-      }
-
-      box.querySelectorAll('button[data-lib-activate]').forEach((btn) => {
-        btn.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          selectRoute(btn.dataset.libActivate, true);
-          switchTab('detail');
-        });
-      });
-      box.querySelectorAll('button[data-lib-info]').forEach((btn) => {
-        btn.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const r = getRouteById(btn.dataset.libInfo);
-          if (!r) return;
-          const b = L.latLngBounds(r.analyzed.points.map((p) => [p.lat, p.lon]));
-          map.fitBounds(b, { padding: [46, 56], maxZoom: 15 });
-          showMapRouteInfoCard(r, r.id === state.activeRouteId ? '#dc2626' : getMultiRouteColor(r.id), r.id === state.activeRouteId);
-          if (window.innerWidth <= 920) closeSidebarPanel();
-        });
-      });
-      box.querySelectorAll('button[data-lib-cat]').forEach((btn) => {
-        btn.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const r = getRouteById(btn.dataset.libCat);
-          if (!r) return;
-          openAssignCategoryModal({ title: `Categorías de «${r.name}»`, routeIds: [r.id] });
-        });
-      });
-    }
-
-    toast(`📚 ${matches.length} ruta(s) de la biblioteca mostradas en el mapa (rutas públicas ocultadas).`);
+    toast(
+      ptB
+        ? `📚 ${matches.length} ruta(s) de biblioteca pasan por A y B.`
+        : `📚 ${matches.length} ruta(s) de la biblioteca mostradas en el mapa.`
+    );
   }
 
   function resetLibrarySearchAndFilters() {
@@ -4228,6 +4381,7 @@
     // 2. Clear reference point & place search
     state.refPoint = null;
     if ($('placeSearchInput')) $('placeSearchInput').value = '';
+    if ($('placeSearchResults')) $('placeSearchResults').innerHTML = '';
     if ($('placeResultsBox')) $('placeResultsBox').innerHTML = '';
     if ($('refPointStatus')) $('refPointStatus').style.display = 'none';
     state.proxRadiusKm = 10;
@@ -4238,19 +4392,29 @@
     if ($('distMinInput')) $('distMinInput').value = '0';
     if ($('distMaxInput')) $('distMaxInput').value = '50';
     if ($('publicActSelect')) $('publicActSelect').value = 'all';
+    if ($('abRoutePref')) $('abRoutePref').value = 'all';
 
-    // 3. Clear A & B points and A->B search results
+    // 3. Clear A & B points and unified search results
     state.pointA = null;
     state.pointB = null;
     if ($('inputPointA')) $('inputPointA').value = '';
     if ($('inputPointB')) $('inputPointB').value = '';
-    if ($('labelPointA')) $('labelPointA').textContent = 'Sin origen seleccionado';
-    if ($('labelPointB')) $('labelPointB').textContent = 'Sin destino seleccionado';
+    if ($('labelPointA')) {
+      $('labelPointA').textContent = 'Centro del mapa';
+      $('labelPointA').title = '';
+    }
+    if ($('labelPointB')) {
+      $('labelPointB').textContent = 'Opcional (para buscar/crear A↔B)';
+      $('labelPointB').title = '';
+    }
+    if ($('btnClearPointA')) $('btnClearPointA').style.display = 'none';
+    if ($('btnClearPointB')) $('btnClearPointB').style.display = 'none';
     if ($('abResultsBox')) $('abResultsBox').innerHTML = '';
 
     // 4. Empty all discovered route lists & map search overlays
     clearPublicRoutesFromMap();
     clearNearbyLibrarySearchResults(true);
+    clearBuiltAbResults(true);
     if ($('publicRoutesBox')) $('publicRoutesBox').innerHTML = '';
 
     state.tourStart = null;
@@ -4274,64 +4438,102 @@
   }
 
   async function handleSearchPublicRoutes() {
-    // Mutually exclusive: hide/remove any previously shown nearby-library search results first!
-    clearNearbyLibrarySearchResults(false);
+    const listMode = askSearchListMode();
+    if (listMode === 'reset') {
+      clearNearbyLibrarySearchResults(true);
+      clearBuiltAbResults(true);
+      state.publicResults = [];
+      if ($('publicRoutesBox')) $('publicRoutesBox').innerHTML = '';
+    }
 
-    const center = state.refPoint || { lat: map.getCenter().lat, lon: map.getCenter().lng, name: 'Centro del mapa' };
+    const ptA = state.pointA || state.refPoint || { lat: map.getCenter().lat, lon: map.getCenter().lng, name: 'Centro del mapa' };
+    const ptB = state.pointB || null;
     const radiusKm = state.proxRadiusKm;
     const minDistKm = state.minDistKm;
     const maxDistKm = state.maxDistKm;
-    const activity = $('publicActSelect').value;
+    const activity = $('publicActSelect') ? $('publicActSelect').value : 'all';
 
     const box = $('publicRoutesBox');
+    let statusEl = document.createElement('div');
+    statusEl.style.fontSize = '12px';
+    statusEl.style.color = 'var(--ink-muted)';
+    if (listMode === 'reset' && box) box.innerHTML = '';
+    if (box) box.appendChild(statusEl);
     const setPubStatus = (msg) => {
-      box.innerHTML = `<div style="font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> ${escapeHtml(msg)}</div>`;
+      statusEl.innerHTML = `<span class="spinner-inline"></span> ${escapeHtml(msg)}`;
     };
-    setPubStatus(`Consultando bibliotecas públicas en radio ${radiusKm} km...`);
+    setPubStatus(
+      ptB
+        ? `Consultando rutas públicas OSM por A y B...`
+        : `Consultando bibliotecas públicas en radio ${radiusKm} km...`
+    );
 
-    const extLinks = window.GeoServices.getExternalLibraryLinks(center.lat, center.lon, center.name);
+    const extLinks = window.GeoServices.getExternalLibraryLinks(ptA.lat, ptA.lon, ptA.name);
     const linksHtml = `
       <div class="ext-links-row">
         ${extLinks.map((l) => `<a class="ext-link-pill" href="${l.url}" target="_blank" rel="noopener">${escapeHtml(l.label)} ↗</a>`).join('')}
       </div>`;
 
     try {
-      const items = await window.GeoServices.searchPublicRoutes({
-        lat: center.lat,
-        lon: center.lon,
-        radiusKm,
-        minDistKm,
-        maxDistKm,
-        activity,
-        onStatus: setPubStatus
-      });
-      state.publicResults = items.map((it) => ({ ...it, selected: false }));
+      const rawItems = ptB
+        ? await window.GeoServices.searchPublicRoutesBetween(ptA, ptB, setPubStatus, {
+            activity,
+            minDistKm,
+            maxDistKm,
+            toleranceKm: Math.max(1.5, Math.min(radiusKm, 3.5))
+          })
+        : await window.GeoServices.searchPublicRoutes({
+            lat: ptA.lat,
+            lon: ptA.lon,
+            radiusKm,
+            minDistKm,
+            maxDistKm,
+            activity,
+            onStatus: setPubStatus
+          });
+      if (statusEl.parentNode) statusEl.remove();
 
-      if (items.length === 0) {
+      const newItems = rawItems.map((it) => ({ ...it, selected: false }));
+      if (listMode === 'append') {
+        const seenKeys = new Set((state.publicResults || []).map((x) => x.osmId || x.id));
+        const deduped = newItems.filter((it) => !seenKeys.has(it.osmId || it.id));
+        state.publicResults = [...(state.publicResults || []), ...deduped];
+      } else {
+        state.publicResults = newItems;
+      }
+
+      if (newItems.length === 0) {
         renderPublicRoutesOnMap(false);
-        box.innerHTML = `
-          <div class="status-banner status-warn" style="margin-top:0">
-            No se encontraron relaciones OSM entre ${minDistKm} y ${maxDistKm} km en un radio de ${radiusKm} km. Prueba ampliar el radio o pulsa «📚 En biblioteca».
+        const warnDiv = document.createElement('div');
+        warnDiv.innerHTML = `
+          <div class="status-banner status-warn" style="margin-top:4px">
+            ${ptB ? 'No se encontraron rutas públicas OSM entre A y B con esos filtros.' : `No se encontraron relaciones OSM entre ${minDistKm} y ${maxDistKm} km en un radio de ${radiusKm} km.`}
           </div>
           ${linksHtml}`;
+        if (box) box.appendChild(warnDiv);
         return;
       }
 
       renderPublicRoutesSidebar(linksHtml);
       renderPublicRoutesOnMap(true);
       updateMapSelectionBar();
-      toast(`🌐 ${items.length} rutas públicas mostradas en el mapa. Pulsa sobre cualquier trazado para ver su ficha y seleccionarlo.`);
+      toast(`🌐 ${newItems.length} rutas públicas mostradas en el mapa.`);
     } catch (err) {
-      state.publicResults = [];
+      if (statusEl.parentNode) statusEl.remove();
+      if (listMode === 'reset') state.publicResults = [];
       try { renderPublicRoutesOnMap(false); } catch (_) {}
-      box.innerHTML = `
-        <div class="status-banner status-err" style="margin-top:0;flex-direction:column;align-items:flex-start;gap:6px">
-          <span>${escapeHtml(err.message)}</span>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnRetryPublicSearch">🔄 Reintentar consulta</button>
-        </div>
-        ${linksHtml}`;
-      const retryBtn = $('btnRetryPublicSearch');
-      if (retryBtn) retryBtn.addEventListener('click', handleSearchPublicRoutes);
+      if (box) {
+        const errDiv = document.createElement('div');
+        errDiv.innerHTML = `
+          <div class="status-banner status-err" style="margin-top:4px;flex-direction:column;align-items:flex-start;gap:6px">
+            <span>${escapeHtml(err.message)}</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnRetryPublicSearch">🔄 Reintentar consulta</button>
+          </div>
+          ${linksHtml}`;
+        box.appendChild(errDiv);
+        const retryBtn = $('btnRetryPublicSearch');
+        if (retryBtn) retryBtn.addEventListener('click', handleSearchPublicRoutes);
+      }
     }
   }
 
@@ -4414,15 +4616,16 @@
     }
   }
 
-  /* Two-Point A -> B Search & OSM Pedestrian / Bike Builder */
+  /* Two-Point A -> B Search & OSM Pedestrian / Bike Multi-Option Builder */
   async function geocodeQuickEndpoint(which) {
     const input = $(which === 'A' ? 'inputPointA' : 'inputPointB');
+    if (!input) return;
     const q = input.value.trim();
     if (!q) return toast('Escribe un lugar o dirección para buscar.');
     const c = map.getCenter();
     const res = await window.GeoServices.searchPlace(q, c.lat, c.lng);
     if (res.length === 0) {
-      return toast(`No se encontró «${q}». Prueba tocar 📍 Mapa.`);
+      return toast(`No se encontró «${q}». Prueba tocar 📍.`);
     }
     const top = res[0];
     if (which === 'A') setPointA(top.lat, top.lon, top.name);
@@ -4431,121 +4634,79 @@
   }
 
   async function handleFindRoutesBetweenAB() {
-    if (!state.pointA || !state.pointB) {
-      return toast('Selecciona primero Origen A y Destino B (buscando o tocando el mapa).');
-    }
-    const box = $('abResultsBox');
-    const localMatches = window.GeoServices.findLocalRoutesBetween(getAllRoutes(), state.pointA, state.pointB, 2.0);
-
-    let html = '';
-    if (localMatches.length > 0) {
-      html += `<div style="font-size:11.5px;font-weight:700;color:var(--accent-pine)">✓ En biblioteca local (${localMatches.length}):</div>`;
-      html += localMatches
-        .map(
-          (m) => `
-          <div class="public-route-card">
-            <div class="public-route-head">
-              <div class="public-route-title">${escapeHtml(m.route.name)}</div>
-              <span class="prox-pill mono">${m.route.analyzed.stats.distanceKm} km</span>
-            </div>
-            <div class="public-route-meta mono">A ${m.distAKm} km de A · A ${m.distBKm} km de B</div>
-            <button type="button" class="btn btn-primary btn-sm btn-block" data-open-local="${escapeAttr(m.route.id)}">Abrir esta ruta</button>
-          </div>`
-        )
-        .join('');
-    } else {
-      html += `<div class="status-banner status-warn" style="margin-top:0">Ninguna ruta de la biblioteca local conecta directamente A y B (&lt; 2 km).</div>`;
-    }
-
-    html += `<div id="abWebSection" style="margin-top:8px;font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> Buscando rutas públicas en la web entre A y B...</div>`;
-    box.innerHTML = html;
-
-    box.querySelectorAll('button[data-open-local]').forEach((btn) => {
-      btn.addEventListener('click', () => selectRoute(btn.dataset.openLocal, true));
-    });
-
-    // Search public OSM routes connecting A & B
-    const midLat = (state.pointA.lat + state.pointB.lat) / 2;
-    const midLon = (state.pointA.lon + state.pointB.lon) / 2;
-    const wikilocUrl = `https://es.wikiloc.com/rutas?q=${encodeURIComponent(state.pointA.name + ' ' + state.pointB.name)}`;
-    const gmapsFootUrl = `https://www.google.com/maps/dir/?api=1&origin=${state.pointA.lat},${state.pointA.lon}&destination=${state.pointB.lat},${state.pointB.lon}&travelmode=walking`;
-    const abExtLinksHtml = `
-      <div class="ext-links-row">
-        <a class="ext-link-pill" href="${wikilocUrl}" target="_blank" rel="noopener">Buscar en Wikiloc ↗</a>
-        <a class="ext-link-pill" href="${gmapsFootUrl}" target="_blank" rel="noopener">Google Maps a pie ↗</a>
-        <a class="ext-link-pill" href="https://hiking.waymarkedtrails.org/#?map=13.0/${midLat.toFixed(4)}/${midLon.toFixed(4)}" target="_blank" rel="noopener">Waymarked Trails ↗</a>
-      </div>`;
-
-    try {
-      const webMatches = await window.GeoServices.searchPublicRoutesBetween(state.pointA, state.pointB, (msg) => {
-        const wb = $('abWebSection');
-        if (wb) wb.innerHTML = `<span class="spinner-inline"></span> ${escapeHtml(msg)}`;
-      });
-      const webBox = $('abWebSection');
-
-      let wHtml = '';
-      if (webMatches.length > 0) {
-        wHtml += `<div style="font-size:11.5px;font-weight:700;color:var(--accent-teal)">🌐 Rutas públicas OSM cercanas (${webMatches.length}):</div>`;
-        wHtml += webMatches
-          .slice(0, 5)
-          .map(
-            (r, idx) => `
-            <div class="public-route-card">
-              <div class="public-route-head">
-                <div class="public-route-title">${r.connectsBoth ? '⭐ ' : ''}${escapeHtml(r.name)}</div>
-                <span class="prox-pill mono">${r.distanceKm} km</span>
-              </div>
-              <div class="public-route-meta mono">A ${r.distAKm} km de A · A ${r.distBKm} km de B</div>
-              <button type="button" class="btn btn-secondary btn-sm btn-block" data-load-ab-pub="${idx}">⬇ Cargar esta ruta</button>
-            </div>`
-          )
-          .join('');
-      } else {
-        wHtml += `<div style="font-size:11.5px;color:var(--ink-muted)">No hay rutas señalizadas OSM uniendo A y B. Pulsa <strong>🚶 Peatonal OSM</strong> para trazarla por caminos existentes.</div>`;
-      }
-
-      wHtml += abExtLinksHtml;
-      webBox.innerHTML = wHtml;
-      webBox.querySelectorAll('button[data-load-ab-pub]').forEach((btn) => {
-        btn.addEventListener('click', () => loadPublicRouteIntoLibrary(webMatches[Number(btn.dataset.loadAbPub)], btn));
-      });
-    } catch (err) {
-      const webBox = $('abWebSection');
-      if (webBox) {
-        webBox.innerHTML = `
-          <div class="status-banner status-err" style="margin-top:0;flex-direction:column;align-items:flex-start;gap:6px">
-            <span>${escapeHtml(err.message)}</span>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnRetryAbWeb">🔄 Reintentar búsqueda web</button>
-          </div>
-          ${abExtLinksHtml}`;
-        const rBtn = $('btnRetryAbWeb');
-        if (rBtn) rBtn.addEventListener('click', handleFindRoutesBetweenAB);
-      }
-    }
+    return handleSearchLibraryNearby();
   }
 
   async function handleBuildOsmRoute(profile) {
     if (!state.pointA || !state.pointB) {
-      return toast('Fija primero Origen A y Destino B (buscando o tocando 📍 Mapa).');
+      return toast('Fija primero A y B (desde el buscador de lugar o tocando 📍).');
     }
-    const box = $('abResultsBox');
-    box.innerHTML = `<div style="font-size:12px;color:var(--ink-muted)"><span class="spinner-inline"></span> Calculando ruta ${profile === 'bike' ? 'ciclista' : 'peatonal'} sobre caminos de OpenStreetMap y obteniendo alturas reales...</div>`;
+    const listMode = askSearchListMode();
+    if (listMode === 'reset') {
+      clearPublicRoutesFromMap();
+      clearNearbyLibrarySearchResults(true);
+      clearBuiltAbResults(true);
+      if ($('publicRoutesBox')) $('publicRoutesBox').innerHTML = '';
+    }
+    if (!state.builtAbRouteIds) state.builtAbRouteIds = new Set();
+
+    const pref = $('abRoutePref') ? $('abRoutePref').value : 'all';
+    const box = $('publicRoutesBox');
+    const statusEl = document.createElement('div');
+    statusEl.style.fontSize = '12px';
+    statusEl.style.color = 'var(--ink-muted)';
+    statusEl.innerHTML = `<span class="spinner-inline"></span> Calculando opciones ${profile === 'bike' ? '+bici' : '+pie'} entre A y B (OSRM + BRouter)...`;
+    if (box) box.appendChild(statusEl);
 
     try {
-      const newRoute = await window.GeoServices.buildOsmRoute(state.pointA, state.pointB, profile);
-      state.userRoutes.unshift(newRoute);
+      const builtRoutes =
+        typeof window.GeoServices.buildOsmRoutesMulti === 'function'
+          ? await window.GeoServices.buildOsmRoutesMulti(state.pointA, state.pointB, profile, pref)
+          : [await window.GeoServices.buildOsmRoute(state.pointA, state.pointB, profile)];
+      if (statusEl.parentNode) statusEl.remove();
+
+      const builtMatches = [];
+      for (let i = builtRoutes.length - 1; i >= 0; i--) {
+        const r = builtRoutes[i];
+        state.userRoutes.unshift(r);
+        ensureUserRouteThumbAndPlace(r);
+        state.selectedMapRouteIds.add(r.id);
+        state.builtAbRouteIds.add(r.id);
+        getMultiRouteColor(r.id);
+      }
       savePersistedState();
-      ensureUserRouteThumbAndPlace(newRoute);
-      const s = window.GPXEngine.analyzeTrack(newRoute.track, newRoute.activity).stats;
-      const gmapsUrl = buildGoogleMapsUrlForRoute(newRoute);
-      box.innerHTML = `
-        <div class="status-banner status-ok" style="margin-top:0">✓ Ruta creada y guardada: ${s.distanceKm} km · +${s.ascentM} m de subida.</div>
-        ${gmapsUrl ? `<a class="btn btn-secondary btn-sm btn-block" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="margin-top:6px;text-align:center">🗺 Abrir y seguir en Google Maps ↗</a>` : ''}`;
-      toast(`Ruta ${profile === 'bike' ? 'ciclista' : 'peatonal'} creada sobre caminos OSM.`);
-      selectRoute(newRoute.id, true);
+
+      builtRoutes.forEach((r) => {
+        const analyzed = window.GPXEngine.analyzeTrack(r.track, r.activity);
+        r.analyzed = analyzed;
+        builtMatches.push({
+          route: r,
+          distKm: analyzed.stats.distanceKm,
+          tags: r.buildTags || []
+        });
+      });
+
+      renderUnifiedLibraryCards(builtMatches, {
+        titleHtml: `${profile === 'bike' ? '🚴' : '🚶'} ${builtRoutes.length} opción(es) construidas A → B:`,
+        append: listMode === 'append',
+        builtMode: true
+      });
+      renderMultiRoutesOnMap();
+      renderRoutesList();
+      updateMapSelectionBar();
+
+      toast(`${builtRoutes.length} alternativa(s) ${profile === 'bike' ? '+bici' : '+pie'} guardadas y etiquetadas.`);
+      selectRoute(builtRoutes[0].id, true);
       if (window.innerWidth <= 920) closeMobileSidebar();
     } catch (err) {
-      box.innerHTML = `<div class="status-banner status-err" style="margin-top:0">No se pudo calcular la ruta OSM: ${escapeHtml(err.message)}</div>`;
+      if (statusEl.parentNode) statusEl.remove();
+      if (box) {
+        const errDiv = document.createElement('div');
+        errDiv.className = 'status-banner status-err';
+        errDiv.style.marginTop = '4px';
+        errDiv.textContent = `No se pudo calcular la ruta: ${err.message}`;
+        box.appendChild(errDiv);
+      }
     }
   }
 
@@ -5553,6 +5714,37 @@
     return 2;
   }
 
+  function getRouteRecordedDateMs(route) {
+    if (!route) return 0;
+    let best = 0;
+    const consider = (val) => {
+      if (val === null || val === undefined || val === '') return;
+      const ms = typeof val === 'number' ? val : Date.parse(val);
+      if (Number.isFinite(ms) && ms > best) best = ms;
+    };
+    consider(route.recordedAt);
+    consider(route.createdAt);
+    consider(route.date);
+    consider(route.chronologyDate);
+    if (Array.isArray(route.track) && route.track.length > 0) {
+      consider(route.track[0] && route.track[0].time);
+      consider(route.track[route.track.length - 1] && route.track[route.track.length - 1].time);
+    }
+    const execs = state.routeExecutionsByRoute && Array.isArray(state.routeExecutionsByRoute[route.id])
+      ? state.routeExecutionsByRoute[route.id]
+      : [];
+    for (const ex of execs) {
+      if (!ex) continue;
+      consider(ex.recordedAt);
+      consider(ex.date);
+      if (Array.isArray(ex.track) && ex.track.length > 0) {
+        consider(ex.track[0] && ex.track[0].time);
+        consider(ex.track[ex.track.length - 1] && ex.track[ex.track.length - 1].time);
+      }
+    }
+    return best;
+  }
+
   function sortFilteredRoutes(items) {
     const sortBy = state.sortBy || 'default';
     const dir = state.sortDir === 'desc' ? -1 : 1;
@@ -5568,7 +5760,9 @@
       const ra = a.route;
       const rb = b.route;
       let cmp = 0;
-      if (sortBy === 'length') {
+      if (sortBy === 'date') {
+        cmp = getRouteRecordedDateMs(ra) - getRouteRecordedDateMs(rb);
+      } else if (sortBy === 'length') {
         cmp = ra.analyzed.stats.distanceKm - rb.analyzed.stats.distanceKm;
       } else if (sortBy === 'ascent') {
         cmp = ra.analyzed.stats.ascentM - rb.analyzed.stats.ascentM;
@@ -6409,6 +6603,121 @@
       .join('');
   }
 
+  function buildDetailGeotagHtml(isExecView, isGlobalMode) {
+    const curGeotagMode = state.geotagMatchMode === 'gps' || state.geotagMatchMode === 'auto' ? state.geotagMatchMode : 'time';
+    const isOpen = isGlobalMode || state.photoBatch.length > 0;
+    const noticeHtml = isGlobalMode
+      ? `<div style="font-size:11px;line-height:1.38;color:var(--ink-secondary);background:var(--bg-surface-alt);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:6px 8px;margin-bottom:6px">
+          Busca en la fuente de fotos (galería o directorio) y encuentra por fecha o por datos de geolocalización si hay rutas o recorridos para asignarlos como POI de observación. Si la fecha/hora coincide, al recorrido o ruta que corresponda; en caso de solo tener datos por GPS coincidente se asocia a la ruta que coincida si hay, y si no, busca si hay recorrido.
+        </div>`
+      : '';
+    return `
+        <details class="detail-geotag-box" id="detailGeotagDetails" ${isOpen ? 'open' : ''}>
+          <summary data-help="${isGlobalMode ? 'Sin ruta activa: busca fotos en galería o directorio y asígnalas a la ruta o recorrido correspondiente.' : `Selecciona fotos del dispositivo o de la galería para situarlas por metadatos GPS o por hora en ${isExecView ? 'este recorrido' : 'la ruta'}, crear POIs y descargar JPEG con GPS EXIF.`}">
+            <span>📷 GeoTag fotos (<span id="detailGeotagCount">${state.photoBatch.length}</span>)</span>
+            <span>▾</span>
+          </summary>
+          <div class="detail-geotag-body">
+            ${noticeHtml}
+            <div class="form-row" style="margin-bottom:6px">
+              <button type="button" class="btn btn-primary btn-sm" id="btnChooseBatchPhotos" data-help="Abre el directorio de tu móvil u ordenador para elegir una o varias fotos.">📂 Elegir fotos</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="Busca fotos de tu galería según el modo seleccionado (por defecto coincidiendo en hora).">🖼 De galería</button>
+            </div>
+            <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
+            <div class="form-group" style="margin-bottom:5px">
+              <label class="form-label" for="geotagMatchMode" data-help="Hora (timestamps): solo fotos de la misma hora. Auto (GPS / Hora): añade también si hay coordenadas GPS cercanas. Metadatos (GPS): solo por GPS.">Posicionar por</label>
+              <select class="select" id="geotagMatchMode" style="font-size:11.5px;padding:4px 6px">
+                <option value="time" ${curGeotagMode === 'time' ? 'selected' : ''}>🕒 Hora (timestamps)</option>
+                <option value="auto" ${curGeotagMode === 'auto' ? 'selected' : ''}>🔄 Auto (GPS / Hora)</option>
+                <option value="gps" ${curGeotagMode === 'gps' ? 'selected' : ''}>📍 Metadatos (GPS)</option>
+              </select>
+            </div>
+            <div class="form-row" style="margin-bottom:5px">
+              <div class="form-group" style="margin-bottom:0">
+                <label class="form-label" for="geotagOffsetMin" data-help="Desfase en minutos (+ o −) entre el reloj de tu cámara y el móvil.">Desfase (m)</label>
+                <input class="input mono" id="geotagOffsetMin" type="number" value="0" step="1" style="font-size:11.5px;padding:4px 6px" />
+              </div>
+              <div class="form-group" style="margin-bottom:0">
+                <label class="form-label" for="geotagStartTime" data-help="Hora de inicio estimada si el GPX no incluye timestamps.">Inicio</label>
+                <input class="input mono" id="geotagStartTime" type="datetime-local" style="font-size:11px;padding:4px 6px" />
+              </div>
+            </div>
+            <div class="form-row" style="margin-bottom:5px">
+              <button class="btn btn-secondary btn-sm" type="button" id="btnRecalcGeotags" data-help="Recalcula la posición GPS y asignaciones de las fotos.">🔄 Recalcular</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="btnClearPhotoBatch" data-help="Vacía el lote actual de fotos.">Limpiar</button>
+            </div>
+            <div id="photoBatchActionsCard" style="display:none;padding-top:6px;border-top:1px solid var(--border-subtle);margin-top:4px">
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:5px">
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Crear puntos de interés (POIs) en el mapa con foto y EXIF.">
+                  <input type="checkbox" id="chkAutoCreatePois" checked />
+                  <span>POIs (<span id="photoBatchCount">0</span>)</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Crear comentarios con miniatura.">
+                  <input type="checkbox" id="chkAutoCreateComments" checked />
+                  <span>Comentarios</span>
+                </label>
+              </div>
+              <input class="input" id="geotagAuthorInput" type="text" placeholder="Autor" maxlength="40" style="font-size:11.5px;padding:4px 7px;margin-bottom:5px" />
+              <div class="form-row">
+                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute" data-help="Añade las fotos geoetiquetadas como POIs/comentarios.">✨ Añadir</button>
+                <button class="btn btn-ochre btn-sm" type="button" id="btnDownloadGeotaggedZip" data-help="Descarga un archivo ZIP con las fotos JPEG y coordenadas GPS escritas en EXIF.">⬇ ZIP EXIF</button>
+              </div>
+            </div>
+            <div class="geotag-list" id="geotagList"></div>
+          </div>
+        </details>`;
+  }
+
+  function bindDetailGeotagListeners() {
+    const btnChoosePhotos = $('btnChooseBatchPhotos');
+    const pbInput = $('photoBatchInput');
+    if (btnChoosePhotos && pbInput) {
+      btnChoosePhotos.addEventListener('click', () => pbInput.click());
+      pbInput.addEventListener('change', (e) => {
+        handlePhotoBatchFiles(e.target.files);
+        pbInput.value = '';
+      });
+    }
+    if ($('btnMatchGalleryPhotos')) {
+      $('btnMatchGalleryPhotos').addEventListener('click', () => matchGalleryPhotosForCurrentTarget());
+    }
+    if ($('geotagMatchMode')) {
+      $('geotagMatchMode').addEventListener('change', (ev) => {
+        state.geotagMatchMode = ev.target.value === 'gps' || ev.target.value === 'auto' ? ev.target.value : 'time';
+        recalcPhotoBatchGeotags();
+      });
+    }
+    if ($('geotagOffsetMin')) {
+      $('geotagOffsetMin').addEventListener('input', recalcPhotoBatchGeotags);
+      $('geotagOffsetMin').addEventListener('change', recalcPhotoBatchGeotags);
+    }
+    if ($('geotagStartTime')) $('geotagStartTime').addEventListener('change', recalcPhotoBatchGeotags);
+    if ($('btnRecalcGeotags')) $('btnRecalcGeotags').addEventListener('click', recalcPhotoBatchGeotags);
+    if ($('btnClearPhotoBatch')) {
+      $('btnClearPhotoBatch').addEventListener('click', () => {
+        state.photoBatch = [];
+        state.previewPhotoBatchIdx = null;
+        renderPhotoBatchCards();
+        renderMapOverlays();
+      });
+    }
+    if ($('btnApplyPhotosToRoute')) $('btnApplyPhotosToRoute').addEventListener('click', applyPhotoBatchToActiveRoute);
+    if ($('btnDownloadGeotaggedZip')) {
+      $('btnDownloadGeotaggedZip').addEventListener('click', async () => {
+        const target = getPhotoBatchTarget();
+        if (state.photoBatch.length === 0) return;
+        try {
+          toast('Escribiendo metadatos GPS EXIF y creando ZIP...');
+          await window.PhotoExifEngine.downloadGeotaggedZip(state.photoBatch, target ? target.name : 'geoData_fotos');
+          toast('ZIP con fotos geoetiquetadas descargado.');
+        } catch (err) {
+          toast('Error generando ZIP: ' + err.message);
+        }
+      });
+    }
+    renderPhotoBatchCards();
+  }
+
   function renderRouteDetail(route) {
     const el = $('detailContent');
     if (state.editor && state.editor.active) {
@@ -6443,8 +6752,12 @@
       }
       el.innerHTML = `
         ${createCardHtml}
+        <div class="panel-card" style="padding:8px 9px">
+          ${buildDetailGeotagHtml(false, true)}
+        </div>
         <div class="panel-card" style="text-align:center;color:var(--ink-muted);font-size:12px">Elige una ruta en Biblioteca o pulsa <strong>● GPS</strong> en el mapa.</div>`;
       if ($('btnStartCreateRoute')) $('btnStartCreateRoute').addEventListener('click', () => startRouteEditor('create', null));
+      bindDetailGeotagListeners();
       return;
     }
 
@@ -6734,61 +7047,7 @@
         </div>`
       : '';
 
-    const curGeotagMode = state.geotagMatchMode === 'gps' || state.geotagMatchMode === 'auto' ? state.geotagMatchMode : 'time';
-    const geotagDetailsHtml = `
-        <details class="detail-geotag-box" id="detailGeotagDetails" ${state.photoBatch.length > 0 ? 'open' : ''}>
-          <summary data-help="Selecciona fotos del dispositivo o de la galería para situarlas por metadatos GPS o por hora en ${isExecView ? 'este recorrido' : 'la ruta'}, crear POIs y descargar JPEG con GPS EXIF.">
-            <span>📷 GeoTag fotos (<span id="detailGeotagCount">${state.photoBatch.length}</span>)</span>
-            <span>▾</span>
-          </summary>
-          <div class="detail-geotag-body">
-            <div class="form-row" style="margin-bottom:6px">
-              <button type="button" class="btn btn-primary btn-sm" id="btnChooseBatchPhotos" data-help="Abre el directorio de tu móvil u ordenador para elegir una o varias fotos.">📂 Elegir fotos</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="Busca fotos de tu galería según el modo seleccionado (por defecto coincidiendo en hora con ${isExecView ? 'este recorrido' : 'esta ruta'}).">🖼 De galería</button>
-            </div>
-            <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
-            <div class="form-group" style="margin-bottom:5px">
-              <label class="form-label" for="geotagMatchMode" data-help="Hora (timestamps): solo fotos de la misma hora. Auto (GPS / Hora): añade también si hay coordenadas GPS cercanas. Metadatos (GPS): solo por GPS.">Posicionar por</label>
-              <select class="select" id="geotagMatchMode" style="font-size:11.5px;padding:4px 6px">
-                <option value="time" ${curGeotagMode === 'time' ? 'selected' : ''}>🕒 Hora (timestamps)</option>
-                <option value="auto" ${curGeotagMode === 'auto' ? 'selected' : ''}>🔄 Auto (GPS / Hora)</option>
-                <option value="gps" ${curGeotagMode === 'gps' ? 'selected' : ''}>📍 Metadatos (GPS)</option>
-              </select>
-            </div>
-            <div class="form-row" style="margin-bottom:5px">
-              <div class="form-group" style="margin-bottom:0">
-                <label class="form-label" for="geotagOffsetMin" data-help="Desfase en minutos (+ o −) entre el reloj de tu cámara y el móvil.">Desfase (m)</label>
-                <input class="input mono" id="geotagOffsetMin" type="number" value="0" step="1" style="font-size:11.5px;padding:4px 6px" />
-              </div>
-              <div class="form-group" style="margin-bottom:0">
-                <label class="form-label" for="geotagStartTime" data-help="Hora de inicio estimada si el GPX no incluye timestamps.">Inicio</label>
-                <input class="input mono" id="geotagStartTime" type="datetime-local" style="font-size:11px;padding:4px 6px" />
-              </div>
-            </div>
-            <div class="form-row" style="margin-bottom:5px">
-              <button class="btn btn-secondary btn-sm" type="button" id="btnRecalcGeotags" data-help="Recalcula la posición GPS y separa fotos coincidentes.">🔄 Recalcular</button>
-              <button class="btn btn-ghost btn-sm" type="button" id="btnClearPhotoBatch" data-help="Vacía el lote actual de fotos.">Limpiar</button>
-            </div>
-            <div id="photoBatchActionsCard" style="display:none;padding-top:6px;border-top:1px solid var(--border-subtle);margin-top:4px">
-              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:5px">
-                <label class="check-row" style="margin:0;font-size:11px" data-help="Crear puntos de interés (POIs) en el mapa con foto y EXIF.">
-                  <input type="checkbox" id="chkAutoCreatePois" checked />
-                  <span>POIs (<span id="photoBatchCount">0</span>)</span>
-                </label>
-                <label class="check-row" style="margin:0;font-size:11px" data-help="Crear comentarios con miniatura.">
-                  <input type="checkbox" id="chkAutoCreateComments" checked />
-                  <span>Comentarios</span>
-                </label>
-              </div>
-              <input class="input" id="geotagAuthorInput" type="text" placeholder="Autor" maxlength="40" style="font-size:11.5px;padding:4px 7px;margin-bottom:5px" />
-              <div class="form-row">
-                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute" data-help="Añade las fotos geoetiquetadas como puntos/comentarios.">✨ Añadir</button>
-                <button class="btn btn-ochre btn-sm" type="button" id="btnDownloadGeotaggedZip" data-help="Descarga un archivo ZIP con las fotos JPEG y coordenadas GPS escritas en EXIF.">⬇ ZIP EXIF</button>
-              </div>
-            </div>
-            <div class="geotag-list" id="geotagList"></div>
-          </div>
-        </details>`;
+    const geotagDetailsHtml = buildDetailGeotagHtml(isExecView, false);
 
     const detailThumb = isExecView
       ? activeExec.mapThumb || route.mapThumb || ''
@@ -7015,54 +7274,7 @@
       });
     }
 
-    // Bind compact collapsible GeoTag controls inside Ruta activa
-    const btnChoosePhotos = $('btnChooseBatchPhotos');
-    const pbInput = $('photoBatchInput');
-    if (btnChoosePhotos && pbInput) {
-      btnChoosePhotos.addEventListener('click', () => pbInput.click());
-      pbInput.addEventListener('change', (e) => {
-        handlePhotoBatchFiles(e.target.files);
-        pbInput.value = '';
-      });
-    }
-    if ($('btnMatchGalleryPhotos')) {
-      $('btnMatchGalleryPhotos').addEventListener('click', () => matchGalleryPhotosForCurrentTarget());
-    }
-    if ($('geotagMatchMode')) {
-      $('geotagMatchMode').addEventListener('change', (ev) => {
-        state.geotagMatchMode = ev.target.value === 'gps' || ev.target.value === 'auto' ? ev.target.value : 'time';
-        recalcPhotoBatchGeotags();
-      });
-    }
-    if ($('geotagOffsetMin')) {
-      $('geotagOffsetMin').addEventListener('input', recalcPhotoBatchGeotags);
-      $('geotagOffsetMin').addEventListener('change', recalcPhotoBatchGeotags);
-    }
-    if ($('geotagStartTime')) $('geotagStartTime').addEventListener('change', recalcPhotoBatchGeotags);
-    if ($('btnRecalcGeotags')) $('btnRecalcGeotags').addEventListener('click', recalcPhotoBatchGeotags);
-    if ($('btnClearPhotoBatch')) {
-      $('btnClearPhotoBatch').addEventListener('click', () => {
-        state.photoBatch = [];
-        state.previewPhotoBatchIdx = null;
-        renderPhotoBatchCards();
-        renderMapOverlays();
-      });
-    }
-    if ($('btnApplyPhotosToRoute')) $('btnApplyPhotosToRoute').addEventListener('click', applyPhotoBatchToActiveRoute);
-    if ($('btnDownloadGeotaggedZip')) {
-      $('btnDownloadGeotaggedZip').addEventListener('click', async () => {
-        const target = getPhotoBatchTarget();
-        if (!target || state.photoBatch.length === 0) return;
-        try {
-          toast('Escribiendo metadatos GPS EXIF y creando ZIP...');
-          await window.PhotoExifEngine.downloadGeotaggedZip(state.photoBatch, target.name);
-          toast('ZIP con fotos geoetiquetadas descargado.');
-        } catch (err) {
-          toast('Error generando ZIP: ' + err.message);
-        }
-      });
-    }
-    renderPhotoBatchCards();
+    bindDetailGeotagListeners();
     if (!isEditing) {
       el.querySelectorAll('[data-route-color-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -11492,11 +11704,179 @@
     };
   }
 
+  function getTrackTimeRangeMs(track, analyzed) {
+    const pts = analyzed && Array.isArray(analyzed.points) ? analyzed.points : [];
+    if (analyzed && analyzed.stats && analyzed.stats.hasTimestamps && pts.length >= 2) {
+      const t0 = Number(pts[0].time);
+      const t1 = Number(pts[pts.length - 1].time);
+      if (Number.isFinite(t0) && Number.isFinite(t1)) {
+        return { startMs: t0 - 10 * 60000, endMs: t1 + 10 * 60000, midMs: (t0 + t1) / 2 };
+      }
+    }
+    if (Array.isArray(track) && track.length >= 2) {
+      let minT = Infinity;
+      let maxT = -Infinity;
+      for (const p of track) {
+        const raw = p && p.time;
+        const ms = typeof raw === 'number' ? raw : (raw ? Date.parse(raw) : NaN);
+        if (Number.isFinite(ms)) {
+          if (ms < minT) minT = ms;
+          if (ms > maxT) maxT = ms;
+        }
+      }
+      if (Number.isFinite(minT) && Number.isFinite(maxT) && maxT >= minT) {
+        return { startMs: minT - 10 * 60000, endMs: maxT + 10 * 60000, midMs: (minT + maxT) / 2 };
+      }
+    }
+    return null;
+  }
+
+  function findGlobalTargetForPhoto(item, offsetMin, mode) {
+    const offsetMs = (Number(offsetMin) || 0) * 60000;
+    const exif = item && item.exif ? item.exif : {};
+    const phMs = Number.isFinite(Number(exif.dateMs))
+      ? Number(exif.dateMs)
+      : (exif.dateIso ? Date.parse(exif.dateIso) : NaN);
+    const hasValidGps =
+      exif.lat !== null &&
+      exif.lat !== undefined &&
+      exif.lat !== '' &&
+      exif.lon !== null &&
+      exif.lon !== undefined &&
+      exif.lon !== '' &&
+      Number.isFinite(Number(exif.lat)) &&
+      Number.isFinite(Number(exif.lon));
+
+    const allRoutes = getAllRoutes();
+    const routeTargets = [];
+    const execTargets = [];
+
+    for (const r of allRoutes) {
+      if (!r || !Array.isArray(r.track) || r.track.length === 0) continue;
+      const rAnalyzed = r.analyzed || window.GPXEngine.analyzeTrack(r.track, r.activity || 'senderismo');
+      routeTargets.push({
+        route: r,
+        exec: null,
+        isExec: false,
+        name: r.name,
+        track: r.track,
+        activity: r.activity || 'senderismo',
+        analyzed: rAnalyzed
+      });
+      const execs = Array.isArray(state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id] : [];
+      for (const ex of execs) {
+        if (!ex || !Array.isArray(ex.track) || ex.track.length === 0) continue;
+        const exAnalyzed = getAnalyzedExecution(ex, ex.activity || r.activity || 'senderismo')
+          || window.GPXEngine.analyzeTrack(ex.track, ex.activity || r.activity || 'senderismo');
+        execTargets.push({
+          route: r,
+          exec: ex,
+          isExec: true,
+          name: ex.name || r.name,
+          track: ex.track,
+          activity: ex.activity || r.activity || 'senderismo',
+          analyzed: exAnalyzed
+        });
+      }
+    }
+
+    let chosen = null;
+    let chosenMode = null;
+
+    // 1. Time match (for 'time' or 'auto'): check executions first, then routes
+    if ((mode === 'time' || mode === 'auto') && Number.isFinite(phMs)) {
+      const adjMs = phMs + offsetMs;
+      let bestExec = null;
+      let bestExecDiff = Infinity;
+      for (const t of execTargets) {
+        const range = getTrackTimeRangeMs(t.track, t.analyzed);
+        if (range && adjMs >= range.startMs && adjMs <= range.endMs) {
+          const diff = Math.abs(adjMs - range.midMs);
+          if (diff < bestExecDiff) {
+            bestExecDiff = diff;
+            bestExec = t;
+          }
+        }
+      }
+      if (bestExec) {
+        chosen = bestExec;
+        chosenMode = 'time';
+      } else {
+        let bestRoute = null;
+        let bestRouteDiff = Infinity;
+        for (const t of routeTargets) {
+          const range = getTrackTimeRangeMs(t.track, t.analyzed);
+          if (range && adjMs >= range.startMs && adjMs <= range.endMs) {
+            const diff = Math.abs(adjMs - range.midMs);
+            if (diff < bestRouteDiff) {
+              bestRouteDiff = diff;
+              bestRoute = t;
+            }
+          }
+        }
+        if (bestRoute) {
+          chosen = bestRoute;
+          chosenMode = 'time';
+        }
+      }
+    }
+
+    // 2. GPS-only match (for 'gps' or 'auto' without time match):
+    //    associate to ROUTE first; only if no route matches, look for an EXECUTION.
+    if (!chosen && (mode === 'gps' || mode === 'auto') && hasValidGps) {
+      const lat = Number(exif.lat);
+      const lon = Number(exif.lon);
+      let bestRoute = null;
+      let bestRouteDist = Infinity;
+      for (const t of routeTargets) {
+        const d = minDistToTrackMeters(lat, lon, t.track);
+        if (d <= 250 && d < bestRouteDist) {
+          bestRouteDist = d;
+          bestRoute = t;
+        }
+      }
+      if (bestRoute) {
+        chosen = bestRoute;
+        chosenMode = 'gps';
+      } else {
+        let bestExec = null;
+        let bestExecDist = Infinity;
+        for (const t of execTargets) {
+          const d = minDistToTrackMeters(lat, lon, t.track);
+          if (d <= 250 && d < bestExecDist) {
+            bestExecDist = d;
+            bestExec = t;
+          }
+        }
+        if (bestExec) {
+          chosen = bestExec;
+          chosenMode = 'gps';
+        }
+      }
+    }
+
+    if (!chosen) return null;
+
+    const assignedArr = window.PhotoExifEngine.assignGeolocationFromRoute([item], chosen, {
+      timeOffsetMin: Number(offsetMin) || 0,
+      startTimeIso: null,
+      matchMode: chosenMode || mode
+    });
+    const assigned = assignedArr && assignedArr[0] ? assignedArr[0] : item;
+    return {
+      ...assigned,
+      globalTarget: {
+        routeId: chosen.route.id,
+        execId: chosen.exec ? chosen.exec.id : null,
+        isExec: chosen.isExec,
+        targetName: chosen.name,
+        matchKind: chosenMode || mode
+      }
+    };
+  }
+
   async function matchGalleryPhotosForCurrentTarget() {
     const target = getPhotoBatchTarget();
-    if (!target || !Array.isArray(target.track) || target.track.length === 0) {
-      return toast('Selecciona primero una ruta o recorrido.');
-    }
     let allPhotos = [];
     if (window.PhotoGalleryEngine && typeof window.PhotoGalleryEngine.getAllPhotos === 'function') {
       try {
@@ -11513,7 +11893,68 @@
     const modeEl = $('geotagMatchMode');
     const mode = modeEl ? modeEl.value : (state.geotagMatchMode || 'time');
     state.geotagMatchMode = mode === 'gps' || mode === 'auto' ? mode : 'time';
-    const offsetMs = (Number($('geotagOffsetMin')?.value) || 0) * 60000;
+    const offsetMin = Number($('geotagOffsetMin')?.value) || 0;
+    const offsetMs = offsetMin * 60000;
+
+    // GLOBAL mode when NO route is active
+    if (!target) {
+      const existingGalleryIds = new Set(state.photoBatch.map((b) => b.galleryPhotoId).filter(Boolean));
+      const matched = [];
+      for (const ph of allPhotos) {
+        if (!ph || !ph.id || existingGalleryIds.has(ph.id)) continue;
+        const phMs = Number.isFinite(Number(ph.dateMs))
+          ? Number(ph.dateMs)
+          : (ph.dateIso ? Date.parse(ph.dateIso) : NaN);
+        const hasValidGps =
+          ph.lat !== null &&
+          ph.lat !== undefined &&
+          ph.lat !== '' &&
+          ph.lon !== null &&
+          ph.lon !== undefined &&
+          ph.lon !== '' &&
+          Number.isFinite(Number(ph.lat)) &&
+          Number.isFinite(Number(ph.lon));
+        const dataUrl = ph.viewThumb || ph.pinThumb || '';
+        if (!dataUrl) continue;
+        const dateIso = ph.dateIso || (Number.isFinite(phMs) ? new Date(phMs).toISOString() : null);
+        const baseItem = {
+          id: 'ph-gal-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+          galleryPhotoId: ph.id,
+          exif: {
+            fileName: ph.name || `Foto ${ph.id}`,
+            dateIso,
+            dateMs: Number.isFinite(phMs) ? phMs : null,
+            dateFormatted: ph.dateFormatted || (dateIso ? new Date(dateIso).toLocaleString('es-ES') : ''),
+            hasGps: hasValidGps,
+            lat: hasValidGps ? Number(ph.lat) : null,
+            lon: hasValidGps ? Number(ph.lon) : null,
+            altitude: null
+          },
+          thumbDataUrl: dataUrl,
+          jpegDataUrl: dataUrl
+        };
+        const hit = findGlobalTargetForPhoto(baseItem, offsetMin, state.geotagMatchMode);
+        if (hit) {
+          matched.push(hit);
+          existingGalleryIds.add(ph.id);
+        }
+      }
+      if (matched.length === 0) {
+        return toast('Ninguna foto de galería coincide con ninguna ruta o recorrido según el criterio elegido.');
+      }
+      state.previewPhotoBatchIdx = null;
+      state.photoBatch = [...state.photoBatch, ...matched];
+      renderPhotoBatchCards();
+      renderMapOverlays();
+      const targetNames = new Set(matched.map((m) => m.globalTarget && m.globalTarget.targetName).filter(Boolean));
+      toast(`🖼 ${matched.length} foto(s) asociadas a ${targetNames.size} ruta(s)/recorrido(s). Pulsa «✨ Añadir» para guardarlas.`);
+      return;
+    }
+
+    if (!Array.isArray(target.track) || target.track.length === 0) {
+      return toast('Selecciona primero una ruta o recorrido válido.');
+    }
+
     const pts = target.analyzed && Array.isArray(target.analyzed.points) ? target.analyzed.points : [];
 
     let rangeStartMs = null;
@@ -11606,7 +12047,7 @@
   function renderPhotoBatchPanel(route) {
     const target = getPhotoBatchTarget(route);
     if ($('geotagRouteName')) {
-      $('geotagRouteName').textContent = target ? target.name : 'Ninguna ruta seleccionada';
+      $('geotagRouteName').textContent = target ? target.name : 'Búsqueda global en todas las rutas/recorridos';
     }
     if (state.photoBatch.length > 0 && target) {
       recalcPhotoBatchGeotags();
@@ -11617,34 +12058,57 @@
 
   async function handlePhotoBatchFiles(fileList) {
     const target = getPhotoBatchTarget();
-    if (!target) return toast('Selecciona primero una ruta o recorrido en la biblioteca.');
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
     if (files.length === 0) return toast('No se detectaron archivos de imagen válidos.');
 
+    const modeEl = $('geotagMatchMode');
+    const mode = modeEl ? modeEl.value : (state.geotagMatchMode || 'time');
+    state.geotagMatchMode = mode === 'gps' || mode === 'auto' ? mode : 'time';
+    const offsetMin = Number($('geotagOffsetMin')?.value) || 0;
+
     toast(`Analizando EXIF de ${files.length} foto(s)...`);
     const extracted = [];
+    let skipped = 0;
     for (const file of files) {
       try {
         const res = await window.PhotoExifEngine.extractPhotoData(file);
-        extracted.push({
+        const item = {
           id: 'ph-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
           exif: res.exif,
           thumbDataUrl: res.thumbDataUrl,
           jpegDataUrl: res.jpegDataUrl
-        });
+        };
+        if (!target) {
+          const hit = findGlobalTargetForPhoto(item, offsetMin, state.geotagMatchMode);
+          if (hit) extracted.push(hit);
+          else skipped++;
+        } else {
+          extracted.push(item);
+        }
       } catch (err) {
         console.warn('Error leyendo foto:', file.name, err);
       }
     }
 
+    if (extracted.length === 0) {
+      return toast('Ninguna foto coincide con ninguna ruta o recorrido según el criterio elegido.');
+    }
+
     state.photoBatch = [...state.photoBatch, ...extracted];
-    recalcPhotoBatchGeotags();
-    toast(`${extracted.length} foto(s) posicionadas sobre «${target.name}».`);
+    if (!target) {
+      renderPhotoBatchCards();
+      renderMapOverlays();
+      const targetNames = new Set(extracted.map((m) => m.globalTarget && m.globalTarget.targetName).filter(Boolean));
+      toast(`${extracted.length} foto(s) asociadas a ${targetNames.size} ruta(s)/recorrido(s)${skipped ? ` (${skipped} sin coincidencia)` : ''}.`);
+    } else {
+      recalcPhotoBatchGeotags();
+      toast(`${extracted.length} foto(s) posicionadas sobre «${target.name}».`);
+    }
   }
 
   function recalcPhotoBatchGeotags() {
     const target = getPhotoBatchTarget();
-    if (!target || state.photoBatch.length === 0) {
+    if (state.photoBatch.length === 0) {
       renderPhotoBatchCards();
       renderMapOverlays();
       return;
@@ -11654,6 +12118,14 @@
     const startTimeIso = $('geotagStartTime')?.value || null;
     const matchMode = $('geotagMatchMode')?.value || state.geotagMatchMode || 'time';
     state.geotagMatchMode = matchMode === 'gps' || matchMode === 'auto' ? matchMode : 'time';
+
+    if (!target) {
+      state.photoBatch = state.photoBatch
+        .map((it) => findGlobalTargetForPhoto(it, timeOffsetMin, state.geotagMatchMode) || it);
+      renderPhotoBatchCards();
+      renderMapOverlays();
+      return;
+    }
 
     state.photoBatch = window.PhotoExifEngine.assignGeolocationFromRoute(state.photoBatch, target, {
       timeOffsetMin,
@@ -11685,8 +12157,18 @@
     if (countEl) countEl.textContent = String(state.photoBatch.length);
 
     listEl.innerHTML = state.photoBatch
-      .map(
-        (it, idx) => `
+      .map((it, idx) => {
+        const gt = it.globalTarget;
+        const targetBadgeHtml = gt
+          ? `<div style="font-size:10.5px;font-weight:700;color:${gt.isExec ? '#0e7490' : 'var(--accent-pine)'};margin-top:2px">🎯 ${gt.isExec ? 'Recorrido' : 'Ruta'}: ${escapeHtml(gt.targetName)} (${gt.matchKind === 'time' ? 'Hora' : 'GPS'})</div>`
+          : '';
+        const sliderHtml = target
+          ? `<div class="geotag-slider-row">
+              <span class="mono" style="min-width:56px">Km <strong id="gtKmVal-${idx}">${it.assignedDistKm}</strong></span>
+              <input class="range-slider" type="range" min="0" max="${totalKm.toFixed(2)}" step="0.05" value="${it.assignedDistKm}" data-gt-slider="${idx}" />
+            </div>`
+          : '';
+        return `
         <div class="geotag-card">
           <div class="geotag-top">
             <img class="geotag-thumb" src="${it.thumbDataUrl}" alt="${escapeAttr(it.exif.fileName)}" data-lb-batch="${idx}" />
@@ -11698,19 +12180,17 @@
               <div class="geotag-method">
                 ${escapeHtml(it.matchMethod)}${it.exif.dateFormatted ? ' · ' + escapeHtml(it.exif.dateFormatted) : ''}${it.exif.camera ? ' · ' + escapeHtml(it.exif.camera) : ''}
               </div>
+              ${targetBadgeHtml}
             </div>
           </div>
-          <div class="geotag-slider-row">
-            <span class="mono" style="min-width:56px">Km <strong id="gtKmVal-${idx}">${it.assignedDistKm}</strong></span>
-            <input class="range-slider" type="range" min="0" max="${totalKm.toFixed(2)}" step="0.05" value="${it.assignedDistKm}" data-gt-slider="${idx}" />
-          </div>
+          ${sliderHtml}
           <div class="geotag-actions">
             <button type="button" class="btn btn-secondary btn-sm" data-gt-fly="${idx}">📍 Ver mapa</button>
             <button type="button" class="btn btn-primary btn-sm" data-gt-dl="${idx}">⬇ JPEG + GPS</button>
             <button type="button" class="btn btn-ghost btn-sm" data-gt-rm="${idx}" style="color:var(--accent-danger)">✕</button>
           </div>
-        </div>`
-      )
+        </div>`;
+      })
       .join('');
 
     listEl.querySelectorAll('img[data-lb-batch]').forEach((img) => {
@@ -11755,13 +12235,14 @@
     listEl.querySelectorAll('button[data-gt-dl]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const it = state.photoBatch[Number(btn.dataset.gtDl)];
+        const tLabel = target ? target.name : (it.globalTarget ? it.globalTarget.targetName : 'geoData');
         try {
           const taggedUrl = window.PhotoExifEngine.writeGpsExifToJpeg(
             it.jpegDataUrl,
             it.assignedLat,
             it.assignedLon,
             it.assignedEle,
-            `${target ? target.name : 'geoData'} - Km ${it.assignedDistKm}`
+            `${tLabel} - Km ${it.assignedDistKm}`
           );
           const fname = (it.exif.fileName || 'foto.jpg').replace(/\.[^.]+$/, '') + '_geo.jpg';
           window.PhotoExifEngine.downloadDataUrl(taggedUrl, fname);
@@ -11783,18 +12264,102 @@
   }
 
   function applyPhotoBatchToActiveRoute() {
+    if (state.photoBatch.length === 0) return;
     const route = getActiveRoute();
-    if (!route || state.photoBatch.length === 0) return;
-    const activeExec = getActiveExecution(route);
-
-    const createPois = $('chkAutoCreatePois').checked;
-    const createComments = $('chkAutoCreateComments').checked;
+    const createPois = $('chkAutoCreatePois') ? $('chkAutoCreatePois').checked : true;
+    const createComments = $('chkAutoCreateComments') ? $('chkAutoCreateComments').checked : true;
     if (!createPois && !createComments) {
       return toast('Marca al menos una opción (crear POIs o comentarios).');
     }
 
-    const author = $('geotagAuthorInput').value.trim() || getDefaultAuthorName();
+    const author = ($('geotagAuthorInput') && $('geotagAuthorInput').value.trim()) || getDefaultAuthorName();
     const today = new Date().toLocaleDateString('es-ES');
+
+    // Global apply when NO route is active
+    if (!route) {
+      let appliedCount = 0;
+      const touchedTargets = new Set();
+      state.photoBatch.forEach((it, idx) => {
+        const gt = it.globalTarget;
+        if (!gt || !gt.routeId) return;
+        const targetRoute = getRouteById(gt.routeId);
+        if (!targetRoute) return;
+        const execList = Array.isArray(state.routeExecutionsByRoute[targetRoute.id]) ? state.routeExecutionsByRoute[targetRoute.id] : [];
+        const targetExec = gt.isExec && gt.execId ? execList.find((ex) => ex.id === gt.execId) : null;
+        const targetName = targetExec ? (targetExec.name || targetRoute.name) : targetRoute.name;
+
+        if (targetExec) {
+          if (createPois && !Array.isArray(targetExec.pois)) targetExec.pois = [];
+          if (createComments && !Array.isArray(targetExec.comments)) targetExec.comments = [];
+        } else {
+          if (createPois && !state.userPoisByRoute[targetRoute.id]) state.userPoisByRoute[targetRoute.id] = [];
+          if (createComments && !state.userCommentsByRoute[targetRoute.id]) state.userCommentsByRoute[targetRoute.id] = [];
+        }
+
+        const updatedExif = {
+          ...it.exif,
+          lat: it.assignedLat,
+          lon: it.assignedLon,
+          altitude: it.assignedEle,
+          hasGps: true,
+          geotaggedFromRoute: targetName
+        };
+        const cleanTitle = (it.exif.fileName || `Foto ${idx + 1}`).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+        const exifLine = window.PhotoExifEngine.formatExifLine(updatedExif);
+
+        if (createPois) {
+          const newPoiObj = {
+            id: 'geo-poi-' + Date.now().toString(36) + '-' + idx + '-' + Math.random().toString(36).slice(2, 5),
+            name: `📷 ${cleanTitle} (Km ${it.assignedDistKm})`,
+            category: 'mirador',
+            lat: it.assignedLat,
+            lon: it.assignedLon,
+            description: `Foto de observación geolocalizada automáticamente sobre «${targetName}» (${it.matchMethod}). ${exifLine}`,
+            author,
+            photo: it.thumbDataUrl,
+            exif: updatedExif,
+            isUserPoi: true,
+            comments: []
+          };
+          if (targetExec) targetExec.pois.push(newPoiObj);
+          else state.userPoisByRoute[targetRoute.id].push(newPoiObj);
+        }
+
+        if (createComments) {
+          const newCmtObj = {
+            id: 'geo-cmt-' + Date.now().toString(36) + '-' + idx + '-' + Math.random().toString(36).slice(2, 5),
+            author,
+            tag: 'Observación foto',
+            date: it.exif.dateFormatted ? it.exif.dateFormatted.split(',')[0] : today,
+            text: `Foto «${cleanTitle}» capturada en el Km ${it.assignedDistKm} (${it.assignedLat.toFixed(5)}, ${it.assignedLon.toFixed(5)} · ${it.assignedEle} m).`,
+            photo: it.thumbDataUrl,
+            exif: updatedExif,
+            isUserComment: true
+          };
+          if (targetExec) targetExec.comments.unshift(newCmtObj);
+          else state.userCommentsByRoute[targetRoute.id].unshift(newCmtObj);
+        }
+
+        appliedCount++;
+        touchedTargets.add(`${gt.isExec ? 'exec' : 'route'}:${targetRoute.id}:${gt.execId || ''}`);
+      });
+
+      if (appliedCount === 0) {
+        return toast('Ninguna foto tiene una ruta o recorrido destino válido.');
+      }
+
+      state.photoBatch = [];
+      state.previewPhotoBatchIdx = null;
+      savePersistedState();
+      renderMapOverlays();
+      renderRoutesList();
+      renderUnifiedPoisOnMap();
+      renderRouteDetail(null);
+      toast(`¡${appliedCount} foto(s) asignadas como observación a ${touchedTargets.size} ruta(s)/recorrido(s)!`);
+      return;
+    }
+
+    const activeExec = getActiveExecution(route);
     const targetName = activeExec ? activeExec.name : route.name;
 
     if (activeExec) {
@@ -12981,12 +13546,16 @@
           : '';
         const titleLine = res.hasUpdate
           ? `Nueva versión disponible en GitHub: v${remote} (instalada: v${installed})`
-          : `Versión en repositorio: v${remote} (instalada: v${installed})`;
-        const msg =
-          `${titleLine}\n` +
-          `${res.assetName || 'geoData-gps-android.apk'} · ${sizeMb}${dateStr ? ` · ${dateStr}` : ''}\n\n` +
-          `Se descargará y reinstalará desde el repositorio manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas, capas y ajustes.\n\n` +
-          `¿Descargar e instalar ahora?`;
+          : `Ya tienes instalada la última versión (v${installed}).`;
+        const msg = res.hasUpdate
+          ? `${titleLine}\n` +
+            `${res.assetName || 'geoData-gps-android.apk'} · ${sizeMb}${dateStr ? ` · ${dateStr}` : ''}\n\n` +
+            `Se descargará y reinstalará desde el repositorio conservando todos tus datos (POIs, fotos, indexación de la galería, rutas, capas y ajustes) y todos los permisos concedidos.\n\n` +
+            `¿Descargar e instalar ahora?`
+          : `${titleLine}\n` +
+            `${res.assetName || 'geoData-gps-android.apk'} · ${sizeMb}${dateStr ? ` · ${dateStr}` : ''}\n\n` +
+            `¿Quieres reinstalar esta misma versión desde el repositorio?\n` +
+            `Se conservarán todos tus datos (POIs, fotos, indexación de galería, rutas, capas y ajustes) y todos los permisos concedidos.`;
         if (!confirm(msg)) return;
 
         // Extra safety snapshot in Download/geoData (never alters live localStorage/IndexedDB)
@@ -13012,13 +13581,14 @@
           }
           return;
         }
-        toast('📦 Instalador abierto. Pulsa «Actualizar» para conservar todos tus POIs, fotos, galería y ajustes.');
+        toast('📦 Instalador abierto. Pulsa «Actualizar» para conservar todos tus POIs, fotos, galería, ajustes y permisos.');
         return;
       }
 
       // Web / PWA fallback: verify GitHub release info & refresh Service Worker / CacheStorage ONLY
       // (explicitly preserves localStorage & IndexedDB photo gallery database)
       let repoLabel = 'última versión del repositorio';
+      let repoVer = '';
       let apkDownloadUrl = '';
       try {
         const resp = await fetch('https://api.github.com/repos/miguelangelwwwgoogle/geoData/releases/tags/android-latest', {
@@ -13028,16 +13598,24 @@
         if (resp.ok) {
           const rel = await resp.json();
           const m = String((rel.name || '') + ' ' + (rel.body || '')).match(/v(\d+\.\d+\.\d+)/);
-          if (m) repoLabel = `v${m[1]}`;
+          if (m) {
+            repoVer = m[1];
+            repoLabel = `v${m[1]}`;
+          }
           const apkAsset = Array.isArray(rel.assets) ? rel.assets.find((a) => /\.apk$/i.test(a.name || '')) : null;
           if (apkAsset && apkAsset.browser_download_url) apkDownloadUrl = apkAsset.browser_download_url;
         }
       } catch (_) {}
 
+      const isSameWebVer = repoVer && repoVer === WEB_APP_VERSION;
       const okWeb = confirm(
-        `Actualizar desde el repositorio (${repoLabel} · actual web v${WEB_APP_VERSION}).\n\n` +
-        `Se recargará la última versión sin borrar ningún POI, foto, indexación de galería ni ajuste.\n\n` +
-        `¿Actualizar ahora?`
+        isSameWebVer
+          ? `Ya tienes instalada la última versión (v${WEB_APP_VERSION}).\n\n` +
+            `¿Quieres reinstalar esta misma versión desde el repositorio?\n` +
+            `Se conservarán todos tus datos (POIs, fotos, indexación de galería, rutas, capas y ajustes) y permisos.`
+          : `Actualizar desde el repositorio (${repoLabel} · actual web v${WEB_APP_VERSION}).\n\n` +
+            `Se recargará la última versión conservando todos tus datos (POIs, fotos, indexación de galería, rutas y ajustes) y permisos.\n\n` +
+            `¿Actualizar ahora?`
       );
       if (!okWeb) return;
 
@@ -16050,44 +16628,56 @@
       $('btnOpenGoogleMapsTerm').href = window.GeoServices.buildGoogleMapsSearchUrl(e.target.value.trim());
     });
 
-    // Proximity & Public Libraries
-    $('btnPickRefPoint').addEventListener('click', () => {
-      setMapPickMode('ref');
-      if (window.innerWidth <= 920) closeMobileSidebar();
-    });
-    $('btnRefFromGps').addEventListener('click', () => {
-      if (!navigator.geolocation) return toast('Sin GPS disponible.');
-      navigator.geolocation.getCurrentPosition(
-        (pos) => setReferencePoint(pos.coords.latitude, pos.coords.longitude, 'Mi ubicación GPS', true),
-        () => toast('No se pudo obtener tu ubicación GPS.')
-      );
-    });
-    $('btnClearRefPoint').addEventListener('click', clearReferencePoint);
-    $('proxRadiusRange').addEventListener('input', (e) => {
-      state.proxRadiusKm = Number(e.target.value);
-      $('proxRadiusVal').textContent = `${state.proxRadiusKm} km`;
-      renderMapOverlays();
-      renderRoutesList();
-    });
-    $('distMinInput').addEventListener('input', (e) => {
-      state.minDistKm = Math.max(0, Number(e.target.value) || 0);
-      renderRoutesList();
-    });
-    $('distMaxInput').addEventListener('input', (e) => {
-      state.maxDistKm = Math.max(1, Number(e.target.value) || 50);
-      renderRoutesList();
-    });
-    $('btnSearchPublicRoutes').addEventListener('click', handleSearchPublicRoutes);
+    // Proximity & Public Libraries (unified with compact A/B)
+    if ($('btnPickRefPoint')) {
+      $('btnPickRefPoint').addEventListener('click', () => {
+        setMapPickMode('ref');
+        if (window.innerWidth <= 920) closeMobileSidebar();
+      });
+    }
+    if ($('btnRefFromGps')) {
+      $('btnRefFromGps').addEventListener('click', () => {
+        if (!navigator.geolocation) return toast('Sin GPS disponible.');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => setPointA(pos.coords.latitude, pos.coords.longitude, 'Mi ubicación GPS', true),
+          () => toast('No se pudo obtener tu ubicación GPS.')
+        );
+      });
+    }
+    if ($('btnClearRefPoint')) $('btnClearRefPoint').addEventListener('click', clearReferencePoint);
+    if ($('proxRadiusRange')) {
+      $('proxRadiusRange').addEventListener('input', (e) => {
+        state.proxRadiusKm = Number(e.target.value);
+        if ($('proxRadiusVal')) $('proxRadiusVal').textContent = `${state.proxRadiusKm} km`;
+        renderMapOverlays();
+        renderRoutesList();
+      });
+    }
+    if ($('distMinInput')) {
+      $('distMinInput').addEventListener('input', (e) => {
+        state.minDistKm = Math.max(0, Number(e.target.value) || 0);
+        renderRoutesList();
+      });
+    }
+    if ($('distMaxInput')) {
+      $('distMaxInput').addEventListener('input', (e) => {
+        state.maxDistKm = Math.max(1, Number(e.target.value) || 50);
+        renderRoutesList();
+      });
+    }
+    if ($('btnSearchPublicRoutes')) $('btnSearchPublicRoutes').addEventListener('click', handleSearchPublicRoutes);
     if ($('btnSearchLibraryNearby')) $('btnSearchLibraryNearby').addEventListener('click', handleSearchLibraryNearby);
 
-    // Two-point A -> B
-    $('btnPickPointA').addEventListener('click', () => { setMapPickMode('pointA'); if (window.innerWidth <= 920) closeMobileSidebar(); });
-    $('btnPickPointB').addEventListener('click', () => { setMapPickMode('pointB'); if (window.innerWidth <= 920) closeMobileSidebar(); });
-    $('btnGeoA').addEventListener('click', () => geocodeQuickEndpoint('A'));
-    $('btnGeoB').addEventListener('click', () => geocodeQuickEndpoint('B'));
-    $('btnFindBetweenLocalWeb').addEventListener('click', handleFindRoutesBetweenAB);
-    $('btnBuildFootRoute').addEventListener('click', () => handleBuildOsmRoute('foot'));
-    $('btnBuildBikeRoute').addEventListener('click', () => handleBuildOsmRoute('bike'));
+    // Compact A / B controls & multi-option builder (+pie / +bici)
+    if ($('btnPickPointA')) $('btnPickPointA').addEventListener('click', () => { setMapPickMode('pointA'); if (window.innerWidth <= 920) closeMobileSidebar(); });
+    if ($('btnPickPointB')) $('btnPickPointB').addEventListener('click', () => { setMapPickMode('pointB'); if (window.innerWidth <= 920) closeMobileSidebar(); });
+    if ($('btnClearPointA')) $('btnClearPointA').addEventListener('click', clearPointA);
+    if ($('btnClearPointB')) $('btnClearPointB').addEventListener('click', clearPointB);
+    if ($('btnGeoA')) $('btnGeoA').addEventListener('click', () => geocodeQuickEndpoint('A'));
+    if ($('btnGeoB')) $('btnGeoB').addEventListener('click', () => geocodeQuickEndpoint('B'));
+    if ($('btnFindBetweenLocalWeb')) $('btnFindBetweenLocalWeb').addEventListener('click', handleFindRoutesBetweenAB);
+    if ($('btnBuildFootRoute')) $('btnBuildFootRoute').addEventListener('click', () => handleBuildOsmRoute('foot'));
+    if ($('btnBuildBikeRoute')) $('btnBuildBikeRoute').addEventListener('click', () => handleBuildOsmRoute('bike'));
 
     // Smart Sightseeing Tour (auto-centered + unified POI list)
     if ($('tourRadiusRange')) {
@@ -16183,8 +16773,8 @@
     if (sortSel) {
       sortSel.addEventListener('change', (e) => {
         state.sortBy = e.target.value || 'default';
-        // Smart default direction: POIs defaults to descending (most POIs first), others ascending
-        state.sortDir = state.sortBy === 'pois' ? 'desc' : 'asc';
+        // Smart default direction: POIs and recorded Date default to descending (newest / most POIs first)
+        state.sortDir = state.sortBy === 'pois' || state.sortBy === 'date' ? 'desc' : 'asc';
         updateSortDirBtn();
         renderRoutesList();
       });
