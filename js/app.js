@@ -14004,7 +14004,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.11';
+  const WEB_APP_VERSION = '1.6.12';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14178,7 +14178,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261221-v1611', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261221-v1612', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -19287,6 +19287,23 @@
       }
       return true;
     }
+    if (item.source === 'public') {
+      if (Array.isArray(state.tourCandidates)) {
+        const before = state.tourCandidates.length;
+        state.tourCandidates = state.tourCandidates.filter((c) => c !== item.raw);
+        if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(item.uid);
+        if (state.routePlanPoiUids) state.routePlanPoiUids.delete(item.uid);
+        return state.tourCandidates.length < before;
+      }
+      return false;
+    }
+    if (item.source === 'photos' && item.id) {
+      const lp = (state.libraryPois || []).find((x) => x && x.sourcePhotoId === item.id);
+      if (lp) {
+        return deleteSinglePoiSilent({ ...item, source: 'library', id: lp.id, name: lp.name || item.name, lat: lp.lat, lon: lp.lon });
+      }
+      return false;
+    }
     return false;
   }
 
@@ -19295,15 +19312,25 @@
     const sourceList = isSelectedScope
       ? getCheckedUnifiedPoiItems()
       : getFilteredUnifiedPois({ ignoreRadius: false });
-    const deletable = sourceList.filter((it) => it.source === 'library' || it.source === 'routes');
+    const deletable = sourceList.filter((it) => {
+      if (it.source === 'library' || it.source === 'routes') return true;
+      if (isSelectedScope && it.source === 'public') return true;
+      if (it.source === 'photos' && (state.libraryPois || []).some((x) => x && x.sourcePhotoId === it.id)) return true;
+      return false;
+    });
     if (deletable.length === 0) {
-      toast(isSelectedScope
-        ? 'No hay POIs seleccionados (de Biblioteca o rutas) para borrar.'
-        : 'No hay POIs de Biblioteca ni de rutas que cumplan el filtro actual para borrar.');
+      if (isSelectedScope && sourceList.length > 0 && sourceList.every((it) => it.source === 'photos')) {
+        toast('Las fotos indexadas de la galería sin guardar como POI no se eliminan desde aquí.');
+      } else {
+        toast(isSelectedScope
+          ? 'No hay POIs seleccionados (de Biblioteca, rutas o públicos) para borrar.'
+          : 'No hay POIs de Biblioteca ni de rutas que cumplan el filtro actual para borrar.');
+      }
       return;
     }
     const libCount = deletable.filter((x) => x.source === 'library').length;
     const routeCount = deletable.filter((x) => x.source === 'routes').length;
+    const pubCount = deletable.filter((x) => x.source === 'public').length;
 
     let overlay = document.getElementById('bulkDeletePoisModal');
     if (!overlay) {
@@ -19316,11 +19343,15 @@
 
     const previewHtml = deletable.slice(0, 8)
       .map((p) => {
+        const icon = p.source === 'library' ? '⭐' : p.source === 'public' ? '🏛' : '🗺';
         const rCount = (p.linkedRoutes && p.linkedRoutes.length) || 0;
         const rLabel = rCount > 0 ? ` · ${rCount} ruta(s)` : '';
-        return `<div style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.source === 'library' ? '⭐' : '🗺'} ${escapeHtml(p.name)}${rLabel}</div>`;
+        return `<div style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${icon} ${escapeHtml(p.name)}${rLabel}</div>`;
       })
       .join('') + (deletable.length > 8 ? `<div style="font-size:10.5px;color:var(--ink-muted)">… y ${deletable.length - 8} más</div>` : '');
+
+    const breakdownParts = [`${libCount} de Biblioteca`, `${routeCount} de rutas`];
+    if (pubCount > 0) breakdownParts.push(`${pubCount} públicos`);
 
     overlay.innerHTML = `<div class="modal" style="max-width:420px;max-height:86vh;overflow-y:auto;padding:14px">
       <div class="modal-head" style="margin-bottom:6px">
@@ -19328,7 +19359,7 @@
         <button type="button" class="btn btn-ghost btn-sm" id="bulkDelPoiCloseX">✕</button>
       </div>
       <div style="font-size:12px;color:var(--ink-primary);margin-bottom:6px">
-        Se van a borrar <strong>${deletable.length} POI(s)</strong> ${isSelectedScope ? 'seleccionados' : 'que cumplen el filtro actual'} (${libCount} de Biblioteca · ${routeCount} de rutas). Se quitarán de las rutas donde estén y, si no quedan en ninguna otra, se eliminarán del todo.
+        Se van a borrar <strong>${deletable.length} POI(s)</strong> ${isSelectedScope ? 'seleccionados' : 'que cumplen el filtro actual'} (${breakdownParts.join(' · ')}). Se quitarán de las rutas donde estén y, si no quedan en ninguna otra, se eliminarán del todo.
       </div>
       <div style="font-size:11px;color:var(--accent-danger);background:var(--bg-surface-alt);border:1px solid rgba(220,38,38,0.35);border-radius:6px;padding:6px 8px;margin-bottom:8px">
         ⚠️ Durante el borrado podrás pulsar <strong>⏹ Parar</strong> para detener el proceso en cualquier momento, pero los puntos ya borrados <strong>no se pueden recuperar</strong>.
@@ -19360,13 +19391,17 @@
           const item = deletable[i];
           const ok = deleteSinglePoiSilent(item);
           if (ok) deleted++;
-          prog.update(i + 1, deletable.length, `${ok ? '🗑' : '–'} ${item.name} (${item.source === 'library' ? 'Bib.' : 'Ruta'})`);
+          const srcTxt = item.source === 'library' ? 'Bib.' : item.source === 'public' ? 'Púb.' : 'Ruta';
+          prog.update(i + 1, deletable.length, `${ok ? '🗑' : '–'} ${item.name} (${srcTxt})`);
           await new Promise((r) => setTimeout(r, 10));
         }
         const wasCancelled = prog.isCancelled();
         prog.close();
         savePersistedState();
         if (map) map.closePopup();
+        renderTourCandidates();
+        renderTourCandidateMarkers(false);
+        updateTourSummaryAndButtons();
         renderPoisTab();
         renderUnifiedPoisOnMap();
         renderRoutesList();
@@ -20594,24 +20629,69 @@
   }
 
   function getCheckedUnifiedPoiItems() {
-    const items = Array.isArray(lastFilteredUnifiedPois) ? lastFilteredUnifiedPois : getFilteredUnifiedPois();
+    const baseItems =
+      Array.isArray(lastFilteredUnifiedPois) && lastFilteredUnifiedPois.length > 0
+        ? lastFilteredUnifiedPois
+        : getFilteredUnifiedPois();
     const screenOnly = Boolean(state.poiScreenFilterActive);
     const allCheckedMode = !screenOnly && Boolean(state.poiUi && (state.poiUi.allSelected || state.poiUi.showAllOnMap));
-    const selSet = state.selectedMapPoiUids || new Set();
-    return items.filter((it) => allCheckedMode || selSet.has(it.uid));
+    const selSet = new Set(state.selectedMapPoiUids || []);
+    const listEl = $('poiTabList');
+    if (listEl) {
+      listEl.querySelectorAll('.poi-vis-chk:checked').forEach((chk) => {
+        if (chk && chk.dataset && chk.dataset.poiVis) selSet.add(chk.dataset.poiVis);
+      });
+    }
+    let matched = baseItems.filter((it) => allCheckedMode || selSet.has(it.uid));
+    if (!allCheckedMode && selSet.size > matched.length) {
+      const haveUids = new Set(matched.map((x) => x.uid));
+      getUnifiedPoisList().forEach((it) => {
+        if (selSet.has(it.uid) && !haveUids.has(it.uid)) {
+          matched.push(it);
+          haveUids.add(it.uid);
+        }
+      });
+    }
+    if (matched.length === 0 && !allCheckedMode && state.routePlanPoiUids && state.routePlanPoiUids.size > 0) {
+      const planSet = state.routePlanPoiUids;
+      matched = baseItems.filter((it) => planSet.has(it.uid));
+      if (planSet.size > matched.length) {
+        const haveUids = new Set(matched.map((x) => x.uid));
+        getUnifiedPoisList().forEach((it) => {
+          if (planSet.has(it.uid) && !haveUids.has(it.uid)) {
+            matched.push(it);
+            haveUids.add(it.uid);
+          }
+        });
+      }
+    }
+    return matched;
   }
 
   function updatePoiSelectionBar(itemsOverride = null) {
     const bar = $('poiSelectionBar');
     const cnt = $('poiSelBarCount');
+    const delBtn = $('btnPoiSelDelete');
     if (!bar) return;
     const items = Array.isArray(itemsOverride) ? itemsOverride : lastFilteredUnifiedPois;
     const screenOnly = Boolean(state.poiScreenFilterActive);
     const allCheckedMode = !screenOnly && Boolean(state.poiUi && (state.poiUi.allSelected || state.poiUi.showAllOnMap));
-    const selSet = state.selectedMapPoiUids || new Set();
+    const selSet = new Set(state.selectedMapPoiUids || []);
+    const listEl = $('poiTabList');
+    if (listEl) {
+      listEl.querySelectorAll('.poi-vis-chk:checked').forEach((chk) => {
+        if (chk && chk.dataset && chk.dataset.poiVis) selSet.add(chk.dataset.poiVis);
+      });
+    }
     const checkedCount = (items || []).reduce((acc, it) => acc + (allCheckedMode || selSet.has(it.uid) ? 1 : 0), 0);
-    if (cnt) cnt.textContent = `${checkedCount} sel.`;
-    bar.style.display = checkedCount > 0 ? 'flex' : 'none';
+    const planCount =
+      checkedCount === 0 && !allCheckedMode && state.routePlanPoiUids && state.routePlanPoiUids.size > 0
+        ? (items || []).reduce((acc, it) => acc + (state.routePlanPoiUids.has(it.uid) ? 1 : 0), 0) || state.routePlanPoiUids.size
+        : 0;
+    const effectiveCount = checkedCount > 0 ? checkedCount : planCount;
+    if (cnt) cnt.textContent = checkedCount > 0 ? `${checkedCount} sel.` : planCount > 0 ? `${planCount} ruta` : '0 sel.';
+    if (delBtn) delBtn.textContent = effectiveCount > 0 ? `🗑 Borrar (${effectiveCount})` : '🗑 Borrar';
+    bar.style.display = effectiveCount > 0 ? 'flex' : 'none';
   }
 
   async function applySelectedPoisToRoute(mode = 'append') {

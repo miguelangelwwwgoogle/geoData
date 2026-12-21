@@ -40,11 +40,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.6.11 (Última versión)
+          name: geoData GPS · Android APK v1.6.12 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.11`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.12`).
 
-            Novedades en `v1.6.11`:
+            Novedades en `v1.6.12`:
+            - **Corrección en borrado masivo de POIs seleccionados**: lee de forma fiable las casillas marcadas en la lista (`getCheckedUnifiedPoiItems` con respaldo DOM y `routePlanPoiUids`), distingue claramente `🗑 Borrar filtrados` frente a `🗑 Borrar (N)` seleccionados en `#poiSelectionBar` y permite quitar también POIs públicos seleccionados
+
+            Novedades previas en `v1.6.11`:
             - **Borrado masivo sobre elementos seleccionados en `Biblioteca` y `POI`**: botón `🗑 Borrar (N)` directo en la barra de selección de rutas (preguntando qué hacer con sus POIs igual que en borrado individual) y botón `🗑 Borrar` en la barra de selección de `POI` (quitándolos de todas las rutas donde estén y del todo si era la única), con confirmación previa y progreso en directo con botón `⏹ Parar`
             - **Ahorro máximo de batería en Cronología e intervalos > 1 min**: prioriza caché reciente, ubicación pasiva y red/Wi-Fi (`NETWORK_PROVIDER` / `enableHighAccuracy: false`) sin despertar el chip GPS satélite salvo cuando no hay ubicación aproximada disponible
 
