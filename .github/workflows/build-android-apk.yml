@@ -40,11 +40,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.6.3 (Última versión)
+          name: geoData GPS · Android APK v1.6.4 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.3`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.4`).
 
-            Novedades en `v1.6.0`:
+            Novedades en `v1.6.4`:
+            - **Buscador unificado en `Biblioteca`**: panel siempre abierto sin títulos intermedios, filas `A`/`B` compactas (asignables desde mapa, GPS o resultados de búsqueda), búsqueda unificada (`Biblioteca` / `Públicas`) para cercanía y `A ↔ B` en cualquier sentido, y aviso para añadir a la lista o resetear
+            - **Constructor `+pie` / `+bici` multi-opción**: selector de preferencia (`Varias`, `Más corta`, `Menos pendiente`, `Evitar carretera`, `Senderos / pistas`) con cálculo combinado OSRM + BRouter y etiquetado automático en ficha y comentarios
+            - **Ordenación por fecha (recientes)**: nueva opción `Fecha (recientes)` en orden descendente según la grabación de la ruta o sus recorridos
+            - **GeoTag global sin ruta activa**: en la pestaña `Ruta` sin ruta seleccionada permite buscar fotos en galería o directorio y asignarlas como POI de observación al recorrido o ruta correspondiente (hora → recorrido/ruta; solo GPS → ruta y si no recorrido)
+            - **Reinstalación desde repositorio en la misma versión**: el botón `🚀 Actualizar app` pregunta si reinstalar la misma versión conservando todos los datos y permisos
+
+            Novedades previas en `v1.6.0`:
             - **Miniaturas de mapa con pendiente variable y paraje editable**: las 292 rutas del catálogo y las rutas/recorridos nuevos muestran su vista previa sobre mapa con color de pendiente variable y la información de población/parque natural editable en `Biblioteca`, `Ruta` y `Actividades`
             - **Botón situar GPS estilo Google Maps siempre activo**: visible bajo añadir punto aunque se oculten el resto de pestañas y funcional sin necesidad de estar grabando ni siguiendo ruta
             - **Ruta corta ampliada y acciones en bloque en `POI`**: permite añadir cualquier punto, POI o foto a ruta corta (autocreando POI si falta) e incorpora barra de selección en bloque (`🖥 Pantalla`, `⭐ +Biblioteca`, `🔄 Ruta`, `➕ +Rutas`) y fotos indexadas
