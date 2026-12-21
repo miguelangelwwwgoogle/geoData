@@ -11344,12 +11344,12 @@
   function addGalleryPhotoRefToEditor(photo) {
     if (!photo || !state.editor || !state.editor.active || state.mapPickMode || state.editor.tool === 'delete') return false;
     const placeTxt = (photo.placeName || '').trim();
-    const baseName = placeTxt
-      ? `__${placeTxt}`
-      : `__${(photo.name || 'Foto galería').replace(/\.[^.]+$/, '')}`;
-    const desc = placeTxt
-      ? `__${placeTxt}${photo.dateFormatted ? ` (${photo.dateFormatted})` : ''}`
-      : `__${photo.name || 'Foto galería'}${photo.dateFormatted ? ` (${photo.dateFormatted})` : ''}`;
+    const cleanPhotoFile = String(photo.name || 'Foto galería').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    const wr = typeof getEditorWorkingRoute === 'function' ? getEditorWorkingRoute() : null;
+    const baseName = wr
+      ? `I_${getNearestDistKmLabel(wr, photo.lat, photo.lon)}`
+      : formatPhotoCompactCode(photo.dateMs || photo.dateIso || Date.now());
+    const desc = `📷 ${cleanPhotoFile}${placeTxt ? ` · __${placeTxt}` : ''}${photo.dateFormatted ? ` (${photo.dateFormatted})` : ''}`;
     return addReferencePointToEditor({
       name: baseName,
       category: 'mirador',
@@ -12743,6 +12743,11 @@
         geotaggedFromRoute: targetName
       };
       const cleanTitle = (it.exif.fileName || `Foto ${idx + 1}`).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+      const distKmStr =
+        it.assignedDistKm !== undefined && it.assignedDistKm !== null && it.assignedDistKm !== '' && Number.isFinite(Number(it.assignedDistKm))
+          ? String(it.assignedDistKm)
+          : getNearestDistKmLabel(targetRoute, it.assignedLat, it.assignedLon);
+      const shortPoiName = `I_${distKmStr}`;
       const exifLine = window.PhotoExifEngine.formatExifLine(updatedExif);
       const nowMs = Date.now();
       let newPoiId = null;
@@ -12752,18 +12757,18 @@
         newPoiId = 'geo-poi-' + nowMs.toString(36) + '-' + idx + '-' + Math.random().toString(36).slice(2, 5);
         const newPoiObj = {
           id: newPoiId,
-          name: `📷 ${cleanTitle} (Km ${it.assignedDistKm})`,
+          name: shortPoiName,
           category: 'mirador',
           lat: it.assignedLat,
           lon: it.assignedLon,
-          description: `Foto${!route ? ' de observación' : ''} geolocalizada automáticamente sobre «${targetName}» (${it.matchMethod}). ${exifLine}`,
+          description: `📷 ${cleanTitle} · Foto${!route ? ' de observación' : ''} geolocalizada automáticamente sobre «${targetName}» (${it.matchMethod}). ${exifLine}`,
           author,
           photo: it.thumbDataUrl,
           exif: updatedExif,
           isUserPoi: true,
           createdAt: nowMs,
           updatedAt: nowMs,
-          comments: []
+          comments: [{ author, date: it.exif.dateFormatted ? it.exif.dateFormatted.split(',')[0] : today, text: `📷 ${cleanTitle}` }]
         };
         if (targetExec) targetExec.pois.push(newPoiObj);
         else state.userPoisByRoute[targetRoute.id].push(newPoiObj);
@@ -12776,7 +12781,7 @@
           author,
           tag: !route ? 'Observación foto' : 'Foto en ruta',
           date: it.exif.dateFormatted ? it.exif.dateFormatted.split(',')[0] : today,
-          text: `Foto «${cleanTitle}» capturada en el Km ${it.assignedDistKm} (${it.assignedLat.toFixed(5)}, ${it.assignedLon.toFixed(5)} · ${it.assignedEle} m).`,
+          text: `Foto «${cleanTitle}» capturada en el Km ${distKmStr} (${it.assignedLat.toFixed(5)}, ${it.assignedLon.toFixed(5)} · ${it.assignedEle} m).`,
           photo: it.thumbDataUrl,
           exif: updatedExif,
           isUserComment: true
@@ -12796,7 +12801,7 @@
       processedIndices.add(idx);
       appliedCount++;
       touchedTargets.add(`${isExec ? 'exec' : 'route'}:${targetRoute.id}:${targetExec ? targetExec.id : ''}`);
-      prog.update(idx + 1, batchSnapshot.length, `✓ ${cleanTitle} → ${targetName}`);
+      prog.update(idx + 1, batchSnapshot.length, `✓ ${shortPoiName} (${cleanTitle}) → ${targetName}`);
       await new Promise((r) => setTimeout(r, 10));
     }
 
@@ -13962,7 +13967,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.9';
+  const WEB_APP_VERSION = '1.6.10';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14136,7 +14141,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261221-v167', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261221-v1610', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -19236,6 +19241,23 @@
     return `${valid.toLocaleDateString('es-ES')} ${valid.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
   }
 
+  function formatPhotoCompactCode(dateLike) {
+    const d = dateLike instanceof Date ? dateLike : new Date(dateLike || Date.now());
+    const valid = !isNaN(d.getTime()) ? d : new Date();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    return `I${String(valid.getFullYear()).slice(-2)}${pad2(valid.getMonth() + 1)}${pad2(valid.getDate())}${pad2(valid.getHours())}${pad2(valid.getMinutes())}`;
+  }
+
+  function getNearestDistKmLabel(route, lat, lon) {
+    if (route && route.analyzed && Array.isArray(route.analyzed.points) && route.analyzed.points.length > 0 && window.GPXEngine && window.GPXEngine.nearestPointOnTrack) {
+      const nearest = window.GPXEngine.nearestPointOnTrack(route.analyzed.points, lat, lon);
+      if (nearest && nearest.point && Number.isFinite(nearest.point.distKm)) {
+        return String(Number(nearest.point.distKm.toFixed(1)));
+      }
+    }
+    return '0';
+  }
+
   function addPoiToRouteDirect(route, poiData) {
     if (!route) return false;
     if (!state.userPoisByRoute[route.id]) state.userPoisByRoute[route.id] = [];
@@ -20112,7 +20134,7 @@
         if (!it || !active) return;
         const payload =
           it.source === 'photos' && it.rawPhoto
-            ? buildGalleryPhotoPoiPayload(it.rawPhoto)
+            ? buildGalleryPhotoPoiPayload(it.rawPhoto, active)
             : {
                 name: it.name,
                 category: it.category,
@@ -20852,11 +20874,17 @@
               state.userPoisByRoute[activeRoute.id].push({
                 id: 'u-poi-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
                 libraryPoiId: lp.id,
-                isLibRef: true,
-                name: lp.name,
+                isLibRef: false,
+                isRouteCustom: true,
+                name: `I_${getNearestDistKmLabel(activeRoute, lp.lat, lp.lon)}`,
                 category: lp.category,
                 lat: lp.lat,
                 lon: lp.lon,
+                description: lp.description || '',
+                author: lp.author || getDefaultAuthorName(),
+                photo: lp.photo || null,
+                exif: lp.exif || null,
+                comments: Array.isArray(lp.comments) ? [...lp.comments] : [],
                 isUserPoi: true
               });
             }
@@ -21287,30 +21315,34 @@
     return state.photoGalleryCache;
   }
 
-  function buildGalleryPhotoPoiPayload(photo) {
+  function buildGalleryPhotoPoiPayload(photo, targetRoute = null) {
     const zone = (photo.placeName && String(photo.placeName).trim()) || guessZoneLabelForCoords(photo.lat, photo.lon);
     const stamp = photo.dateFormatted || formatAutoPhotoStamp(photo.dateIso);
     const author = getDefaultAuthorName();
+    const cleanPhotoFile = String(photo.name || 'Foto galería').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     const placeLine = photo.placeName
       ? ` · 📍 ${photo.placeName}${photo.approxLocation ? ' (ubicación aprox.)' : ''}`
       : '';
+    const shortName = targetRoute
+      ? `I_${getNearestDistKmLabel(targetRoute, photo.lat, photo.lon)}`
+      : formatPhotoCompactCode(photo.dateMs || photo.dateIso || Date.now());
     return {
-      name: `__${zone} · ${stamp}`,
+      name: shortName,
       category: 'naturaleza',
       lat: photo.lat,
       lon: photo.lon,
       sourcePhotoId: photo.id,
       placeName: photo.placeName || '',
       approxLocation: Boolean(photo.approxLocation),
-      description: `__Foto galería (${photo.name}) · ${stamp}${placeLine}`,
+      description: `📷 ${cleanPhotoFile} · __Foto galería · ${stamp}${placeLine}`,
       author,
       photo: photo.viewThumb || photo.pinThumb || null,
       comments: [{
         author,
         date: stamp,
         text: photo.placeName
-          ? `__Foto en ${photo.placeName}${photo.approxLocation ? ' (ubicación aprox.)' : ''} (${stamp})`
-          : `__Foto en ${zone} (${stamp})`
+          ? `📷 ${cleanPhotoFile} · __Foto en ${photo.placeName}${photo.approxLocation ? ' (ubicación aprox.)' : ''} (${stamp})`
+          : `📷 ${cleanPhotoFile} · __Foto en ${zone} (${stamp})`
       }]
     };
   }
@@ -21318,7 +21350,7 @@
   window.__addGalleryPhotoToLib = (encId) => {
     const photo = findGalleryPhotoByEncodedId(encId);
     if (!photo) return;
-    const payload = buildGalleryPhotoPoiPayload(photo);
+    const payload = buildGalleryPhotoPoiPayload(photo, null);
     addPoiToLibrary(payload);
     toast(`⭐ Foto añadida a Biblioteca POI como «${payload.name}».`);
   };
@@ -21327,9 +21359,9 @@
     const photo = findGalleryPhotoByEncodedId(encId);
     const active = getActiveRoute();
     if (!photo || !active) return;
-    const payload = buildGalleryPhotoPoiPayload(photo);
+    const payload = buildGalleryPhotoPoiPayload(photo, active);
     addPoiToRouteDirect(active, payload);
-    toast(`📌 Foto añadida a la ruta activa «${active.name}».`);
+    toast(`📌 Foto «${payload.name}» añadida a la ruta activa «${active.name}».`);
   };
 
   window.__previewGalleryPhoto = (encId) => {
