@@ -11,16 +11,32 @@ android {
         applicationId = "com.geodata.gps"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.6.2"
+        versionCode = 23
+        versionName = "1.6.3"
+    }
+
+    signingConfigs {
+        create("releaseStable") {
+            val ks = file("geodata-signing.jks")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = "geodata_android_sign"
+                keyAlias = "geodata"
+                keyPassword = "geodata_android_sign"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Sign release with debug keystore if no custom release keystore is supplied,
-            // so the APK is immediately installable on any Android device.
-            signingConfig = signingConfigs.getByName("debug")
+            // Use persistent project keystore so APK updates from the repo upgrade in-place
+            // without losing POIs, photos, IndexedDB gallery index, or settings.
+            signingConfig = if (file("geodata-signing.jks").exists()) {
+                signingConfigs.getByName("releaseStable")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

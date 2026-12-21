@@ -199,7 +199,7 @@
 
     // Batch Photo Geotagger
     photoBatch: [],           // [{ id, exif, thumbDataUrl, jpegDataUrl, assignedLat, assignedLon, assignedEle, assignedDistKm, matchMethod }]
-    geotagIncludeNearbyGps: false,
+    geotagMatchMode: 'time',
     previewPhotoBatchIdx: null,
 
     // Follow / Navigation Mode
@@ -2930,7 +2930,7 @@
     const filteredRoutes = getFilteredRoutes({ ignoreProximity: true }).map((x) => x.route);
     const matches = filteredRoutes.filter((r) => routeIntersectsBounds(r, bounds));
     const visiblePoiMatches = getFilteredUnifiedPois({ ignoreRadius: true, boundsOverride: bounds }).filter(
-      (it) => it.source !== 'public'
+      (it) => it.source !== 'public' && it.source !== 'photos'
     );
 
     if (matches.length === 0 && visiblePoiMatches.length === 0) {
@@ -6734,7 +6734,7 @@
         </div>`
       : '';
 
-    const curGeotagMode = state.geotagMatchMode === 'gps' || state.geotagMatchMode === 'time' ? state.geotagMatchMode : 'auto';
+    const curGeotagMode = state.geotagMatchMode === 'gps' || state.geotagMatchMode === 'auto' ? state.geotagMatchMode : 'time';
     const geotagDetailsHtml = `
         <details class="detail-geotag-box" id="detailGeotagDetails" ${state.photoBatch.length > 0 ? 'open' : ''}>
           <summary data-help="Selecciona fotos del dispositivo o de la galería para situarlas por metadatos GPS o por hora en ${isExecView ? 'este recorrido' : 'la ruta'}, crear POIs y descargar JPEG con GPS EXIF.">
@@ -6744,21 +6744,17 @@
           <div class="detail-geotag-body">
             <div class="form-row" style="margin-bottom:6px">
               <button type="button" class="btn btn-primary btn-sm" id="btnChooseBatchPhotos" data-help="Abre el directorio de tu móvil u ordenador para elegir una o varias fotos.">📂 Elegir fotos</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="Busca fotos de tu galería que coincidan en hora con ${isExecView ? 'este recorrido' : 'esta ruta'} (y opcionalmente cercanas por GPS si marcas la casilla).">🖼 De galería</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="Busca fotos de tu galería según el modo seleccionado (por defecto coincidiendo en hora con ${isExecView ? 'este recorrido' : 'esta ruta'}).">🖼 De galería</button>
             </div>
             <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
             <div class="form-group" style="margin-bottom:5px">
-              <label class="form-label" for="geotagMatchMode" data-help="Elige cómo posicionar las fotos: automático (GPS y si falta por hora), solo metadatos GPS o estrictamente por hora del track.">Posicionar por</label>
+              <label class="form-label" for="geotagMatchMode" data-help="Hora (timestamps): solo fotos de la misma hora. Auto (GPS / Hora): añade también si hay coordenadas GPS cercanas. Metadatos (GPS): solo por GPS.">Posicionar por</label>
               <select class="select" id="geotagMatchMode" style="font-size:11.5px;padding:4px 6px">
+                <option value="time" ${curGeotagMode === 'time' ? 'selected' : ''}>🕒 Hora (timestamps)</option>
                 <option value="auto" ${curGeotagMode === 'auto' ? 'selected' : ''}>🔄 Auto (GPS / Hora)</option>
                 <option value="gps" ${curGeotagMode === 'gps' ? 'selected' : ''}>📍 Metadatos (GPS)</option>
-                <option value="time" ${curGeotagMode === 'time' ? 'selected' : ''}>🕒 Hora (timestamps)</option>
               </select>
             </div>
-            <label class="check-row" style="margin:0 0 6px;font-size:11px" data-help="Incluye también fotos de galería cuyas coordenadas GPS estén a ≤ 250 m del trazado aunque no coincida la fecha u hora.">
-              <input type="checkbox" id="chkGeotagIncludeNearbyGps" ${state.geotagIncludeNearbyGps ? 'checked' : ''} />
-              <span>Incluir cercanas por GPS (aunque no coincida la hora)</span>
-            </label>
             <div class="form-row" style="margin-bottom:5px">
               <div class="form-group" style="margin-bottom:0">
                 <label class="form-label" for="geotagOffsetMin" data-help="Desfase en minutos (+ o −) entre el reloj de tu cámara y el móvil.">Desfase (m)</label>
@@ -7032,14 +7028,9 @@
     if ($('btnMatchGalleryPhotos')) {
       $('btnMatchGalleryPhotos').addEventListener('click', () => matchGalleryPhotosForCurrentTarget());
     }
-    if ($('chkGeotagIncludeNearbyGps')) {
-      $('chkGeotagIncludeNearbyGps').addEventListener('change', (ev) => {
-        state.geotagIncludeNearbyGps = Boolean(ev.target.checked);
-      });
-    }
     if ($('geotagMatchMode')) {
       $('geotagMatchMode').addEventListener('change', (ev) => {
-        state.geotagMatchMode = ev.target.value === 'gps' || ev.target.value === 'time' ? ev.target.value : 'auto';
+        state.geotagMatchMode = ev.target.value === 'gps' || ev.target.value === 'auto' ? ev.target.value : 'time';
         recalcPhotoBatchGeotags();
       });
     }
@@ -11520,10 +11511,8 @@
     }
 
     const modeEl = $('geotagMatchMode');
-    const mode = modeEl ? modeEl.value : (state.geotagMatchMode || 'auto');
-    state.geotagMatchMode = mode === 'gps' || mode === 'time' ? mode : 'auto';
-    const includeNearbyGps = Boolean($('chkGeotagIncludeNearbyGps') ? $('chkGeotagIncludeNearbyGps').checked : state.geotagIncludeNearbyGps);
-    state.geotagIncludeNearbyGps = includeNearbyGps;
+    const mode = modeEl ? modeEl.value : (state.geotagMatchMode || 'time');
+    state.geotagMatchMode = mode === 'gps' || mode === 'auto' ? mode : 'time';
     const offsetMs = (Number($('geotagOffsetMin')?.value) || 0) * 60000;
     const pts = target.analyzed && Array.isArray(target.analyzed.points) ? target.analyzed.points : [];
 
@@ -11541,8 +11530,8 @@
       }
     }
 
-    if (!includeNearbyGps && (rangeStartMs === null || rangeEndMs === null)) {
-      return toast('Este trazado no tiene marcas de hora. Indica «Inicio» o marca «Incluir cercanas por GPS».');
+    if (state.geotagMatchMode === 'time' && (rangeStartMs === null || rangeEndMs === null)) {
+      return toast('Este trazado no tiene marcas de hora. Indica «Inicio» o usa «Auto (GPS / Hora)» o «Metadatos (GPS)».');
     }
 
     const existingGalleryIds = new Set(state.photoBatch.map((b) => b.galleryPhotoId).filter(Boolean));
@@ -11569,9 +11558,12 @@
       const hasGpsMatch =
         hasValidGps && minDistToTrackMeters(Number(ph.lat), Number(ph.lon), target.track) <= 250;
 
-      const ok = includeNearbyGps
-        ? (hasTimeMatch || hasGpsMatch)
-        : (state.geotagMatchMode === 'gps' ? (hasTimeMatch && hasValidGps) : hasTimeMatch);
+      const ok =
+        state.geotagMatchMode === 'time'
+          ? hasTimeMatch
+          : state.geotagMatchMode === 'gps'
+            ? hasGpsMatch
+            : (hasTimeMatch || hasGpsMatch);
       if (!ok) continue;
 
       const dataUrl = ph.viewThumb || ph.pinThumb || '';
@@ -11597,9 +11589,11 @@
 
     if (matched.length === 0) {
       return toast(
-        includeNearbyGps
-          ? 'No se encontraron fotos de galería coincidentes por hora ni a ≤ 250 m.'
-          : 'Ninguna foto de galería coincide con el horario de este trazado.'
+        state.geotagMatchMode === 'time'
+          ? 'Ninguna foto de galería coincide con el horario de este trazado.'
+          : state.geotagMatchMode === 'gps'
+            ? 'Ninguna foto de galería está a menos de 250 m del trazado.'
+            : 'No se encontraron fotos de galería coincidentes por hora ni por GPS.'
       );
     }
 
@@ -11658,8 +11652,8 @@
 
     const timeOffsetMin = Number($('geotagOffsetMin')?.value) || 0;
     const startTimeIso = $('geotagStartTime')?.value || null;
-    const matchMode = $('geotagMatchMode')?.value || state.geotagMatchMode || 'auto';
-    state.geotagMatchMode = matchMode === 'gps' || matchMode === 'time' ? matchMode : 'auto';
+    const matchMode = $('geotagMatchMode')?.value || state.geotagMatchMode || 'time';
+    state.geotagMatchMode = matchMode === 'gps' || matchMode === 'auto' ? matchMode : 'time';
 
     state.photoBatch = window.PhotoExifEngine.assignGeolocationFromRoute(state.photoBatch, target, {
       timeOffsetMin,
@@ -12963,9 +12957,134 @@
     return false;
   };
 
+  const WEB_APP_VERSION = '1.6.3';
+
+  async function checkAndInstallRepoUpdate(btn) {
+    const bridge = getNativeBridge();
+    const prevLabel = btn ? btn.textContent : '🚀 Actualizar app';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Comprobando...';
+    }
+    try {
+      if (bridge && typeof bridge.checkLatestRepoRelease === 'function' && typeof bridge.downloadAndInstallRepoApk === 'function') {
+        const res = await callNativeAsync((cbId) => bridge.checkLatestRepoRelease(cbId), 20000);
+        if (!res || !res.ok) {
+          toast((res && res.error) || 'No se pudo comprobar la última versión en GitHub.');
+          return;
+        }
+        const installed = res.installedVersionName || WEB_APP_VERSION;
+        const remote = res.remoteVersionName || 'última';
+        const sizeMb = res.assetSize ? `${(Number(res.assetSize) / (1024 * 1024)).toFixed(1)} MB` : 'APK';
+        const dateStr = res.updatedAt || res.publishedAt
+          ? new Date(res.updatedAt || res.publishedAt).toLocaleDateString('es-ES')
+          : '';
+        const titleLine = res.hasUpdate
+          ? `Nueva versión disponible en GitHub: v${remote} (instalada: v${installed})`
+          : `Versión en repositorio: v${remote} (instalada: v${installed})`;
+        const msg =
+          `${titleLine}\n` +
+          `${res.assetName || 'geoData-gps-android.apk'} · ${sizeMb}${dateStr ? ` · ${dateStr}` : ''}\n\n` +
+          `Se descargará y reinstalará desde el repositorio manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas, capas y ajustes.\n\n` +
+          `¿Descargar e instalar ahora?`;
+        if (!confirm(msg)) return;
+
+        // Extra safety snapshot in Download/geoData (never alters live localStorage/IndexedDB)
+        try {
+          if (typeof bridge.saveSilentJsonBackup === 'function') {
+            bridge.saveSilentJsonBackup('geodata-preupdate-backup.json', JSON.stringify(buildJsonBackupPayload()));
+          }
+        } catch (_) {}
+
+        window.__onNativeApkUpdateProgress = (pct) => {
+          if (!btn) return;
+          btn.textContent = pct >= 0 ? `⬇ ${pct}%` : '⬇ Descargando...';
+        };
+        if (btn) btn.textContent = '⬇ 0%';
+        toast('⬇ Descargando última versión desde GitHub...');
+        const dl = await callNativeAsync((cbId) => bridge.downloadAndInstallRepoApk(res.downloadUrl, cbId), 240000);
+        window.__onNativeApkUpdateProgress = null;
+        if (!dl || !dl.ok) {
+          if (dl && dl.needsInstallPermission) {
+            alert('Activa el permiso «Permitir desde esta fuente» para geoData GPS en la pantalla que se acaba de abrir y vuelve a pulsar «🚀 Actualizar app».');
+          } else {
+            toast((dl && dl.error) || 'No se pudo completar la actualización desde el repositorio.');
+          }
+          return;
+        }
+        toast('📦 Instalador abierto. Pulsa «Actualizar» para conservar todos tus POIs, fotos, galería y ajustes.');
+        return;
+      }
+
+      // Web / PWA fallback: verify GitHub release info & refresh Service Worker / CacheStorage ONLY
+      // (explicitly preserves localStorage & IndexedDB photo gallery database)
+      let repoLabel = 'última versión del repositorio';
+      let apkDownloadUrl = '';
+      try {
+        const resp = await fetch('https://api.github.com/repos/miguelangelwwwgoogle/geoData/releases/tags/android-latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+          cache: 'no-store'
+        });
+        if (resp.ok) {
+          const rel = await resp.json();
+          const m = String((rel.name || '') + ' ' + (rel.body || '')).match(/v(\d+\.\d+\.\d+)/);
+          if (m) repoLabel = `v${m[1]}`;
+          const apkAsset = Array.isArray(rel.assets) ? rel.assets.find((a) => /\.apk$/i.test(a.name || '')) : null;
+          if (apkAsset && apkAsset.browser_download_url) apkDownloadUrl = apkAsset.browser_download_url;
+        }
+      } catch (_) {}
+
+      const okWeb = confirm(
+        `Actualizar desde el repositorio (${repoLabel} · actual web v${WEB_APP_VERSION}).\n\n` +
+        `Se recargará la última versión sin borrar ningún POI, foto, indexación de galería ni ajuste.\n\n` +
+        `¿Actualizar ahora?`
+      );
+      if (!okWeb) return;
+
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+      toast(`✓ Caché actualizada (${repoLabel}). Recargando manteniendo tus datos...`);
+      setTimeout(() => {
+        const base = window.location.href.split('#')[0].split('?')[0];
+        window.location.replace(`${base}?update=${Date.now()}`);
+      }, 350);
+      if (apkDownloadUrl && window.innerWidth < 10) console.debug(apkDownloadUrl);
+    } finally {
+      window.__onNativeApkUpdateProgress = null;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
   let deferredPwaPrompt = null;
 
   function initPwaSupport() {
+    const verBadge = $('appVersionBadge');
+    const bridge = getNativeBridge();
+    if (verBadge) {
+      let ver = WEB_APP_VERSION;
+      try {
+        if (bridge && typeof bridge.getAppVersion === 'function') {
+          const nv = bridge.getAppVersion();
+          if (nv) ver = nv;
+        }
+      } catch (_) {}
+      verBadge.textContent = `v${String(ver).replace(/^v/i, '')}`;
+    }
+
+    const repoUpdateBtn = $('btnRepoUpdateApp');
+    if (repoUpdateBtn) {
+      repoUpdateBtn.addEventListener('click', () => checkAndInstallRepoUpdate(repoUpdateBtn));
+    }
+
     const refreshCacheBtn = $('btnForceRefreshCache');
     if (refreshCacheBtn) {
       refreshCacheBtn.addEventListener('click', async () => {
@@ -12987,7 +13106,7 @@
       });
     }
 
-    if (getNativeBridge()) return;
+    if (bridge) return;
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
       let swReloading = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -12996,7 +13115,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261210-zoomble', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261221-geotag17', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -15560,12 +15679,16 @@
     }
   }
 
-  function exportJsonBackup() {
+  function buildJsonBackupPayload() {
     const gisLayers =
       window.GisLayersEngine && typeof window.GisLayersEngine.getLayersSnapshot === 'function'
         ? window.GisLayersEngine.getLayersSnapshot()
         : [];
-    const backup = {
+    const gisConfig =
+      window.GisLayersEngine && typeof window.GisLayersEngine.getConfigSnapshot === 'function'
+        ? window.GisLayersEngine.getConfigSnapshot()
+        : undefined;
+    return {
       app: 'geodata-sanlucar',
       version: 2,
       exportedAt: new Date().toISOString(),
@@ -15589,14 +15712,19 @@
       routeExecutionsByRoute: state.routeExecutionsByRoute,
       categories: state.categories,
       deletedRouteIds: state.deletedRouteIds,
-      gisLayers
+      gisLayers,
+      ...(gisConfig ? { gisConfig } : {})
     };
+  }
+
+  function exportJsonBackup() {
+    const backup = buildJsonBackupPayload();
     triggerBlobDownload(
       new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }),
       `geodata-backup-${new Date().toISOString().slice(0, 10)}.json`
     );
     toast(
-      `Copia completa guardada (${(state.userRoutes || []).length} rutas, ${(state.libraryPois || []).length} POIs, ${gisLayers.length} capas GIS y configuración).`
+      `Copia completa guardada (${(state.userRoutes || []).length} rutas, ${(state.libraryPois || []).length} POIs, ${(backup.gisLayers || []).length} capas GIS y configuración).`
     );
   }
 
@@ -18184,6 +18312,7 @@
     const selectedCats = new Set(getSelectedPoiCategories());
     const radiusKm = Number($('tourRadiusRange') ? $('tourRadiusRange').value : 2.5) || 2.5;
     list = list.filter((it) => {
+      if (ui.source === 'all' && it.source === 'photos') return false;
       if (ui.source === 'library' && it.source !== 'library') return false;
       if (ui.source === 'routes' && it.source !== 'routes') return false;
       if (ui.source === 'public' && it.source !== 'public') return false;
@@ -18859,6 +18988,8 @@
     }
     toDraw.forEach((it) => {
       if (it.source === 'public') return; // already rendered by tourCandidateLayerGroup
+      if (it.source === 'photos' && !selSet.has(it.uid)) return;
+      if (it.source === 'photos' && !screenOnly && (!state.poiUi || state.poiUi.source !== 'photos')) return;
       const cat = cats[it.category] || cats.naturaleza || { icon: '📍', color: '#0ea5e9' };
       const pinColor = it.source === 'photos' ? '#0f766e' : cat.color;
       const pinHtml =

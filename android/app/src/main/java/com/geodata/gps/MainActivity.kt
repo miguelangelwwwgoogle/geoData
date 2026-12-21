@@ -22,8 +22,11 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -44,6 +47,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -322,9 +326,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Clear stale WebView cache whenever the APK is upgraded so bundled HD routes & new features load immediately
+        // Clear stale WebView HTTP cache (never localStorage/IndexedDB) whenever APK version changes
         val prefs = getSharedPreferences("geodata_app_meta", MODE_PRIVATE)
-        val currentBuild = "1.6.0"
+        val (pkgVerName, pkgVerCode) = getInstalledVersionPair()
+        val currentBuild = "$pkgVerName+$pkgVerCode"
         if (prefs.getString("last_web_version", "") != currentBuild) {
             webView.clearCache(true)
             prefs.edit().putString("last_web_version", currentBuild).apply()
@@ -391,6 +396,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun getInstalledVersionPair(): Pair<String, Long> {
+        return try {
+            val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            val verName = pInfo.versionName ?: "1.6.3"
+            val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
+            Pair(verName, verCode)
+        } catch (_: Exception) {
+            Pair("1.6.3", 23L)
+        }
+    }
+
+    private fun compareSemver(a: String, b: String): Int {
+        val pa = a.trim().removePrefix("v").split('.').map { it.takeWhile { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
+        val pb = b.trim().removePrefix("v").split('.').map { it.takeWhile { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
+        val n = maxOf(pa.size, pb.size)
+        for (i in 0 until n) {
+            val va = if (i < pa.size) pa[i] else 0
+            val vb = if (i < pb.size) pb[i] else 0
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+
+    private fun openConnectionFollowingRedirects(urlStr: String, acceptHeader: String): HttpURLConnection {
+        var current = urlStr
+        var redirects = 0
+        while (redirects < 6) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                setRequestProperty("User-Agent", "geoData-GPS-Android")
+                if (acceptHeader.isNotEmpty()) setRequestProperty("Accept", acceptHeader)
+            }
+            val code = conn.responseCode
+            if (code in 300..308) {
+                val loc = conn.getHeaderField("Location") ?: break
+                conn.disconnect()
+                current = URL(URL(current), loc).toString()
+                redirects++
+                continue
+            }
+            return conn
+        }
+        throw IllegalStateException("Demasiadas redirecciones al conectar con el repositorio.")
+    }
+
     private fun deliverNativeCallback(cbId: String, jsonPayload: String) {
         runOnUiThread {
             val escaped = JSONObject.quote(jsonPayload)
@@ -405,7 +462,244 @@ class MainActivity : AppCompatActivity() {
         fun isNativeApp(): Boolean = true
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.6.0"
+        fun getAppVersion(): String = getInstalledVersionPair().first
+
+        @JavascriptInterface
+        fun getAppVersionInfo(): String {
+            val (vName, vCode) = getInstalledVersionPair()
+            return JSONObject().apply {
+                put("versionName", vName)
+                put("versionCode", vCode)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun canInstallApkPackages(): Boolean {
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+        }
+
+        @JavascriptInterface
+        fun openUnknownSourcesSettings(): Boolean {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                        data = Uri.parse("package:$packageName")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun checkLatestRepoRelease(callbackId: String) {
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val conn = openConnectionFollowingRedirects(
+                        "https://api.github.com/repos/miguelangelwwwgoogle/geoData/releases/tags/android-latest",
+                        "application/vnd.github+json"
+                    )
+                    val code = conn.responseCode
+                    val bodyText = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    conn.disconnect()
+                    if (code !in 200..299 || bodyText.isEmpty()) {
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", "GitHub respondió HTTP $code al comprobar la última versión.")
+                        }.toString())
+                        return@launch
+                    }
+                    val rel = JSONObject(bodyText)
+                    val relName = rel.optString("name", "")
+                    val relBody = rel.optString("body", "")
+                    val tagName = rel.optString("tag_name", "android-latest")
+                    val publishedAt = rel.optString("published_at", "")
+                    val htmlUrl = rel.optString("html_url", "https://github.com/miguelangelwwwgoogle/geoData/releases/tag/android-latest")
+                    val assets = rel.optJSONArray("assets") ?: JSONArray()
+                    var downloadUrl = ""
+                    var assetName = ""
+                    var assetSize = 0L
+                    var updatedAt = publishedAt
+                    for (i in 0 until assets.length()) {
+                        val a = assets.optJSONObject(i) ?: continue
+                        val aName = a.optString("name", "")
+                        if (aName.endsWith(".apk", ignoreCase = true)) {
+                            downloadUrl = a.optString("browser_download_url", "")
+                            assetName = aName
+                            assetSize = a.optLong("size", 0L)
+                            updatedAt = a.optString("updated_at", publishedAt)
+                            break
+                        }
+                    }
+                    if (downloadUrl.isEmpty()) {
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", "No se encontró el archivo APK en la última release del repositorio.")
+                        }.toString())
+                        return@launch
+                    }
+                    val verMatch = Regex("""v(\d+\.\d+\.\d+)""").find("$relName $relBody")
+                    val remoteVersion = verMatch?.groupValues?.getOrNull(1) ?: tagName
+                    val (installedName, installedCode) = getInstalledVersionPair()
+                    val hasUpdate = verMatch != null && compareSemver(remoteVersion, installedName) > 0
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", true)
+                        put("installedVersionName", installedName)
+                        put("installedVersionCode", installedCode)
+                        put("remoteVersionName", remoteVersion)
+                        put("releaseName", relName)
+                        put("publishedAt", publishedAt)
+                        put("updatedAt", updatedAt)
+                        put("assetName", assetName)
+                        put("assetSize", assetSize)
+                        put("downloadUrl", downloadUrl)
+                        put("htmlUrl", htmlUrl)
+                        put("hasUpdate", hasUpdate)
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error al consultar el repositorio")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallRepoApk(downloadUrl: String, callbackId: String) {
+            if (!canInstallApkPackages()) {
+                runOnUiThread { openUnknownSourcesSettings() }
+                deliverNativeCallback(callbackId, JSONObject().apply {
+                    put("ok", false)
+                    put("needsInstallPermission", true)
+                    put("error", "Activa «Permitir desde esta fuente» para geoData GPS y vuelve a pulsar Actualizar.")
+                }.toString())
+                return
+            }
+            val safeUrl = downloadUrl.trim()
+            if (!safeUrl.startsWith("https://github.com/miguelangelwwwgoogle/geoData/") &&
+                !safeUrl.startsWith("https://objects.githubusercontent.com/")
+            ) {
+                deliverNativeCallback(callbackId, JSONObject().apply {
+                    put("ok", false)
+                    put("error", "Origen de descarga no autorizado.")
+                }.toString())
+                return
+            }
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val conn = openConnectionFollowingRedirects(safeUrl, "application/octet-stream")
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        conn.disconnect()
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", "Error descargando APK (HTTP $code).")
+                        }.toString())
+                        return@launch
+                    }
+                    val totalBytes = conn.contentLengthLong.coerceAtLeast(0L)
+                    val updatesDir = File(cacheDir, "updates").apply { if (!exists()) mkdirs() }
+                    val tmpFile = File(updatesDir, "geoData-latest.apk.tmp")
+                    val destFile = File(updatesDir, "geoData-latest.apk")
+                    if (tmpFile.exists()) tmpFile.delete()
+                    var downloaded = 0L
+                    var lastReportAt = 0L
+                    conn.inputStream.use { ins ->
+                        FileOutputStream(tmpFile).use { outs ->
+                            val buf = ByteArray(16384)
+                            while (true) {
+                                val r = ins.read(buf)
+                                if (r < 0) break
+                                outs.write(buf, 0, r)
+                                downloaded += r
+                                val now = System.currentTimeMillis()
+                                if (now - lastReportAt >= 200L) {
+                                    lastReportAt = now
+                                    val pct = if (totalBytes > 0) ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100) else -1
+                                    runOnUiThread {
+                                        webView.evaluateJavascript("window.__onNativeApkUpdateProgress && window.__onNativeApkUpdateProgress($pct,$downloaded,$totalBytes);", null)
+                                    }
+                                }
+                            }
+                            outs.flush()
+                        }
+                    }
+                    conn.disconnect()
+
+                    if (downloaded < 100_000L) {
+                        tmpFile.delete()
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", "El APK descargado está incompleto ($downloaded bytes).")
+                        }.toString())
+                        return@launch
+                    }
+                    // Verify ZIP/APK PK header
+                    val magic = ByteArray(2)
+                    tmpFile.inputStream().use { it.read(magic) }
+                    if (magic[0] != 0x50.toByte() || magic[1] != 0x4B.toByte()) {
+                        tmpFile.delete()
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", "El archivo descargado no es un paquete APK válido.")
+                        }.toString())
+                        return@launch
+                    }
+                    if (destFile.exists()) destFile.delete()
+                    if (!tmpFile.renameTo(destFile)) {
+                        tmpFile.copyTo(destFile, overwrite = true)
+                        tmpFile.delete()
+                    }
+                    runOnUiThread {
+                        webView.evaluateJavascript("window.__onNativeApkUpdateProgress && window.__onNativeApkUpdateProgress(100,$downloaded,$totalBytes);", null)
+                        val apkUri = FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", destFile)
+                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(apkUri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(installIntent)
+                    }
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", true)
+                        put("bytes", downloaded)
+                        put("fileName", destFile.name)
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error al descargar o instalar el APK")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun saveSilentJsonBackup(filename: String, jsonText: String): Boolean {
+            return try {
+                val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "geodata-preupdate-backup.json" }
+                val bytes = jsonText.toByteArray(Charsets.UTF_8)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/geoData")
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                } else {
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "geoData")
+                    if (!dir.exists()) dir.mkdirs()
+                    FileOutputStream(File(dir, safeName)).use { it.write(bytes) }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         // --- Native Bluetooth Heart Rate (BLE + Legacy Classic Watches & Chest Straps) ---
 
