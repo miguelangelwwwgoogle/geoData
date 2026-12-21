@@ -274,7 +274,10 @@
       sort: 'distance',
       onlyVisible: false,
       showAllOnMap: false,
-      allSelected: true
+      allSelected: true,
+      dateField: 'createdAt',
+      dateFrom: '',
+      dateTo: ''
     },
     selectedMapPoiUids: new Set(),
     routePlanPoiUids: new Set(),
@@ -340,6 +343,7 @@
     routePlaceOverrides: {},     // { [routeId]: string }
     routeThumbOverrides: {},     // { [routeId]: dataUrl }
     routeNameOverrides: {},      // { [routeId]: string }
+    routeMetaDates: {},          // { [routeId]: { createdAt: ms, updatedAt: ms } }
     poiScreenFilterActive: false,
     poisScreenVisible: true,
     mapSettings: {
@@ -545,6 +549,9 @@
       if (parsed.routeNameOverrides && typeof parsed.routeNameOverrides === 'object') {
         state.routeNameOverrides = parsed.routeNameOverrides;
       }
+      if (parsed.routeMetaDates && typeof parsed.routeMetaDates === 'object') {
+        state.routeMetaDates = parsed.routeMetaDates;
+      }
       if (parsed.chronology && typeof parsed.chronology === 'object') {
         state.chronology = {
           enabled: Boolean(parsed.chronology.enabled),
@@ -626,13 +633,161 @@
       } else {
         document.documentElement.setAttribute('data-theme', 'dark');
       }
+      stampMissingSystemTimestamps();
     } catch (err) {
       console.warn('Error cargando estado local:', err);
     }
   }
 
+  function createAsyncProgressController({ title = 'Procesando...', subtitle = '' } = {}) {
+    let overlay = document.getElementById('asyncTaskProgressModal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'asyncTaskProgressModal';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9800';
+      overlay.innerHTML = `<div class="modal" style="max-width:430px;padding:14px">
+        <div class="modal-head" style="margin-bottom:6px">
+          <h3 class="modal-title" id="asyncTaskTitle" style="font-size:14px"></h3>
+        </div>
+        <div id="asyncTaskSubtitle" style="font-size:11px;color:var(--ink-muted);margin-bottom:8px"></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;margin-bottom:4px">
+          <span class="mono" id="asyncTaskCounter">0 / 0</span>
+        </div>
+        <div style="height:8px;width:100%;background:var(--bg-surface-alt);border-radius:999px;overflow:hidden;border:1px solid var(--border-subtle);margin-bottom:8px">
+          <div id="asyncTaskBarFill" style="height:100%;width:0%;background:var(--accent-primary,#10b981);transition:width 0.08s linear"></div>
+        </div>
+        <div id="asyncTaskLog" style="max-height:180px;overflow-y:auto;font-size:10.5px;line-height:1.4;padding:6px 8px;border-radius:6px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px;margin-bottom:10px"></div>
+        <div style="display:flex;justify-content:flex-end">
+          <button type="button" class="btn btn-danger btn-sm" id="btnAsyncTaskCancel" style="background:#dc2626;color:#fff">Cancelar</button>
+        </div>
+      </div>`;
+      document.body.appendChild(overlay);
+    }
+    const titleEl = $('asyncTaskTitle');
+    const subEl = $('asyncTaskSubtitle');
+    const counterEl = $('asyncTaskCounter');
+    const fillEl = $('asyncTaskBarFill');
+    const logEl = $('asyncTaskLog');
+    const cancelBtn = $('btnAsyncTaskCancel');
+
+    let cancelled = false;
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) {
+      subEl.textContent = subtitle;
+      subEl.style.display = subtitle ? 'block' : 'none';
+    }
+    if (counterEl) counterEl.textContent = '0 / 0';
+    if (fillEl) fillEl.style.width = '0%';
+    if (logEl) logEl.innerHTML = '';
+    if (cancelBtn) {
+      cancelBtn.disabled = false;
+      cancelBtn.textContent = 'Cancelar';
+      cancelBtn.onclick = () => {
+        cancelled = true;
+        cancelBtn.disabled = true;
+        cancelBtn.textContent = 'Cancelando...';
+      };
+    }
+    overlay.classList.add('open');
+
+    return {
+      update(done, total, lineText) {
+        const safeTotal = Math.max(0, Number(total) || 0);
+        const safeDone = Math.max(0, Math.min(safeTotal || done, Number(done) || 0));
+        if (counterEl) counterEl.textContent = `${safeDone} / ${safeTotal}`;
+        if (fillEl) fillEl.style.width = `${safeTotal > 0 ? Math.round((safeDone / safeTotal) * 100) : 0}%`;
+        if (logEl && lineText) {
+          const row = document.createElement('div');
+          row.textContent = lineText;
+          row.style.wordBreak = 'break-word';
+          logEl.appendChild(row);
+          if (logEl.children.length > 250) {
+            logEl.removeChild(logEl.firstChild);
+          }
+          logEl.scrollTop = logEl.scrollHeight;
+        }
+      },
+      isCancelled() {
+        return cancelled;
+      },
+      setCancelLabel(txt) {
+        if (cancelBtn && txt) cancelBtn.textContent = txt;
+      },
+      close() {
+        overlay.classList.remove('open');
+      }
+    };
+  }
+
+  function stampMissingSystemTimestamps() {
+    const now = Date.now();
+    if (!state.routeMetaDates || typeof state.routeMetaDates !== 'object') state.routeMetaDates = {};
+    (state.userRoutes || []).forEach((ur) => {
+      if (!ur || !ur.id) return;
+      const c = Number(ur.createdAt) || 0;
+      const u = Number(ur.updatedAt) || 0;
+      if (!c) ur.createdAt = now;
+      if (!u) ur.updatedAt = ur.createdAt;
+      if (!state.routeMetaDates[ur.id]) {
+        state.routeMetaDates[ur.id] = { createdAt: ur.createdAt, updatedAt: ur.updatedAt };
+      } else {
+        if (!Number(state.routeMetaDates[ur.id].createdAt)) state.routeMetaDates[ur.id].createdAt = ur.createdAt;
+        if (!Number(state.routeMetaDates[ur.id].updatedAt)) state.routeMetaDates[ur.id].updatedAt = ur.updatedAt;
+      }
+    });
+    (state.libraryPois || []).forEach((lp) => {
+      if (!lp) return;
+      if (!Number(lp.createdAt)) lp.createdAt = now;
+      if (!Number(lp.updatedAt)) lp.updatedAt = lp.createdAt;
+    });
+    Object.values(state.userPoisByRoute || {}).forEach((arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((p) => {
+        if (!p) return;
+        if (!Number(p.createdAt)) p.createdAt = now;
+        if (!Number(p.updatedAt)) p.updatedAt = p.createdAt;
+      });
+    });
+  }
+
+  function getRouteSystemCreatedAtMs(route) {
+    if (!route) return 0;
+    const meta = route.id && state.routeMetaDates ? state.routeMetaDates[route.id] : null;
+    if (meta && Number(meta.createdAt) > 0) return Number(meta.createdAt);
+    if (Number(route.createdAt) > 0) return Number(route.createdAt);
+    if (typeof getRouteRecordedDateMs === 'function') {
+      const rec = Number(getRouteRecordedDateMs(route)) || 0;
+      if (rec > 0) return rec;
+    }
+    return 0;
+  }
+
+  function getRouteSystemUpdatedAtMs(route) {
+    if (!route) return 0;
+    const meta = route.id && state.routeMetaDates ? state.routeMetaDates[route.id] : null;
+    if (meta && Number(meta.updatedAt) > 0) return Number(meta.updatedAt);
+    if (Number(route.updatedAt) > 0) return Number(route.updatedAt);
+    return getRouteSystemCreatedAtMs(route);
+  }
+
+  function markRouteModified(routeId) {
+    if (!routeId) return;
+    const now = Date.now();
+    if (!state.routeMetaDates || typeof state.routeMetaDates !== 'object') state.routeMetaDates = {};
+    const prev = state.routeMetaDates[routeId] || {};
+    const rawUser = (state.userRoutes || []).find((ur) => ur && ur.id === routeId);
+    const createdAt = Number(prev.createdAt || (rawUser && rawUser.createdAt)) || now;
+    state.routeMetaDates[routeId] = { createdAt, updatedAt: now };
+    if (rawUser) {
+      if (!Number(rawUser.createdAt)) rawUser.createdAt = createdAt;
+      rawUser.updatedAt = now;
+    }
+  }
+
   function savePersistedState() {
     try {
+      stampMissingSystemTimestamps();
       const payload = {
         catalogVersion: CURRENT_CATALOG_VERSION,
         activityReclassifiedV2: true,
@@ -653,6 +808,7 @@
         routePlaceOverrides: state.routePlaceOverrides,
         routeThumbOverrides: state.routeThumbOverrides,
         routeNameOverrides: state.routeNameOverrides,
+        routeMetaDates: state.routeMetaDates || {},
         savedBleDevice: state.bleHr.savedDevice || null,
         mapSettings: state.mapSettings,
         chronology: state.chronology,
@@ -948,6 +1104,8 @@
       chronologyDate: raw.chronologyDate || '',
       isShortTour: Boolean(raw.isShortTour),
       demFetched: Boolean(raw.demFetched || demEntry),
+      createdAt: getRouteSystemCreatedAtMs(raw),
+      updatedAt: getRouteSystemUpdatedAtMs(raw),
       track: trackToAnalyze,
       pois: mergedPois,
       comments: mergedComments,
@@ -1200,6 +1358,7 @@
     }
     if (!state.routePlaceOverrides) state.routePlaceOverrides = {};
     state.routePlaceOverrides[routeId] = clean;
+    markRouteModified(routeId);
     savePersistedState();
     renderRoutesList();
     toast('📍 Población / paraje actualizado.', 1600);
@@ -4368,6 +4527,7 @@
     state.searchQuery = '';
     if ($('routeSearch')) $('routeSearch').value = '';
     if ($('advFilterValNum')) $('advFilterValNum').value = '';
+    if ($('advFilterValDate')) $('advFilterValDate').value = '';
     if ($('catFilterText')) $('catFilterText').value = '';
     state.routeActivityFilter = 'all';
     if ($('routeActivityFilter')) $('routeActivityFilter').value = 'all';
@@ -5503,7 +5663,7 @@
     $('deleteCategoryModal').classList.add('open');
   }
 
-  function removeRoutesPermanently(routeIdsToRemove) {
+  function removeRoutesPermanently(routeIdsToRemove, { silent = false } = {}) {
     if (!routeIdsToRemove || routeIdsToRemove.length === 0) return;
     const idSet = new Set(routeIdsToRemove);
     const delBuiltInSet = new Set(state.deletedRouteIds || []);
@@ -5520,6 +5680,7 @@
       });
       delete state.userPoisByRoute[rid];
       delete state.userCommentsByRoute[rid];
+      if (state.routeMetaDates) delete state.routeMetaDates[rid];
     }
 
     state.userRoutes = state.userRoutes.filter((r) => !idSet.has(r.id));
@@ -5531,8 +5692,10 @@
       c.routeIds = (c.routeIds || []).filter((id) => !idSet.has(id));
       c.excludedRouteIds = (c.excludedRouteIds || []).filter((id) => !idSet.has(id));
     });
-    renderMultiRoutesOnMap();
-    updateMapSelectionBar();
+    if (!silent) {
+      renderMultiRoutesOnMap();
+      updateMapSelectionBar();
+    }
   }
 
   function executeDeleteCategory(mode) {
@@ -5814,7 +5977,9 @@
         { v: 'Media', l: 'Media' },
         { v: 'Alta', l: 'Alta' }
       ]
-    }
+    },
+    createdAt: { label: 'Fecha alta', type: 'date' },
+    updatedAt: { label: 'Fecha modif.', type: 'date' }
   };
 
   function syncAdvFilterInputs() {
@@ -5822,6 +5987,7 @@
     const opSel = $('advFilterOp');
     const numInp = $('advFilterValNum');
     const valSel = $('advFilterValSelect');
+    const dateInp = $('advFilterValDate');
     if (!fieldSel || !opSel || !numInp || !valSel) return;
     const meta = ADV_FILTER_FIELDS[fieldSel.value] || ADV_FILTER_FIELDS.distance;
     if (meta.type === 'number') {
@@ -5834,11 +6000,23 @@
       numInp.style.display = 'inline-block';
       numInp.placeholder = meta.placeholder || 'Valor';
       valSel.style.display = 'none';
+      if (dateInp) dateInp.style.display = 'none';
+    } else if (meta.type === 'date') {
+      opSel.innerHTML = `
+        <option value="gte">≥</option>
+        <option value="lte">≤</option>
+        <option value="eq">=</option>
+        <option value="gt">&gt;</option>
+        <option value="lt">&lt;</option>`;
+      numInp.style.display = 'none';
+      valSel.style.display = 'none';
+      if (dateInp) dateInp.style.display = 'inline-block';
     } else if (meta.type === 'bool') {
       opSel.innerHTML = `<option value="eq">Es</option>`;
       numInp.style.display = 'none';
       valSel.style.display = 'inline-block';
       valSel.innerHTML = `<option value="true">Sí</option><option value="false">No</option>`;
+      if (dateInp) dateInp.style.display = 'none';
     } else {
       opSel.innerHTML = `<option value="eq">Es</option><option value="neq">No es</option>`;
       numInp.style.display = 'none';
@@ -5846,6 +6024,7 @@
       valSel.innerHTML = (meta.options || [])
         .map((o) => `<option value="${escapeAttr(o.v)}">${escapeHtml(o.l)}</option>`)
         .join('');
+      if (dateInp) dateInp.style.display = 'none';
     }
   }
 
@@ -5884,6 +6063,7 @@
     const opSel = $('advFilterOp');
     const numInp = $('advFilterValNum');
     const valSel = $('advFilterValSelect');
+    const dateInp = $('advFilterValDate');
     if (!fieldSel || !opSel) return;
     const field = fieldSel.value;
     const op = opSel.value;
@@ -5904,6 +6084,16 @@
       value = n;
       label = `${meta.label} ${opLabels[op] || op} ${n}${meta.unit ? ' ' + meta.unit : ''}`;
       numInp.value = '';
+    } else if (meta.type === 'date') {
+      const d = dateInp ? String(dateInp.value || '').trim() : '';
+      if (!d) {
+        toast('Selecciona una fecha para el filtro.', 2200);
+        if (dateInp) dateInp.focus();
+        return;
+      }
+      value = d;
+      label = `${meta.label} ${opLabels[op] || op} ${d}`;
+      if (dateInp) dateInp.value = '';
     } else if (meta.type === 'bool') {
       value = valSel.value === 'true';
       label = `${meta.label}: ${value ? 'Sí' : 'No'}`;
@@ -5939,9 +6129,13 @@
       else if (f.field === 'tracks') actual = execs.length;
       else if (f.field === 'pois') actual = (r.pois || []).length;
       else if (f.field === 'hasHr') actual = hasHr;
-      else if (f.field === 'activity') actual = r.activity === 'bici' ? 'bici' : r.activity === 'correr' ? 'correr' : 'senderismo';
+      else if (f.field === 'activity') actual = r.activity === 'bici' ? 'bici' : r.activity === 'correr' ? 'correr' : r.activity === 'otros' ? 'otros' : 'senderismo';
       else if (f.field === 'difficulty') actual = r.difficulty || 'Media';
-      else continue;
+      else if (f.field === 'createdAt' || f.field === 'updatedAt') {
+        const ms = f.field === 'createdAt' ? getRouteSystemCreatedAtMs(r) : getRouteSystemUpdatedAtMs(r);
+        if (!ms) return false;
+        actual = getLocalDateKey(ms);
+      } else continue;
 
       if (f.op === 'gt' && !(actual > f.value)) return false;
       if (f.op === 'gte' && !(actual >= f.value)) return false;
@@ -6254,9 +6448,9 @@
 
     const poiChoiceHtml = pois.length
       ? `<div style="display:flex;flex-direction:column;gap:5px;margin:8px 0 10px;font-size:11.5px">
-          <label class="check-row" style="margin:0"><input type="radio" name="delRoutePoiMode" value="imported" checked /><span>Borrar puntos creados/importados con esta ruta</span></label>
-          <label class="check-row" style="margin:0"><input type="radio" name="delRoutePoiMode" value="all_exclusive" /><span>Borrar todos los puntos exclusivos de esta ruta (incl. Bib.)</span></label>
-          <label class="check-row" style="margin:0"><input type="radio" name="delRoutePoiMode" value="keep_library" /><span>Conservar todos los puntos pasándolos a Biblioteca</span></label>
+          <label class="check-row" style="margin:0"><input type="radio" name="delRoutePoiMode" value="all_exclusive" checked /><span>Borrar solo los POIs exclusivos de esta ruta (los compartidos se conservan)</span></label>
+          <label class="check-row" style="margin:0"><input type="radio" name="delRoutePoiMode" value="keep_library" /><span>Dejar/pasar todos los POIs a Biblioteca</span></label>
+          <label class="check-row" style="margin:0"><input type="radio" name="delRoutePoiMode" value="delete_all_incl_library" /><span>Borrar todos los POIs de esta ruta aunque estén en Biblioteca</span></label>
         </div>`
       : '';
 
@@ -6284,51 +6478,101 @@
     if ($('delRouteConfirmBtn')) {
       $('delRouteConfirmBtn').onclick = () => {
         const modeEl = overlay.querySelector('input[name="delRoutePoiMode"]:checked');
-        const poiMode = modeEl ? modeEl.value : 'imported';
+        const poiMode = modeEl ? modeEl.value : 'all_exclusive';
         closeModal();
         executeRouteDeletion(routeId, userRoute, route, pois, allRoutes, poiMode);
       };
     }
   }
 
-  function executeRouteDeletion(routeId, userRoute, route, pois, allRoutes, poiMode) {
+  function executeRouteDeletion(routeId, userRoute, route, pois, allRoutes, poiMode, { silent = false } = {}) {
     // Handle route POIs according to user choice
-    if (pois.length > 0) {
+    if (pois.length > 0 || poiMode === 'delete_all_incl_library') {
       if (poiMode === 'keep_library') {
         pois.forEach((p) => {
           if (!p.libraryPoiId) {
-            addPoiToLibrary({
-              name: p.name,
+            const newLp = {
+              id: 'libpoi-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+              name: p.name || 'Punto de biblioteca',
               category: p.category || 'naturaleza',
-              lat: p.lat,
-              lon: p.lon,
+              lat: Number(p.lat),
+              lon: Number(p.lon),
               description: p.description || '',
               author: p.author || getDefaultAuthorName(),
               photo: p.photo || null,
-              comments: Array.isArray(p.comments) ? p.comments : []
-            });
+              photos: p.photo ? [p.photo] : [],
+              exif: p.exif || null,
+              comments: Array.isArray(p.comments) ? [...p.comments] : [],
+              linkedRouteIds: [],
+              relatedItems: [],
+              createdAt: p.createdAt || Date.now(),
+              updatedAt: Date.now()
+            };
+            if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
+            state.libraryPois.unshift(newLp);
+            if (state.selectedMapPoiUids) state.selectedMapPoiUids.add(`lib:${newLp.id}`);
           }
         });
+      } else if (poiMode === 'delete_all_incl_library') {
+        const libIdsToDelete = new Set();
+        const delBuiltInPoiIds = new Set(state.deletedPoiIds || []);
+        pois.forEach((p) => {
+          if (!p) return;
+          if (p.libraryPoiId) libIdsToDelete.add(p.libraryPoiId);
+          if (p.id) {
+            delBuiltInPoiIds.add(p.id);
+            delete state.userPoiComments[p.id];
+            delete state.userPoiPhotos[p.id];
+            delete state.userPoiEdits[p.id];
+            if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`route:${routeId}:${p.id}`);
+          }
+        });
+        (state.libraryPois || []).forEach((lp) => {
+          if (lp && Array.isArray(lp.linkedRouteIds) && lp.linkedRouteIds.includes(routeId)) {
+            libIdsToDelete.add(lp.id);
+          }
+        });
+        if (libIdsToDelete.size > 0) {
+          state.libraryPois = (state.libraryPois || []).filter((lp) => !libIdsToDelete.has(lp.id));
+          Object.keys(state.userPoisByRoute || {}).forEach((rid) => {
+            const arr = state.userPoisByRoute[rid];
+            if (!Array.isArray(arr)) return;
+            state.userPoisByRoute[rid] = arr.filter((p) => !(p && p.libraryPoiId && libIdsToDelete.has(p.libraryPoiId) && p.isLibRef));
+          });
+          libIdsToDelete.forEach((lid) => {
+            delete state.userPoiComments[lid];
+            delete state.userPoiPhotos[lid];
+            delete state.userPoiEdits[lid];
+            if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${lid}`);
+          });
+        }
+        state.deletedPoiIds = Array.from(delBuiltInPoiIds);
       } else if (poiMode === 'all_exclusive') {
         const libIdsToDelete = new Set();
         pois.forEach((p) => {
-          if (p.libraryPoiId && isPoiExclusiveToRoute(routeId, p, allRoutes)) {
+          if (p && p.libraryPoiId && isPoiExclusiveToRoute(routeId, p, allRoutes)) {
             libIdsToDelete.add(p.libraryPoiId);
           }
         });
         if (libIdsToDelete.size > 0) {
           state.libraryPois = (state.libraryPois || []).filter((lp) => !libIdsToDelete.has(lp.id));
+          libIdsToDelete.forEach((lid) => {
+            if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${lid}`);
+          });
         }
       } else if (poiMode === 'imported') {
-        // Delete only library POIs created exclusively for this route (not manually shared ones)
+        // Backward-compatible: delete only library POIs created exclusively for this route (not manually shared ones)
         const libIdsToDelete = new Set();
         pois.forEach((p) => {
-          if (p.libraryPoiId && !p.isLibRef && isPoiExclusiveToRoute(routeId, p, allRoutes)) {
+          if (p && p.libraryPoiId && !p.isLibRef && isPoiExclusiveToRoute(routeId, p, allRoutes)) {
             libIdsToDelete.add(p.libraryPoiId);
           }
         });
         if (libIdsToDelete.size > 0) {
           state.libraryPois = (state.libraryPois || []).filter((lp) => !libIdsToDelete.has(lp.id));
+          libIdsToDelete.forEach((lid) => {
+            if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${lid}`);
+          });
         }
       }
       // Always unlink deleted routeId from any remaining library POIs
@@ -6340,20 +6584,26 @@
     }
 
     if (userRoute) {
-      removeRoutesPermanently([routeId]);
-      savePersistedState();
-      toast(`Ruta propia «${route.name}» eliminada.`);
+      removeRoutesPermanently([routeId], { silent });
+      if (!silent) {
+        savePersistedState();
+        toast(`Ruta propia «${route.name}» eliminada.`);
+      }
     } else {
       const delSet = new Set(state.deletedRouteIds || []);
       delSet.add(routeId);
       state.deletedRouteIds = Array.from(delSet);
       state.selectedMapRouteIds.delete(routeId);
-      savePersistedState();
-      renderMultiRoutesOnMap();
-      updateMapSelectionBar();
-      updateHiddenOriginInfo();
-      toast(`Ruta original «${route.name}» ocultada (restaurable en Ajustes).`);
+      if (!silent) {
+        savePersistedState();
+        renderMultiRoutesOnMap();
+        updateMapSelectionBar();
+        updateHiddenOriginInfo();
+        toast(`Ruta original «${route.name}» ocultada (restaurable en Ajustes).`);
+      }
     }
+
+    if (silent) return;
 
     renderCategoryChips();
     if (state.activeTab === 'pois') renderPoisTab();
@@ -6371,6 +6621,104 @@
       }
     } else {
       renderRoutesList();
+    }
+  }
+
+  function openBulkDeleteRoutesModal() {
+    const targets = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route);
+    if (targets.length === 0) {
+      toast('No hay rutas que cumplan el filtro actual para borrar.');
+      return;
+    }
+    const totalPois = targets.reduce((acc, r) => acc + ((r.pois && r.pois.length) || 0), 0);
+
+    let overlay = document.getElementById('bulkDeleteRoutesModal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'bulkDeleteRoutesModal';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9700';
+      document.body.appendChild(overlay);
+    }
+
+    const previewHtml = targets.slice(0, 8)
+      .map((r) => `<div style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.isUserRoute ? '🗺' : '📦'} ${escapeHtml(r.name)} (${(r.pois || []).length} POIs)</div>`)
+      .join('') + (targets.length > 8 ? `<div style="font-size:10.5px;color:var(--ink-muted)">… y ${targets.length - 8} más</div>` : '');
+
+    overlay.innerHTML = `<div class="modal" style="max-width:440px;max-height:86vh;overflow-y:auto;padding:14px">
+      <div class="modal-head" style="margin-bottom:6px">
+        <h3 class="modal-title" style="font-size:14px;color:var(--accent-danger)">🗑 Borrado masivo de rutas</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="bulkDelRouteCloseX">✕</button>
+      </div>
+      <div style="font-size:12px;color:var(--ink-primary);margin-bottom:6px">
+        Se van a eliminar/ocultar <strong>${targets.length} ruta(s)</strong> que cumplen el filtro actual (${totalPois} POI(s) en total).
+      </div>
+      <div style="font-size:11px;color:var(--accent-danger);background:var(--bg-surface-alt);border:1px solid rgba(220,38,38,0.35);border-radius:6px;padding:6px 8px;margin-bottom:8px">
+        ⚠️ Durante el borrado podrás pulsar <strong>Cancelar</strong> para detener el proceso, pero las rutas ya borradas <strong>no se pueden recuperar</strong>.
+      </div>
+      <div style="max-height:140px;overflow-y:auto;padding:6px 8px;border-radius:6px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px;display:flex;flex-direction:column;gap:3px">
+        ${previewHtml}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;margin:6px 0 10px;font-size:11.5px">
+        <label class="check-row" style="margin:0"><input type="radio" name="bulkDelRoutePoiMode" value="all_exclusive" checked /><span>Borrar solo los POIs exclusivos de estas rutas (los compartidos se conservan)</span></label>
+        <label class="check-row" style="margin:0"><input type="radio" name="bulkDelRoutePoiMode" value="keep_library" /><span>Dejar/pasar todos los POIs a Biblioteca</span></label>
+        <label class="check-row" style="margin:0"><input type="radio" name="bulkDelRoutePoiMode" value="delete_all_incl_library" /><span>Borrar todos los POIs de estas rutas aunque estén en Biblioteca</span></label>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="btn btn-secondary btn-sm" id="bulkDelRouteCancel" style="flex:1">Cancelar</button>
+        <button type="button" class="btn btn-danger btn-sm" id="bulkDelRouteConfirm" style="flex:1;background:#dc2626;color:#fff">🗑 Borrar ${targets.length}</button>
+      </div>
+    </div>`;
+    overlay.classList.add('open');
+
+    const closeModal = () => overlay.classList.remove('open');
+    if ($('bulkDelRouteCloseX')) $('bulkDelRouteCloseX').onclick = closeModal;
+    if ($('bulkDelRouteCancel')) $('bulkDelRouteCancel').onclick = closeModal;
+    if ($('bulkDelRouteConfirm')) {
+      $('bulkDelRouteConfirm').onclick = async () => {
+        const modeEl = overlay.querySelector('input[name="bulkDelRoutePoiMode"]:checked');
+        const poiMode = modeEl ? modeEl.value : 'all_exclusive';
+        closeModal();
+        const prog = createAsyncProgressController({
+          title: '🗑 Borrando rutas filtradas',
+          subtitle: 'Si cancelas, las rutas ya eliminadas no se pueden recuperar.'
+        });
+        let deletedCount = 0;
+        const deletedIds = new Set();
+        for (let i = 0; i < targets.length; i++) {
+          if (prog.isCancelled()) break;
+          const r = targets[i];
+          const allRoutes = getAllRoutes();
+          const userRoute = (state.userRoutes || []).find((ur) => ur.id === r.id) || null;
+          executeRouteDeletion(r.id, userRoute, r, r.pois || [], allRoutes, poiMode, { silent: true });
+          deletedIds.add(r.id);
+          deletedCount++;
+          prog.update(i + 1, targets.length, `🗑 ${r.name}`);
+          await new Promise((res) => setTimeout(res, 10));
+        }
+        const wasCancelled = prog.isCancelled();
+        prog.close();
+
+        if (state.activeRouteId && deletedIds.has(state.activeRouteId)) {
+          state.activeRouteId = null;
+          state.activeExecutionId = null;
+          if (routeLayerGroup) routeLayerGroup.clearLayers();
+          if (poiLayerGroup) poiLayerGroup.clearLayers();
+          if (executionLayerGroup) executionLayerGroup.clearLayers();
+        }
+        savePersistedState();
+        renderCategoryChips();
+        renderMultiRoutesOnMap();
+        renderRoutesList();
+        renderPoisTab();
+        renderUnifiedPoisOnMap();
+        renderRouteDetail(getActiveRoute());
+        updateMapSelectionBar();
+        updateHiddenOriginInfo();
+        toast(wasCancelled
+          ? `Borrado cancelado: ${deletedCount} de ${targets.length} ruta(s) eliminadas.`
+          : `🗑 ${deletedCount} ruta(s) eliminadas correctamente.`);
+      };
     }
   }
 
@@ -6433,6 +6781,7 @@
     delete state.userPoiEdits[poiId];
     delete state.userPoiPhotos[poiId];
     delete state.userPoiComments[poiId];
+    markRouteModified(route.id);
     savePersistedState();
     map.closePopup();
     toast(`Punto «${poi.name}» eliminado.`);
@@ -6468,6 +6817,7 @@
       if (rawMatch) { rawMatch.photo = null; rawMatch.exif = null; }
     }
     state.userPoiPhotos[poiId] = { removed: true, photo: null, exif: null };
+    markRouteModified(route.id);
     savePersistedState();
     map.closePopup();
     toast(`Foto eliminada del punto «${poi.name}».`);
@@ -6606,22 +6956,18 @@
   function buildDetailGeotagHtml(isExecView, isGlobalMode) {
     const curGeotagMode = state.geotagMatchMode === 'gps' || state.geotagMatchMode === 'auto' ? state.geotagMatchMode : 'time';
     const isOpen = isGlobalMode || state.photoBatch.length > 0;
-    const noticeHtml = isGlobalMode
-      ? `<div style="font-size:11px;line-height:1.38;color:var(--ink-secondary);background:var(--bg-surface-alt);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:6px 8px;margin-bottom:6px">
-          Busca en la fuente de fotos (galería o directorio) y encuentra por fecha o por datos de geolocalización si hay rutas o recorridos para asignarlos como POI de observación. Si la fecha/hora coincide, al recorrido o ruta que corresponda; en caso de solo tener datos por GPS coincidente se asocia a la ruta que coincida si hay, y si no, busca si hay recorrido.
-        </div>`
-      : '';
+    const globalHelp = 'Busca en la fuente de fotos (galería o directorio) y encuentra por fecha o por datos de geolocalización si hay rutas o recorridos para asignarlos como POI de observación. Si la fecha/hora coincide, al recorrido o ruta que corresponda; en caso de solo tener datos por GPS coincidente se asocia a la ruta que coincida si hay, y si no, busca si hay recorrido.';
+    const localHelp = `Selecciona fotos del dispositivo o de la galería para situarlas por metadatos GPS o por hora en ${isExecView ? 'este recorrido' : 'la ruta'}, crear POIs y descargar JPEG con GPS EXIF.`;
     return `
         <details class="detail-geotag-box" id="detailGeotagDetails" ${isOpen ? 'open' : ''}>
-          <summary data-help="${isGlobalMode ? 'Sin ruta activa: busca fotos en galería o directorio y asígnalas a la ruta o recorrido correspondiente.' : `Selecciona fotos del dispositivo o de la galería para situarlas por metadatos GPS o por hora en ${isExecView ? 'este recorrido' : 'la ruta'}, crear POIs y descargar JPEG con GPS EXIF.`}">
+          <summary data-help="${isGlobalMode ? globalHelp : localHelp}">
             <span>📷 GeoTag fotos (<span id="detailGeotagCount">${state.photoBatch.length}</span>)</span>
             <span>▾</span>
           </summary>
           <div class="detail-geotag-body">
-            ${noticeHtml}
             <div class="form-row" style="margin-bottom:6px">
-              <button type="button" class="btn btn-primary btn-sm" id="btnChooseBatchPhotos" data-help="Abre el directorio de tu móvil u ordenador para elegir una o varias fotos.">📂 Elegir fotos</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="Busca fotos de tu galería según el modo seleccionado (por defecto coincidiendo en hora).">🖼 De galería</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnChooseBatchPhotos" data-help="${isGlobalMode ? globalHelp : 'Abre el directorio de tu móvil u ordenador para elegir una o varias fotos.'}">📂 Elegir fotos</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="${isGlobalMode ? globalHelp : 'Busca fotos de tu galería según el modo seleccionado (por defecto coincidiendo en hora).'}">🖼 De galería</button>
             </div>
             <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
             <div class="form-group" style="margin-bottom:5px">
@@ -7221,6 +7567,7 @@
           if (!state.routeNameOverrides) state.routeNameOverrides = {};
           state.routeNameOverrides[route.id] = trimmed;
         }
+        markRouteModified(route.id);
         savePersistedState();
         renderRoutesList();
         renderActivitiesTab();
@@ -7336,6 +7683,7 @@
               if (ex) ex.activity = nextAct;
             });
           }
+          markRouteModified(route.id);
           savePersistedState();
           const refreshed = getRouteById(route.id);
           if (refreshed) {
@@ -7579,6 +7927,7 @@
       }
       if (!state.userCommentsByRoute[route.id]) state.userCommentsByRoute[route.id] = [];
       state.userCommentsByRoute[route.id].unshift(newCmt);
+      markRouteModified(route.id);
       savePersistedState();
       toast('Comentario guardado en la ruta.');
       const updated = getActiveRoute();
@@ -11898,47 +12247,83 @@
 
     // GLOBAL mode when NO route is active
     if (!target) {
+      if (!confirm(`Se van a analizar ${allPhotos.length} foto(s) de la galería para asociarlas por hora o GPS a tus rutas y recorridos.\n\nEs un proceso largo (podrás cancelarlo en cualquier momento).\n\n¿Continuar?`)) {
+        return;
+      }
       const existingGalleryIds = new Set(state.photoBatch.map((b) => b.galleryPhotoId).filter(Boolean));
       const matched = [];
-      for (const ph of allPhotos) {
-        if (!ph || !ph.id || existingGalleryIds.has(ph.id)) continue;
-        const phMs = Number.isFinite(Number(ph.dateMs))
-          ? Number(ph.dateMs)
-          : (ph.dateIso ? Date.parse(ph.dateIso) : NaN);
-        const hasValidGps =
-          ph.lat !== null &&
-          ph.lat !== undefined &&
-          ph.lat !== '' &&
-          ph.lon !== null &&
-          ph.lon !== undefined &&
-          ph.lon !== '' &&
-          Number.isFinite(Number(ph.lat)) &&
-          Number.isFinite(Number(ph.lon));
-        const dataUrl = ph.viewThumb || ph.pinThumb || '';
-        if (!dataUrl) continue;
-        const dateIso = ph.dateIso || (Number.isFinite(phMs) ? new Date(phMs).toISOString() : null);
-        const baseItem = {
-          id: 'ph-gal-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-          galleryPhotoId: ph.id,
-          exif: {
-            fileName: ph.name || `Foto ${ph.id}`,
-            dateIso,
-            dateMs: Number.isFinite(phMs) ? phMs : null,
-            dateFormatted: ph.dateFormatted || (dateIso ? new Date(dateIso).toLocaleString('es-ES') : ''),
-            hasGps: hasValidGps,
-            lat: hasValidGps ? Number(ph.lat) : null,
-            lon: hasValidGps ? Number(ph.lon) : null,
-            altitude: null
-          },
-          thumbDataUrl: dataUrl,
-          jpegDataUrl: dataUrl
-        };
-        const hit = findGlobalTargetForPhoto(baseItem, offsetMin, state.geotagMatchMode);
-        if (hit) {
-          matched.push(hit);
-          existingGalleryIds.add(ph.id);
+      const prog = createAsyncProgressController({
+        title: '🖼 Buscando coincidencias en galería',
+        subtitle: 'Puedes cancelar en cualquier momento.'
+      });
+      for (let i = 0; i < allPhotos.length; i++) {
+        if (prog.isCancelled()) break;
+        const ph = allPhotos[i];
+        if (ph && ph.id && !existingGalleryIds.has(ph.id)) {
+          const phMs = Number.isFinite(Number(ph.dateMs))
+            ? Number(ph.dateMs)
+            : (ph.dateIso ? Date.parse(ph.dateIso) : NaN);
+          const hasValidGps =
+            ph.lat !== null &&
+            ph.lat !== undefined &&
+            ph.lat !== '' &&
+            ph.lon !== null &&
+            ph.lon !== undefined &&
+            ph.lon !== '' &&
+            Number.isFinite(Number(ph.lat)) &&
+            Number.isFinite(Number(ph.lon));
+          const dataUrl = ph.viewThumb || ph.pinThumb || '';
+          if (dataUrl) {
+            const dateIso = ph.dateIso || (Number.isFinite(phMs) ? new Date(phMs).toISOString() : null);
+            const baseItem = {
+              id: 'ph-gal-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+              galleryPhotoId: ph.id,
+              exif: {
+                fileName: ph.name || `Foto ${ph.id}`,
+                dateIso,
+                dateMs: Number.isFinite(phMs) ? phMs : null,
+                dateFormatted: ph.dateFormatted || (dateIso ? new Date(dateIso).toLocaleString('es-ES') : ''),
+                hasGps: hasValidGps,
+                lat: hasValidGps ? Number(ph.lat) : null,
+                lon: hasValidGps ? Number(ph.lon) : null,
+                altitude: null
+              },
+              thumbDataUrl: dataUrl,
+              jpegDataUrl: dataUrl
+            };
+            const hit = findGlobalTargetForPhoto(baseItem, offsetMin, state.geotagMatchMode);
+            if (hit) {
+              matched.push(hit);
+              existingGalleryIds.add(ph.id);
+              prog.update(i + 1, allPhotos.length, `✓ ${ph.name || `Foto ${ph.id}`} → ${hit.globalTarget ? hit.globalTarget.targetName : 'destino'}`);
+            } else if (i % 10 === 0 || i === allPhotos.length - 1) {
+              prog.update(i + 1, allPhotos.length);
+            }
+          }
+        }
+        if (i % 4 === 0) {
+          await new Promise((r) => setTimeout(r, 0));
         }
       }
+      const wasCancelled = prog.isCancelled();
+      prog.close();
+
+      if (wasCancelled) {
+        if (matched.length === 0) {
+          toast('Búsqueda en galería cancelada.');
+          return;
+        }
+        const discard = confirm(
+          `Búsqueda cancelada con ${matched.length} coincidencia(s) encontrada(s).\n\n` +
+          `Pulsa Aceptar para DESCARTARLAS y salir.\n` +
+          `Pulsa Cancelar para MANTENERLAS en el lote.`
+        );
+        if (discard) {
+          toast('Búsqueda cancelada: coincidencias descartadas.');
+          return;
+        }
+      }
+
       if (matched.length === 0) {
         return toast('Ninguna foto de galería coincide con ninguna ruta o recorrido según el criterio elegido.');
       }
@@ -12263,7 +12648,7 @@
     });
   }
 
-  function applyPhotoBatchToActiveRoute() {
+  async function applyPhotoBatchToActiveRoute() {
     if (state.photoBatch.length === 0) return;
     const route = getActiveRoute();
     const createPois = $('chkAutoCreatePois') ? $('chkAutoCreatePois').checked : true;
@@ -12272,105 +12657,80 @@
       return toast('Marca al menos una opción (crear POIs o comentarios).');
     }
 
-    const author = ($('geotagAuthorInput') && $('geotagAuthorInput').value.trim()) || getDefaultAuthorName();
-    const today = new Date().toLocaleDateString('es-ES');
-
-    // Global apply when NO route is active
-    if (!route) {
-      let appliedCount = 0;
-      const touchedTargets = new Set();
-      state.photoBatch.forEach((it, idx) => {
-        const gt = it.globalTarget;
-        if (!gt || !gt.routeId) return;
-        const targetRoute = getRouteById(gt.routeId);
-        if (!targetRoute) return;
-        const execList = Array.isArray(state.routeExecutionsByRoute[targetRoute.id]) ? state.routeExecutionsByRoute[targetRoute.id] : [];
-        const targetExec = gt.isExec && gt.execId ? execList.find((ex) => ex.id === gt.execId) : null;
-        const targetName = targetExec ? (targetExec.name || targetRoute.name) : targetRoute.name;
-
-        if (targetExec) {
-          if (createPois && !Array.isArray(targetExec.pois)) targetExec.pois = [];
-          if (createComments && !Array.isArray(targetExec.comments)) targetExec.comments = [];
-        } else {
-          if (createPois && !state.userPoisByRoute[targetRoute.id]) state.userPoisByRoute[targetRoute.id] = [];
-          if (createComments && !state.userCommentsByRoute[targetRoute.id]) state.userCommentsByRoute[targetRoute.id] = [];
-        }
-
-        const updatedExif = {
-          ...it.exif,
-          lat: it.assignedLat,
-          lon: it.assignedLon,
-          altitude: it.assignedEle,
-          hasGps: true,
-          geotaggedFromRoute: targetName
-        };
-        const cleanTitle = (it.exif.fileName || `Foto ${idx + 1}`).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-        const exifLine = window.PhotoExifEngine.formatExifLine(updatedExif);
-
-        if (createPois) {
-          const newPoiObj = {
-            id: 'geo-poi-' + Date.now().toString(36) + '-' + idx + '-' + Math.random().toString(36).slice(2, 5),
-            name: `📷 ${cleanTitle} (Km ${it.assignedDistKm})`,
-            category: 'mirador',
-            lat: it.assignedLat,
-            lon: it.assignedLon,
-            description: `Foto de observación geolocalizada automáticamente sobre «${targetName}» (${it.matchMethod}). ${exifLine}`,
-            author,
-            photo: it.thumbDataUrl,
-            exif: updatedExif,
-            isUserPoi: true,
-            comments: []
-          };
-          if (targetExec) targetExec.pois.push(newPoiObj);
-          else state.userPoisByRoute[targetRoute.id].push(newPoiObj);
-        }
-
-        if (createComments) {
-          const newCmtObj = {
-            id: 'geo-cmt-' + Date.now().toString(36) + '-' + idx + '-' + Math.random().toString(36).slice(2, 5),
-            author,
-            tag: 'Observación foto',
-            date: it.exif.dateFormatted ? it.exif.dateFormatted.split(',')[0] : today,
-            text: `Foto «${cleanTitle}» capturada en el Km ${it.assignedDistKm} (${it.assignedLat.toFixed(5)}, ${it.assignedLon.toFixed(5)} · ${it.assignedEle} m).`,
-            photo: it.thumbDataUrl,
-            exif: updatedExif,
-            isUserComment: true
-          };
-          if (targetExec) targetExec.comments.unshift(newCmtObj);
-          else state.userCommentsByRoute[targetRoute.id].unshift(newCmtObj);
-        }
-
-        appliedCount++;
-        touchedTargets.add(`${gt.isExec ? 'exec' : 'route'}:${targetRoute.id}:${gt.execId || ''}`);
-      });
-
-      if (appliedCount === 0) {
-        return toast('Ninguna foto tiene una ruta o recorrido destino válido.');
-      }
-
-      state.photoBatch = [];
-      state.previewPhotoBatchIdx = null;
-      savePersistedState();
-      renderMapOverlays();
-      renderRoutesList();
-      renderUnifiedPoisOnMap();
-      renderRouteDetail(null);
-      toast(`¡${appliedCount} foto(s) asignadas como observación a ${touchedTargets.size} ruta(s)/recorrido(s)!`);
+    const activeExec = route ? getActiveExecution(route) : null;
+    const batchSnapshot = [...state.photoBatch];
+    const targetDesc = route
+      ? (activeExec ? `el recorrido «${activeExec.name}»` : `la ruta «${route.name}»`)
+      : 'las rutas / recorridos correspondientes';
+    if (!confirm(`Se van a procesar ${batchSnapshot.length} foto(s) y añadir nuevos puntos/comentarios en ${targetDesc}.\n\nEste proceso puede añadir muchos puntos nuevos y tardar unos instantes (podrás cancelar en cualquier momento).\n\n¿Continuar?`)) {
       return;
     }
 
-    const activeExec = getActiveExecution(route);
-    const targetName = activeExec ? activeExec.name : route.name;
+    const author = ($('geotagAuthorInput') && $('geotagAuthorInput').value.trim()) || getDefaultAuthorName();
+    const today = new Date().toLocaleDateString('es-ES');
+    const prog = createAsyncProgressController({
+      title: '📷 Añadiendo fotos geoetiquetadas',
+      subtitle: 'Puedes cancelar en cualquier momento.'
+    });
 
-    if (activeExec) {
-      if (createPois && !Array.isArray(activeExec.pois)) activeExec.pois = [];
-      if (createComments && !Array.isArray(activeExec.comments)) activeExec.comments = [];
-    } else {
-      if (createPois && !state.userPoisByRoute[route.id]) state.userPoisByRoute[route.id] = [];
-      if (createComments && !state.userCommentsByRoute[route.id]) state.userCommentsByRoute[route.id] = [];
-    }
+    const addedRecords = [];
+    const processedIndices = new Set();
+    const touchedTargets = new Set();
+    let appliedCount = 0;
 
-    state.photoBatch.forEach((it, idx) => {
+    const rollbackAdded = () => {
+      for (let k = addedRecords.length - 1; k >= 0; k--) {
+        const rec = addedRecords[k];
+        if (rec.isExec && rec.execId) {
+          const exList = state.routeExecutionsByRoute[rec.routeId];
+          const ex = Array.isArray(exList) ? exList.find((x) => x.id === rec.execId) : null;
+          if (ex) {
+            if (rec.poiId && Array.isArray(ex.pois)) ex.pois = ex.pois.filter((p) => p.id !== rec.poiId);
+            if (rec.cmtId && Array.isArray(ex.comments)) ex.comments = ex.comments.filter((c) => c.id !== rec.cmtId);
+          }
+        } else {
+          if (rec.poiId && Array.isArray(state.userPoisByRoute[rec.routeId])) {
+            state.userPoisByRoute[rec.routeId] = state.userPoisByRoute[rec.routeId].filter((p) => p.id !== rec.poiId);
+          }
+          if (rec.cmtId && Array.isArray(state.userCommentsByRoute[rec.routeId])) {
+            state.userCommentsByRoute[rec.routeId] = state.userCommentsByRoute[rec.routeId].filter((c) => c.id !== rec.cmtId);
+          }
+        }
+      }
+    };
+
+    for (let idx = 0; idx < batchSnapshot.length; idx++) {
+      if (prog.isCancelled()) break;
+      const it = batchSnapshot[idx];
+      let targetRoute = route;
+      let targetExec = activeExec;
+      let isExec = Boolean(activeExec);
+
+      if (!route) {
+        const gt = it.globalTarget;
+        if (!gt || !gt.routeId) {
+          prog.update(idx + 1, batchSnapshot.length, `– ${it.exif.fileName || `Foto ${idx + 1}`} (sin destino)`);
+          continue;
+        }
+        targetRoute = getRouteById(gt.routeId);
+        if (!targetRoute) {
+          prog.update(idx + 1, batchSnapshot.length, `– ${it.exif.fileName || `Foto ${idx + 1}`} (ruta no encontrada)`);
+          continue;
+        }
+        const execList = Array.isArray(state.routeExecutionsByRoute[targetRoute.id]) ? state.routeExecutionsByRoute[targetRoute.id] : [];
+        targetExec = gt.isExec && gt.execId ? execList.find((ex) => ex.id === gt.execId) : null;
+        isExec = Boolean(targetExec);
+      }
+
+      const targetName = targetExec ? (targetExec.name || targetRoute.name) : targetRoute.name;
+      if (targetExec) {
+        if (createPois && !Array.isArray(targetExec.pois)) targetExec.pois = [];
+        if (createComments && !Array.isArray(targetExec.comments)) targetExec.comments = [];
+      } else {
+        if (createPois && !state.userPoisByRoute[targetRoute.id]) state.userPoisByRoute[targetRoute.id] = [];
+        if (createComments && !state.userCommentsByRoute[targetRoute.id]) state.userCommentsByRoute[targetRoute.id] = [];
+      }
+
       const updatedExif = {
         ...it.exif,
         lat: it.assignedLat,
@@ -12381,51 +12741,124 @@
       };
       const cleanTitle = (it.exif.fileName || `Foto ${idx + 1}`).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
       const exifLine = window.PhotoExifEngine.formatExifLine(updatedExif);
+      const nowMs = Date.now();
+      let newPoiId = null;
+      let newCmtId = null;
 
       if (createPois) {
+        newPoiId = 'geo-poi-' + nowMs.toString(36) + '-' + idx + '-' + Math.random().toString(36).slice(2, 5);
         const newPoiObj = {
-          id: 'geo-poi-' + Date.now().toString(36) + '-' + idx,
+          id: newPoiId,
           name: `📷 ${cleanTitle} (Km ${it.assignedDistKm})`,
           category: 'mirador',
           lat: it.assignedLat,
           lon: it.assignedLon,
-          description: `Foto geolocalizada automáticamente sobre «${targetName}» (${it.matchMethod}). ${exifLine}`,
+          description: `Foto${!route ? ' de observación' : ''} geolocalizada automáticamente sobre «${targetName}» (${it.matchMethod}). ${exifLine}`,
           author,
           photo: it.thumbDataUrl,
           exif: updatedExif,
           isUserPoi: true,
+          createdAt: nowMs,
+          updatedAt: nowMs,
           comments: []
         };
-        if (activeExec) activeExec.pois.push(newPoiObj);
-        else state.userPoisByRoute[route.id].push(newPoiObj);
+        if (targetExec) targetExec.pois.push(newPoiObj);
+        else state.userPoisByRoute[targetRoute.id].push(newPoiObj);
       }
 
       if (createComments) {
+        newCmtId = 'geo-cmt-' + nowMs.toString(36) + '-' + idx + '-' + Math.random().toString(36).slice(2, 5);
         const newCmtObj = {
-          id: 'geo-cmt-' + Date.now().toString(36) + '-' + idx,
+          id: newCmtId,
           author,
-          tag: 'Foto en ruta',
+          tag: !route ? 'Observación foto' : 'Foto en ruta',
           date: it.exif.dateFormatted ? it.exif.dateFormatted.split(',')[0] : today,
           text: `Foto «${cleanTitle}» capturada en el Km ${it.assignedDistKm} (${it.assignedLat.toFixed(5)}, ${it.assignedLon.toFixed(5)} · ${it.assignedEle} m).`,
           photo: it.thumbDataUrl,
           exif: updatedExif,
           isUserComment: true
         };
-        if (activeExec) activeExec.comments.unshift(newCmtObj);
-        else state.userCommentsByRoute[route.id].unshift(newCmtObj);
+        if (targetExec) targetExec.comments.unshift(newCmtObj);
+        else state.userCommentsByRoute[targetRoute.id].unshift(newCmtObj);
       }
-    });
 
-    const count = state.photoBatch.length;
+      markRouteModified(targetRoute.id);
+      addedRecords.push({
+        isExec,
+        routeId: targetRoute.id,
+        execId: targetExec ? targetExec.id : null,
+        poiId: newPoiId,
+        cmtId: newCmtId
+      });
+      processedIndices.add(idx);
+      appliedCount++;
+      touchedTargets.add(`${isExec ? 'exec' : 'route'}:${targetRoute.id}:${targetExec ? targetExec.id : ''}`);
+      prog.update(idx + 1, batchSnapshot.length, `✓ ${cleanTitle} → ${targetName}`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+
+    const wasCancelled = prog.isCancelled();
+    prog.close();
+
+    if (wasCancelled) {
+      if (addedRecords.length > 0) {
+        const shouldRollback = confirm(
+          `Proceso cancelado (${appliedCount} de ${batchSnapshot.length} foto(s) añadidas).\n\n` +
+          `Pulsa Aceptar para QUITAR los ${appliedCount} punto(s)/comentario(s) añadidos en esta exportación.\n` +
+          `Pulsa Cancelar para DEJARLOS guardados y salir.`
+        );
+        if (shouldRollback) {
+          rollbackAdded();
+          savePersistedState();
+          renderMapOverlays();
+          renderRoutesList();
+          renderUnifiedPoisOnMap();
+          if (route) {
+            if (activeExec) refreshActiveExecutionViews(route, activeExec);
+            else refreshActiveRouteViews();
+          } else {
+            renderRouteDetail(null);
+          }
+          toast(`Exportación cancelada: se retiraron los ${appliedCount} punto(s) añadidos.`);
+          return;
+        }
+      }
+      state.photoBatch = batchSnapshot.filter((_, i) => !processedIndices.has(i));
+      state.previewPhotoBatchIdx = null;
+      savePersistedState();
+      renderMapOverlays();
+      renderRoutesList();
+      renderUnifiedPoisOnMap();
+      if (route) {
+        if (activeExec) refreshActiveExecutionViews(route, activeExec);
+        else refreshActiveRouteViews();
+      } else {
+        renderRouteDetail(null);
+      }
+      toast(`Exportación cancelada: se conservaron ${appliedCount} punto(s) añadidos.`);
+      return;
+    }
+
+    if (appliedCount === 0) {
+      return toast('Ninguna foto tiene una ruta o recorrido destino válido.');
+    }
+
     state.photoBatch = [];
     state.previewPhotoBatchIdx = null;
     savePersistedState();
     renderMapOverlays();
+    if (!route) {
+      renderRoutesList();
+      renderUnifiedPoisOnMap();
+      renderRouteDetail(null);
+      toast(`¡${appliedCount} foto(s) asignadas como observación a ${touchedTargets.size} ruta(s)/recorrido(s)!`);
+      return;
+    }
     if (activeExec) {
-      toast(`¡${count} foto(s) añadidas al recorrido con sus metadatos GPS EXIF!`);
+      toast(`¡${appliedCount} foto(s) añadidas al recorrido con sus metadatos GPS EXIF!`);
       refreshActiveExecutionViews(route, activeExec);
     } else {
-      toast(`¡${count} foto(s) añadidas a la ruta con sus metadatos GPS EXIF!`);
+      toast(`¡${appliedCount} foto(s) añadidas a la ruta con sus metadatos GPS EXIF!`);
       const updated = getActiveRoute();
       renderRoutesList();
       renderRouteDetail(updated);
@@ -13522,7 +13955,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.4';
+  const WEB_APP_VERSION = '1.6.5';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -13643,8 +14076,11 @@
   }
 
   let deferredPwaPrompt = null;
+  let pwaSupportInitialized = false;
 
   function initPwaSupport() {
+    if (pwaSupportInitialized) return;
+    pwaSupportInitialized = true;
     const verBadge = $('appVersionBadge');
     const bridge = getNativeBridge();
     if (verBadge) {
@@ -13693,7 +14129,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261221-geotag17', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261221-v165', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -13726,11 +14162,9 @@
   }
 
   function initNativeAndroidUI() {
+    initPwaSupport();
     const bridge = getNativeBridge();
-    if (!bridge) {
-      initPwaSupport();
-      return;
-    }
+    if (!bridge) return;
     const card = $('androidNativeSettingsCard');
     if (card) card.style.display = 'block';
     const desc = $('androidNativeStatusDesc');
@@ -13997,18 +14431,27 @@
     });
     const isLive = state.chartMode === 'live';
     const isGis = state.chartMode === 'gis';
+    const isCrono = state.chartMode === 'crono';
+    const hideChart = isLive || isGis || isCrono;
     const canvas = $('telemetryChart');
     const tip = $('chartTooltip');
     const livePanel = $('liveTelemetryPanel');
     const gisPanel = $('gisTelemetryPanel');
-    if (canvas) canvas.style.display = isLive || isGis ? 'none' : 'block';
-    if (tip) tip.style.display = isLive || isGis ? 'none' : '';
+    const cronoPanel = $('cronoTelemetryPanel');
+    if (canvas) canvas.style.display = hideChart ? 'none' : 'block';
+    if (tip) tip.style.display = hideChart ? 'none' : '';
     if (livePanel) livePanel.style.display = isLive ? 'grid' : 'none';
     if (gisPanel) gisPanel.style.display = isGis ? 'block' : 'none';
+    if (cronoPanel) cronoPanel.style.display = isCrono ? 'block' : 'none';
     if (window.GisLayersEngine && typeof window.GisLayersEngine.setBottomTabActive === 'function') {
       window.GisLayersEngine.setBottomTabActive(isGis);
     } else if (isGis && window.GisLayersEngine && typeof window.GisLayersEngine.renderGisTelemetryTab === 'function') {
       window.GisLayersEngine.renderGisTelemetryTab();
+    }
+    if (isCrono) {
+      renderChronologyBottomBar();
+      const chDate = (state.chronology && state.chronology.selectedDate) || getLocalDateKey();
+      renderChronologyDayOnMap(chDate, false);
     }
     syncChartZoomUI(chart && chart.getZoomLevel ? chart.getZoomLevel() : 1);
 
@@ -14039,13 +14482,15 @@
         if ($('btnToggleTelemetry')) $('btnToggleTelemetry').textContent = '▼ Ocultar';
         setTimeout(() => {
           if (map) map.invalidateSize();
-          if (chart && state.chartMode !== 'live') chart.render();
+          if (chart && !hideChart) chart.render();
         }, 230);
       }
     }
 
     if (isLive) {
       renderLiveTelemetryDrawer();
+    } else if (isCrono) {
+      renderChronologyBottomBar();
     } else if (chart) {
       chart.setMode(state.chartMode);
     }
@@ -16277,6 +16722,7 @@
       routePlaceOverrides: state.routePlaceOverrides,
       routeThumbOverrides: state.routeThumbOverrides,
       routeNameOverrides: state.routeNameOverrides,
+      routeMetaDates: state.routeMetaDates || {},
       chronology: state.chronology,
       recentRouteIds: state.recentRouteIds,
       userRoutes: state.userRoutes,
@@ -16336,6 +16782,10 @@
         if (data.routeNameOverrides && typeof data.routeNameOverrides === 'object') {
           if (!state.routeNameOverrides) state.routeNameOverrides = {};
           Object.assign(state.routeNameOverrides, data.routeNameOverrides);
+        }
+        if (data.routeMetaDates && typeof data.routeMetaDates === 'object') {
+          if (!state.routeMetaDates) state.routeMetaDates = {};
+          Object.assign(state.routeMetaDates, data.routeMetaDates);
         }
         if (data.chronology && typeof data.chronology === 'object') {
           state.chronology = { ...state.chronology, ...data.chronology };
@@ -16846,6 +17296,7 @@
     if ($('btnShowVisibleAreaRoutes')) $('btnShowVisibleAreaRoutes').addEventListener('click', showRoutesInVisibleMapArea);
     if ($('btnLibraryResetFilters')) $('btnLibraryResetFilters').addEventListener('click', resetLibrarySearchAndFilters);
     if ($('btnLibraryClearMap')) $('btnLibraryClearMap').addEventListener('click', clearAllRoutesSelection);
+    if ($('btnBulkDeleteFilteredRoutes')) $('btnBulkDeleteFilteredRoutes').addEventListener('click', openBulkDeleteRoutesModal);
     if ($('btnToggleHudMode')) {
       $('btnToggleHudMode').addEventListener('click', () => {
         state.hudMode = state.hudMode === 'gps' ? 'route' : 'gps';
@@ -17117,6 +17568,7 @@
             lp.lon = lon;
             lp.description = description || '';
             lp.author = author;
+            lp.updatedAt = Date.now();
             if (Array.isArray(state.pendingPoiRemovedRelatedIdxs) && state.pendingPoiRemovedRelatedIdxs.length > 0 && Array.isArray(lp.relatedItems)) {
               const rmSet = new Set(state.pendingPoiRemovedRelatedIdxs);
               lp.relatedItems = lp.relatedItems.filter((_, idx) => !rmSet.has(idx));
@@ -17301,6 +17753,7 @@
             lp.lon = lon;
             lp.description = description || '';
             lp.author = author;
+            lp.updatedAt = Date.now();
             if (Array.isArray(state.pendingPoiRemovedRelatedIdxs) && state.pendingPoiRemovedRelatedIdxs.length > 0 && Array.isArray(lp.relatedItems)) {
               const rmSet = new Set(state.pendingPoiRemovedRelatedIdxs);
               lp.relatedItems = lp.relatedItems.filter((_, idx) => !rmSet.has(idx));
@@ -17316,6 +17769,7 @@
             }
             if (!Array.isArray(lp.linkedRouteIds)) lp.linkedRouteIds = [];
             if (!lp.linkedRouteIds.includes(routeId)) lp.linkedRouteIds.push(routeId);
+            markRouteModified(routeId);
           }
 
           // Link current route POI + any other non-custom route POIs sharing the same place/name to lp.id
@@ -17408,11 +17862,12 @@
             : [];
           patch.excludedRelatedIds = Array.from(new Set([...prevExcl, ...state.pendingPoiRemovedAutoRelatedIds]));
         }
+        const patchObj = { ...patch, updatedAt: Date.now() };
         const extraMatch = extraIdx !== -1 ? extraArr[extraIdx] : null;
-        if (extraMatch) Object.assign(extraMatch, patch);
+        if (extraMatch) Object.assign(extraMatch, patchObj);
         const rawMatch = rawIdx !== -1 && rawPoisArr ? rawPoisArr[rawIdx] : null;
-        if (rawMatch) Object.assign(rawMatch, patch);
-        state.userPoiEdits[poiId] = { ...(state.userPoiEdits[poiId] || {}), ...patch };
+        if (rawMatch) Object.assign(rawMatch, patchObj);
+        state.userPoiEdits[poiId] = { ...(state.userPoiEdits[poiId] || {}), ...patchObj };
 
         if (state.pendingPoiPhoto) {
           if (extraMatch) { extraMatch.photo = state.pendingPoiPhoto.thumbDataUrl; extraMatch.exif = state.pendingPoiPhoto.exif; }
@@ -17426,6 +17881,7 @@
           if (rawMatch) { rawMatch.photo = null; rawMatch.exif = null; }
           state.userPoiPhotos[poiId] = { removed: true, photo: null, exif: null };
         }
+        markRouteModified(routeId);
         savePersistedState();
         closePoiModal();
         refreshActiveRouteViews();
@@ -17747,6 +18203,7 @@
         state.searchQuery = '';
         if ($('routeSearch')) $('routeSearch').value = '';
         if ($('advFilterValNum')) $('advFilterValNum').value = '';
+        if ($('advFilterValDate')) $('advFilterValDate').value = '';
         state.routeActivityFilter = 'all';
         if ($('routeActivityFilter')) $('routeActivityFilter').value = 'all';
         renderAdvFilterChips();
@@ -18553,6 +19010,36 @@
     if ($('btnPoiOpenMerge')) {
       $('btnPoiOpenMerge').addEventListener('click', () => openMergePoisModal(null));
     }
+    if ($('btnPoiBulkDeleteFiltered')) {
+      $('btnPoiBulkDeleteFiltered').addEventListener('click', openBulkDeletePoisModal);
+    }
+    if ($('poiDateField')) {
+      $('poiDateField').addEventListener('change', (e) => {
+        state.poiUi.dateField = e.target.value === 'updatedAt' ? 'updatedAt' : 'createdAt';
+        renderPoisTab();
+      });
+    }
+    if ($('poiDateFrom')) {
+      $('poiDateFrom').addEventListener('change', (e) => {
+        state.poiUi.dateFrom = e.target.value || '';
+        renderPoisTab();
+      });
+    }
+    if ($('poiDateTo')) {
+      $('poiDateTo').addEventListener('change', (e) => {
+        state.poiUi.dateTo = e.target.value || '';
+        renderPoisTab();
+      });
+    }
+    if ($('btnPoiClearDates')) {
+      $('btnPoiClearDates').addEventListener('click', () => {
+        state.poiUi.dateFrom = '';
+        state.poiUi.dateTo = '';
+        if ($('poiDateFrom')) $('poiDateFrom').value = '';
+        if ($('poiDateTo')) $('poiDateTo').value = '';
+        renderPoisTab();
+      });
+    }
     if ($('btnCloseMergePoisModal')) $('btnCloseMergePoisModal').addEventListener('click', closeMergePoisModal);
     if ($('btnCancelMergePois')) $('btnCancelMergePois').addEventListener('click', closeMergePoisModal);
     if ($('mergePoisModal')) {
@@ -18563,6 +19050,131 @@
     if ($('mergeAnchorPoiSelect')) $('mergeAnchorPoiSelect').addEventListener('change', refreshMergeCandidatesList);
     if ($('mergeRadiusInput')) $('mergeRadiusInput').addEventListener('input', refreshMergeCandidatesList);
     if ($('btnConfirmMergePois')) $('btnConfirmMergePois').addEventListener('click', confirmMergePois);
+  }
+
+  function deleteSinglePoiSilent(item) {
+    if (!item) return false;
+    if (item.source === 'library') {
+      const id = item.id;
+      state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== id);
+      if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${id}`);
+      Object.keys(state.userPoisByRoute || {}).forEach((rid) => {
+        const arr = state.userPoisByRoute[rid];
+        if (!Array.isArray(arr)) return;
+        state.userPoisByRoute[rid] = arr.filter((p) => !(p && p.libraryPoiId === id && p.isLibRef));
+      });
+      delete state.userPoiComments[id];
+      delete state.userPoiPhotos[id];
+      delete state.userPoiEdits[id];
+      return true;
+    }
+    if (item.source === 'routes' && item.routeId && item.id) {
+      const rid = item.routeId;
+      const pid = item.id;
+      let removedFromUser = false;
+      if (state.userPoisByRoute[rid]) {
+        const before = state.userPoisByRoute[rid].length;
+        state.userPoisByRoute[rid] = state.userPoisByRoute[rid].filter((p) => p.id !== pid);
+        if (state.userPoisByRoute[rid].length < before) removedFromUser = true;
+      }
+      const rawUserRoute = (state.userRoutes || []).find((r) => r.id === rid);
+      if (rawUserRoute && Array.isArray(rawUserRoute.pois)) {
+        const before = rawUserRoute.pois.length;
+        rawUserRoute.pois = rawUserRoute.pois.filter((p) => p.id !== pid);
+        if (rawUserRoute.pois.length < before) removedFromUser = true;
+      }
+      if (!removedFromUser) {
+        const delSet = new Set(state.deletedPoiIds || []);
+        delSet.add(pid);
+        state.deletedPoiIds = Array.from(delSet);
+      }
+      if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(item.uid);
+      delete state.userPoiEdits[pid];
+      delete state.userPoiPhotos[pid];
+      delete state.userPoiComments[pid];
+      markRouteModified(rid);
+      return true;
+    }
+    return false;
+  }
+
+  function openBulkDeletePoisModal() {
+    const filtered = getFilteredUnifiedPois({ ignoreRadius: false });
+    const deletable = filtered.filter((it) => it.source === 'library' || it.source === 'routes');
+    if (deletable.length === 0) {
+      toast('No hay POIs de Biblioteca ni de rutas que cumplan el filtro actual para borrar.');
+      return;
+    }
+    const libCount = deletable.filter((x) => x.source === 'library').length;
+    const routeCount = deletable.filter((x) => x.source === 'routes').length;
+
+    let overlay = document.getElementById('bulkDeletePoisModal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'bulkDeletePoisModal';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9700';
+      document.body.appendChild(overlay);
+    }
+
+    const previewHtml = deletable.slice(0, 8)
+      .map((p) => `<div style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.source === 'library' ? '⭐' : '🗺'} ${escapeHtml(p.name)}</div>`)
+      .join('') + (deletable.length > 8 ? `<div style="font-size:10.5px;color:var(--ink-muted)">… y ${deletable.length - 8} más</div>` : '');
+
+    overlay.innerHTML = `<div class="modal" style="max-width:420px;max-height:86vh;overflow-y:auto;padding:14px">
+      <div class="modal-head" style="margin-bottom:6px">
+        <h3 class="modal-title" style="font-size:14px;color:var(--accent-danger)">🗑 Borrado masivo de POIs</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="bulkDelPoiCloseX">✕</button>
+      </div>
+      <div style="font-size:12px;color:var(--ink-primary);margin-bottom:6px">
+        Se van a borrar <strong>${deletable.length} POI(s)</strong> que cumplen el filtro actual (${libCount} de Biblioteca · ${routeCount} de rutas).
+      </div>
+      <div style="font-size:11px;color:var(--accent-danger);background:var(--bg-surface-alt);border:1px solid rgba(220,38,38,0.35);border-radius:6px;padding:6px 8px;margin-bottom:8px">
+        ⚠️ Durante el borrado podrás pulsar <strong>Cancelar</strong> para detener el proceso, pero los puntos ya borrados <strong>no se pueden recuperar</strong>.
+      </div>
+      <div style="max-height:140px;overflow-y:auto;padding:6px 8px;border-radius:6px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:10px;display:flex;flex-direction:column;gap:3px">
+        ${previewHtml}
+      </div>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="btn btn-secondary btn-sm" id="bulkDelPoiCancel" style="flex:1">Cancelar</button>
+        <button type="button" class="btn btn-danger btn-sm" id="bulkDelPoiConfirm" style="flex:1;background:#dc2626;color:#fff">🗑 Borrar ${deletable.length}</button>
+      </div>
+    </div>`;
+    overlay.classList.add('open');
+
+    const closeModal = () => overlay.classList.remove('open');
+    if ($('bulkDelPoiCloseX')) $('bulkDelPoiCloseX').onclick = closeModal;
+    if ($('bulkDelPoiCancel')) $('bulkDelPoiCancel').onclick = closeModal;
+    if ($('bulkDelPoiConfirm')) {
+      $('bulkDelPoiConfirm').onclick = async () => {
+        closeModal();
+        const prog = createAsyncProgressController({
+          title: '🗑 Borrando POIs filtrados',
+          subtitle: 'Si cancelas, los puntos ya eliminados no se pueden recuperar.'
+        });
+        let deleted = 0;
+        for (let i = 0; i < deletable.length; i++) {
+          if (prog.isCancelled()) break;
+          const item = deletable[i];
+          const ok = deleteSinglePoiSilent(item);
+          if (ok) deleted++;
+          prog.update(i + 1, deletable.length, `${ok ? '🗑' : '–'} ${item.name} (${item.source === 'library' ? 'Bib.' : 'Ruta'})`);
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        const wasCancelled = prog.isCancelled();
+        prog.close();
+        savePersistedState();
+        if (map) map.closePopup();
+        renderPoisTab();
+        renderUnifiedPoisOnMap();
+        renderRoutesList();
+        if (getActiveRoute()) refreshActiveRouteViews();
+        updateMapSelectionBar();
+        toast(wasCancelled
+          ? `Borrado cancelado: ${deleted} de ${deletable.length} POI(s) eliminados.`
+          : `🗑 ${deleted} POI(s) eliminados correctamente.`);
+      };
+    }
   }
 
   /* ========================================================================
@@ -18634,7 +19246,8 @@
       linkedRouteIds: Array.isArray(poiData.linkedRouteIds) ? [...poiData.linkedRouteIds] : [],
       relatedItems: Array.isArray(poiData.relatedItems) ? [...poiData.relatedItems] : [],
       ...(poiData.sourcePhotoId ? { sourcePhotoId: poiData.sourcePhotoId } : {}),
-      createdAt: Date.now()
+      createdAt: poiData.createdAt || Date.now(),
+      updatedAt: poiData.updatedAt || poiData.createdAt || Date.now()
     };
     state.libraryPois.unshift(newLibPoi);
     if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
@@ -18712,7 +19325,8 @@
         comments,
         linkedRoutes,
         relatedItems,
-        createdAt: lp.createdAt || 0,
+        createdAt: Number(lp.createdAt) || 0,
+        updatedAt: Number(lp.updatedAt || lp.createdAt) || 0,
         raw: lp
       });
     });
@@ -18776,6 +19390,8 @@
           }
         }
 
+        const pCreated = Number(p.createdAt || r.createdAt || 0) || 0;
+        const pUpdated = Number((edit && edit.updatedAt) || p.updatedAt || pCreated || r.updatedAt || 0) || 0;
         routePoiItems.push({
           uid: `route:${r.id}:${p.id}`,
           id: p.id,
@@ -18795,7 +19411,8 @@
           comments: Array.isArray(p.comments) ? p.comments : [],
           linkedRoutes: [{ id: r.id, name: r.name }],
           relatedItems: [],
-          createdAt: 0,
+          createdAt: pCreated,
+          updatedAt: pUpdated,
           raw: p
         });
       });
@@ -18855,6 +19472,7 @@
         relatedItems: [],
         selected: Boolean(c.selected),
         createdAt: 0,
+        updatedAt: 0,
         raw: c
       });
     });
@@ -18863,6 +19481,7 @@
     (state.photoGalleryCache || []).forEach((ph) => {
       if (!ph || !Number.isFinite(ph.lat) || !Number.isFinite(ph.lon)) return;
       const place = (ph.placeName && String(ph.placeName).trim()) || '';
+      const phTs = ph.dateMs || (ph.dateIso ? Date.parse(ph.dateIso) : 0) || 0;
       items.push({
         uid: `photo:${ph.id}`,
         id: ph.id,
@@ -18878,7 +19497,8 @@
         comments: [],
         linkedRoutes: [],
         relatedItems: [],
-        createdAt: ph.dateMs || (ph.dateIso ? Date.parse(ph.dateIso) : 0) || 0,
+        createdAt: phTs,
+        updatedAt: phTs,
         raw: ph,
         rawPhoto: ph
       });
@@ -18888,11 +19508,15 @@
   }
 
   function getFilteredUnifiedPois({ ignoreRadius = false, boundsOverride = null } = {}) {
-    const ui = state.poiUi || { search: '', source: 'all', category: 'all', sort: 'distance', onlyVisible: false };
+    const ui = state.poiUi || { search: '', source: 'all', category: 'all', sort: 'distance', onlyVisible: false, dateField: 'createdAt', dateFrom: '', dateTo: '' };
     const startPt = getEffectiveTourStart();
     const bounds = boundsOverride || (ui.onlyVisible && map ? map.getBounds() : null);
     const q = (ui.search || '').trim();
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+    const dateField = ui.dateField === 'updatedAt' ? 'updatedAt' : 'createdAt';
+    const dateFrom = String(ui.dateFrom || '').trim();
+    const dateTo = String(ui.dateTo || '').trim();
+    const hasDateFilter = Boolean(dateFrom || dateTo);
 
     let list = getUnifiedPoisList().map((it) => {
       const distKm = window.GPXEngine.haversineMeters(startPt.lat, startPt.lon, it.lat, it.lon) / 1000;
@@ -18914,6 +19538,13 @@
       }
       if (!ignoreRadius && Number.isFinite(it.distKm) && it.distKm > radiusKm) return false;
       if (bounds && !bounds.contains([it.lat, it.lon])) return false;
+      if (hasDateFilter) {
+        const ts = Number(it[dateField]) || 0;
+        if (ts <= 0) return false;
+        const dKey = getLocalDateKey(ts);
+        if (dateFrom && dKey < dateFrom) return false;
+        if (dateTo && dKey > dateTo) return false;
+      }
       if (q) {
         const cmtsText = (it.comments || []).map((c) => `${c.author || ''} ${c.text || ''}`).join(' ');
         const rNames = (it.linkedRoutes || []).map((lr) => lr.name).join(' ');
@@ -18937,6 +19568,8 @@
       list.sort((a, b) => (b.linkedRoutes.length - a.linkedRoutes.length) || (a.distKm - b.distKm));
     } else if (ui.sort === 'recent') {
       list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    } else if (ui.sort === 'updated') {
+      list.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
     } else {
       list.sort((a, b) => a.distKm - b.distKm);
     }
@@ -20785,9 +21418,14 @@
       syncPoisVisibilityBtn();
     }
 
-    // 3b. Chronology layer cleanup if tab hidden
-    if (!showChrono && chronologyLayerGroup) {
-      chronologyLayerGroup.clearLayers();
+    // 3b. Chronology layer & bottom tab cleanup if tab hidden
+    const cronoBottomTab = $('tabChartCrono');
+    if (cronoBottomTab) cronoBottomTab.style.display = showChrono ? '' : 'none';
+    if (!showChrono) {
+      if (chronologyLayerGroup) chronologyLayerGroup.clearLayers();
+      if (state.chartMode === 'crono') {
+        setTelemetryMode(showRoutes ? 'both' : (showGis && window.GisLayersEngine && window.GisLayersEngine.hasVisibleLayers() ? 'gis' : 'live'), false);
+      }
     }
 
     // 4. Rutas (when hidden: hide Follow & Visualizar buttons, clear active/visible routes, hide alt/vel/both/hr bottom chart tabs)
@@ -20931,163 +21569,60 @@
     const dateKey = stay.dateKey || getLocalDateKey(stay.firstTs);
 
     let lp = stay.poiId ? (state.libraryPois || []).find((x) => x && x.id === stay.poiId) : null;
-    if (lp) {
-      if (!Array.isArray(lp.comments)) lp.comments = [];
-      const stayCmt = lp.comments.find((c) => c && c.isChronoStay && c.date === dateKey);
-      const updatedLine = lp._placeLabel ? `${stayText} · 📍 ${lp._placeLabel}` : stayText;
-      if (stayCmt) {
-        stayCmt.text = updatedLine;
-      } else {
-        lp.comments.unshift({
-          author: getDefaultAuthorName(),
-          date: dateKey,
-          text: updatedLine,
-          isChronoStay: true
-        });
-      }
-    } else {
-      let pubHit = null;
-      if (window.GeoServices && typeof window.GeoServices.discoverNearbySightseeingPois === 'function') {
-        try {
-          const found = await Promise.race([
-            window.GeoServices.discoverNearbySightseeingPois({
-              lat: stay.lat,
-              lon: stay.lon,
-              radiusKm: 0.12,
-              maxResults: 5
-            }),
-            new Promise((resolve) => setTimeout(() => resolve([]), 4500))
-          ]);
-          if (Array.isArray(found) && found.length > 0) {
-            let best = null;
-            let bestD = Infinity;
-            found.forEach((cand) => {
-              if (!cand || !Number.isFinite(cand.lat) || !Number.isFinite(cand.lon)) return;
-              const d = window.GPXEngine.haversineMeters(stay.lat, stay.lon, cand.lat, cand.lon);
-              if (d <= 95 && d < bestD) {
-                bestD = d;
-                best = cand;
-              }
-            });
-            pubHit = best;
-          }
-        } catch (_) {}
-      }
-
-      if (pubHit) {
-        const existingLib = (state.libraryPois || []).find(
-          (x) =>
-            x &&
-            window.GPXEngine.haversineMeters(x.lat, x.lon, pubHit.lat, pubHit.lon) <= 35 &&
-            normText(x.name) === normText(pubHit.name)
-        );
-        if (existingLib) {
-          lp = existingLib;
-          if (!Array.isArray(lp.comments)) lp.comments = [];
-          lp.comments.unshift({
-            author: getDefaultAuthorName(),
-            date: dateKey,
-            text: stayText,
-            isChronoStay: true
-          });
-        } else {
-          const baseCmts = Array.isArray(pubHit.extraComments) ? [...pubHit.extraComments] : [];
-          baseCmts.unshift({
-            author: getDefaultAuthorName(),
-            date: dateKey,
-            text: stayText,
-            isChronoStay: true
-          });
-          lp = addPoiToLibrary({
-            name: pubHit.name,
-            category: pubHit.category || 'historia',
-            lat: pubHit.lat,
-            lon: pubHit.lon,
-            description: pubHit.description || pubHit.subType || `Lugar público cercano a estancia (${dateKey}).`,
-            author: pubHit.source || getDefaultAuthorName(),
-            photo: pubHit.photo || null,
-            comments: baseCmts
-          });
-          lp.publicSource = pubHit.source || 'OSM';
-          if (pubHit.address) lp.address = pubHit.address;
-          if (pubHit.openingHours) lp.openingHours = pubHit.openingHours;
-          if (pubHit.website) lp.website = pubHit.website;
-          if (pubHit.wikiUrl) lp.wikiUrl = pubHit.wikiUrl;
+    if (!lp) {
+      // Only associate an EXISTING Library POI within 100 m — never create a new POI automatically
+      let best = null;
+      let bestD = Infinity;
+      (state.libraryPois || []).forEach((cand) => {
+        if (!cand || !Number.isFinite(Number(cand.lat)) || !Number.isFinite(Number(cand.lon))) return;
+        const d = window.GPXEngine.haversineMeters(stay.lat, stay.lon, Number(cand.lat), Number(cand.lon));
+        if (d <= 100 && d < bestD) {
+          bestD = d;
+          best = cand;
         }
-      } else {
-        let placeLabel = '';
-        if (typeof reverseGeocodeViaNativeOrWeb === 'function') {
-          try {
-            placeLabel = await Promise.race([
-              reverseGeocodeViaNativeOrWeb(stay.lat, stay.lon),
-              new Promise((resolve) => setTimeout(() => resolve(''), 4500))
-            ]);
-          } catch (_) {}
-        }
-        if (!placeLabel && typeof guessZoneLabelForCoords === 'function') {
-          placeLabel = guessZoneLabelForCoords(stay.lat, stay.lon);
-        }
-        if (!placeLabel) {
-          placeLabel = `${Number(stay.lat).toFixed(4)}, ${Number(stay.lon).toFixed(4)}`;
-        }
-        const nearLib = (state.libraryPois || []).find(
-          (x) => x && window.GPXEngine.haversineMeters(x.lat, x.lon, stay.lat, stay.lon) <= 45
-        );
-        if (nearLib) {
-          lp = nearLib;
-          lp._placeLabel = placeLabel;
-          if (!Array.isArray(lp.comments)) lp.comments = [];
-          lp.comments.unshift({
-            author: getDefaultAuthorName(),
-            date: dateKey,
-            text: `${stayText} · 📍 ${placeLabel}`,
-            isChronoStay: true
-          });
-        } else {
-          lp = addPoiToLibrary({
-            name: `Estancia · ${placeLabel}`,
-            category: 'naturaleza',
-            lat: Number(stay.lat.toFixed(6)),
-            lon: Number(stay.lon.toFixed(6)),
-            description: `📍 ${placeLabel} · ${stayText}`,
-            author: getDefaultAuthorName(),
-            comments: [{
-              author: getDefaultAuthorName(),
-              date: dateKey,
-              text: `${stayText} · 📍 ${placeLabel}`,
-              isChronoStay: true
-            }]
-          });
-          lp._placeLabel = placeLabel;
-        }
-      }
+      });
+      if (!best) return null;
+      lp = best;
       stay.poiId = lp.id;
     }
 
-    if (lp) {
-      if (!Array.isArray(lp.linkedRouteIds)) lp.linkedRouteIds = [];
-      if (!lp.linkedRouteIds.includes(rawChronoRoute.id)) lp.linkedRouteIds.push(rawChronoRoute.id);
-      if (!Array.isArray(rawChronoRoute.pois)) rawChronoRoute.pois = [];
-      const existingRoutePoi = rawChronoRoute.pois.find((p) => p && p.libraryPoiId === lp.id);
-      if (existingRoutePoi) {
-        existingRoutePoi.stayEndTs = stay.lastTs;
-        existingRoutePoi.stayDurationMin = durationMin;
-        existingRoutePoi.isChronoStay = true;
-      } else {
-        rawChronoRoute.pois.push({
-          id: 'rpoi-chrono-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-          libraryPoiId: lp.id,
-          isLibRef: true,
-          isChronoStay: true,
-          stayStartTs: stay.firstTs,
-          stayEndTs: stay.lastTs,
-          stayDurationMin: durationMin,
-          name: lp.name,
-          category: lp.category || 'naturaleza',
-          lat: lp.lat,
-          lon: lp.lon
-        });
-      }
+    if (!Array.isArray(lp.comments)) lp.comments = [];
+    const stayCmt = lp.comments.find((c) => c && c.isChronoStay && c.date === dateKey);
+    const updatedLine = lp._placeLabel ? `${stayText} · 📍 ${lp._placeLabel}` : stayText;
+    if (stayCmt) {
+      stayCmt.text = updatedLine;
+    } else {
+      lp.comments.unshift({
+        author: getDefaultAuthorName(),
+        date: dateKey,
+        text: updatedLine,
+        isChronoStay: true
+      });
+    }
+    lp.updatedAt = Date.now();
+
+    if (!Array.isArray(lp.linkedRouteIds)) lp.linkedRouteIds = [];
+    if (!lp.linkedRouteIds.includes(rawChronoRoute.id)) lp.linkedRouteIds.push(rawChronoRoute.id);
+    if (!Array.isArray(rawChronoRoute.pois)) rawChronoRoute.pois = [];
+    const existingRoutePoi = rawChronoRoute.pois.find((p) => p && p.libraryPoiId === lp.id);
+    if (existingRoutePoi) {
+      existingRoutePoi.stayEndTs = stay.lastTs;
+      existingRoutePoi.stayDurationMin = durationMin;
+      existingRoutePoi.isChronoStay = true;
+    } else {
+      rawChronoRoute.pois.push({
+        id: 'rpoi-chrono-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        libraryPoiId: lp.id,
+        isLibRef: true,
+        isChronoStay: true,
+        stayStartTs: stay.firstTs,
+        stayEndTs: stay.lastTs,
+        stayDurationMin: durationMin,
+        name: lp.name,
+        category: lp.category || 'naturaleza',
+        lat: lp.lat,
+        lon: lp.lon
+      });
     }
     return lp;
   }
@@ -21176,6 +21711,11 @@
     syncChronologyUI();
     if (state.activeTab === 'crono') {
       renderChronologyPanel();
+    }
+    if (state.chartMode === 'crono') {
+      renderChronologyBottomBar();
+    }
+    if (state.activeTab === 'crono' || state.chartMode === 'crono') {
       if ((state.chronology.selectedDate || dateKey) === dateKey) {
         renderChronologyDayOnMap(dateKey, false);
       }
@@ -21416,7 +21956,76 @@
     }
   }
 
+  function navigateChronologyDate(nextDate) {
+    if (!nextDate) return;
+    if (!state.chronology) {
+      state.chronology = { enabled: false, intervalMin: 15, nightOverrideKey: '', lastSampleAt: 0, selectedDate: nextDate, currentStay: null };
+    }
+    state.chronology.selectedDate = nextDate;
+    savePersistedState();
+    renderChronologyPanel();
+    renderChronologyBottomBar();
+    renderChronologyDayOnMap(nextDate, true);
+  }
+
+  function renderChronologyBottomBar() {
+    const panel = $('cronoTelemetryPanel');
+    if (!panel) return;
+    if (!state.chronology) {
+      state.chronology = { enabled: false, intervalMin: 15, nightOverrideKey: '', lastSampleAt: 0, selectedDate: getLocalDateKey(), currentStay: null };
+    }
+    const ch = state.chronology;
+    const selectedDate = ch.selectedDate || getLocalDateKey();
+    const chronoRoutes = getAllRoutes().filter((r) => r.isChronology && r.chronologyDate);
+    const dayRoute = chronoRoutes.find((r) => r.chronologyDate === selectedDate) || null;
+    const summaryText = dayRoute
+      ? `${dayRoute.name} · ${(dayRoute.track || []).length} pts · ${(dayRoute.analyzed && dayRoute.analyzed.stats ? dayRoute.analyzed.stats.distanceKm : 0).toFixed(1)} km · ${(dayRoute.pois || []).length} estancias`
+      : `cronologia_${selectedDate} · Sin registros`;
+
+    panel.innerHTML = `
+      <div class="crono-bottom-wrap">
+        <div class="crono-bottom-head">
+          <strong style="font-size:12px;color:var(--ink-primary)">🕒 ${escapeHtml(summaryText)}</strong>
+          <div class="crono-bottom-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btnBottomCronoFrame" ${dayRoute ? '' : 'disabled'} style="padding:4px 8px;font-size:11px">🗺 Encuadrar</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnBottomCronoHide" style="padding:4px 8px;font-size:11px">🧹 Ocultar</button>
+          </div>
+        </div>
+        <div class="crono-bottom-nav">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoPrevMonth" data-help="Mes anterior">« Mes</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoPrevDay" data-help="Día anterior">‹ Día</button>
+          <input type="date" class="input mono" id="bottomCronoDatePicker" value="${escapeAttr(selectedDate)}" aria-label="Fecha cronología" />
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoToday">Hoy</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoNextDay" data-help="Día posterior">Día ›</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoNextMonth" data-help="Mes posterior">Mes »</button>
+        </div>
+      </div>
+    `;
+
+    if ($('bottomCronoDatePicker')) {
+      $('bottomCronoDatePicker').addEventListener('change', (e) => {
+        if (e.target.value) navigateChronologyDate(e.target.value);
+      });
+    }
+    if ($('btnBottomCronoToday')) $('btnBottomCronoToday').addEventListener('click', () => navigateChronologyDate(getLocalDateKey()));
+    if ($('btnBottomCronoPrevMonth')) $('btnBottomCronoPrevMonth').addEventListener('click', () => navigateChronologyDate(shiftLocalDateKey(selectedDate, { months: -1 })));
+    if ($('btnBottomCronoPrevDay')) $('btnBottomCronoPrevDay').addEventListener('click', () => navigateChronologyDate(shiftLocalDateKey(selectedDate, { days: -1 })));
+    if ($('btnBottomCronoNextDay')) $('btnBottomCronoNextDay').addEventListener('click', () => navigateChronologyDate(shiftLocalDateKey(selectedDate, { days: 1 })));
+    if ($('btnBottomCronoNextMonth')) $('btnBottomCronoNextMonth').addEventListener('click', () => navigateChronologyDate(shiftLocalDateKey(selectedDate, { months: 1 })));
+    if ($('btnBottomCronoFrame')) {
+      $('btnBottomCronoFrame').addEventListener('click', () => {
+        renderChronologyDayOnMap(selectedDate, true);
+      });
+    }
+    if ($('btnBottomCronoHide')) {
+      $('btnBottomCronoHide').addEventListener('click', () => {
+        if (chronologyLayerGroup) chronologyLayerGroup.clearLayers();
+      });
+    }
+  }
+
   function renderChronologyPanel() {
+    renderChronologyBottomBar();
     const body = $('cronoPanelBody');
     if (!body) return;
     if (!state.chronology) {
@@ -21530,12 +22139,7 @@
       ${dayHtml}
     `;
 
-    const navigateDate = (nextDate) => {
-      state.chronology.selectedDate = nextDate;
-      savePersistedState();
-      renderChronologyPanel();
-      renderChronologyDayOnMap(nextDate, true);
-    };
+    const navigateDate = (nextDate) => navigateChronologyDate(nextDate);
 
     if ($('btnCronoToggle')) {
       $('btnCronoToggle').addEventListener('click', () => setChronologyEnabled(!ch.enabled, { manual: true }));

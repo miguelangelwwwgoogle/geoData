@@ -40,11 +40,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.6.4 (Última versión)
+          name: geoData GPS · Android APK v1.6.5 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.4`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.5`).
 
-            Novedades en `v1.6.4`:
+            Novedades en `v1.6.5`:
+            - **Botón `🚀 Actualizar app` reparado en APK Android**: ahora `initNativeAndroidUI()` siempre inicializa los listeners de actualización y versión desde el repositorio (mantiene SW desactivado en WebView nativo)
+            - **Cronología inteligente sin duplicar POIs**: la detección de estancias solo asocia un POI existente cercano de `Biblioteca` (≤ 100 m) sin crear nuevos puntos automáticamente
+            - **GeoTag fotos mejorado**: explicación movida a bocadillo de pulsación larga, confirmación previa antes de procesos largos, ventana de progreso en directo con botón `Cancelar` y pregunta de deshacer o mantener al cancelar
+            - **Fechas de alta/modificación y borrado masivo cancelable**: nuevos filtros por fecha de alta y modificación en `Biblioteca` y `POI`, borrado masivo por filtro con recuento exacto previo, 3 opciones de POIs al borrar rutas (exclusivos / dejar en biblioteca / borrar todos incl. biblioteca) y progreso cancelable
+            - **Pestaña inferior `🕒 Crono.`**: duplica los controles de navegación (`« Mes`, `‹ Día`, fecha, `Hoy`, `Día ›`, `Mes »`, `Encuadrar`, `Ocultar`) sincronizada con la pestaña superior y actualizando la capa del mapa al instante
+
+            Novedades previas en `v1.6.4`:
             - **Buscador unificado en `Biblioteca`**: panel siempre abierto sin títulos intermedios, filas `A`/`B` compactas (asignables desde mapa, GPS o resultados de búsqueda), búsqueda unificada (`Biblioteca` / `Públicas`) para cercanía y `A ↔ B` en cualquier sentido, y aviso para añadir a la lista o resetear
             - **Constructor `+pie` / `+bici` multi-opción**: selector de preferencia (`Varias`, `Más corta`, `Menos pendiente`, `Evitar carretera`, `Senderos / pistas`) con cálculo combinado OSRM + BRouter y etiquetado automático en ficha y comentarios
             - **Ordenación por fecha (recientes)**: nueva opción `Fecha (recientes)` en orden descendente según la grabación de la ruta o sus recorridos

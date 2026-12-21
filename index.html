@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261220-gps15" />
+  <link rel="stylesheet" href="css/styles.css?v=20261221-v165" />
 </head>
 <body>
   <div class="app-shell">
@@ -167,6 +167,8 @@
                   <option value="hasHr">Con pulso</option>
                   <option value="activity">Tipo</option>
                   <option value="difficulty">Dificultad</option>
+                  <option value="createdAt">Fecha alta</option>
+                  <option value="updatedAt">Fecha modif.</option>
                 </select>
                 <select class="select" id="advFilterOp" aria-label="Condición" data-help="Operador de comparación (mayor, menor, igual...).">
                   <option value="gt">&gt;</option>
@@ -177,6 +179,7 @@
                 </select>
                 <input class="input mono" id="advFilterValNum" type="number" step="1" placeholder="Valor" aria-label="Valor numérico" style="width:74px" />
                 <select class="select" id="advFilterValSelect" aria-label="Valor" style="display:none;width:90px"></select>
+                <input class="input mono" id="advFilterValDate" type="date" aria-label="Fecha" style="display:none;width:128px" />
               </div>
               <div style="display:flex;gap:5px;margin-top:5px">
                 <button type="button" class="btn btn-primary btn-sm" id="btnAddAdvFilter" style="flex:1" data-help="Añade esta condición al filtro activo (todas las reglas se combinan).">+ Añadir</button>
@@ -190,6 +193,7 @@
               <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
                 <button type="button" class="btn btn-reset-lib btn-sm" id="btnLibraryResetFilters" data-help="Reinicia todos los filtros, búsquedas y rutas seleccionadas en el mapa. Mantiene la ruta activa.">↺ Resetear</button>
                 <button type="button" class="btn btn-clear-map-lib btn-sm" id="btnLibraryClearMap" data-help="Quita todas las rutas y trazados visibles del mapa.">🧹 Limpiar</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnBulkDeleteFilteredRoutes" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)" data-help="Borra masivamente las rutas que cumplen el filtro actual (pregunta antes con el total y opciones de POIs).">🗑 Borrar</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnNewCategory" style="padding:3px 7px;font-size:11px" data-help="Crea una nueva categoría personalizada.">+ Cat.</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" data-help="Editar categoría seleccionada.">✎</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" data-help="Eliminar categoría seleccionada.">🗑</button>
@@ -328,14 +332,25 @@
                   <option value="name">Orden: Nombre</option>
                   <option value="routes">Orden: Nº rutas</option>
                   <option value="recent">Orden: Recientes</option>
+                  <option value="updated">Orden: Modif.</option>
                 </select>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnPoiClearRoutePlan" style="font-size:10.5px;padding:4px 7px" data-help="Desmarca todos los puntos elegidos para generar ruta corta.">✕ Ruta</button>
+              </div>
+              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:5px">
+                <select class="select" id="poiDateField" aria-label="Campo de fecha" style="font-size:10.5px;padding:3px 5px;width:90px" data-help="Filtra POIs por fecha de alta o fecha de modificación en el sistema.">
+                  <option value="createdAt">Alta</option>
+                  <option value="updatedAt">Modif.</option>
+                </select>
+                <input class="input mono" id="poiDateFrom" type="date" aria-label="Fecha desde" style="flex:1;min-width:105px;font-size:10.5px;padding:3px 5px" />
+                <input class="input mono" id="poiDateTo" type="date" aria-label="Fecha hasta" style="flex:1;min-width:105px;font-size:10.5px;padding:3px 5px" />
+                <button type="button" class="btn btn-ghost btn-sm" id="btnPoiClearDates" style="font-size:10.5px;padding:3px 6px" data-help="Limpiar filtro de fechas de POI.">↺</button>
               </div>
               <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:5px">
                 <button type="button" class="btn btn-primary btn-sm" id="btnPoiAddPhotos" style="flex:1;font-size:11px" data-help="Selecciona fotos del dispositivo para crear POIs en biblioteca con miniatura, fecha/hora y prefijo __.">📷 + Fotos</button>
                 <input type="file" id="poiAddPhotosInput" accept="image/*" multiple hidden />
                 <button type="button" class="btn btn-secondary btn-sm" id="btnPoiToggleGallery" style="font-size:11px" data-help="Muestra u oculta en el mapa las miniaturas de la galería indexada.">🖼 Galería</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnPoiOpenMerge" style="font-size:11px" data-help="Fusiona puntos cercanos en un punto genérico de biblioteca con todas sus rutas, fotos y comentarios.">🔗 Fusionar</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnPoiBulkDeleteFiltered" style="font-size:11px;color:var(--accent-danger)" data-help="Borra masivamente todos los POIs que cumplen el filtro actual.">🗑 Borrar</button>
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--ink-muted)">
                 <div style="display:flex;align-items:center;gap:8px">
@@ -842,7 +857,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.6.4</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.6.5</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1065,11 +1080,13 @@
               <button class="chart-tab" data-chart="hr" id="tabChartHr" title="Gráfica de pulsaciones">❤️</button>
               <button class="chart-tab" data-chart="live" id="tabChartLive" title="GPS en vivo y asistente de giro a 50 m">GPS</button>
               <button class="chart-tab" data-chart="gis" id="tabChartGis" style="display:none" title="Área, perímetro y resumen de capas GIS activas">📐 Capas</button>
+              <button class="chart-tab" data-chart="crono" id="tabChartCrono" style="display:none" title="Control de cronología diaria (mes y día)">🕒 Crono.</button>
             </div>
             <button class="btn btn-ghost btn-sm" id="btnToggleTelemetry" title="Ocultar o mostrar panel inferior">▼ Ocultar</button>
           </div>
           <div class="telemetry-canvas-wrap">
             <div class="gis-telemetry-panel" id="gisTelemetryPanel" style="display:none"></div>
+            <div class="crono-telemetry-panel" id="cronoTelemetryPanel" style="display:none"></div>
             <div class="chart-zoom-controls" id="chartZoomControls" role="group" aria-label="Zoom de gráfica">
               <button type="button" class="chart-zoom-btn" id="btnChartZoomIn" data-help="Acercar gráfica sobre la posición actual del cursor." aria-label="Acercar gráfica">+</button>
               <button type="button" class="chart-zoom-btn" id="btnChartZoomOut" data-help="Alejar gráfica (hasta vista completa 1×)." aria-label="Alejar gráfica" disabled>−</button>
@@ -1782,6 +1799,6 @@
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/gis-layers.js?v=20261220-gis12"></script>
-  <script src="js/app.js?v=20261221-lib18"></script>
+  <script src="js/app.js?v=20261221-v165"></script>
 </body>
 </html>
