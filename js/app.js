@@ -20711,14 +20711,10 @@
         const stamp = (exif && exif.dateFormatted) || formatAutoPhotoStamp((exif && exif.dateIso) || file.lastModified || Date.now());
         const zone = placeName || guessZoneLabelForCoords(lat, lon);
         const cleanFileName = String(file.name || 'Foto').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-        let distKmLabel = '0';
-        const activeRouteForKm = getActiveRoute();
-        if (activeRouteForKm && activeRouteForKm.analyzed && Array.isArray(activeRouteForKm.analyzed.points) && activeRouteForKm.analyzed.points.length > 0 && window.GPXEngine && window.GPXEngine.nearestPointOnTrack) {
-          const nearest = window.GPXEngine.nearestPointOnTrack(activeRouteForKm.analyzed.points, lat, lon);
-          if (nearest && nearest.point && Number.isFinite(nearest.point.distKm)) {
-            distKmLabel = String(Number(nearest.point.distKm.toFixed(1)));
-          }
-        }
+        const photoDt = new Date((exif && exif.dateIso) || file.lastModified || Date.now());
+        const safeDt = Number.isFinite(photoDt.getTime()) ? photoDt : new Date();
+        const pad2 = (n) => String(n).padStart(2, '0');
+        const yymmddhhmm = `${String(safeDt.getFullYear()).slice(-2)}${pad2(safeDt.getMonth() + 1)}${pad2(safeDt.getDate())}${pad2(safeDt.getHours())}${pad2(safeDt.getMinutes())}`;
         staged.push({
           checked: true,
           fileName: file.name,
@@ -20728,7 +20724,7 @@
           locSource,
           placeName: zone,
           stamp,
-          name: `I_${distKmLabel}`,
+          name: `I${yymmddhhmm}`,
           comment: `📷 ${cleanFileName} · __${zone} · ${stamp}`,
           author,
           photo: thumb,
