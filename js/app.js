@@ -161,7 +161,7 @@
     routeActivityFilter: 'all', // 'all' | 'senderismo' | 'correr' | 'bici'
     searchQuery: '',
     activeTab: 'library',
-    chartMode: 'both',
+    chartMode: 'elevation',
     hudMode: 'route',         // 'route' (ETA/Restante/Vel.media/Dist.subida) | 'gps' (Ritmo/Pendiente/Vel.media/Dist.subida)
 
     // Interactive map picking modes: null | 'poi' | 'ref' | 'pointA' | 'pointB' | 'tourStart'
@@ -1937,7 +1937,7 @@
         toast,
         onVisibilityChange: (hasGis) => {
           if (!hasGis && state.chartMode === 'gis') {
-            setTelemetryMode('both', false);
+            setTelemetryMode('elevation', false);
           }
         },
         onOpenPanel: () => switchTab('gis', true),
@@ -8599,7 +8599,7 @@
     if (switchToHr && (execAnalyzed.stats.hasHr || (exec.health && exec.health.avgHr))) {
       setTelemetryMode('hr', true);
     } else if (state.chartMode === 'live') {
-      setTelemetryMode('both', true);
+      setTelemetryMode('elevation', true);
     } else {
       syncTelemetryExecutionControls();
     }
@@ -13962,7 +13962,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.6';
+  const WEB_APP_VERSION = '1.6.7';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14136,7 +14136,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261221-v166', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261221-v167', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -14432,7 +14432,7 @@
   }
 
   function setTelemetryMode(mode, autoExpand = false) {
-    state.chartMode = mode || 'both';
+    state.chartMode = (mode && mode !== 'both') ? mode : 'elevation';
     document.querySelectorAll('.chart-tab').forEach((b) => {
       b.classList.toggle('active', b.dataset.chart === state.chartMode);
     });
@@ -21457,11 +21457,11 @@
     if (!showChrono) {
       if (chronologyLayerGroup) chronologyLayerGroup.clearLayers();
       if (state.chartMode === 'crono') {
-        setTelemetryMode(showRoutes ? 'both' : (showGis && window.GisLayersEngine && window.GisLayersEngine.hasVisibleLayers() ? 'gis' : 'live'), false);
+        setTelemetryMode(showRoutes ? 'elevation' : (showGis && window.GisLayersEngine && window.GisLayersEngine.hasVisibleLayers() ? 'gis' : 'live'), false);
       }
     }
 
-    // 4. Rutas (when hidden: hide Follow & Visualizar buttons, clear active/visible routes, hide alt/vel/both/hr bottom chart tabs)
+    // 4. Rutas (when hidden: hide Follow & Visualizar buttons, clear active/visible routes, hide alt/vel/hr bottom chart tabs)
     const followBtn = $('btnMapFollowToggle');
     if (followBtn) followBtn.style.display = showRoutes ? '' : 'none';
     const visZoneBtn = $('btnShowVisibleAreaRoutes');
@@ -21477,7 +21477,7 @@
     const locateBtn = $('btnMapLocateGps');
     if (locateBtn) locateBtn.style.display = '';
 
-    const routeChartModes = ['both', 'elevation', 'speed', 'hr'];
+    const routeChartModes = ['elevation', 'speed', 'hr'];
     routeChartModes.forEach((m) => {
       const b = document.querySelector(`.chart-tab[data-chart="${m}"]`);
       if (b) b.style.display = showRoutes ? '' : 'none';

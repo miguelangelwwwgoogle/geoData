@@ -18,7 +18,7 @@
       this.onClickPoint = options.onClickPoint || null;
       this.onZoomChange = options.onZoomChange || null;
 
-      this.mode = 'both'; // 'both' | 'elevation' | 'speed' | 'hr'
+      this.mode = 'elevation'; // 'elevation' | 'speed' | 'hr' (legacy 'both' still supported)
       this.analyzed = null;
       this.poiMarkers = []; // [{ distKm, ele, icon, name, color }]
       this.progressIndex = null; // integer index while following
