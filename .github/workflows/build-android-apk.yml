@@ -40,11 +40,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.6.7 (Última versión)
+          name: geoData GPS · Android APK v1.6.8 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.7`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.8`).
 
-            Novedades en `v1.6.7`:
+            Novedades en `v1.6.8`:
+            - **Nombre compacto `I_<kilómetro>` al importar fotos como POI**: tanto al geoetiquetar en `Ruta` como al importar fotos a `Biblioteca` desde `POI`, el punto se nombra `I_<kilómetro>` y el nombre del fichero se guarda en comentarios/descripción
+
+            Novedades previas en `v1.6.7`:
             - **Más espacio en la barra inferior para `Capas` y `Crono.`**: eliminada la pestaña combinada `Alt+Vel` de la barra de gráficas inferior y establecida `Altura` como vista por defecto
 
             Novedades previas en `v1.6.6`:

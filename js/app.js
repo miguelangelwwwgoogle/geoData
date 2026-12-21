@@ -13962,7 +13962,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.7';
+  const WEB_APP_VERSION = '1.6.8';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -20710,6 +20710,15 @@
         }
         const stamp = (exif && exif.dateFormatted) || formatAutoPhotoStamp((exif && exif.dateIso) || file.lastModified || Date.now());
         const zone = placeName || guessZoneLabelForCoords(lat, lon);
+        const cleanFileName = String(file.name || 'Foto').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+        let distKmLabel = '0';
+        const activeRouteForKm = getActiveRoute();
+        if (activeRouteForKm && activeRouteForKm.analyzed && Array.isArray(activeRouteForKm.analyzed.points) && activeRouteForKm.analyzed.points.length > 0 && window.GPXEngine && window.GPXEngine.nearestPointOnTrack) {
+          const nearest = window.GPXEngine.nearestPointOnTrack(activeRouteForKm.analyzed.points, lat, lon);
+          if (nearest && nearest.point && Number.isFinite(nearest.point.distKm)) {
+            distKmLabel = String(Number(nearest.point.distKm.toFixed(1)));
+          }
+        }
         staged.push({
           checked: true,
           fileName: file.name,
@@ -20719,8 +20728,8 @@
           locSource,
           placeName: zone,
           stamp,
-          name: `__${zone} · ${stamp}`,
-          comment: `__${zone}`,
+          name: `I_${distKmLabel}`,
+          comment: `📷 ${cleanFileName} · __${zone} · ${stamp}`,
           author,
           photo: thumb,
           exif
