@@ -40,11 +40,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.7.0 (Última versión)
+          name: geoData GPS · Android APK v1.7.1 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.7.0`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.7.1`).
 
-            Novedades en `v1.7.0`:
+            Novedades en `v1.7.1`:
+            - **Botón GPS como toggle «Centrar y seguir GPS»**: se activa automáticamente al empezar a grabar o seguir una ruta, se desbloquea al arrastrar el mapa a mano (permitiendo zoom con dos dedos sin desactivarse), vuelve a centrar al zoom actual y prioriza el GPS sobre el gemelo o la ruta
+            - **Panel inferior `GPS` optimizado**: etiqueta arriba a la izquierda y valor más grande centrado en los dos tercios derechos
+            - **Cursor GPS más grande + flechas de sentido más discretas + brújula compacta**: cursor mayor que las flechas de sentido e indicativo superior con cardinal de máx. 2 letras y grados (`N 0°`, `SO 225°`) sin la palabra «Rumbo»
+            - **Puntos de dirección asociados a la ruta**: nueva herramienta `🪧 Giro` solo editable/movible/borrable en `✏️ Editar ruta` (excluidos del buscador de POIs) con icono claro, comentario en letra grande, aviso sonoro fuerte y creciente desde 50 m, icono ampliado parpadeante y toggles en `Ruta activa` para ocultar indicaciones o desactivar avisos de POI/giros
+
+            Novedades previas en `v1.7.0`:
             - **Desactivación limpia sin reasignar ruta**: al desactivar o quitar la ruta activa no se selecciona otra por defecto (`activeRouteId = null`)
             - **Sentido temporal/definitivo y `↩ Volver atrás`**: permite invertir la ruta temporalmente (con confirmación durante seguimiento) o de forma definitiva, y crear una vuelta circular desde el track realizado o recorrido fusionando POIs con tramo hecho en gris y retorno delante en mapa y gráfica
             - **Barra HUD en una línea + panel GPS en vivo mejorado**: `ETE` al próximo POI/meta ponderado por pendiente (penalización configurable en `Ajustes`), `DTW`, primeros 10 caracteres del `POI`, `D+ Pto` y subida sin unidades en una sola fila; en `GPS` inferior añade `V.Med` (sin contar pausas), `Vel`, `Hec/Qda` sin `km`, `D+ Res` y `ETE Fin`, centrados verticalmente, más sub-pestaña `Datos en vivo` en `Ajustes → Visibilidad`

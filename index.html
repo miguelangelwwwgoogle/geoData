@@ -887,7 +887,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.7.0</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.7.1</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -974,6 +974,16 @@
             </button>
           </div>
 
+          <!-- Large On-Map Direction Point Alert Banner (< 50 m or marker tap) -->
+          <div class="dir-alert-banner" id="dirAlertBanner" style="display:none" role="status" aria-live="polite">
+            <div class="dir-alert-icon" id="dirAlertIcon">↱</div>
+            <div class="dir-alert-body">
+              <div class="dir-alert-meta mono" id="dirAlertMeta">A 40 m</div>
+              <div class="dir-alert-comment" id="dirAlertComment">Por la derecha del pino</div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm dir-alert-close" id="btnCloseDirAlertBanner" aria-label="Cerrar aviso">✕</button>
+          </div>
+
           <!-- Floating Map Layer Switcher & Compass Orientation (single top row) -->
           <div class="map-floating-top">
             <div class="layer-switcher" role="group" aria-label="Tipo de mapa">
@@ -981,21 +991,21 @@
               <button class="layer-btn" data-layer="topo">Topo</button>
               <button class="layer-btn" data-layer="sat">Sat.</button>
             </div>
-            <button type="button" class="map-compass-btn" id="btnMapCompass" data-help="Alterna la orientación del mapa entre Norte arriba y Rumbo arriba." aria-label="Orientación">
+            <button type="button" class="map-compass-btn" id="btnMapCompass" data-help="Alterna entre Norte (N 0°) y dirección del movimiento." aria-label="Orientación">
               <svg class="compass-needle-svg" id="compassNeedleSvg" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6" opacity="0.35"/>
                 <polygon points="12,3 15,12 12,10.5 9,12" fill="#dc2626"/>
                 <polygon points="12,21 15,12 12,13.5 9,12" fill="#94a3b8"/>
               </svg>
-              <span id="compassLabel">Norte</span>
+              <span id="compassLabel">N 0°</span>
             </button>
           </div>
 
-          <!-- Vertical Floating Right GPS Controls (Follow, Add POI & Always-On Locate GPS) -->
+          <!-- Vertical Floating Right GPS Controls (Follow, Add POI & Locate/Follow-Center Toggle) -->
           <div class="map-floating-right topbar-gps-group" id="topbarGpsGroup" role="toolbar" aria-label="Controles rápidos">
             <button type="button" class="topbar-gps-btn gps-dock-follow" id="btnMapFollowToggle" aria-label="Seguir ruta" data-help="Inicia o detiene el seguimiento GPS sobre la ruta activa.">🧭</button>
             <button type="button" class="topbar-gps-btn gps-dock-poi" id="btnMapQuickAddPoi" aria-label="Añadir punto" data-help="Añade un punto de interés en tu GPS actual o tocando el mapa.">📍</button>
-            <button type="button" class="topbar-gps-btn gps-dock-locate" id="btnMapLocateGps" aria-label="Situar en GPS" data-help="Centra el mapa en tu posición GPS actual (siempre activo).">
+            <button type="button" class="topbar-gps-btn gps-dock-locate" id="btnMapLocateGps" aria-label="Centrar y seguir GPS" data-help="Centrar y seguir GPS cuando está en ON (deslizar el mapa lo desbloquea manteniendo el zoom).">
               <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="7"></circle>
                 <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"></circle>
@@ -1037,6 +1047,9 @@
               </button>
               <button type="button" class="ed-tool-btn ed-danger" id="btnEdDeleteSpan" disabled data-help="Borrar el tramo seleccionado entre los dos toques.">
                 <span class="ed-ico">🗑</span><span class="ed-lbl">Borrar</span>
+              </button>
+              <button type="button" class="ed-tool-btn" id="btnEdDirPoint" data-help="Colocar o editar indicaciones de giro (izquierda/derecha) asociadas a la ruta.">
+                <span class="ed-ico">🪧</span><span class="ed-lbl">Giro</span>
               </button>
               <button type="button" class="ed-tool-btn" id="btnEdSwapArc" style="display:none" data-help="Cambiar al otro arco en ruta circular.">
                 <span class="ed-ico">◐</span><span class="ed-lbl">Otro</span>
@@ -1821,6 +1834,39 @@
     </div>
   </div>
 
+  <!-- Modal: Punto de dirección asociado a la ruta (solo editable en Editor de ruta) -->
+  <div class="modal-backdrop" id="dirPointModal" role="dialog" aria-modal="true" aria-labelledby="dirPointModalTitle">
+    <div class="modal" style="max-width:360px">
+      <div class="modal-head">
+        <h3 class="modal-title" id="dirPointModalTitle">🪧 Indicación de dirección</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseDirPointModal">✕</button>
+      </div>
+      <div class="form-group" style="margin-bottom:8px">
+        <label class="form-label">Icono de dirección</label>
+        <div id="dirPointIconGrid" class="dir-icon-grid">
+          <button type="button" class="dir-icon-choice active" data-dir-type="left" title="Giro izquierda">↰<span>Izquierda</span></button>
+          <button type="button" class="dir-icon-choice" data-dir-type="right" title="Giro derecha">↱<span>Derecha</span></button>
+          <button type="button" class="dir-icon-choice" data-dir-type="slight-left" title="Desvío izquierda">↖<span>Desvío izq.</span></button>
+          <button type="button" class="dir-icon-choice" data-dir-type="slight-right" title="Desvío derecha">↗<span>Desvío der.</span></button>
+          <button type="button" class="dir-icon-choice" data-dir-type="sharp-left" title="Giro cerrado izquierda">↩<span>Cerrado izq.</span></button>
+          <button type="button" class="dir-icon-choice" data-dir-type="sharp-right" title="Giro cerrado derecha">↪<span>Cerrado der.</span></button>
+          <button type="button" class="dir-icon-choice" data-dir-type="straight" title="Seguir recto / bifurcación">⬆<span>Recto / Bif.</span></button>
+          <button type="button" class="dir-icon-choice" data-dir-type="uturn" title="Cambio de sentido">🔄<span>Sentido</span></button>
+          <button type="button" class="dir-icon-choice" data-dir-type="danger" title="Precaución / cruce">⚠️<span>Precaución</span></button>
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:10px">
+        <label class="form-label" for="dirPointCommentInput">Comentario visible al acercarse (ej. «por la derecha del pino»)</label>
+        <input type="text" class="input" id="dirPointCommentInput" maxlength="90" placeholder="Por la derecha del pino..." />
+      </div>
+      <div class="form-row">
+        <button type="button" class="btn btn-danger btn-sm" id="btnDeleteDirPoint" style="display:none">🗑 Eliminar</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCancelDirPoint">Cancelar</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnSaveDirPoint">✓ Guardar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Long-Press Floating Help Speech Bubble (Bocadillo explicativo) -->
   <div id="helpPopoverBubble" class="help-popover-bubble" role="tooltip" aria-hidden="true"></div>
 
@@ -1848,6 +1894,6 @@
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/gis-layers.js?v=20261220-gis12"></script>
-  <script src="js/app.js?v=20261222-v1700"></script>
+  <script src="js/app.js?v=20261222-v1710"></script>
 </body>
 </html>
