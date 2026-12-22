@@ -43,27 +43,6 @@
       maxZoom: 17,
       avgTileKB: 28
     },
-    dark: {
-      name: 'Modo Oscuro',
-      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-      subdomains: ['a', 'b', 'c', 'd'],
-      maxZoom: 19,
-      avgTileKB: 18
-    },
-    hybrid: {
-      name: 'Híbrido (Sat.+Etiq.)',
-      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      subdomains: [],
-      maxZoom: 18,
-      avgTileKB: 22
-    },
-    trails: {
-      name: 'Senderos (WMT)',
-      url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-      subdomains: ['a', 'b', 'c'],
-      maxZoom: 19,
-      avgTileKB: 18
-    },
     catastro: {
       name: 'Catastro / Límites',
       url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -452,8 +431,41 @@
     };
   }
 
+  const MAX_MEM_TILES = 160;
+  const memTileCache = new Map(); // tileKey -> objectUrl
+
+  function getMemTileUrl(tk) {
+    const url = memTileCache.get(tk);
+    if (!url) return null;
+    memTileCache.delete(tk);
+    memTileCache.set(tk, url);
+    return url;
+  }
+
+  function setMemTileUrl(tk, url) {
+    if (memTileCache.has(tk)) {
+      memTileCache.delete(tk);
+    }
+    memTileCache.set(tk, url);
+    while (memTileCache.size > MAX_MEM_TILES) {
+      const oldestKey = memTileCache.keys().next().value;
+      const oldestUrl = memTileCache.get(oldestKey);
+      memTileCache.delete(oldestKey);
+      if (oldestUrl) {
+        try { URL.revokeObjectURL(oldestUrl); } catch (_) {}
+      }
+    }
+  }
+
+  function clearMemTileCache() {
+    for (const url of memTileCache.values()) {
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }
+    memTileCache.clear();
+  }
+
   /**
-   * Create a Leaflet TileLayer that serves from IndexedDB first, falling back to network.
+   * Create a Leaflet TileLayer that serves from LRU memory cache, then IndexedDB, falling back to network.
    */
   function createOfflineAwareLayer(L, layerKey, extraOptions = {}) {
     const cfg = LAYER_CONFIGS[layerKey] || LAYER_CONFIGS.osm;
@@ -466,28 +478,30 @@
           tile.crossOrigin = this.options.crossOrigin === true ? '' : this.options.crossOrigin;
         }
         const netUrl = this.getTileUrl(coords);
-        let objUrl = null;
+        const tk = tileKey(layerKey, coords.z, coords.x, coords.y);
+        const cachedMem = getMemTileUrl(tk);
 
-        const finishLoad = () => {
-          if (objUrl) {
-            setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
-          }
-          done(null, tile);
-        };
-
-        tile.onload = finishLoad;
+        tile.onload = () => done(null, tile);
         tile.onerror = () => {
-          if (objUrl) {
-            URL.revokeObjectURL(objUrl);
-            objUrl = null;
+          if (cachedMem && tile.src === cachedMem) {
+            memTileCache.delete(tk);
+            try { URL.revokeObjectURL(cachedMem); } catch (_) {}
+            tile.src = netUrl;
+            return;
           }
           done(new Error('Tile load error'), tile);
         };
 
+        if (cachedMem) {
+          tile.src = cachedMem;
+          return tile;
+        }
+
         getTile(layerKey, coords.z, coords.x, coords.y)
           .then((blob) => {
             if (blob) {
-              objUrl = URL.createObjectURL(blob);
+              const objUrl = URL.createObjectURL(blob);
+              setMemTileUrl(tk, objUrl);
               tile.src = objUrl;
             } else {
               tile.src = netUrl;
@@ -519,6 +533,7 @@
     computeRouteTiles,
     estimateDownloadMB,
     downloadRouteTiles,
-    createOfflineAwareLayer
+    createOfflineAwareLayer,
+    clearMemTileCache
   };
 })(window);

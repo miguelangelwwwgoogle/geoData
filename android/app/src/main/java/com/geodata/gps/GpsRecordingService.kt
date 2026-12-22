@@ -76,11 +76,67 @@ class GpsRecordingService : Service() {
             Collections.synchronizedList(mutableListOf())
 
         private val chronoLock = Any()
+        private val recBufferLock = Any()
+        private const val REC_BUFFER_FILE = "rec_buffer.ndjson"
 
-        fun drainBufferAsJson(): String {
+        fun appendRecFixToDisk(context: Context, fix: RecordedFix) {
+            synchronized(recBufferLock) {
+                try {
+                    val file = java.io.File(context.filesDir, REC_BUFFER_FILE)
+                    val line = JSONObject().apply {
+                        put("lat", fix.lat)
+                        put("lon", fix.lon)
+                        put("ele", fix.ele)
+                        put("time", fix.time)
+                        put("speed", fix.speed)
+                        put("accuracy", fix.accuracy.toDouble())
+                        put("sleepFix", fix.sleepFix)
+                    }.toString() + "\n"
+                    java.io.FileOutputStream(file, true).use { it.write(line.toByteArray(Charsets.UTF_8)) }
+                } catch (_: Exception) {}
+            }
+        }
+
+        private fun loadAndClearRecFixesFromDisk(context: Context): List<RecordedFix> {
+            synchronized(recBufferLock) {
+                val out = mutableListOf<RecordedFix>()
+                try {
+                    val file = java.io.File(context.filesDir, REC_BUFFER_FILE)
+                    if (!file.exists()) return out
+                    file.forEachLine(Charsets.UTF_8) { rawLine ->
+                        val line = rawLine.trim()
+                        if (line.isNotEmpty()) {
+                            try {
+                                val obj = JSONObject(line)
+                                out.add(
+                                    RecordedFix(
+                                        lat = obj.getDouble("lat"),
+                                        lon = obj.getDouble("lon"),
+                                        ele = obj.optDouble("ele", 0.0),
+                                        time = obj.optLong("time", System.currentTimeMillis()),
+                                        speed = obj.optDouble("speed", 0.0),
+                                        accuracy = obj.optDouble("accuracy", 0.0).toFloat(),
+                                        sleepFix = obj.optBoolean("sleepFix", false)
+                                    )
+                                )
+                            } catch (_: Exception) {}
+                        }
+                    }
+                    file.delete()
+                } catch (_: Exception) {}
+                return out
+            }
+        }
+
+        fun drainBufferAsJson(context: Context? = null): String {
             val copy = mutableListOf<RecordedFix>()
+            if (context != null) {
+                copy.addAll(loadAndClearRecFixesFromDisk(context))
+            }
             synchronized(bufferedFixes) {
-                copy.addAll(bufferedFixes)
+                if (copy.isEmpty()) {
+                    copy.addAll(bufferedFixes)
+                }
                 bufferedFixes.clear()
             }
             val arr = JSONArray()
@@ -719,6 +775,7 @@ class GpsRecordingService : Service() {
         } else {
             bufferedFixes.add(fix)
             if (bufferedFixes.size > 15_000) bufferedFixes.removeAt(0)
+            appendRecFixToDisk(applicationContext, fix)
         }
         if (pointCount % 5 == 0 || isSleepFix) {
             updateNotification(modeLabelText())

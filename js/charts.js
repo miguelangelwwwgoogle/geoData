@@ -170,8 +170,13 @@
     }
 
     setProgressIndex(idx) {
+      if (this.progressIndex === idx) return;
       this.progressIndex = idx;
-      this.render();
+      if (document.hidden || this._progressRaf) return;
+      this._progressRaf = requestAnimationFrame(() => {
+        this._progressRaf = null;
+        if (!document.hidden) this.render();
+      });
     }
 
     _observeResize() {
@@ -383,10 +388,51 @@
       };
     }
 
+    _downsampleMinMax(pts, viewStart, viewEnd, maxBuckets, valKey) {
+      let lo = 0;
+      let hi = pts.length - 1;
+      while (lo < hi && pts[lo].distKm < viewStart) lo++;
+      if (lo > 0) lo--;
+      while (hi > lo && pts[hi].distKm > viewEnd) hi--;
+      if (hi < pts.length - 1) hi++;
+      const count = hi - lo + 1;
+      if (count <= maxBuckets * 2) return pts.slice(lo, hi + 1);
+      const bucketSize = count / maxBuckets;
+      const out = [];
+      for (let b = 0; b < maxBuckets; b++) {
+        const start = lo + Math.floor(b * bucketSize);
+        const end = Math.min(hi + 1, lo + Math.floor((b + 1) * bucketSize));
+        if (start >= end) continue;
+        let minP = pts[start];
+        let maxP = pts[start];
+        let minV = Number(minP[valKey]) || 0;
+        let maxV = minV;
+        let minIdx = start;
+        let maxIdx = start;
+        for (let i = start + 1; i < end; i++) {
+          const p = pts[i];
+          const v = Number(p[valKey]) || 0;
+          if (v < minV) { minV = v; minP = p; minIdx = i; }
+          if (v > maxV) { maxV = v; maxP = p; maxIdx = i; }
+        }
+        if (minIdx <= maxIdx) {
+          out.push(minP);
+          if (maxIdx !== minIdx) out.push(maxP);
+        } else {
+          out.push(maxP);
+          out.push(minP);
+        }
+      }
+      if (out[out.length - 1] !== pts[hi]) out.push(pts[hi]);
+      return out;
+    }
+
     render() {
+      if (document.hidden) return;
       const parent = this.canvas.parentElement;
       if (!parent) return;
       const rect = parent.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
       const cssW = Math.max(100, Math.floor(rect.width - 24));
       const cssH = Math.max(80, Math.floor(rect.height - 14));
       const dpr = window.devicePixelRatio || 1;
@@ -522,18 +568,23 @@
       ctx.rect(pad.left, pad.top - 2, plotW, plotH + 4);
       ctx.clip();
 
-      // 2. Draw Primary Series
+      // 2. Draw Primary Series (downsampled preserving min/max peaks on dense tracks)
+      const maxBuckets = Math.max(120, Math.round(plotW));
       if (this.mode === 'both' || this.mode === 'elevation') {
-        this._drawElevationArea(ctx, pts, xOf, yEle, pad, plotH, colors);
+        const eleDrawPts = this._downsampleMinMax(pts, viewStart, viewEnd, maxBuckets, 'ele');
+        this._drawElevationArea(ctx, eleDrawPts, xOf, yEle, pad, plotH, colors);
       }
 
       if (this.mode === 'both' || this.mode === 'speed') {
-        this._drawSpeedLine(ctx, pts, xOf, ySpd, pad, plotH, colors, stats);
+        const spdDrawPts = this._downsampleMinMax(pts, viewStart, viewEnd, maxBuckets, 'speedKmh');
+        this._drawSpeedLine(ctx, spdDrawPts, xOf, ySpd, pad, plotH, colors, stats);
       }
 
       if (this.mode === 'hr') {
-        this._drawElevationArea(ctx, pts, xOf, yEle, pad, plotH, { ...colors, pine: colors.muted });
-        this._drawHrLine(ctx, pts, xOf, yHr, pad, plotH, colors, stats);
+        const eleDrawPts = this._downsampleMinMax(pts, viewStart, viewEnd, maxBuckets, 'ele');
+        const hrDrawPts = this._downsampleMinMax(pts, viewStart, viewEnd, maxBuckets, 'hr');
+        this._drawElevationArea(ctx, eleDrawPts, xOf, yEle, pad, plotH, { ...colors, pine: colors.muted });
+        this._drawHrLine(ctx, hrDrawPts, xOf, yHr, pad, plotH, colors, stats);
       }
 
       // 3. Draw POI markers on the elevation profile

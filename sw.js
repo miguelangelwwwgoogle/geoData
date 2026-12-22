@@ -4,7 +4,7 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v81';
+const CACHE_NAME = 'geodata-pwa-v82';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -17,7 +17,7 @@ const APP_SHELL_ASSETS = [
   './vendor/jszip.min.js',
   './vendor/exifr.umd.js',
   './vendor/piexif.min.js',
-  './js/gpx.js?v=20261216-crono1',
+  './js/gpx.js?v=20261222-v1800',
   './js/routes-sanlucar.js?v=20261222-v1720',
   './js/routes-cadiz.js?v=20261210-zoomble',
   './js/routes-huelva-portugal.js?v=20261210-zoomble',
@@ -26,14 +26,14 @@ const APP_SHELL_ASSETS = [
   './js/photo-gallery.js?v=20261216-crono1',
   './js/kmz.js?v=20261210-zoomble',
   './js/geo-services.js?v=20261222-v1720',
-  './js/offline-tiles.js?v=20261222-v1720',
+  './js/offline-tiles.js?v=20261222-v1800',
   './js/health.js?v=20261210-zoomble',
-  './js/charts.js?v=20261221-v167',
+  './js/charts.js?v=20261222-v1800',
   './js/analytics.js?v=20261210-zoomble',
   './js/excel-export.js?v=20261210-zoomble',
   './js/pdf-export.js?v=20261222-v1720',
   './js/gis-layers.js?v=20261220-gis12',
-  './js/app.js?v=20261222-v1720',
+  './js/app.js?v=20261222-v1800',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

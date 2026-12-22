@@ -193,10 +193,13 @@
               <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
                 <button type="button" class="btn btn-reset-lib btn-sm" id="btnLibraryResetFilters" data-help="Reinicia todos los filtros, búsquedas y rutas seleccionadas en el mapa. Mantiene la ruta activa.">↺ Resetear</button>
                 <button type="button" class="btn btn-clear-map-lib btn-sm" id="btnLibraryClearMap" data-help="Quita todas las rutas y trazados visibles del mapa.">🧹 Limpiar</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnFindDuplicateRoutes" style="padding:3px 7px;font-size:11px" data-help="Busca rutas con trazado igual en al menos un 97% y permite convertirlas en recorrido de otra.">👯 Duplicadas</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btnBulkDeleteFilteredRoutes" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)" data-help="Borra masivamente las rutas que cumplen el filtro actual (pregunta antes con el total y opciones de POIs).">🗑 Borrar</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnNewCategory" style="padding:3px 7px;font-size:11px" data-help="Crea una nueva categoría personalizada.">+ Cat.</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" data-help="Editar categoría seleccionada.">✎</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" data-help="Eliminar categoría seleccionada.">🗑</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnMoveCatLeft" style="padding:3px 5px;font-size:11px;display:none" data-help="Mover categoría a la izquierda.">◀</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnMoveCatRight" style="padding:3px 5px;font-size:11px;display:none" data-help="Mover categoría a la derecha.">▶</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" data-help="Renombrar o editar categoría seleccionada.">✎</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" data-help="Eliminar categoría seleccionada sin borrar sus rutas.">🗑</button>
               </div>
             </div>
 
@@ -242,6 +245,7 @@
               </div>
             </div>
 
+            <div id="duplicateRoutesBanner" style="display:none;margin-bottom:6px"></div>
             <div class="routes-list" id="routesList"></div>
           </section>
 
@@ -250,6 +254,23 @@
                ============================================================ -->
           <section class="tab-panel" id="panel-detail">
             <div id="detailContent"></div>
+            <!-- Previsión meteorológica y análisis solar/viento DEM -->
+            <div class="panel-card" id="detailWeatherForecastCard" style="margin-top:8px">
+              <div class="panel-card-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>🌤 Previsión del recorrido</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnToggleDetailForecast" style="padding:2px 8px;font-size:10.5px">Ver</button>
+              </div>
+              <div id="detailForecastBody" style="display:none;margin-top:6px">
+                <div style="display:grid;grid-template-columns:1fr 100px auto;gap:5px;align-items:center;margin-bottom:6px">
+                  <input type="date" class="input mono" id="forecastDateInput" aria-label="Fecha prevista" style="font-size:11px;padding:4px 6px" />
+                  <input type="time" class="input mono" id="forecastTimeInput" aria-label="Hora de salida" style="font-size:11px;padding:4px 6px" />
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCalcRouteForecast" style="padding:5px 9px;font-size:11px">Calcular</button>
+                </div>
+                <div id="detailForecastResult" style="font-size:11.5px;line-height:1.4;color:var(--ink-secondary)">
+                  Elige fecha y hora de salida para calcular temperatura, sensación térmica, viento/rachas, lluvia, sol/sombra (DEM y bosque) y puesta de sol.
+                </div>
+              </div>
+            </div>
             <!-- Import / Export (Ruta) -->
             <div class="panel-card" id="detailImportExportCard" style="margin-top:8px">
               <div class="panel-card-title" data-help="Importa archivos GPX (con pulso), TCX (Mi Fitness/Garmin/Strava), KMZ (con fotos) o KML, o exporta la ruta activa.">📂 Importar / Exportar ruta</div>
@@ -357,6 +378,7 @@
                 <input type="file" id="poiAddPhotosInput" accept="image/*" multiple hidden />
                 <button type="button" class="btn btn-secondary btn-sm" id="btnPoiToggleGallery" style="font-size:11px" data-help="Muestra u oculta en el mapa las miniaturas de la galería indexada.">🖼 Galería</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnPoiOpenMerge" style="font-size:11px" data-help="Fusiona puntos cercanos en un punto genérico de biblioteca con todas sus rutas, fotos y comentarios.">🔗 Fusionar</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnFindDuplicatePois" style="font-size:11px" data-help="Busca POIs duplicados (excluyendo referencias compartidas o puntos con contenido distinto).">👯 Duplicados</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btnPoiBulkDeleteFiltered" style="font-size:11px;color:var(--accent-danger)" data-help="Borra masivamente todos los POIs que cumplen el filtro actual.">🗑 Borrar filtrados</button>
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--ink-muted)">
@@ -384,6 +406,7 @@
               </div>
             </div>
 
+            <div id="duplicatePoisBanner" style="display:none;margin-bottom:6px"></div>
             <div class="poi-list" id="poiTabList"></div>
           </section>
 
@@ -887,7 +910,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.7.2</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.0</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -987,13 +1010,10 @@
           <!-- Floating Map Layer Dropdown & Compass Orientation (single compact top row) -->
           <div class="map-floating-top">
             <div class="layer-switcher" aria-label="Tipo de mapa">
-              <select class="layer-select" id="mapLayerSelect" aria-label="Tipo de mapa" data-help="Selecciona el tipo de mapa base o capa temática (OSM, Topo, Satélite, Híbrido, Modo Oscuro, Senderos, Catastro, IGN o Transporte Público).">
+              <select class="layer-select" id="mapLayerSelect" aria-label="Tipo de mapa" data-help="Selecciona el tipo de mapa base o capa temática (OSM, Topo, Satélite, Catastro, IGN o Transporte Público).">
                 <option value="osm">🗺 Mapa</option>
                 <option value="topo">⛰ Topo</option>
                 <option value="sat">🛰 Satélite</option>
-                <option value="hybrid">🛰 Híbrido (Sat.+Etiq.)</option>
-                <option value="dark">🌙 Modo Oscuro</option>
-                <option value="trails">🥾 Senderos (WMT)</option>
                 <option value="catastro">📐 Catastro / Límites</option>
                 <option value="ign">🇪🇸 IGN España</option>
                 <option value="transit">🚌 Transp. Público</option>
@@ -1876,6 +1896,29 @@
     </div>
   </div>
 
+  <!-- Modal: Convertir ruta en recorrido de otra ruta -->
+  <div class="modal-backdrop" id="convertToExecModal" role="dialog" aria-modal="true" aria-labelledby="convertToExecTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="convertToExecTitle">↪ Convertir en recorrido</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseConvertExecModal">✕</button>
+      </div>
+      <div id="convertExecSourceLabel" style="font-size:12px;color:var(--ink-secondary);margin-bottom:8px"></div>
+      <div class="form-group">
+        <label class="form-label" for="convertExecTargetSelect">Ruta destino (contendrá este recorrido):</label>
+        <select class="select" id="convertExecTargetSelect"></select>
+      </div>
+      <label class="check-row" style="margin:6px 0 10px;font-size:11.5px">
+        <input type="checkbox" id="chkConvertExecDeleteSource" checked />
+        <span>Eliminar la ruta duplicada original tras convertirla en recorrido</span>
+      </label>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnCancelConvertExec">Cancelar</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnConfirmConvertExec">↪ Convertir en recorrido</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Long-Press Floating Help Speech Bubble (Bocadillo explicativo) -->
   <div id="helpPopoverBubble" class="help-popover-bubble" role="tooltip" aria-hidden="true"></div>
 
@@ -1888,7 +1931,7 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261216-crono1"></script>
+  <script src="js/gpx.js?v=20261222-v1800"></script>
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
@@ -1897,13 +1940,13 @@
   <script src="js/photo-gallery.js?v=20261216-crono1"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
   <script src="js/geo-services.js?v=20261222-v1720"></script>
-  <script src="js/offline-tiles.js?v=20261222-v1720"></script>
+  <script src="js/offline-tiles.js?v=20261222-v1800"></script>
   <script src="js/health.js?v=20261210-zoomble"></script>
-  <script src="js/charts.js?v=20261221-v167"></script>
+  <script src="js/charts.js?v=20261222-v1800"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/pdf-export.js?v=20261222-v1720"></script>
   <script src="js/gis-layers.js?v=20261220-gis12"></script>
-  <script src="js/app.js?v=20261222-v1720"></script>
+  <script src="js/app.js?v=20261222-v1800"></script>
 </body>
 </html>

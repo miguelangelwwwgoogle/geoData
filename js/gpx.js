@@ -1082,6 +1082,70 @@ ${trkpts}
     return 'senderismo';
   }
 
+  function simplifyDouglasPeucker(points, toleranceMeters = 6) {
+    if (!Array.isArray(points) || points.length <= 3 || !(toleranceMeters > 0)) {
+      return Array.isArray(points) ? points : [];
+    }
+    const tolSq = toleranceMeters * toleranceMeters;
+    const midLat = Number(points[Math.floor(points.length / 2)].lat) || 0;
+    const mPerLat = 111320;
+    const mPerLon = 111320 * Math.max(0.2, Math.cos((midLat * Math.PI) / 180));
+    const n = points.length;
+    const keep = new Uint8Array(n);
+    keep[0] = 1;
+    keep[n - 1] = 1;
+
+    const stack = [[0, n - 1]];
+    while (stack.length > 0) {
+      const [start, end] = stack.pop();
+      if (end - start <= 1) continue;
+      const a = points[start];
+      const b = points[end];
+      const ax = a.lon * mPerLon;
+      const ay = a.lat * mPerLat;
+      const bx = b.lon * mPerLon;
+      const by = b.lat * mPerLat;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+
+      let maxDistSq = -1;
+      let maxIdx = -1;
+      for (let i = start + 1; i < end; i++) {
+        const p = points[i];
+        const px = p.lon * mPerLon;
+        const py = p.lat * mPerLat;
+        let distSq;
+        if (lenSq < 1e-6) {
+          const dpx = px - ax;
+          const dpy = py - ay;
+          distSq = dpx * dpx + dpy * dpy;
+        } else {
+          const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+          const projX = ax + t * dx;
+          const projY = ay + t * dy;
+          const dpx = px - projX;
+          const dpy = py - projY;
+          distSq = dpx * dpx + dpy * dpy;
+        }
+        if (distSq > maxDistSq) {
+          maxDistSq = distSq;
+          maxIdx = i;
+        }
+      }
+      if (maxDistSq > tolSq && maxIdx > start && maxIdx < end) {
+        keep[maxIdx] = 1;
+        stack.push([start, maxIdx], [maxIdx, end]);
+      }
+    }
+
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (keep[i]) out.push(points[i]);
+    }
+    return out;
+  }
+
   global.GPXEngine = {
     haversineMeters,
     computeBearingDeg,
@@ -1090,6 +1154,7 @@ ${trkpts}
     computeCurrentClimbAhead,
     computeCurrentClimbRecorded,
     classifyActivityByMetrics,
+    simplifyDouglasPeucker,
     analyzeTrack,
     computeFollowProgress,
     findNearestTrackIndex,

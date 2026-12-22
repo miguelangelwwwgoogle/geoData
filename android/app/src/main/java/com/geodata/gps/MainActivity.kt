@@ -522,11 +522,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.7.2"
+            val verName = pInfo.versionName ?: "1.8.0"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.7.2", 35L)
+            Pair("1.8.0", 36L)
         }
     }
 
@@ -1128,7 +1128,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun drainBufferedNativePoints(): String {
-            return GpsRecordingService.drainBufferAsJson()
+            return GpsRecordingService.drainBufferAsJson(this@MainActivity)
         }
 
         @JavascriptInterface

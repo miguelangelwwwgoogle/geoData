@@ -1728,33 +1728,6 @@
         maxZoom: 18,
         attribution: 'Tiles &copy; Esri'
       }),
-      hybrid: L.layerGroup([
-        makeLayer('sat', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-          maxZoom: 18,
-          attribution: 'Tiles &copy; Esri'
-        }),
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
-          subdomains: 'abcd',
-          maxZoom: 19,
-          attribution: '&copy; CARTO'
-        })
-      ]),
-      dark: makeLayer('dark', 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        subdomains: 'abcd',
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap &copy; CARTO'
-      }),
-      trails: L.layerGroup([
-        makeLayer('osm', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; OpenStreetMap'
-        }),
-        L.tileLayer('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png', {
-          maxZoom: 18,
-          opacity: 0.92,
-          attribution: '&copy; Waymarked Trails'
-        })
-      ]),
       catastro: L.layerGroup([
         makeLayer('osm', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19,
@@ -3669,13 +3642,27 @@
     }
   }
 
+  function getZoomSimplifyToleranceM() {
+    const z = map && typeof map.getZoom === 'function' ? map.getZoom() : 14;
+    if (z >= 16) return 0;
+    if (z >= 14) return 3;
+    if (z >= 12) return 8;
+    if (z >= 10) return 22;
+    return 50;
+  }
+
   function renderRouteOnMap(route, fitBounds = true) {
     routeLayerGroup.clearLayers();
     poiLayerGroup.clearLayers();
     if (!route || !route.analyzed || route.analyzed.points.length < 2) return;
 
     const pts = route.analyzed.points;
-    const latlngs = pts.map((p) => [p.lat, p.lon]);
+    const simTol = getZoomSimplifyToleranceM();
+    const displayPts =
+      simTol > 0 && pts.length > 400 && window.GPXEngine && window.GPXEngine.simplifyDouglasPeucker
+        ? window.GPXEngine.simplifyDouglasPeucker(pts, simTol)
+        : pts;
+    const latlngs = displayPts.map((p) => [p.lat, p.lon]);
     const activeColor = getActiveRouteColor(route);
     const rawColorMode = (state.mapSettings && state.mapSettings.routeColorMode) || 'solid';
     const colorMode = rawColorMode === 'hr' && !route.analyzed.stats.hasHr ? 'solid' : rawColorMode;
@@ -3698,7 +3685,12 @@
           : null;
 
     if (splitIdx !== null && splitIdx > 0) {
-      const doneCoords = latlngs.slice(0, splitIdx + 1);
+      const donePtsRaw = pts.slice(0, splitIdx + 1);
+      const donePtsDisp =
+        simTol > 0 && donePtsRaw.length > 400 && window.GPXEngine && window.GPXEngine.simplifyDouglasPeucker
+          ? window.GPXEngine.simplifyDouglasPeucker(donePtsRaw, simTol)
+          : donePtsRaw;
+      const doneCoords = donePtsDisp.map((p) => [p.lat, p.lon]);
       const remPts = pts.slice(splitIdx);
 
       if (doneCoords.length > 1) {
@@ -5654,8 +5646,32 @@
       state.activeFilter !== '__recent' &&
       state.activeFilter !== '__cronologia' &&
       !state.activeFilter.startsWith('__group_');
+    if ($('btnMoveCatLeft')) $('btnMoveCatLeft').style.display = isEditableCat ? 'inline-flex' : 'none';
+    if ($('btnMoveCatRight')) $('btnMoveCatRight').style.display = isEditableCat ? 'inline-flex' : 'none';
     if ($('btnEditActiveCat')) $('btnEditActiveCat').style.display = isEditableCat ? 'inline-flex' : 'none';
     if ($('btnDeleteActiveCat')) $('btnDeleteActiveCat').style.display = isEditableCat ? 'inline-flex' : 'none';
+  }
+
+  function moveActiveCategory(delta) {
+    const catId = state.activeFilter;
+    const cat = state.categories.find((c) => c.id === catId);
+    if (!cat) return;
+    const grp = cat.group || 'general';
+    const sameGroupIndices = [];
+    state.categories.forEach((c, idx) => {
+      if ((c.group || 'general') === grp) sameGroupIndices.push(idx);
+    });
+    const pos = sameGroupIndices.findIndex((idx) => state.categories[idx].id === catId);
+    const targetPos = pos + delta;
+    if (pos < 0 || targetPos < 0 || targetPos >= sameGroupIndices.length) return;
+    const iA = sameGroupIndices[pos];
+    const iB = sameGroupIndices[targetPos];
+    const tmp = state.categories[iA];
+    state.categories[iA] = state.categories[iB];
+    state.categories[iB] = tmp;
+    savePersistedState();
+    renderCategoryChips();
+    toast(`Categoría «${cat.name}» reordenada.`);
   }
 
   function parseKeywordsString(str) {
@@ -5846,19 +5862,18 @@
     const sharedCount = contained.filter((r) => otherCats.some((oc) => isRouteInCategory(r, oc))).length;
     const exclusiveCount = contained.length - sharedCount;
 
-    $('delCatModalTitle').textContent = `🗑 Eliminar «${cat.name}»`;
+    $('delCatModalTitle').textContent = `🗑 Eliminar categoría «${cat.name}»`;
     $('delCatModalBody').innerHTML = `
       <p style="margin-bottom:6px">
-        La categoría <strong>${escapeHtml(cat.name)}</strong> contiene <strong>${contained.length} ruta(s)</strong>:
+        Se eliminará únicamente la categoría <strong>${escapeHtml(cat.name)}</strong> (${contained.length} ruta(s) asociadas).
       </p>
-      <ul style="margin:0 0 8px 18px;padding:0">
-        <li><strong>${exclusiveCount}</strong> solo pertenecen a esta categoría.</li>
-        <li><strong>${sharedCount}</strong> también pertenecen a otras categorías.</li>
-      </ul>
-      <p>¿Quieres eliminar también las rutas contenidas (incluyendo rutas de origen si las hay) o conservarlas?</p>
+      <p style="margin:0;color:var(--accent-pine);font-weight:600">
+        Ninguna ruta ni recorrido será eliminado; todo su contenido se conserva intacto.
+      </p>
     `;
-    $('btnDelCatExclusiveRoutes').style.display = exclusiveCount > 0 ? 'block' : 'none';
-    $('btnDelCatAllRoutes').style.display = contained.length > 0 ? 'block' : 'none';
+    $('btnDelCatKeepRoutes').textContent = '✓ Eliminar solo la categoría (conservar rutas)';
+    $('btnDelCatExclusiveRoutes').style.display = 'none';
+    $('btnDelCatAllRoutes').style.display = 'none';
     $('deleteCategoryModal').classList.add('open');
   }
 
@@ -14724,7 +14739,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.7.2';
+  const WEB_APP_VERSION = '1.8.0';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14898,7 +14913,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261222-v1720', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261222-v1800', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -16487,11 +16502,29 @@
     }
     updateCompassHeadingLine();
 
-    renderRouteOnMap(route, false);
-    renderTelemetryBar(route, progress);
-    chart.setProgressIndex(progress.index);
-    updateFollowUI();
-    renderLiveTelemetryDrawer();
+    // Only rebuild static route geometry when route changes, direction-point alert toggles, or progress split jumps meaningfully
+    const curAlertDpId = state.follow.approachingDirPointId || null;
+    const curSplitIdx = Number.isFinite(progress.index) ? progress.index : 0;
+    const needFullRouteRedraw =
+      !routeLayerGroup ||
+      routeLayerGroup.getLayers().length === 0 ||
+      state.follow._lastRenderRouteId !== route.id ||
+      state.follow._lastRenderAlertDpId !== curAlertDpId ||
+      Math.abs((state.follow._lastRenderSplitIdx || 0) - curSplitIdx) >= 20;
+    if (needFullRouteRedraw && !document.hidden) {
+      state.follow._lastRenderRouteId = route.id;
+      state.follow._lastRenderAlertDpId = curAlertDpId;
+      state.follow._lastRenderSplitIdx = curSplitIdx;
+      renderRouteOnMap(route, false);
+    }
+    if (!document.hidden) {
+      scheduleLiveUiFlush(() => {
+        renderTelemetryBar(route, progress);
+        if (chart) chart.setProgressIndex(progress.index);
+        updateFollowUI();
+        renderLiveTelemetryDrawer();
+      });
+    }
   }
 
   function stopFollow() {
@@ -16926,31 +16959,163 @@
     return 0;
   }
 
-  function saveRecordingDraft() {
-    if (!state.record.active || state.record.isDemo || state.record.points.length < 1) return;
-    try {
-      localStorage.setItem(
-        REC_DRAFT_KEY,
-        JSON.stringify({
-          savedAt: Date.now(),
-          startTime: state.record.startTime,
-          elapsedMs: state.record.elapsedMs,
-          sampleMode: state.gpsSettings.sampleMode,
-          linkedRouteId: state.record.linkedRouteId || null,
-          forceNewRoute: Boolean(state.record.forceNewRoute),
-          chosenActivity: state.record.chosenActivity || null,
-          farRouteChecked: Boolean(state.record.farRouteChecked),
-          points: state.record.points,
-          pois: state.record.pois
-        })
-      );
-    } catch (_) {}
+  const _liveUiRafQueue = [];
+  let _liveUiRafPending = false;
+  function scheduleLiveUiFlush(fn) {
+    if (typeof fn === 'function') _liveUiRafQueue.push(fn);
+    if (_liveUiRafPending || document.hidden) return;
+    _liveUiRafPending = true;
+    requestAnimationFrame(() => {
+      _liveUiRafPending = false;
+      const jobs = _liveUiRafQueue.splice(0, _liveUiRafQueue.length);
+      for (let i = 0; i < jobs.length; i++) {
+        try { jobs[i](); } catch (_) {}
+      }
+    });
+  }
+
+  function setTextIfChanged(idOrEl, text) {
+    const el = typeof idOrEl === 'string' ? $(idOrEl) : idOrEl;
+    if (!el) return;
+    const str = String(text);
+    if (el.textContent !== str) el.textContent = str;
+  }
+
+  // Incremental IndexedDB recording draft persistence (avoids JSON.stringify of whole track every GPS point)
+  const REC_IDB_NAME = 'geodata_rec_draft_v1';
+  let recIdbPromise = null;
+  function openRecDraftDB() {
+    if (recIdbPromise) return recIdbPromise;
+    recIdbPromise = new Promise((resolve) => {
+      if (typeof indexedDB === 'undefined') return resolve(null);
+      try {
+        const req = indexedDB.open(REC_IDB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'k' });
+          if (!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks', { keyPath: 'id', autoIncrement: true });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return recIdbPromise;
+  }
+
+  function resetRecordingStatsAcc(existingPts = null) {
+    const acc = { distanceKm: 0, ascentM: 0, descentM: 0, minEle: Infinity, maxEle: -Infinity, lastPt: null, count: 0 };
+    if (Array.isArray(existingPts) && existingPts.length > 0) {
+      for (let i = 0; i < existingPts.length; i++) {
+        accumulateRecordingPoint(acc, existingPts[i]);
+      }
+    }
+    state.record.statsAcc = acc;
+    state.record.pendingFlushPts = [];
+    state.record.lastFlushAt = Date.now();
+    return acc;
+  }
+
+  function accumulateRecordingPoint(acc, pt) {
+    if (!acc || !pt) return;
+    const ele = Number.isFinite(Number(pt.ele)) ? Number(pt.ele) : 0;
+    if (ele < acc.minEle) acc.minEle = ele;
+    if (ele > acc.maxEle) acc.maxEle = ele;
+    if (acc.lastPt && window.GPXEngine) {
+      const dM = window.GPXEngine.haversineMeters(acc.lastPt.lat, acc.lastPt.lon, pt.lat, pt.lon);
+      acc.distanceKm += dM / 1000;
+      const dEle = ele - acc.lastPt.ele;
+      if (dEle > 0.6) acc.ascentM += dEle;
+      else if (dEle < -0.6) acc.descentM += Math.abs(dEle);
+    }
+    acc.lastPt = { lat: pt.lat, lon: pt.lon, ele };
+    acc.count += 1;
+  }
+
+  function flushRecordingDraftIncremental(force = false) {
+    const r = state.record;
+    if (!r.active || r.isDemo || r.points.length < 1) return;
+    const pending = Array.isArray(r.pendingFlushPts) ? r.pendingFlushPts : [];
+    const now = Date.now();
+    if (!force && pending.length < 10 && now - (r.lastFlushAt || 0) < 10000) return;
+
+    const toFlush = pending.splice(0, pending.length);
+    r.lastFlushAt = now;
+
+    // Save compact metadata only (no full points array) in localStorage
+    const meta = {
+      savedAt: now,
+      startTime: r.startTime,
+      elapsedMs: r.elapsedMs,
+      sampleMode: state.gpsSettings.sampleMode,
+      linkedRouteId: r.linkedRouteId || null,
+      forceNewRoute: Boolean(r.forceNewRoute),
+      chosenActivity: r.chosenActivity || null,
+      farRouteChecked: Boolean(r.farRouteChecked),
+      pointCount: r.points.length,
+      pois: r.pois,
+      idbBacked: true
+    };
+    try { localStorage.setItem(REC_DRAFT_KEY, JSON.stringify(meta)); } catch (_) {}
+
+    openRecDraftDB().then((db) => {
+      if (!db) {
+        // Fallback if IndexedDB unavailable
+        try { localStorage.setItem(REC_DRAFT_KEY, JSON.stringify({ ...meta, idbBacked: false, points: r.points })); } catch (_) {}
+        return;
+      }
+      try {
+        const tx = db.transaction(['meta', 'chunks'], 'readwrite');
+        tx.objectStore('meta').put({ k: 'current', ...meta });
+        if (toFlush.length > 0) {
+          tx.objectStore('chunks').add({ pts: toFlush, ts: now });
+        }
+      } catch (_) {}
+    });
+  }
+
+  function saveRecordingDraft(force = false) {
+    flushRecordingDraftIncremental(force);
   }
 
   function clearRecordingDraft() {
-    try {
-      localStorage.removeItem(REC_DRAFT_KEY);
-    } catch (_) {}
+    try { localStorage.removeItem(REC_DRAFT_KEY); } catch (_) {}
+    state.record.pendingFlushPts = [];
+    openRecDraftDB().then((db) => {
+      if (!db) return;
+      try {
+        const tx = db.transaction(['meta', 'chunks'], 'readwrite');
+        tx.objectStore('meta').clear();
+        tx.objectStore('chunks').clear();
+      } catch (_) {}
+    });
+  }
+
+  function loadIdbRecordingDraft() {
+    return openRecDraftDB().then((db) => {
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(['meta', 'chunks'], 'readonly');
+          const metaReq = tx.objectStore('meta').get('current');
+          const chunksReq = tx.objectStore('chunks').getAll();
+          tx.oncomplete = () => {
+            const meta = metaReq.result;
+            const chunks = Array.isArray(chunksReq.result) ? chunksReq.result : [];
+            if (!meta || chunks.length === 0) return resolve(null);
+            const points = [];
+            chunks.forEach((ch) => {
+              if (ch && Array.isArray(ch.pts)) points.push(...ch.pts);
+            });
+            resolve({ ...meta, points });
+          };
+          tx.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    });
   }
 
   function saveDraftAsUserRoute(draft) {
@@ -17030,6 +17195,7 @@
     state.record.nextWakeAt = 0;
     state.record.points = pts;
     state.record.pois = Array.isArray(draft.pois) ? [...draft.pois] : [];
+    resetRecordingStatsAcc(pts);
 
     if (recordingPolyline) liveLayerGroup.removeLayer(recordingPolyline);
     recordingPolyline = L.polyline(
@@ -17162,13 +17328,14 @@
     }
   }
 
-  function checkRecoverRecordingDraft() {
+  async function checkRecoverRecordingDraft() {
     try {
-      let draft = null;
+      let draft = await loadIdbRecordingDraft();
       const raw = localStorage.getItem(REC_DRAFT_KEY);
-      if (raw) {
+      if (!draft && raw) {
         try {
-          draft = JSON.parse(raw);
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.points)) draft = parsed;
         } catch (_) {
           draft = null;
         }
@@ -17686,6 +17853,8 @@
     state.record.nextWakeAt = 0;
     state.record.points = [];
     state.record.pois = [];
+    resetRecordingStatsAcc();
+    clearRecordingDraft();
     clearRecordingPoiMarkers();
 
     if (recordingPolyline) liveLayerGroup.removeLayer(recordingPolyline);
@@ -17701,8 +17870,12 @@
       if (!state.record.paused && !state.record.autoPaused) {
         state.record.elapsedMs += dt;
       }
-      updateRecordUI();
-      renderLiveTelemetryDrawer();
+      if (!document.hidden) {
+        scheduleLiveUiFlush(() => {
+          updateRecordUI();
+          renderLiveTelemetryDrawer();
+        });
+      }
     }, 1000);
 
     if (isDemo) {
@@ -17855,23 +18028,35 @@
       nowMs - (state.bleHr.lastBpmAt || 0) < 15000
         ? state.bleHr.currentBpm
         : null;
-    pts.push({
+    const newPt = {
       lat: Number(lat.toFixed(6)),
       lon: Number(lon.toFixed(6)),
       ele: Number(ele.toFixed(1)),
       time: new Date(nowMs).toISOString(),
       ...(liveBleHr ? { hr: liveBleHr } : {})
-    });
+    };
+    pts.push(newPt);
+    if (!r.statsAcc) resetRecordingStatsAcc(pts.slice(0, -1));
+    accumulateRecordingPoint(r.statsAcc, newPt);
+    if (!Array.isArray(r.pendingFlushPts)) r.pendingFlushPts = [];
+    r.pendingFlushPts.push(newPt);
     recordingPolyline.addLatLng([lat, lon]);
-    saveRecordingDraft();
+    flushRecordingDraftIncremental(false);
 
-    if (pts.length >= 2 && !state.follow.active) {
-      const analyzed = window.GPXEngine.analyzeTrack(pts, 'senderismo');
-      chart.setData(analyzed, state.record.pois, null);
-      renderTelemetryBar({ analyzed }, null);
+    if (!document.hidden) {
+      scheduleLiveUiFlush(() => {
+        if (pts.length >= 2 && !state.follow.active && state.chartMode !== 'live') {
+          if (!r._lastChartSyncAt || Date.now() - r._lastChartSyncAt >= 5000) {
+            r._lastChartSyncAt = Date.now();
+            const analyzed = window.GPXEngine.analyzeTrack(pts, 'senderismo');
+            chart.setData(analyzed, state.record.pois, null);
+            renderTelemetryBar({ analyzed }, null);
+          }
+        }
+        updateRecordUI();
+        renderLiveTelemetryDrawer();
+      });
     }
-    updateRecordUI();
-    renderLiveTelemetryDrawer();
   }
 
   function stopAndSaveRecording() {
@@ -18059,15 +18244,14 @@
       renderMapHud();
       return;
     }
-    if ($('recTime')) $('recTime').textContent = formatDurationHMS(r.elapsedMs);
-    const analyzed = window.GPXEngine.analyzeTrack(r.points, 'senderismo');
-    const lastPt = analyzed.points[analyzed.points.length - 1];
-    const dispSpd = r.autoPaused ? 0 : (Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0));
-    if ($('recDist')) $('recDist').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
-    if ($('recSpeed')) $('recSpeed').textContent = `${dispSpd.toFixed(1)} km/h`;
-    if ($('recAscent')) $('recAscent').textContent = `+${analyzed.stats.ascentM} m`;
-    if ($('recPtsCount')) $('recPtsCount').textContent = `${r.points.length} pts`;
-    if ($('recPoisCount')) $('recPoisCount').textContent = `${r.pois.length} POIs`;
+    setTextIfChanged('recTime', formatDurationHMS(r.elapsedMs));
+    const acc = r.statsAcc || resetRecordingStatsAcc(r.points);
+    const dispSpd = r.autoPaused ? 0 : (Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : 0);
+    setTextIfChanged('recDist', `${(acc.distanceKm || 0).toFixed(2)} km`);
+    setTextIfChanged('recSpeed', `${dispSpd.toFixed(1)} km/h`);
+    setTextIfChanged('recAscent', `+${Math.round(acc.ascentM || 0)} m`);
+    setTextIfChanged('recPtsCount', `${r.points.length} pts`);
+    setTextIfChanged('recPoisCount', `${r.pois.length} POIs`);
 
     renderMapHud();
   }
@@ -18847,6 +19031,8 @@
     }
 
     $('btnNewCategory').addEventListener('click', () => openCategoryModal(null));
+    if ($('btnMoveCatLeft')) $('btnMoveCatLeft').addEventListener('click', () => moveActiveCategory(-1));
+    if ($('btnMoveCatRight')) $('btnMoveCatRight').addEventListener('click', () => moveActiveCategory(1));
     $('btnEditActiveCat').addEventListener('click', () => {
       if (state.activeFilter !== 'Todas' && state.activeFilter !== 'Mis Rutas' && !state.activeFilter.startsWith('__group_')) {
         openCategoryModal(state.activeFilter);
@@ -19759,6 +19945,7 @@
     const toggleRecPause = () => {
       if (!state.record.active) return;
       state.record.paused = !state.record.paused;
+      flushRecordingDraftIncremental(true);
       if (!state.record.isDemo) {
         if (state.record.paused) {
           stopRecordingSensors();
@@ -22036,7 +22223,19 @@
     const allItems = preFiltered || getFilteredUnifiedPois();
     lastUnifiedPoisByUid = new Map(allItems.map((x) => [x.uid, x]));
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
-    const toDraw = showAll ? allItems.slice(0, 200) : allItems.filter((it) => selSet.has(it.uid));
+    const candidateItems = showAll ? allItems : allItems.filter((it) => selSet.has(it.uid));
+    if (candidateItems.length > 500) {
+      const msg = `Hay ${candidateItems.length} puntos en pantalla (límite: 500). Aplica un filtro para visualizarlos sin ralentizar el mapa.`;
+      if (!renderUnifiedPoisOnMap._lastWarn || Date.now() - renderUnifiedPoisOnMap._lastWarn > 4000) {
+        renderUnifiedPoisOnMap._lastWarn = Date.now();
+        toast(msg, 4500);
+      }
+      if ($('poiTabCountLabel')) {
+        $('poiTabCountLabel').textContent = `${candidateItems.length} pts (>500: filtra)`;
+      }
+      return;
+    }
+    const toDraw = candidateItems.slice();
     if (selSet.size > 0) {
       const drawnUids = new Set(toDraw.map((x) => x.uid));
       const missingSel = Array.from(selSet).filter((u) => !drawnUids.has(u));
@@ -24236,5 +24435,557 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', init);
+  /* ========================================================================
+     v1.8.0: Duplicate Routes (≥97%), Convert to Execution, Duplicate POIs,
+     Route Weather Forecast w/ DEM Sun/Shade & Wind Analysis, Chronology Index
+     & WebView Visibility Lifecycle
+     ======================================================================== */
+
+  const forecastCacheByKey = new Map(); // `${lat},${lon},${date}` -> { ts, data }
+  const FORECAST_CACHE_TTL_MS = 30 * 60 * 1000;
+  let pendingConvertSourceRouteId = null;
+  let chronologyByDateCache = null;
+
+  function invalidateChronologyDateIndex() {
+    chronologyByDateCache = null;
+  }
+
+  function getChronologyRouteByDateFast(dateKey) {
+    if (!chronologyByDateCache) {
+      chronologyByDateCache = new Map();
+      (state.userRoutes || []).forEach((r) => {
+        if (r && r.isChronology && r.chronologyDate) {
+          chronologyByDateCache.set(r.chronologyDate, r);
+        }
+      });
+    }
+    return chronologyByDateCache.get(dateKey) || null;
+  }
+
+  function sampleTrackForCompare(track, count = 48) {
+    if (!Array.isArray(track) || track.length === 0) return [];
+    if (track.length <= count) return track;
+    const out = [];
+    const step = (track.length - 1) / (count - 1);
+    for (let i = 0; i < count; i++) {
+      out.push(track[Math.round(i * step)]);
+    }
+    return out;
+  }
+
+  function trackBBox(track) {
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    for (let i = 0; i < track.length; i++) {
+      const p = track[i];
+      if (!p) continue;
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+    }
+    return { minLat, maxLat, minLon, maxLon };
+  }
+
+  function computeTrackSimilarityPct(trackA, trackB, tolMeters = 45) {
+    if (!Array.isArray(trackA) || !Array.isArray(trackB) || trackA.length < 2 || trackB.length < 2) return 0;
+    const bbA = trackBBox(trackA);
+    const bbB = trackBBox(trackB);
+    const padDeg = 0.004;
+    if (bbA.maxLat + padDeg < bbB.minLat || bbB.maxLat + padDeg < bbA.minLat ||
+        bbA.maxLon + padDeg < bbB.minLon || bbB.maxLon + padDeg < bbA.minLon) {
+      return 0;
+    }
+    const sA = sampleTrackForCompare(trackA, 48);
+    const sB = sampleTrackForCompare(trackB, 48);
+    const matchFraction = (fromPts, toPts) => {
+      let matched = 0;
+      for (let i = 0; i < fromPts.length; i++) {
+        const p = fromPts[i];
+        let best = Infinity;
+        for (let j = 0; j < toPts.length; j++) {
+          const d = window.GPXEngine.haversineMeters(p.lat, p.lon, toPts[j].lat, toPts[j].lon);
+          if (d < best) best = d;
+          if (best <= tolMeters) break;
+        }
+        if (best <= tolMeters) matched++;
+      }
+      return matched / Math.max(1, fromPts.length);
+    };
+    const fAB = matchFraction(sA, sB);
+    const fBA = matchFraction(sB, sA);
+    return Math.round(Math.min(fAB, fBA) * 100);
+  }
+
+  function findDuplicateRoutesGroups(minPct = 97) {
+    const routes = getAllRoutes().filter((r) => r && !r.isChronology && Array.isArray(r.track) && r.track.length >= 2);
+    const n = routes.length;
+    const parent = Array.from({ length: n }, (_, i) => i);
+    const simMap = new Map();
+    const find = (x) => {
+      while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+      return x;
+    };
+    const union = (a, b) => {
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    for (let i = 0; i < n; i++) {
+      const dA = (routes[i].analyzed && routes[i].analyzed.stats.distanceKm) || 0;
+      for (let j = i + 1; j < n; j++) {
+        const dB = (routes[j].analyzed && routes[j].analyzed.stats.distanceKm) || 0;
+        if (dA > 0 && dB > 0 && Math.abs(dA - dB) / Math.max(dA, dB) > 0.12) continue;
+        const pct = computeTrackSimilarityPct(routes[i].track, routes[j].track, 45);
+        if (pct >= minPct) {
+          union(i, j);
+          simMap.set(`${routes[i].id}|${routes[j].id}`, pct);
+        }
+      }
+    }
+
+    const clusters = new Map();
+    for (let i = 0; i < n; i++) {
+      const root = find(i);
+      if (!clusters.has(root)) clusters.set(root, []);
+      clusters.get(root).push(routes[i]);
+    }
+    const groups = [];
+    clusters.forEach((list) => {
+      if (list.length >= 2) {
+        let bestPct = minPct;
+        for (let i = 0; i < list.length; i++) {
+          for (let j = i + 1; j < list.length; j++) {
+            const p = simMap.get(`${list[i].id}|${list[j].id}`) || simMap.get(`${list[j].id}|${list[i].id}`);
+            if (p && p > bestPct) bestPct = p;
+          }
+        }
+        groups.push({ routes: list, maxPct: bestPct });
+      }
+    });
+    return groups;
+  }
+
+  function renderDuplicateRoutesPanel() {
+    const banner = $('duplicateRoutesBanner');
+    if (!banner) return;
+    toast('Analizando trazados similares (≥97%)...', 2200);
+    setTimeout(() => {
+      const groups = findDuplicateRoutesGroups(97);
+      if (groups.length === 0) {
+        banner.style.display = 'block';
+        banner.innerHTML = `
+          <div class="status-banner" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;font-size:11.5px">
+            <span>✓ No se encontraron rutas duplicadas (≥97%).</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCloseDupRoutes" style="padding:2px 6px">✕</button>
+          </div>`;
+        if ($('btnCloseDupRoutes')) $('btnCloseDupRoutes').onclick = () => { banner.style.display = 'none'; };
+        return;
+      }
+
+      const rowsHtml = groups
+        .map((g, gIdx) => {
+          const itemsHtml = g.routes
+            .map((r) => {
+              const dist = ((r.analyzed && r.analyzed.stats.distanceKm) || 0).toFixed(2);
+              const srcTag = r.isUserRoute ? '⭐ Propia' : '📚 Origen';
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;padding:4px 6px;border-top:1px solid var(--border-subtle);font-size:11px">
+                  <div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                    <strong>${escapeHtml(r.name)}</strong> <span class="mono" style="color:var(--ink-muted)">(${dist} km · ${srcTag})</span>
+                  </div>
+                  <div style="display:flex;gap:3px;flex-shrink:0">
+                    <button type="button" class="btn btn-secondary btn-sm" data-dup-view="${escapeAttr(r.id)}" style="padding:2px 5px;font-size:10px" title="Ver ruta">👁</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-dup-to-exec="${escapeAttr(r.id)}" data-dup-grp="${gIdx}" style="padding:2px 6px;font-size:10px" title="Convertir en recorrido de otra ruta">↪ Recorrido</button>
+                  </div>
+                </div>`;
+            })
+            .join('');
+          return `
+            <div style="border:1px solid var(--accent-pine);border-radius:7px;margin-top:5px;background:var(--bg-surface);overflow:hidden">
+              <div style="padding:4px 7px;background:var(--accent-pine-soft);font-size:10.5px;font-weight:700;color:var(--accent-pine)">
+                Grupo #${gIdx + 1} · ${g.routes.length} rutas · similitud ≥${g.maxPct}%
+              </div>
+              ${itemsHtml}
+            </div>`;
+        })
+        .join('');
+
+      banner.style.display = 'block';
+      banner.innerHTML = `
+        <div class="panel-card" style="padding:7px 9px;margin:0;border:1.5px solid var(--accent-ochre)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+            <strong style="font-size:11.5px">👯 ${groups.length} grupo(s) de rutas duplicadas (≥97%)</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCloseDupRoutes" style="padding:2px 6px">✕</button>
+          </div>
+          ${rowsHtml}
+        </div>`;
+
+      if ($('btnCloseDupRoutes')) $('btnCloseDupRoutes').onclick = () => { banner.style.display = 'none'; };
+      banner.querySelectorAll('[data-dup-view]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectRoute(btn.dataset.dupView, true);
+        });
+      });
+      banner.querySelectorAll('[data-dup-to-exec]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const gIdx = Number(btn.dataset.dupGrp);
+          const grp = groups[gIdx];
+          const srcId = btn.dataset.dupToExec;
+          const defaultTarget = grp && grp.routes.find((x) => x.id !== srcId);
+          openConvertToExecutionModal(srcId, defaultTarget ? defaultTarget.id : null);
+        });
+      });
+    }, 30);
+  }
+
+  function openConvertToExecutionModal(sourceRouteId, defaultTargetId = null) {
+    const src = getRouteById(sourceRouteId);
+    if (!src) return toast('Ruta origen no encontrada.');
+    pendingConvertSourceRouteId = sourceRouteId;
+    if ($('convertExecSourceLabel')) {
+      $('convertExecSourceLabel').innerHTML = `Ruta a convertir en recorrido: <strong>${escapeHtml(src.name)}</strong> (${((src.analyzed && src.analyzed.stats.distanceKm) || 0).toFixed(2)} km)`;
+    }
+    const sel = $('convertExecTargetSelect');
+    if (sel) {
+      const candidates = getAllRoutes().filter((r) => r.id !== sourceRouteId && !r.isChronology);
+      sel.innerHTML = candidates
+        .map((r) => `<option value="${escapeAttr(r.id)}" ${r.id === defaultTargetId ? 'selected' : ''}>${escapeHtml(r.name)} (${((r.analyzed && r.analyzed.stats.distanceKm) || 0).toFixed(2)} km)</option>`)
+        .join('');
+    }
+    if ($('chkConvertExecDeleteSource')) $('chkConvertExecDeleteSource').checked = true;
+    if ($('convertToExecModal')) $('convertToExecModal').classList.add('open');
+  }
+
+  function confirmConvertToExecution() {
+    const srcId = pendingConvertSourceRouteId;
+    const targetId = $('convertExecTargetSelect') ? $('convertExecTargetSelect').value : '';
+    const deleteSrc = $('chkConvertExecDeleteSource') ? $('chkConvertExecDeleteSource').checked : true;
+    if (!srcId || !targetId || srcId === targetId) return;
+    const src = getRouteById(srcId);
+    const target = getRouteById(targetId);
+    if (!src || !target) return toast('Selecciona una ruta destino válida.');
+
+    const exec = buildExecutionRecord({
+      routeId: targetId,
+      name: src.name,
+      source: src.source || 'Convertida desde ruta duplicada',
+      recordedAt: src.recordedAt || new Date().toISOString(),
+      track: (src.track || []).map((p) => ({ ...p })),
+      pois: (src.pois || []).map((p) => ({ ...p })),
+      health: src.health || state.userRouteHealth[src.id] || null
+    });
+    if (!Array.isArray(state.routeExecutionsByRoute[targetId])) state.routeExecutionsByRoute[targetId] = [];
+    state.routeExecutionsByRoute[targetId].unshift(exec);
+
+    if (deleteSrc) {
+      removeRoutesPermanently([srcId], { silent: true });
+      if (state.activeRouteId === srcId) state.activeRouteId = targetId;
+    }
+
+    savePersistedState();
+    if ($('convertToExecModal')) $('convertToExecModal').classList.remove('open');
+    pendingConvertSourceRouteId = null;
+    renderCategoryChips();
+    renderRoutesList();
+    selectRoute(targetId, true);
+    if ($('duplicateRoutesBanner') && $('duplicateRoutesBanner').style.display !== 'none') {
+      renderDuplicateRoutesPanel();
+    }
+    toast(`↪ «${src.name}» añadida como recorrido de «${target.name}».`);
+  }
+
+  function normalizePoiContentSig(poi) {
+    const norm = (s) => String(s || '').toLowerCase().trim().replace(/\s+/g, ' ');
+    return `${norm(poi.name)}|${norm(poi.description)}|${(poi.comments || []).length}|${poi.photo ? '1' : '0'}`;
+  }
+
+  function findDuplicatePoisGroups() {
+    const list = getUnifiedPoisList().filter((it) => it && it.source !== 'public' && it.source !== 'photos' && Number.isFinite(Number(it.lat)) && Number.isFinite(Number(it.lon)));
+    const groups = [];
+    const visited = new Set();
+
+    for (let i = 0; i < list.length; i++) {
+      if (visited.has(i)) continue;
+      const a = list[i];
+      const sigA = normalizePoiContentSig(a);
+      const grp = [a];
+      visited.add(i);
+
+      for (let j = i + 1; j < list.length; j++) {
+        if (visited.has(j)) continue;
+        const b = list[j];
+        // Exclude same library reference shared across multiple routes
+        if (a.libraryPoiId && b.libraryPoiId && a.libraryPoiId === b.libraryPoiId) continue;
+        if (a.id && b.id && a.id === b.id) continue;
+        const dM = window.GPXEngine.haversineMeters(a.lat, a.lon, b.lat, b.lon);
+        if (dM > 25) continue;
+        // Exclude POIs in different routes that have distinct content/comments/photos
+        const sigB = normalizePoiContentSig(b);
+        if (sigA !== sigB) continue;
+        grp.push(b);
+        visited.add(j);
+      }
+
+      if (grp.length >= 2) {
+        groups.push(grp);
+      }
+    }
+    return groups;
+  }
+
+  function renderDuplicatePoisPanel() {
+    const banner = $('duplicatePoisBanner');
+    if (!banner) return;
+    const groups = findDuplicatePoisGroups();
+    if (groups.length === 0) {
+      banner.style.display = 'block';
+      banner.innerHTML = `
+        <div class="status-banner" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;font-size:11.5px">
+          <span>✓ No se encontraron POIs duplicados (las referencias compartidas y puntos con contenido distinto se excluyen).</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseDupPois" style="padding:2px 6px">✕</button>
+        </div>`;
+      if ($('btnCloseDupPois')) $('btnCloseDupPois').onclick = () => { banner.style.display = 'none'; };
+      return;
+    }
+
+    const html = groups
+      .map((grp, idx) => {
+        const rows = grp
+          .map((it) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;padding:4px 6px;border-top:1px solid var(--border-subtle);font-size:11px">
+              <div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                <strong>${escapeHtml(it.name || 'POI')}</strong>
+                <span style="color:var(--ink-muted)">(${escapeHtml(it.source === 'library' ? 'Biblioteca' : (it.routeName || 'Ruta'))})</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-dup-poi-focus="${escapeAttr(it.uid)}" style="padding:2px 5px;font-size:10px">👁</button>
+            </div>`)
+          .join('');
+        return `
+          <div style="border:1px solid var(--accent-pine);border-radius:7px;margin-top:5px;background:var(--bg-surface);overflow:hidden">
+            <div style="padding:4px 7px;background:var(--accent-pine-soft);font-size:10.5px;font-weight:700;color:var(--accent-pine)">
+              Grupo #${idx + 1} · ${grp.length} duplicados idénticos
+            </div>
+            ${rows}
+          </div>`;
+      })
+      .join('');
+
+    banner.style.display = 'block';
+    banner.innerHTML = `
+      <div class="panel-card" style="padding:7px 9px;margin:0;border:1.5px solid var(--accent-ochre)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+          <strong style="font-size:11.5px">👯 ${groups.length} grupo(s) de POIs duplicados</strong>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseDupPois" style="padding:2px 6px">✕</button>
+        </div>
+        ${html}
+      </div>`;
+    if ($('btnCloseDupPois')) $('btnCloseDupPois').onclick = () => { banner.style.display = 'none'; };
+    banner.querySelectorAll('[data-dup-poi-focus]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = lastUnifiedPoisByUid.get(btn.dataset.dupPoiFocus);
+        if (it && map) {
+          map.setView([it.lat, it.lon], Math.max(16, map.getZoom()));
+          if (window.innerWidth <= 920) closeSidebarPanel();
+        }
+      });
+    });
+  }
+
+  // Approximate solar elevation angle (deg) for latitude/date/hour (NOAA-style simplified)
+  function estimateSolarElevationDeg(latDeg, dateObj) {
+    const startOfYear = new Date(dateObj.getFullYear(), 0, 0);
+    const dayOfYear = Math.floor((dateObj - startOfYear) / 86400000);
+    const declRad = (23.44 * Math.sin(((2 * Math.PI) / 365) * (dayOfYear - 81)) * Math.PI) / 180;
+    const latRad = (latDeg * Math.PI) / 180;
+    const hour = dateObj.getHours() + dateObj.getMinutes() / 60;
+    const solarHour = hour - 1; // approx solar offset for Spain
+    const haRad = (((solarHour - 12) * 15) * Math.PI) / 180;
+    const sinAlt = Math.sin(latRad) * Math.sin(declRad) + Math.cos(latRad) * Math.cos(declRad) * Math.cos(haRad);
+    return (Math.asin(Math.max(-1, Math.min(1, sinAlt))) * 180) / Math.PI;
+  }
+
+  function hasForestShadeCue(route) {
+    const text = `${route.name || ''} ${route.zone || ''} ${route.placeLabel || ''} ${route.description || ''}`;
+    if (/(pinar|bosque|dehesa|alcornocal|encinar|sierra|sombra|sendero forestal|arboleda|doñana)/i.test(text)) {
+      return 0.45;
+    }
+    const natPois = (route.pois || []).filter((p) => p && p.category === 'naturaleza').length;
+    if (natPois >= 2) return 0.25;
+    return 0.1;
+  }
+
+  async function calculateAndRenderRouteForecast() {
+    const route = getActiveRoute();
+    const out = $('detailForecastResult');
+    if (!out) return;
+    if (!route || !route.analyzed || !route.analyzed.points || route.analyzed.points.length < 2) {
+      out.innerHTML = 'Selecciona una ruta activa para calcular la previsión.';
+      return;
+    }
+    const now = new Date();
+    const dateVal = ($('forecastDateInput') && $('forecastDateInput').value) || getLocalDateKey(now);
+    const timeVal = ($('forecastTimeInput') && $('forecastTimeInput').value) || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const pts = route.analyzed.points;
+    const midPt = pts[Math.floor(pts.length / 2)];
+    const lat = Number(midPt.lat);
+    const lon = Number(midPt.lon);
+    const cacheKey = `${lat.toFixed(2)},${lon.toFixed(2)},${dateVal}`;
+
+    out.innerHTML = '⏳ Consultando previsión meteorológica y analizando sol/sombra (DEM)...';
+    let payload = null;
+    const cached = forecastCacheByKey.get(cacheKey);
+    if (cached && Date.now() - cached.ts < FORECAST_CACHE_TTL_MS) {
+      payload = cached.data;
+    } else {
+      try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&hourly=temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover&daily=sunset,sunrise&timezone=auto&start_date=${dateVal}&end_date=${dateVal}`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        payload = await resp.json();
+        forecastCacheByKey.set(cacheKey, { ts: Date.now(), data: payload });
+      } catch (err) {
+        out.innerHTML = `<span style="color:var(--accent-danger)">No se pudo obtener la previsión (${escapeHtml(err.message || 'sin conexión')}). Comprueba conexión o rango de fecha (hasta 16 días).</span>`;
+        return;
+      }
+    }
+
+    const hourly = payload && payload.hourly;
+    if (!hourly || !Array.isArray(hourly.time) || hourly.time.length === 0) {
+      out.innerHTML = 'Sin datos horarios para esa fecha.';
+      return;
+    }
+    const [hh, mm] = timeVal.split(':').map((x) => Number(x) || 0);
+    const durHours = Math.max(1, (route.analyzed.stats.durationMin || 90) / 60);
+    const startTargetH = hh + mm / 60;
+    const endTargetH = startTargetH + durHours;
+    const parsedHours = hourly.time.map((tStr) => {
+      const m = String(tStr || '').match(/T(\d{2}):(\d{2})/);
+      return m ? Number(m[1]) + Number(m[2]) / 60 : NaN;
+    });
+    let startHourIdx = parsedHours.findIndex((hVal) => Number.isFinite(hVal) && hVal >= Math.floor(startTargetH));
+    if (startHourIdx < 0) startHourIdx = Math.min(hourly.time.length - 1, Math.max(0, hh));
+    let endHourIdx = startHourIdx;
+    for (let i = startHourIdx; i < parsedHours.length; i++) {
+      if (Number.isFinite(parsedHours[i]) && parsedHours[i] <= endTargetH) endHourIdx = i;
+    }
+
+    const slice = (arr) => (Array.isArray(arr) ? arr.slice(startHourIdx, endHourIdx + 1).filter(Number.isFinite) : []);
+    const temps = slice(hourly.temperature_2m);
+    const feels = slice(hourly.apparent_temperature);
+    const winds = slice(hourly.wind_speed_10m);
+    const gusts = slice(hourly.wind_gusts_10m);
+    const wDirs = slice(hourly.wind_direction_10m);
+    const rains = slice(hourly.precipitation_probability);
+    const clouds = slice(hourly.cloud_cover);
+
+    const avg = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0);
+    const minT = temps.length ? Math.min(...temps) : 0;
+    const maxT = temps.length ? Math.max(...temps) : 0;
+    const avgFeel = avg(feels);
+    const avgWind = avg(winds);
+    const maxGust = gusts.length ? Math.max(...gusts) : 0;
+    const avgWindDir = avg(wDirs);
+    const maxRain = rains.length ? Math.max(...rains) : 0;
+    const avgCloud = avg(clouds);
+
+    const sunsetRaw = payload.daily && Array.isArray(payload.daily.sunset) ? payload.daily.sunset[0] : '';
+    const sunsetStr = sunsetRaw ? sunsetRaw.slice(11, 16) : '--:--';
+
+    // DEM terrain relief & forest shade estimation across route hours
+    const eleSpan = Math.max(0, (route.analyzed.stats.maxEle || 0) - (route.analyzed.stats.minEle || 0));
+    const forestShadeFactor = hasForestShadeCue(route);
+    let sunHours = 0;
+    let shadeHours = 0;
+    const steps = Math.max(1, Math.round(durHours * 2));
+    const stepH = durHours / steps;
+    for (let i = 0; i < steps; i++) {
+      const dt = new Date(`${dateVal}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`);
+      dt.setMinutes(dt.getMinutes() + Math.round((i + 0.5) * stepH * 60));
+      const solAlt = estimateSolarElevationDeg(lat, dt);
+      if (solAlt <= 2) {
+        shadeHours += stepH;
+      } else {
+        const demShadow = eleSpan > 120 && solAlt < 22 ? 0.35 : eleSpan > 60 && solAlt < 14 ? 0.2 : 0;
+        const cloudShade = avgCloud > 75 ? 0.55 : avgCloud > 45 ? 0.25 : 0;
+        const shadeProb = Math.min(0.95, forestShadeFactor + demShadow + cloudShade);
+        shadeHours += stepH * shadeProb;
+        sunHours += stepH * (1 - shadeProb);
+      }
+    }
+
+    const windShelter =
+      forestShadeFactor >= 0.4 && eleSpan < 250
+        ? 'Protección media/alta (bosque/pinar)'
+        : eleSpan >= 180
+          ? 'Expuesto en zonas altas (DEM)'
+          : 'Exposición moderada en campo abierto';
+
+    const cachedTag = cached && Date.now() - cached.ts < FORECAST_CACHE_TTL_MS ? ' · caché' : '';
+    out.innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px">
+        <div class="stat-box" style="padding:5px 7px"><div class="stat-lbl">🌡 Temp.</div><div class="stat-val mono">${minT.toFixed(0)}–${maxT.toFixed(0)} °C</div></div>
+        <div class="stat-box" style="padding:5px 7px"><div class="stat-lbl">🥵 Sensación</div><div class="stat-val mono">${avgFeel.toFixed(1)} °C</div></div>
+        <div class="stat-box" style="padding:5px 7px"><div class="stat-lbl">💨 Viento / Rachas</div><div class="stat-val mono">${avgWind.toFixed(0)} / ${maxGust.toFixed(0)} km/h (${formatCardinal(avgWindDir)})</div></div>
+        <div class="stat-box" style="padding:5px 7px"><div class="stat-lbl">🌧 Lluvia máx.</div><div class="stat-val mono">${Math.round(maxRain)}%</div></div>
+        <div class="stat-box" style="padding:5px 7px"><div class="stat-lbl">☀️ Sol / 🌳 Sombra</div><div class="stat-val mono">${sunHours.toFixed(1)}h / ${shadeHours.toFixed(1)}h</div></div>
+        <div class="stat-box" style="padding:5px 7px"><div class="stat-lbl">🌅 Puesta de sol</div><div class="stat-val mono">${sunsetStr}</div></div>
+      </div>
+      <div style="margin-top:5px;font-size:10.5px;color:var(--ink-muted)">
+        <strong>DEM y cobertura:</strong> desnivel útil ${Math.round(eleSpan)} m · nubosidad media ${Math.round(avgCloud)}% · viento: ${escapeHtml(windShelter)}${cachedTag}.
+      </div>
+    `;
+  }
+
+  function initV180Features() {
+    if ($('btnFindDuplicateRoutes')) $('btnFindDuplicateRoutes').addEventListener('click', renderDuplicateRoutesPanel);
+    if ($('btnFindDuplicatePois')) $('btnFindDuplicatePois').addEventListener('click', renderDuplicatePoisPanel);
+    if ($('btnCloseConvertExecModal')) $('btnCloseConvertExecModal').addEventListener('click', () => $('convertToExecModal').classList.remove('open'));
+    if ($('btnCancelConvertExec')) $('btnCancelConvertExec').addEventListener('click', () => $('convertToExecModal').classList.remove('open'));
+    if ($('btnConfirmConvertExec')) $('btnConfirmConvertExec').addEventListener('click', confirmConvertToExecution);
+
+    const now = new Date();
+    if ($('forecastDateInput') && !$('forecastDateInput').value) $('forecastDateInput').value = getLocalDateKey(now);
+    if ($('forecastTimeInput') && !$('forecastTimeInput').value) {
+      $('forecastTimeInput').value = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    }
+    if ($('btnToggleDetailForecast')) {
+      $('btnToggleDetailForecast').addEventListener('click', () => {
+        const body = $('detailForecastBody');
+        if (!body) return;
+        const show = body.style.display === 'none';
+        body.style.display = show ? 'block' : 'none';
+        $('btnToggleDetailForecast').textContent = show ? 'Ocultar' : 'Ver';
+        if (show) calculateAndRenderRouteForecast();
+      });
+    }
+    if ($('btnCalcRouteForecast')) $('btnCalcRouteForecast').addEventListener('click', calculateAndRenderRouteForecast);
+
+    // WebView lifecycle: suspend non-essential redraws & flush incremental draft when screen turns off / app backgrounds
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (state.record && state.record.active && !state.record.isDemo) {
+          flushRecordingDraftIncremental(true);
+        }
+      } else {
+        if (state.record && state.record.active && !state.record.isDemo) {
+          try { drainNativeGpsBuffer(); } catch (_) {}
+          updateRecordUI();
+          renderLiveTelemetryDrawer();
+        }
+        if (state.follow && state.follow.active) {
+          const r = getActiveRoute();
+          if (r && state.follow.progress) {
+            renderTelemetryBar(r, state.follow.progress);
+            if (chart) chart.render();
+          }
+          renderLiveTelemetryDrawer();
+        }
+      }
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    init();
+    setTimeout(initV180Features, 0);
+  });
 })();

@@ -40,11 +40,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.7.2 (Última versión)
+          name: geoData GPS · Android APK v1.8.0 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.7.2`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.0`).
 
-            Novedades en `v1.7.2`:
+            Novedades en `v1.8.0`:
+            - **Optimización energética y de rendimiento para salidas largas**: persistencia incremental GPS en IndexedDB (`geodata_rec_draft_v1`) y disco nativo (`rec_buffer.ndjson` en `GpsRecordingService`), estadísticas `O(1)` durante grabación (`statsAcc`), simplificación de polilíneas Douglas-Peucker según zoom, actualización ligera en `applyFollowPosition()` sin recrear capas estáticas, actualización diferencial DOM agrupada con `requestAnimationFrame()`, suspensión al apagar pantalla (`visibilitychange`), caché LRU en memoria de teselas (`offline-tiles.js`) y reducción min-max en gráficas (`charts.js`)
+            - **Previsión meteorológica y análisis solar/viento DEM en `Ruta activa`**: selector de fecha y hora de salida con temperatura, sensación térmica, viento/rachas, probabilidad de lluvia, puesta de sol, caché por zona/fecha (30 min) y estimación de horas de sol y sombra (DEM y cobertura de bosque/pinar)
+            - **Rutas y POIs duplicados + convertir en recorrido**: buscador de rutas con trazado ≥97% idéntico agrupadas consecutivamente con opción `↪ A recorrido` para moverla dentro de otra ruta; buscador de POIs duplicados que excluye referencias compartidas y puntos con contenido distinto
+            - **Categorías reorganizables y eliminación segura**: botones `◀`/`▶` para reordenar categorías dentro de su grupo, renombrado y borrado que nunca elimina rutas ni contenido
+            - **Mapas limpios, tooltip de gráfica y límite de 500 puntos**: eliminados `Modo Oscuro`, `Híbrido` y `Senderos`; tooltip de gráfica movido por encima de las pestañas para no tapar la curva; aviso claro si se intenta mostrar >500 POIs simultáneamente
+
+            Novedades previas en `v1.7.2`:
             - **Compartir rutas en `Ruta` como KMZ (con fotos en miniatura), GPX y PDF completo**: nuevos botones `⬇ PDF`, `📤 KMZ`, `📤 GPX` y `📤 PDF` junto a la exportación, generando informe PDF con mapa/trazado, perfil, estadísticas, comentarios, POIs y miniaturas y abriendo el selector nativo de Android (WhatsApp, Dropbox, Gestor de ficheros, etc.). Se elimina la caja obsoleta de enlace y botón copiar en `Ajustes`
             - **Abrir y recibir `.gpx` desde otras apps y gestores de archivos**: `geoData GPS` aparece en «Abrir con» (`ACTION_VIEW`) y «Compartir» (`ACTION_SEND`) para archivos GPX, importando la ruta y poniéndola activa automáticamente
             - **Selector desplegable compacto de mapas (`#mapLayerSelect`)**: sustituye a los botones fijos para dejar espacio al botón de visibilidad de POIs, añadiendo `🌙 Modo Oscuro` (CartoDB Dark Matter), `📐 Catastro / Límites`, `🥾 Senderos` (Waymarked Trails), `🛰 Híbrido (Sat.+Etiq.)`, `🇪🇸 IGN España` y `🚌 Transporte Público`
