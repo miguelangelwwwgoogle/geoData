@@ -40,11 +40,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.6.12 (Última versión)
+          name: geoData GPS · Android APK v1.7.0 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.6.12`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.7.0`).
 
-            Novedades en `v1.6.12`:
+            Novedades en `v1.7.0`:
+            - **Desactivación limpia sin reasignar ruta**: al desactivar o quitar la ruta activa no se selecciona otra por defecto (`activeRouteId = null`)
+            - **Sentido temporal/definitivo y `↩ Volver atrás`**: permite invertir la ruta temporalmente (con confirmación durante seguimiento) o de forma definitiva, y crear una vuelta circular desde el track realizado o recorrido fusionando POIs con tramo hecho en gris y retorno delante en mapa y gráfica
+            - **Barra HUD en una línea + panel GPS en vivo mejorado**: `ETE` al próximo POI/meta ponderado por pendiente (penalización configurable en `Ajustes`), `DTW`, primeros 10 caracteres del `POI`, `D+ Pto` y subida sin unidades en una sola fila; en `GPS` inferior añade `V.Med` (sin contar pausas), `Vel`, `Hec/Qda` sin `km`, `D+ Res` y `ETE Fin`, centrados verticalmente, más sub-pestaña `Datos en vivo` en `Ajustes → Visibilidad`
+            - **Meteorología y alertas**: aviso de **🌅 Ocaso** (< 1 h antes de la puesta de sol), comprobación cada 30 min de lluvia y viento con polígonos de intensidad (probabilidad y mm/h) y flechas de dirección/fuerza del viento en capa temporal controlable desde `Ruta activa` y `Capas GIS` (`⬇ Debajo`/`⬆ Encima` y guardar como capa normal)
+
+            Novedades previas en `v1.6.12`:
             - **Corrección en borrado masivo de POIs seleccionados**: lee de forma fiable las casillas marcadas en la lista (`getCheckedUnifiedPoiItems` con respaldo DOM y `routePlanPoiUids`), distingue claramente `🗑 Borrar filtrados` frente a `🗑 Borrar (N)` seleccionados en `#poiSelectionBar` y permite quitar también POIs públicos seleccionados
 
             Novedades previas en `v1.6.11`:

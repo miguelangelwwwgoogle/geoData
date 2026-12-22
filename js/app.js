@@ -211,6 +211,8 @@
       timerId: null,
       startTime: null,
       elapsedMs: 0,
+      movingMs: 0,
+      startCompletedKm: null,
       simIndex: 0,
       simSpeed: 5,
       simPaused: false,
@@ -248,7 +250,8 @@
     gpsSettings: {
       sampleMode: 'adaptive', // 'adaptive' | '1s' | '5s' | '10s' | '15m'
       autoPause: true,
-      autoPauseThresholdKmh: 0.5
+      autoPauseThresholdKmh: 0.5,
+      slopePenaltyPct: 25
     },
 
     // Rule-based Library Advanced Filters
@@ -343,6 +346,13 @@
     routePlaceOverrides: {},     // { [routeId]: string }
     routeThumbOverrides: {},     // { [routeId]: dataUrl }
     routeNameOverrides: {},      // { [routeId]: string }
+    tempReversedRoutes: {},      // { [routeId]: boolean } (session-only)
+    permReversedRoutes: {},      // { [routeId]: boolean } (persisted built-in reversal)
+    backtrackRoutes: {},         // { [routeId]: { track, pois, pivotIdx, circular: true } }
+    weatherCache: {},            // { [routeId]: { fetchedAt, sunsetIso, maxProb, maxMm, maxWind, hasRainRisk, points } }
+    weatherInFlightIds: new Set(),
+    routeWeatherLayerVisible: false,
+    routeWeatherWindVisible: true,
     routeMetaDates: {},          // { [routeId]: { createdAt: ms, updatedAt: ms } }
     poiScreenFilterActive: false,
     poisScreenVisible: true,
@@ -358,7 +368,8 @@
       showActivitiesTab: false,
       showGisTab: true,
       showChronologyTab: true,
-      showGalleryBtn: false
+      showGalleryBtn: false,
+      liveVisibility: {}
     },
     chronology: {
       enabled: false,
@@ -523,10 +534,12 @@
         state.userRouteHealth = parsed.userRouteHealth;
       }
       if (parsed.gpsSettings && typeof parsed.gpsSettings === 'object') {
+        const sp = Number(parsed.gpsSettings.slopePenaltyPct);
         state.gpsSettings = {
           sampleMode: parsed.gpsSettings.sampleMode || 'adaptive',
           autoPause: parsed.gpsSettings.autoPause !== false,
-          autoPauseThresholdKmh: Number(parsed.gpsSettings.autoPauseThresholdKmh) || 0.5
+          autoPauseThresholdKmh: Number(parsed.gpsSettings.autoPauseThresholdKmh) || 0.5,
+          slopePenaltyPct: Number.isFinite(sp) ? Math.max(0, Math.min(80, Math.round(sp))) : 25
         };
       }
       if (parsed.offlineSettings && typeof parsed.offlineSettings === 'object') {
@@ -550,6 +563,9 @@
       }
       if (parsed.routeNameOverrides && typeof parsed.routeNameOverrides === 'object') {
         state.routeNameOverrides = parsed.routeNameOverrides;
+      }
+      if (parsed.permReversedRoutes && typeof parsed.permReversedRoutes === 'object') {
+        state.permReversedRoutes = parsed.permReversedRoutes;
       }
       if (parsed.routeMetaDates && typeof parsed.routeMetaDates === 'object') {
         state.routeMetaDates = parsed.routeMetaDates;
@@ -594,7 +610,11 @@
           showActivitiesTab: parsed.mapSettings.showActivitiesTab !== undefined ? Boolean(parsed.mapSettings.showActivitiesTab) : false,
           showGisTab: parsed.mapSettings.showGisTab !== undefined ? Boolean(parsed.mapSettings.showGisTab) : true,
           showChronologyTab: parsed.mapSettings.showChronologyTab !== undefined ? Boolean(parsed.mapSettings.showChronologyTab) : true,
-          showGalleryBtn: parsed.mapSettings.showGalleryBtn !== undefined ? Boolean(parsed.mapSettings.showGalleryBtn) : false
+          showGalleryBtn: parsed.mapSettings.showGalleryBtn !== undefined ? Boolean(parsed.mapSettings.showGalleryBtn) : false,
+          liveVisibility:
+            parsed.mapSettings.liveVisibility && typeof parsed.mapSettings.liveVisibility === 'object'
+              ? { ...parsed.mapSettings.liveVisibility }
+              : {}
         };
       }
       if (Array.isArray(parsed.libraryPois)) state.libraryPois = parsed.libraryPois;
@@ -810,6 +830,7 @@
         routePlaceOverrides: state.routePlaceOverrides,
         routeThumbOverrides: state.routeThumbOverrides,
         routeNameOverrides: state.routeNameOverrides,
+        permReversedRoutes: state.permReversedRoutes || {},
         routeMetaDates: state.routeMetaDates || {},
         savedBleDevice: state.bleHr.savedDevice || null,
         mapSettings: state.mapSettings,
@@ -1056,18 +1077,35 @@
     const mergedComments = [...extraComments, ...(raw.comments || [])];
     const healthOverride = state.userRouteHealth[raw.id] || null;
     const demEntry = state.routeDemCache && state.routeDemCache[raw.id];
+    const backtrackEntry = state.backtrackRoutes && state.backtrackRoutes[raw.id];
     let trackToAnalyze = raw.track;
-    if (demEntry && Array.isArray(demEntry.elevations) && demEntry.elevations.length === raw.track.length) {
-      trackToAnalyze = raw.track.map((pt, i) => ({
-        ...pt,
-        ele: Number.isFinite(Number(demEntry.elevations[i])) ? Number(demEntry.elevations[i]) : pt.ele
-      }));
-    }
-    if (healthOverride && Array.isArray(healthOverride.hrSeries) && healthOverride.hrSeries.length === trackToAnalyze.length) {
-      trackToAnalyze = trackToAnalyze.map((pt, i) => ({
-        ...pt,
-        ...(Number.isFinite(healthOverride.hrSeries[i]) ? { hr: healthOverride.hrSeries[i] } : {})
-      }));
+    let effectivePois = mergedPois;
+    let effectiveCircular = Boolean(raw.circular);
+    let backtrackPivotIdx = null;
+
+    if (backtrackEntry && Array.isArray(backtrackEntry.track) && backtrackEntry.track.length >= 2) {
+      trackToAnalyze = backtrackEntry.track;
+      if (Array.isArray(backtrackEntry.pois)) effectivePois = backtrackEntry.pois;
+      effectiveCircular = true;
+      backtrackPivotIdx = Number.isFinite(Number(backtrackEntry.pivotIdx)) ? Number(backtrackEntry.pivotIdx) : null;
+    } else {
+      if (demEntry && Array.isArray(demEntry.elevations) && demEntry.elevations.length === raw.track.length) {
+        trackToAnalyze = raw.track.map((pt, i) => ({
+          ...pt,
+          ele: Number.isFinite(Number(demEntry.elevations[i])) ? Number(demEntry.elevations[i]) : pt.ele
+        }));
+      }
+      if (healthOverride && Array.isArray(healthOverride.hrSeries) && healthOverride.hrSeries.length === trackToAnalyze.length) {
+        trackToAnalyze = trackToAnalyze.map((pt, i) => ({
+          ...pt,
+          ...(Number.isFinite(healthOverride.hrSeries[i]) ? { hr: healthOverride.hrSeries[i] } : {})
+        }));
+      }
+      const isPermRev = Boolean(state.permReversedRoutes && state.permReversedRoutes[raw.id]);
+      const isTempRev = Boolean(state.tempReversedRoutes && state.tempReversedRoutes[raw.id]);
+      if (isPermRev !== isTempRev) {
+        trackToAnalyze = [...trackToAnalyze].reverse();
+      }
     }
 
     const effectiveActivity =
@@ -1100,6 +1138,8 @@
       ...raw,
       name: resolvedName,
       activity: effectiveActivity,
+      circular: effectiveCircular,
+      backtrackPivotIdx,
       placeInfo: resolvedPlace,
       mapThumb: resolvedThumb,
       isChronology: Boolean(raw.isChronology),
@@ -1109,7 +1149,7 @@
       createdAt: getRouteSystemCreatedAtMs(raw),
       updatedAt: getRouteSystemUpdatedAtMs(raw),
       track: trackToAnalyze,
-      pois: mergedPois,
+      pois: effectivePois,
       comments: mergedComments,
       health: mergedHealth,
       analyzed
@@ -1946,6 +1986,21 @@
         },
         onEditModeChange: (isEditingGis) => {
           setTelemetryDrawerHiddenForEdit(isEditingGis);
+        },
+        onTempWeatherChanged: (wxLayer) => {
+          state.routeWeatherLayerVisible = Boolean(wxLayer && wxLayer.visible);
+          const active = getActiveRoute();
+          if (active && state.activeTab === 'detail') renderRouteDetail(active);
+        },
+        onPromoteTempWeather: () => {
+          if (window.GisLayersEngine && typeof window.GisLayersEngine.promoteTempWeatherToNormalLayer === 'function') {
+            const promoted = window.GisLayersEngine.promoteTempWeatherToNormalLayer();
+            if (promoted) {
+              toast(`💾 Capa meteorológica guardada como «${promoted.name}».`);
+              const active = getActiveRoute();
+              if (active && state.activeTab === 'detail') renderRouteDetail(active);
+            }
+          }
         }
       });
       const gisVisBtn = $('btnToggleGisVisibility');
@@ -3228,24 +3283,20 @@
       const idSet = new Set(ids);
       ids.forEach((id) => state.selectedMapRouteIds.delete(id));
       if (state.activeRouteId && idSet.has(state.activeRouteId)) {
-        const remaining = Array.from(state.selectedMapRouteIds).find((id) => Boolean(getRouteById(id)));
-        if (remaining) {
-          selectRoute(remaining, false);
-        } else {
-          if (state.follow.active) stopFollow();
-          state.activeRouteId = null;
-          state.activeExecutionId = null;
-          hideMapRouteInfoCard();
-          if (routeLayerGroup) routeLayerGroup.clearLayers();
-          if (poiLayerGroup) poiLayerGroup.clearLayers();
-          if (executionLayerGroup) executionLayerGroup.clearLayers();
-          if (map) map.closePopup();
-          renderRouteDetail(null);
-          renderTelemetryBar(null, null);
-          if (chart) chart.setData(null, [], null);
-          renderFollowPanel(null);
-          renderPhotoBatchPanel(null);
-        }
+        if (state.follow.active) stopFollow();
+        state.activeRouteId = null;
+        state.activeExecutionId = null;
+        hideMapRouteInfoCard();
+        if (routeLayerGroup) routeLayerGroup.clearLayers();
+        if (poiLayerGroup) poiLayerGroup.clearLayers();
+        if (executionLayerGroup) executionLayerGroup.clearLayers();
+        if (map) map.closePopup();
+        renderRouteDetail(null);
+        renderTelemetryBar(null, null);
+        if (chart) chart.setData(null, [], null);
+        renderFollowPanel(null);
+        renderPhotoBatchPanel(null);
+        renderMapHud();
       }
       renderMultiRoutesOnMap();
       updateMapSelectionBar();
@@ -3535,10 +3586,16 @@
       lineJoin: 'round'
     }).addTo(routeLayerGroup);
 
-    if (state.follow.active && state.follow.progress) {
-      const idx = state.follow.progress.index;
-      const doneCoords = latlngs.slice(0, idx + 1);
-      const remPts = pts.slice(idx);
+    const splitIdx =
+      state.follow.active && state.follow.progress
+        ? state.follow.progress.index
+        : Number.isFinite(route.backtrackPivotIdx) && route.backtrackPivotIdx > 0
+          ? route.backtrackPivotIdx
+          : null;
+
+    if (splitIdx !== null && splitIdx > 0) {
+      const doneCoords = latlngs.slice(0, splitIdx + 1);
+      const remPts = pts.slice(splitIdx);
 
       if (doneCoords.length > 1) {
         L.polyline(doneCoords, { color: '#64748b', weight: 4.5, opacity: 0.85, dashArray: '6, 6', interactive: false }).addTo(routeLayerGroup);
@@ -5732,15 +5789,19 @@
     $('deleteCategoryModal').classList.remove('open');
 
     renderCategoryChips();
-    const remaining = getAllRoutes();
     if (!getRouteById(state.activeRouteId)) {
-      if (remaining.length > 0) {
-        selectRoute(remaining[0].id, false);
-      } else {
-        state.activeRouteId = null;
-        renderRoutesList();
-        renderRouteDetail(null);
-      }
+      if (state.follow.active) stopFollow();
+      state.activeRouteId = null;
+      state.activeExecutionId = null;
+      hideMapRouteInfoCard();
+      if (routeLayerGroup) routeLayerGroup.clearLayers();
+      if (poiLayerGroup) poiLayerGroup.clearLayers();
+      if (executionLayerGroup) executionLayerGroup.clearLayers();
+      renderRoutesList();
+      renderRouteDetail(null);
+      renderTelemetryBar(null, null);
+      if (chart) chart.setData(null, [], null);
+      renderMapHud();
     } else {
       renderRoutesList();
       renderRouteDetail(getActiveRoute());
@@ -6614,16 +6675,19 @@
     if (state.activeTab === 'pois') renderPoisTab();
 
     if (state.activeRouteId === routeId) {
-      const remaining = getAllRoutes();
-      if (remaining.length > 0) selectRoute(remaining[0].id, true);
-      else {
-        state.activeRouteId = null;
-        if (routeLayerGroup) routeLayerGroup.clearLayers();
-        if (poiLayerGroup) poiLayerGroup.clearLayers();
-        renderRoutesList();
-        renderRouteDetail(null);
-        updateMapSelectionBar();
-      }
+      if (state.follow.active) stopFollow();
+      state.activeRouteId = null;
+      state.activeExecutionId = null;
+      hideMapRouteInfoCard();
+      if (routeLayerGroup) routeLayerGroup.clearLayers();
+      if (poiLayerGroup) poiLayerGroup.clearLayers();
+      if (executionLayerGroup) executionLayerGroup.clearLayers();
+      renderRoutesList();
+      renderRouteDetail(null);
+      renderTelemetryBar(null, null);
+      if (chart) chart.setData(null, [], null);
+      updateMapSelectionBar();
+      renderMapHud();
     } else {
       renderRoutesList();
     }
@@ -7104,6 +7168,235 @@
     renderPhotoBatchCards();
   }
 
+  function buildRouteWeatherSummaryHtml(route) {
+    if (!route || !route.analyzed || !Array.isArray(route.analyzed.points) || route.analyzed.points.length === 0) {
+      return 'Sin datos de trazado.';
+    }
+    const pts = route.analyzed.points;
+    const lastPt = pts[pts.length - 1];
+    const sunsetDate = getSunsetDateForRoute(route, lastPt.lat, lastPt.lon, new Date());
+    const sunsetStr = sunsetDate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    const wx = state.weatherCache ? state.weatherCache[route.id] : null;
+    if (!wx) {
+      return `🌅 Ocaso: ${sunsetStr} · Pulsa «Predicción meteo» para lluvia y viento.`;
+    }
+    const rainTxt = wx.hasRainRisk
+      ? `🌧 Lluvia máx ${Math.round(wx.maxProb)}% (${wx.maxMm.toFixed(1)} mm/h)`
+      : `☀️ Sin lluvia prevista`;
+    const windTxt = `💨 Viento máx ${Math.round(wx.maxWind)} km/h`;
+    const tempLayer = window.GisLayersEngine && window.GisLayersEngine.getTempWeatherLayer
+      ? window.GisLayersEngine.getTempWeatherLayer()
+      : null;
+    const layerState = tempLayer ? ' · Capa activa' : '';
+    return `🌅 Ocaso: ${sunsetStr} · ${rainTxt} · ${windTxt}${layerState}`;
+  }
+
+  function refreshReversedActiveRouteViews(routeId) {
+    const fresh = getRouteById(routeId);
+    if (!fresh) return;
+    if (state.follow && state.follow.active && state.follow.lastCoord) {
+      const prevLiveSpd = state.follow.progress && Number.isFinite(Number(state.follow.progress.liveSpeedKmh))
+        ? Number(state.follow.progress.liveSpeedKmh)
+        : null;
+      const minIdx = Number.isFinite(fresh.backtrackPivotIdx) ? fresh.backtrackPivotIdx : 0;
+      state.follow.progress = window.GPXEngine.computeFollowProgress(
+        fresh.analyzed,
+        fresh.pois,
+        state.follow.lastCoord.lat,
+        state.follow.lastCoord.lon,
+        minIdx
+      );
+      if (state.follow.progress) {
+        state.follow.progress.isOffTrack = state.follow.progress.offTrackMeters > 50;
+        state.follow.progress.liveSpeedKmh = prevLiveSpd !== null
+          ? prevLiveSpd
+          : (state.follow.progress.point ? state.follow.progress.point.speedKmh : 0);
+        state.follow.startCompletedKm = state.follow.progress.completedKm;
+        state.follow.upcomingTurn = window.GPXEngine.detectUpcomingTurn(fresh.analyzed.points, state.follow.progress.index, 50, 35);
+      }
+    }
+    renderRouteOnMap(fresh, false);
+    renderRouteDetail(fresh);
+    const progIdx =
+      state.follow && state.follow.active && state.follow.progress
+        ? state.follow.progress.index
+        : Number.isFinite(fresh.backtrackPivotIdx)
+          ? fresh.backtrackPivotIdx
+          : null;
+    renderTelemetryBar(fresh, state.follow && state.follow.active ? state.follow.progress : null);
+    if (chart) chart.setData(fresh.analyzed, fresh.pois, progIdx);
+    renderMapHud();
+    if (state.chartMode === 'live') renderLiveTelemetryDrawer();
+  }
+
+  function applyPermanentRouteReversal(route) {
+    if (!route) return;
+    const rawUser = (state.userRoutes || []).find((r) => r.id === route.id);
+    if (rawUser && Array.isArray(rawUser.track) && rawUser.track.length >= 2) {
+      rawUser.track = [...rawUser.track].reverse().map((pt) => ({ ...pt }));
+      if (state.tempReversedRoutes) delete state.tempReversedRoutes[route.id];
+      markRouteModified(route.id);
+    } else {
+      if (!state.permReversedRoutes) state.permReversedRoutes = {};
+      state.permReversedRoutes[route.id] = !state.permReversedRoutes[route.id];
+      if (state.tempReversedRoutes) delete state.tempReversedRoutes[route.id];
+      markRouteModified(route.id);
+    }
+    savePersistedState();
+    refreshReversedActiveRouteViews(route.id);
+    renderRoutesList();
+    toast('💾 Sentido invertido definitivamente.');
+  }
+
+  function reverseActiveRoute(route) {
+    if (!route) return;
+    if (state.follow && state.follow.active) {
+      const ok = window.confirm('Seguimiento activo: ¿invertir el sentido de la ruta TEMPORALMENTE durante este recorrido?');
+      if (!ok) return;
+      if (!state.tempReversedRoutes) state.tempReversedRoutes = {};
+      state.tempReversedRoutes[route.id] = !state.tempReversedRoutes[route.id];
+      refreshReversedActiveRouteViews(route.id);
+      toast(
+        state.tempReversedRoutes[route.id]
+          ? '⇄ Sentido invertido temporalmente durante el seguimiento.'
+          : '⇄ Sentido original restaurado.'
+      );
+      return;
+    }
+
+    let overlay = document.getElementById('reverseRouteChoiceModal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'reverseRouteChoiceModal';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9660';
+      document.body.appendChild(overlay);
+    }
+    overlay.innerHTML = `<div class="modal" style="max-width:360px;padding:15px">
+      <div class="modal-head" style="margin-bottom:8px">
+        <h3 class="modal-title" style="font-size:14.5px">⇄ Invertir sentido de ruta</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnReverseModalClose">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--ink-secondary);margin:0 0 10px;line-height:1.4">
+        Elige si invertir el sentido de «<strong>${escapeHtml(route.name)}</strong>» solo temporalmente para esta sesión o de forma definitiva.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        <button type="button" class="btn btn-primary btn-sm" id="btnReverseTempChoice">🔄 Temporal (solo esta sesión)</button>
+        <button type="button" class="btn btn-ochre btn-sm" id="btnReversePermChoice">💾 Definitivo (guardar ruta invertida)</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnReverseCancelChoice">Cancelar</button>
+      </div>
+    </div>`;
+    overlay.classList.add('open');
+    const close = () => overlay.classList.remove('open');
+    $('btnReverseModalClose').onclick = close;
+    $('btnReverseCancelChoice').onclick = close;
+    $('btnReverseTempChoice').onclick = () => {
+      close();
+      if (!state.tempReversedRoutes) state.tempReversedRoutes = {};
+      state.tempReversedRoutes[route.id] = !state.tempReversedRoutes[route.id];
+      refreshReversedActiveRouteViews(route.id);
+      toast(
+        state.tempReversedRoutes[route.id]
+          ? '⇄ Sentido invertido temporalmente.'
+          : '⇄ Sentido original restaurado.'
+      );
+    };
+    $('btnReversePermChoice').onclick = () => {
+      close();
+      applyPermanentRouteReversal(route);
+    };
+  }
+
+  function activateBacktrackMode(route) {
+    if (!route || !route.analyzed || !Array.isArray(route.analyzed.points) || route.analyzed.points.length < 2) {
+      return toast('La ruta no tiene suficientes puntos para volver atrás.');
+    }
+    const r = state.record;
+    const f = state.follow;
+    let outboundPts = [];
+    let extraPois = [];
+
+    if (r && r.active && Array.isArray(r.points) && r.points.length >= 2) {
+      outboundPts = r.points.map((pt) => ({
+        lat: Number(pt.lat),
+        lon: Number(pt.lon),
+        ele: Number.isFinite(Number(pt.ele)) ? Number(pt.ele) : 0,
+        ...(pt.time ? { time: pt.time } : {})
+      }));
+      extraPois = Array.isArray(r.pois) ? r.pois : [];
+    } else if (f && f.active && f.progress && f.progress.index >= 1) {
+      outboundPts = route.analyzed.points.slice(0, f.progress.index + 1).map((pt) => ({
+        lat: Number(pt.lat),
+        lon: Number(pt.lon),
+        ele: Number.isFinite(Number(pt.ele)) ? Number(pt.ele) : 0
+      }));
+    } else {
+      outboundPts = route.analyzed.points.map((pt) => ({
+        lat: Number(pt.lat),
+        lon: Number(pt.lon),
+        ele: Number.isFinite(Number(pt.ele)) ? Number(pt.ele) : 0
+      }));
+    }
+
+    if (outboundPts.length < 2) return toast('Recorre al menos 2 puntos para activar la vuelta atrás.');
+
+    const returnPts = [...outboundPts].reverse().slice(1).map((pt) => ({
+      lat: pt.lat,
+      lon: pt.lon,
+      ele: pt.ele
+    }));
+    const combinedTrack = [...outboundPts, ...returnPts];
+    const pivotIdx = outboundPts.length - 1;
+
+    const mergedPois = [];
+    const seen = new Set();
+    [...(route.pois || []), ...extraPois].forEach((p) => {
+      if (!p || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lon))) return;
+      const key = p.id || `${Number(p.lat).toFixed(5)},${Number(p.lon).toFixed(5)},${p.name || ''}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      mergedPois.push({ ...p });
+    });
+
+    if (!state.backtrackRoutes) state.backtrackRoutes = {};
+    state.backtrackRoutes[route.id] = {
+      track: combinedTrack,
+      pois: mergedPois,
+      pivotIdx,
+      circular: true
+    };
+    if (state.tempReversedRoutes) delete state.tempReversedRoutes[route.id];
+
+    const fresh = getRouteById(route.id);
+    if (!fresh) return;
+    if (f && f.active) {
+      const prevLiveSpd = f.progress && Number.isFinite(Number(f.progress.liveSpeedKmh)) ? Number(f.progress.liveSpeedKmh) : null;
+      const refCoord = outboundPts[pivotIdx];
+      f.progress = window.GPXEngine.computeFollowProgress(
+        fresh.analyzed,
+        fresh.pois,
+        refCoord.lat,
+        refCoord.lon,
+        pivotIdx
+      );
+      if (f.progress) {
+        f.progress.isOffTrack = false;
+        f.progress.liveSpeedKmh = prevLiveSpd !== null ? prevLiveSpd : (f.progress.point ? f.progress.point.speedKmh : 0);
+        f.startCompletedKm = f.progress.completedKm;
+        f.upcomingTurn = window.GPXEngine.detectUpcomingTurn(fresh.analyzed.points, f.progress.index, 50, 35);
+      }
+      f.simIndex = pivotIdx;
+      updateFollowUI();
+    }
+    renderRouteOnMap(fresh, false);
+    renderRouteDetail(fresh);
+    renderTelemetryBar(fresh, f && f.active ? f.progress : null);
+    if (chart) chart.setData(fresh.analyzed, fresh.pois, pivotIdx);
+    renderMapHud();
+    if (state.chartMode === 'live') renderLiveTelemetryDrawer();
+    toast('↩ Vuelta atrás activa: ruta circular con tus POIs lista hasta el inicio.');
+  }
+
   function renderRouteDetail(route) {
     const el = $('detailContent');
     if (state.editor && state.editor.active) {
@@ -7435,6 +7728,21 @@
 
     const geotagDetailsHtml = buildDetailGeotagHtml(isExecView, false);
 
+    const isTempRev = Boolean(state.tempReversedRoutes && state.tempReversedRoutes[route.id]);
+    const isBacktrack = Boolean(route.backtrackPivotIdx && route.backtrackPivotIdx > 0);
+    const revBannerHtml = !isExecView && !isEditing && isTempRev
+      ? `<div class="status-banner" style="margin:0 0 8px;justify-content:space-between;gap:6px;background:rgba(245,158,11,0.14);border-color:rgba(245,158,11,0.45)">
+          <span style="font-size:11.5px">⇄ <strong>Sentido invertido (temporal)</strong></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnRestoreTempReverse" style="padding:3px 8px;font-size:11px">↺ Restaurar</button>
+        </div>`
+      : '';
+    const backtrackBannerHtml = !isExecView && !isEditing && isBacktrack
+      ? `<div class="status-banner" style="margin:0 0 8px;justify-content:space-between;gap:6px;background:rgba(14,165,233,0.14);border-color:rgba(14,165,233,0.45)">
+          <span style="font-size:11.5px">↩ <strong>Volver atrás circular activa</strong></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnRestoreBacktrack" style="padding:3px 8px;font-size:11px">↺ Restaurar</button>
+        </div>`
+      : '';
+
     const detailThumb = isExecView
       ? activeExec.mapThumb || route.mapThumb || ''
       : route.mapThumb || '';
@@ -7442,6 +7750,8 @@
     el.innerHTML = `
       ${editorSectionHtml}
       ${execBannerHtml}
+      ${revBannerHtml}
+      ${backtrackBannerHtml}
       <div class="detail-header">
         <div class="detail-header-top-row">
           <div class="detail-header-main-col">
@@ -7553,10 +7863,25 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕ Nueva</button>
         </div>
         <div class="detail-actions" style="margin-top:6px">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnReverseActiveRoute" data-help="Invierte el sentido de la ruta de forma temporal (durante el seguimiento) o definitiva.">⇄ Sentido</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBacktrackRoute" data-help="Convierte el recorrido hecho en ruta circular de vuelta atrás con sus POIs.">↩ Volver atrás</button>
+        </div>
+        <div class="detail-actions" style="margin-top:6px">
           ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : '<span></span>'}
           <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger)" data-help="${route.isUserRoute ? 'Borra definitivamente esta ruta propia.' : 'Oculta esta ruta original (puedes restaurarla en Ajustes).'}">
             ${route.isUserRoute ? '🗑 Eliminar' : '🗑 Ocultar'}
           </button>
+        </div>
+        <div class="offline-route-box" id="detailWeatherBox" style="margin-top:6px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnDetailCheckWeather" data-help="Consulta previsión de lluvia y viento cada 30 min a lo largo de la ruta restante.">🌦 Predicción meteo</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDetailSaveWeatherNormal" style="font-size:11px;padding:3px 7px" data-help="Guarda la capa meteorológica temporal como una capa GIS normal permanente.">💾 Guardar capa</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;margin-bottom:4px">
+            <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" id="chkDetailShowWeatherLayer" ${state.routeWeatherLayerVisible ? 'checked' : ''} /><span>👁 Ver capa meteo</span></label>
+            <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" id="chkDetailWeatherWind" ${state.routeWeatherWindVisible !== false ? 'checked' : ''} /><span>💨 Viento</span></label>
+          </div>
+          <div id="detailWeatherSummary" class="mono" style="font-size:10.5px;color:var(--ink-secondary)">${buildRouteWeatherSummaryHtml(route)}</div>
         </div>
         ${geotagDetailsHtml}
         <div class="offline-route-box" id="detailOfflineBox"></div>
@@ -7648,6 +7973,78 @@
     const deactBtn = $('btnDetailDeactivate');
     if (deactBtn) {
       deactBtn.addEventListener('click', () => deactivateActiveRoute(true));
+    }
+    if ($('btnReverseActiveRoute')) {
+      $('btnReverseActiveRoute').addEventListener('click', () => reverseActiveRoute(route));
+    }
+    if ($('btnRestoreTempReverse')) {
+      $('btnRestoreTempReverse').addEventListener('click', () => {
+        if (state.tempReversedRoutes) delete state.tempReversedRoutes[route.id];
+        const fresh = getRouteById(route.id);
+        if (fresh) {
+          renderRouteOnMap(fresh, false);
+          renderRouteDetail(fresh);
+          if (chart) chart.setData(fresh.analyzed, fresh.pois, state.follow.progress ? state.follow.progress.index : (fresh.backtrackPivotIdx || null));
+          renderMapHud();
+        }
+        toast('⇄ Sentido original restaurado.');
+      });
+    }
+    if ($('btnBacktrackRoute')) {
+      $('btnBacktrackRoute').addEventListener('click', () => activateBacktrackMode(route));
+    }
+    if ($('btnRestoreBacktrack')) {
+      $('btnRestoreBacktrack').addEventListener('click', () => {
+        if (state.backtrackRoutes) delete state.backtrackRoutes[route.id];
+        const fresh = getRouteById(route.id);
+        if (fresh) {
+          renderRouteOnMap(fresh, false);
+          renderRouteDetail(fresh);
+          if (chart) chart.setData(fresh.analyzed, fresh.pois, state.follow.progress ? state.follow.progress.index : null);
+          renderMapHud();
+        }
+        toast('↩ Ruta original restaurada.');
+      });
+    }
+    if ($('btnDetailCheckWeather')) {
+      $('btnDetailCheckWeather').addEventListener('click', () => {
+        state.routeWeatherLayerVisible = true;
+        ensureRouteWeatherForecast(route, { force: true, showLayer: true, silent: false });
+      });
+    }
+    if ($('chkDetailShowWeatherLayer')) {
+      $('chkDetailShowWeatherLayer').addEventListener('change', (ev) => {
+        const show = Boolean(ev.target.checked);
+        state.routeWeatherLayerVisible = show;
+        const cache = state.weatherCache && state.weatherCache[route.id];
+        if (show && !cache) {
+          ensureRouteWeatherForecast(route, { force: true, showLayer: true, silent: false });
+        } else {
+          if (window.GisLayersEngine && typeof window.GisLayersEngine.setTempWeatherVisible === 'function') {
+            window.GisLayersEngine.setTempWeatherVisible(show);
+          }
+          if (show) syncWeatherLayerFromCache(route, true);
+        }
+      });
+    }
+    if ($('chkDetailWeatherWind')) {
+      $('chkDetailWeatherWind').addEventListener('change', (ev) => {
+        state.routeWeatherWindVisible = Boolean(ev.target.checked);
+        syncWeatherLayerFromCache(route, state.routeWeatherLayerVisible);
+      });
+    }
+    if ($('btnDetailSaveWeatherNormal')) {
+      $('btnDetailSaveWeatherNormal').addEventListener('click', () => {
+        if (window.GisLayersEngine && typeof window.GisLayersEngine.promoteTempWeatherToNormalLayer === 'function') {
+          const promoted = window.GisLayersEngine.promoteTempWeatherToNormalLayer();
+          if (promoted) {
+            toast(`💾 Capa «${promoted.name}» guardada en Capas GIS.`);
+            renderRouteDetail(route);
+          } else {
+            toast('Consulta primero la predicción meteorológica para generarla.');
+          }
+        }
+      });
     }
     if ($('btnDetailKmz')) $('btnDetailKmz').addEventListener('click', () => downloadRouteKMZ(route));
     if ($('btnDetailDownloadGpx')) $('btnDetailDownloadGpx').addEventListener('click', () => downloadRouteGPX(route));
@@ -13096,11 +13493,14 @@
   }
 
   function syncGpsSettingsUI() {
-    const { sampleMode, autoPause } = state.gpsSettings;
+    const { sampleMode, autoPause, slopePenaltyPct } = state.gpsSettings;
     if ($('recSampleModeSelect')) $('recSampleModeSelect').value = sampleMode;
     if ($('settingsSampleModeSelect')) $('settingsSampleModeSelect').value = sampleMode;
     if ($('chkRecAutoPause')) $('chkRecAutoPause').checked = Boolean(autoPause);
     if ($('chkSettingsAutoPause')) $('chkSettingsAutoPause').checked = Boolean(autoPause);
+    if ($('settingsSlopePenaltyPct')) {
+      $('settingsSlopePenaltyPct').value = String(Number.isFinite(Number(slopePenaltyPct)) ? Number(slopePenaltyPct) : 25);
+    }
     if (typeof syncChronologyUI === 'function') syncChronologyUI();
   }
 
@@ -14004,7 +14404,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.6.12';
+  const WEB_APP_VERSION = '1.7.0';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14178,7 +14578,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261221-v1612', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261222-v1700', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -14731,6 +15131,399 @@
     return ghostState;
   }
 
+  function computeMovingAvgSpeedKmh(route, progress) {
+    const f = state.follow;
+    const r = state.record;
+    if (f && f.active && f.movingMs >= 15000 && progress) {
+      const baseKm = Number.isFinite(f.startCompletedKm) ? f.startCompletedKm : 0;
+      const coveredKm = Math.max(0, Number(progress.completedKm || 0) - baseKm);
+      if (coveredKm >= 0.015) {
+        return coveredKm / (f.movingMs / 3600000);
+      }
+    }
+    if (r && r.active && r.points && r.points.length >= 2 && r.elapsedMs >= 10000) {
+      const recAn = window.GPXEngine.analyzeTrack(r.points, (route && route.activity) || 'senderismo');
+      if (recAn && recAn.stats && recAn.stats.distanceKm >= 0.01) {
+        return recAn.stats.distanceKm / (r.elapsedMs / 3600000);
+      }
+    }
+    if (progress && Number.isFinite(progress.liveSpeedKmh) && progress.liveSpeedKmh >= 0.5) {
+      return progress.liveSpeedKmh;
+    }
+    if (route && route.analyzed && route.analyzed.stats && route.analyzed.stats.avgSpeedKmh > 0.5) {
+      return route.analyzed.stats.avgSpeedKmh;
+    }
+    const act = route ? route.activity : 'senderismo';
+    if (act === 'bici') return 14;
+    if (act === 'correr') return 9;
+    if (act === 'otros') return 45;
+    return 4.2;
+  }
+
+  function estimateWeightedHoursForRange(pts, fromIdx, toIdx, baseAvgKmh) {
+    if (!Array.isArray(pts) || pts.length < 2) return 0;
+    const start = Math.max(0, Math.min(pts.length - 1, Math.round(fromIdx || 0)));
+    const end = Math.max(start, Math.min(pts.length - 1, Math.round(toIdx || 0)));
+    if (end <= start) return 0;
+    const rawPen = state.gpsSettings && state.gpsSettings.slopePenaltyPct !== undefined
+      ? Number(state.gpsSettings.slopePenaltyPct)
+      : 25;
+    const penaltyPer10Pct = Math.max(0, Math.min(80, Number.isFinite(rawPen) ? rawPen : 25)) / 100;
+    const base = Math.max(0.8, Number(baseAvgKmh) || 4.2);
+
+    let hours = 0;
+    for (let i = start + 1; i <= end; i++) {
+      const prev = pts[i - 1];
+      const cur = pts[i];
+      const segKm = Math.max(0, Number(cur.distKm || 0) - Number(prev.distKm || 0));
+      if (segKm <= 0) continue;
+      const slope = Number.isFinite(cur.slopePct) ? cur.slopePct : 0;
+      let factor = 1;
+      if (slope > 0.5) {
+        factor = Math.max(0.22, 1 - (slope / 10) * penaltyPer10Pct);
+      } else if (slope < -0.5 && slope >= -15) {
+        factor = Math.min(1.15, 1 + Math.abs(slope) * 0.012);
+      } else if (slope < -15) {
+        factor = Math.max(0.55, 1 - (Math.abs(slope) - 15) * 0.02);
+      }
+      hours += segKm / Math.max(0.7, base * factor);
+    }
+    return hours;
+  }
+
+  function formatEteCompact(hours) {
+    if (!Number.isFinite(hours) || hours <= 0) return '0m';
+    const totalMin = Math.max(1, Math.round(hours * 60));
+    if (totalMin < 60) return `${totalMin}m`;
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return `${h}h${String(m).padStart(2, '0')}`;
+  }
+
+  // Offline NOAA Solar Sunset approximation for any coordinate and local date
+  function computeSunsetDateForLatLon(lat, lon, dateObj = new Date()) {
+    const rad = Math.PI / 180;
+    const deg = 180 / Math.PI;
+    const year = dateObj.getFullYear();
+    const startOfYear = new Date(year, 0, 0);
+    const dayOfYear = Math.floor((dateObj - startOfYear) / 86400000);
+    const lngHour = lon / 15;
+    const t = dayOfYear + (18 - lngHour) / 24;
+    const M = 0.9856 * t - 3.289;
+    let L = M + 1.916 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 282.634;
+    L = ((L % 360) + 360) % 360;
+    let RA = Math.atan(0.91764 * Math.tan(L * rad)) * deg;
+    RA = ((RA % 360) + 360) % 360;
+    RA = (RA + Math.floor(L / 90) * 90 - Math.floor(RA / 90) * 90) / 15;
+    const sinDec = 0.39782 * Math.sin(L * rad);
+    const cosDec = Math.cos(Math.asin(sinDec));
+    const cosH = (Math.cos(90.833 * rad) - sinDec * Math.sin(lat * rad)) / (cosDec * Math.cos(lat * rad));
+    if (cosH > 1 || cosH < -1) {
+      const fb = new Date(dateObj);
+      fb.setHours(20, 0, 0, 0);
+      return fb;
+    }
+    const H = Math.acos(cosH) * deg / 15;
+    const T = H + RA - 0.06571 * t - 6.622;
+    let UT = ((T - lngHour) % 24 + 24) % 24;
+    const res = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), 0, 0, 0, 0));
+    res.setTime(res.getTime() + Math.round(UT * 3600000));
+    if (res.getTime() < dateObj.getTime() - 16 * 3600000) res.setTime(res.getTime() + 86400000);
+    return res;
+  }
+
+  function getSunsetDateForRoute(route, lat, lon, refDate = new Date()) {
+    const cache = route && state.weatherCache ? state.weatherCache[route.id] : null;
+    if (cache && cache.sunsetIso) {
+      const parsed = new Date(cache.sunsetIso);
+      if (!Number.isNaN(parsed.getTime()) && parsed.toDateString() === refDate.toDateString()) {
+        return parsed;
+      }
+    }
+    return computeSunsetDateForLatLon(lat, lon, refDate);
+  }
+
+  function buildGeoCirclePolygon(lat, lon, radiusM, sides = 10) {
+    const latRad = (lat * Math.PI) / 180;
+    const dLat = radiusM / 111320;
+    const dLon = radiusM / (111320 * Math.max(0.2, Math.cos(latRad)));
+    const coords = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      coords.push([lat + Math.sin(a) * dLat, lon + Math.cos(a) * dLon]);
+    }
+    return coords;
+  }
+
+  function buildWindArrowSegment(lat, lon, windDirFromDeg, windKmh) {
+    const toRad = ((((Number(windDirFromDeg) || 0) + 180) % 360) * Math.PI) / 180;
+    const lenM = Math.max(220, Math.min(720, 200 + (Number(windKmh) || 0) * 14));
+    const latRad = (lat * Math.PI) / 180;
+    const dLat = (lenM * Math.cos(toRad)) / 111320;
+    const dLon = (lenM * Math.sin(toRad)) / (111320 * Math.max(0.2, Math.cos(latRad)));
+    return [
+      [lat - dLat * 0.45, lon - dLon * 0.45],
+      [lat + dLat * 0.55, lon + dLon * 0.55]
+    ];
+  }
+
+  function sampleRouteWeatherSlots(pts, startIdx, baseAvgKmh, stepHours = 0.5, maxSlots = 12) {
+    if (!Array.isArray(pts) || pts.length < 2) return [];
+    const sIdx = Math.max(0, Math.min(pts.length - 1, Math.round(startIdx || 0)));
+    const rawPen = state.gpsSettings && state.gpsSettings.slopePenaltyPct !== undefined
+      ? Number(state.gpsSettings.slopePenaltyPct)
+      : 25;
+    const penaltyPer10Pct = Math.max(0, Math.min(80, Number.isFinite(rawPen) ? rawPen : 25)) / 100;
+    const base = Math.max(0.8, Number(baseAvgKmh) || 4.2);
+    const nowMs = Date.now();
+    const slots = [{ lat: pts[sIdx].lat, lon: pts[sIdx].lon, etaMs: nowMs, offsetMin: 0, idx: sIdx }];
+    let cumHours = 0;
+    let nextTargetH = stepHours;
+    for (let i = sIdx + 1; i < pts.length && slots.length < maxSlots; i++) {
+      const segKm = Math.max(0, Number(pts[i].distKm || 0) - Number(pts[i - 1].distKm || 0));
+      const slope = Number.isFinite(pts[i].slopePct) ? pts[i].slopePct : 0;
+      const factor = slope > 0.5
+        ? Math.max(0.22, 1 - (slope / 10) * penaltyPer10Pct)
+        : slope < -0.5 && slope >= -15
+          ? Math.min(1.15, 1 + Math.abs(slope) * 0.012)
+          : slope < -15
+            ? Math.max(0.55, 1 - (Math.abs(slope) - 15) * 0.02)
+            : 1;
+      cumHours += segKm / Math.max(0.7, base * factor);
+      if (cumHours >= nextTargetH) {
+        slots.push({
+          lat: pts[i].lat,
+          lon: pts[i].lon,
+          etaMs: nowMs + Math.round(cumHours * 3600000),
+          offsetMin: Math.round(cumHours * 60),
+          idx: i
+        });
+        nextTargetH += stepHours;
+      }
+    }
+    const last = pts[pts.length - 1];
+    if (pts.length - 1 > slots[slots.length - 1].idx && slots.length < maxSlots) {
+      slots.push({
+        lat: last.lat,
+        lon: last.lon,
+        etaMs: nowMs + Math.round(cumHours * 3600000),
+        offsetMin: Math.round(cumHours * 60),
+        idx: pts.length - 1
+      });
+    }
+    return slots;
+  }
+
+  function syncWeatherLayerFromCache(route, showOnMap = null) {
+    if (!route || !window.GisLayersEngine || typeof window.GisLayersEngine.upsertTempWeatherLayer !== 'function') return;
+    const cache = state.weatherCache ? state.weatherCache[route.id] : null;
+    if (!cache || !Array.isArray(cache.points)) return;
+    const showWind = state.routeWeatherWindVisible !== false;
+    const vis = showOnMap !== null ? Boolean(showOnMap) : Boolean(state.routeWeatherLayerVisible);
+    const features = [];
+
+    cache.points.forEach((wp, idx) => {
+      const mm = Number(wp.precipMm || 0);
+      const prob = Number(wp.rainProbPct || 0);
+      const timeStr = new Date(wp.etaMs).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+      if (mm > 0.05 || prob >= 25) {
+        const radiusM = Math.round(420 + Math.min(350, mm * 65 + prob * 2));
+        const fillOpacity = Math.max(0.18, Math.min(0.62, 0.16 + mm * 0.09 + (prob / 100) * 0.18));
+        const color = mm >= 4 ? '#1d4ed8' : mm >= 1 ? '#2563eb' : '#60a5fa';
+        features.push({
+          id: `wx-rain-${idx}`,
+          type: 'polygon',
+          weatherType: 'rain',
+          name: `Lluvia ${timeStr}`,
+          coords: buildGeoCirclePolygon(wp.lat, wp.lon, radiusM, 10),
+          rainProbPct: Math.round(prob),
+          rainMm: Number(mm.toFixed(1)),
+          strokeColor: color,
+          fillColor: color,
+          fillOpacity,
+          strokeWeight: 1.5,
+          notes: `Tramo +${wp.offsetMin} min · Probabilidad ${Math.round(prob)}% · ${mm.toFixed(1)} mm/h`
+        });
+      }
+      if (showWind && Number.isFinite(wp.windSpeedKmh)) {
+        const spd = Number(wp.windSpeedKmh || 0);
+        const dirDeg = Number(wp.windDirDeg || 0);
+        const dirCard = formatCardinal(dirDeg);
+        features.push({
+          id: `wx-wind-${idx}`,
+          type: 'polyline',
+          weatherType: 'wind',
+          name: `Viento ${timeStr}`,
+          coords: buildWindArrowSegment(wp.lat, wp.lon, dirDeg, spd),
+          windDirDeg: Math.round(dirDeg),
+          windDirCard: dirCard,
+          windSpeedKmh: Number(spd.toFixed(1)),
+          strokeColor: spd >= 35 ? '#ea580c' : '#0284c7',
+          strokeWeight: spd >= 35 ? 3.5 : 2.5,
+          fillOpacity: 0.9,
+          notes: `Tramo +${wp.offsetMin} min · Dirección ${Math.round(dirDeg)}° (${dirCard}) · ${spd.toFixed(0)} km/h`
+        });
+      }
+    });
+
+    const layer = window.GisLayersEngine.upsertTempWeatherLayer({
+      name: `🌦 Meteo · ${String(route.name || 'Ruta').slice(0, 22)}`,
+      features,
+      visible: vis
+    });
+    if (showOnMap !== null) {
+      state.routeWeatherLayerVisible = vis;
+    } else if (layer) {
+      state.routeWeatherLayerVisible = Boolean(layer.visible);
+    }
+  }
+
+  async function ensureRouteWeatherForecast(route, { force = false, showLayer = false, silent = true } = {}) {
+    if (!route || !route.analyzed || !Array.isArray(route.analyzed.points) || route.analyzed.points.length < 2) return null;
+    if (!state.weatherCache) state.weatherCache = {};
+    if (!state.weatherInFlightIds) state.weatherInFlightIds = new Set();
+
+    const existing = state.weatherCache[route.id];
+    const now = Date.now();
+    if (!force && existing && now - existing.fetchedAt < 15 * 60 * 1000) {
+      if (showLayer) syncWeatherLayerFromCache(route, true);
+      updateWeatherAndSunsetAlertPills(route);
+      return existing;
+    }
+    if (state.weatherInFlightIds.has(route.id)) return existing || null;
+    state.weatherInFlightIds.add(route.id);
+
+    try {
+      const f = state.follow;
+      const curIdx = f && f.active && f.progress ? f.progress.index : (route.backtrackPivotIdx || 0);
+      const avgKmh = computeMovingAvgSpeedKmh(route, f && f.active ? f.progress : null);
+      const slots = sampleRouteWeatherSlots(route.analyzed.points, curIdx, avgKmh, 0.5, 10);
+      if (slots.length === 0) return null;
+
+      const lats = slots.map((s) => s.lat.toFixed(4)).join(',');
+      const lons = slots.map((s) => s.lon.toFixed(4)).join(',');
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=precipitation,precipitation_probability,wind_speed_10m,wind_direction_10m&daily=sunset&timezone=auto&forecast_days=2`;
+      if (!silent) toast('🌦 Consultando predicción meteorológica (cada 30 min)...');
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = await resp.json();
+      const arr = Array.isArray(json) ? json : [json];
+
+      let sunsetIso = '';
+      const weatherPts = slots.map((slot, idx) => {
+        const item = arr[idx] || arr[0] || {};
+        if (!sunsetIso && item.daily && Array.isArray(item.daily.sunset) && item.daily.sunset[0]) {
+          sunsetIso = item.daily.sunset[0];
+        }
+        const hourly = item.hourly || {};
+        const times = Array.isArray(hourly.time) ? hourly.time : [];
+        let bestH = 0;
+        let bestDiff = Infinity;
+        times.forEach((tStr, ti) => {
+          const tMs = Date.parse(tStr);
+          if (!Number.isFinite(tMs)) return;
+          const d = Math.abs(tMs - slot.etaMs);
+          if (d < bestDiff) {
+            bestDiff = d;
+            bestH = ti;
+          }
+        });
+        const precipMm = Number(hourly.precipitation && hourly.precipitation[bestH]) || 0;
+        const rainProbPct = Number(hourly.precipitation_probability && hourly.precipitation_probability[bestH]) || 0;
+        const windSpeedKmh = Number(hourly.wind_speed_10m && hourly.wind_speed_10m[bestH]) || 0;
+        const windDirDeg = Number(hourly.wind_direction_10m && hourly.wind_direction_10m[bestH]) || 0;
+        return { ...slot, precipMm, rainProbPct, windSpeedKmh, windDirDeg };
+      });
+
+      const maxProb = weatherPts.reduce((m, p) => Math.max(m, p.rainProbPct || 0), 0);
+      const maxMm = weatherPts.reduce((m, p) => Math.max(m, p.precipMm || 0), 0);
+      const maxWind = weatherPts.reduce((m, p) => Math.max(m, p.windSpeedKmh || 0), 0);
+      const entry = {
+        fetchedAt: Date.now(),
+        sunsetIso,
+        maxProb,
+        maxMm,
+        maxWind,
+        hasRainRisk: maxMm > 0.05 || maxProb >= 30,
+        points: weatherPts
+      };
+      state.weatherCache[route.id] = entry;
+      syncWeatherLayerFromCache(route, showLayer ? true : state.routeWeatherLayerVisible);
+      updateWeatherAndSunsetAlertPills(route);
+      if (state.activeRouteId === route.id && !silent) {
+        toast(
+          entry.hasRainRisk
+            ? `🌧 Lluvia prevista hasta ${Math.round(entry.maxProb)}% (${entry.maxMm.toFixed(1)} mm/h) · Viento máx ${Math.round(entry.maxWind)} km/h`
+            : `☀️ Sin lluvia relevante prevista · Viento máx ${Math.round(entry.maxWind)} km/h`
+        );
+      }
+      const sumEl = $('detailWeatherSummary');
+      if (sumEl && state.activeRouteId === route.id) {
+        const activeR = getRouteById(route.id);
+        if (activeR) renderRouteDetail(activeR);
+      }
+      return entry;
+    } catch (err) {
+      if (!silent) toast(`⚠️ No se pudo consultar meteo: ${err.message || 'sin conexión'}`);
+      return null;
+    } finally {
+      state.weatherInFlightIds.delete(route.id);
+    }
+  }
+
+  function maybeAutoRefreshRouteWeather(route, curIdx, avgKmh) {
+    if (!route) return;
+    const cache = state.weatherCache ? state.weatherCache[route.id] : null;
+    const now = Date.now();
+    if (!cache || now - cache.fetchedAt >= 15 * 60 * 1000) {
+      ensureRouteWeatherForecast(route, { force: false, showLayer: state.routeWeatherLayerVisible, silent: true });
+    }
+  }
+
+  function updateWeatherAndSunsetAlertPills(route, finishHoursOverride = null) {
+    const sunsetBadge = $('hudSunsetAlertBadge');
+    const rainBadge = $('hudRainAlertBadge');
+    if (!route || !route.analyzed || !Array.isArray(route.analyzed.points) || route.analyzed.points.length < 2) {
+      if (sunsetBadge) sunsetBadge.style.display = 'none';
+      if (rainBadge) rainBadge.style.display = 'none';
+      return;
+    }
+    const pts = route.analyzed.points;
+    const lastPt = pts[pts.length - 1];
+    let finishHrs = finishHoursOverride;
+    if (!Number.isFinite(finishHrs)) {
+      const f = state.follow;
+      const idx = f && f.active && f.progress ? f.progress.index : (route.backtrackPivotIdx || 0);
+      const avg = computeMovingAvgSpeedKmh(route, f && f.active ? f.progress : null);
+      finishHrs = estimateWeightedHoursForRange(pts, idx, pts.length - 1, avg);
+    }
+    const etaArrival = new Date(Date.now() + Math.max(0, finishHrs) * 3600000);
+    const sunsetDate = getSunsetDateForRoute(route, lastPt.lat, lastPt.lon, new Date());
+    const minsBeforeSunset = (sunsetDate.getTime() - etaArrival.getTime()) / 60000;
+    const sunsetStr = sunsetDate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    const etaStr = etaArrival.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+
+    if (sunsetBadge) {
+      if (minsBeforeSunset <= 60) {
+        sunsetBadge.style.display = 'inline-flex';
+        sunsetBadge.textContent = minsBeforeSunset < 0 ? `🌅 Tras ocaso (${sunsetStr})` : `🌅 Ocaso ${sunsetStr}`;
+        sunsetBadge.dataset.detail = `🌅 Ocaso a las ${sunsetStr} · Llegada estimada: ${etaStr}`;
+      } else {
+        sunsetBadge.style.display = 'none';
+      }
+    }
+
+    const wx = state.weatherCache ? state.weatherCache[route.id] : null;
+    if (rainBadge) {
+      if (wx && wx.hasRainRisk) {
+        rainBadge.style.display = 'inline-flex';
+        rainBadge.textContent = `🌧 Lluvia ${Math.round(wx.maxProb)}% · ${wx.maxMm.toFixed(1)}mm`;
+      } else {
+        rainBadge.style.display = 'none';
+      }
+    }
+  }
+
   function renderLiveTelemetryDrawer() {
     const card = $('liveTurnCard');
     const arrowEl = $('liveTurnArrow');
@@ -14742,12 +15535,18 @@
     const f = state.follow;
     const r = state.record;
     card.classList.remove('turn-left', 'turn-right', 'turn-sharp', 'turn-straight');
+    const avgSpdEl = $('liveDrawerAvgSpeed');
     const eleLblEl = $('liveDrawerEleLbl');
     const eleValEl = $('liveDrawerEle');
+    const ascRemLblEl = $('liveDrawerAscRemLbl');
+    const ascRemValEl = $('liveDrawerAscRem');
     const extraLblEl = $('liveDrawerExtraLbl');
     const extraValEl = $('liveDrawerExtra');
     if (eleValEl) eleValEl.classList.remove('live-val-pos', 'live-val-neg');
     if (extraValEl) extraValEl.classList.remove('live-val-pos', 'live-val-neg');
+
+    const activeRoute = getActiveRoute();
+    const movAvgKmh = computeMovingAvgSpeedKmh(activeRoute, f.active ? f.progress : null);
 
     // Priority 1: Active Follow Mode (real GPS or Simulation) -> shows 50m continuous turn > 35° + follow telemetry + Gemelo
     if (f.active && f.progress) {
@@ -14784,28 +15583,37 @@
           : 'Sin giros continuos > 35° en los próximos 50 m';
       }
 
-      $('liveDrawerSpeed').textContent = `${p.liveSpeedKmh.toFixed(1)} km/h`;
-      $('liveDrawerDistLbl').textContent = 'Hecho / Queda';
-      $('liveDrawerDist').textContent = `${p.completedKm.toFixed(2)} / ${p.remainingKm.toFixed(2)} km`;
-      $('liveDrawerTime').textContent = formatDurationHMS(f.elapsedMs);
-      $('liveDrawerAscLbl').textContent = 'Subida queda';
-      $('liveDrawerAsc').textContent = `+${p.remainingAscentM} m`;
+      const liveSpd = Number.isFinite(Number(p.liveSpeedKmh)) ? Number(p.liveSpeedKmh) : (Number(p.point && p.point.speedKmh) || 0);
+      if ($('liveDrawerSpeed')) $('liveDrawerSpeed').textContent = liveSpd.toFixed(1);
+      if (avgSpdEl) avgSpdEl.textContent = movAvgKmh.toFixed(1);
+      if ($('liveDrawerDistLbl')) $('liveDrawerDistLbl').textContent = 'Hec/Qda';
+      if ($('liveDrawerDist')) $('liveDrawerDist').textContent = `${p.completedKm.toFixed(2)}/${p.remainingKm.toFixed(2)}`;
+      if ($('liveDrawerTime')) $('liveDrawerTime').textContent = formatDurationHMS(f.movingMs || f.elapsedMs);
+      if ($('liveDrawerAscLbl')) $('liveDrawerAscLbl').textContent = 'Des+';
+      const doneAsc = activeRoute && activeRoute.analyzed && activeRoute.analyzed.points && activeRoute.analyzed.points[p.index]
+        ? Math.round(activeRoute.analyzed.points[p.index].ascentM || 0)
+        : 0;
+      if ($('liveDrawerAsc')) $('liveDrawerAsc').textContent = `+${doneAsc}`;
+      if (ascRemLblEl) ascRemLblEl.textContent = 'D+ Res';
+      if (ascRemValEl) ascRemValEl.textContent = `+${p.remainingAscentM}`;
+
+      const pts = (activeRoute && activeRoute.analyzed && activeRoute.analyzed.points) || [];
+      const remFinishHours = estimateWeightedHoursForRange(pts, p.index, Math.max(0, pts.length - 1), movAvgKmh);
 
       const ghost = updateGhostTwinLive();
       if (ghost) {
-        // Gemelo ON: replace Altitud -> Δ Vel. punto; replace Orientación/Extra -> 👥 Gemelo (±m)
         if (eleLblEl) {
-          eleLblEl.textContent = 'Δ Vel. punto';
-          eleLblEl.setAttribute('data-help', `Diferencia entre tu velocidad actual y la velocidad de «${ghost.sourceName}» en este punto (${ghost.refSpdAtMyPos.toFixed(1)} km/h).`);
+          eleLblEl.textContent = 'Δ Vel';
+          eleLblEl.setAttribute('data-help', `Diferencia respecto a «${ghost.sourceName}» (${ghost.refSpdAtMyPos.toFixed(1)} km/h).`);
         }
         if (eleValEl) {
           const sSign = ghost.deltaSpeedKmh >= 0 ? '+' : '−';
-          eleValEl.textContent = `${sSign}${Math.abs(ghost.deltaSpeedKmh).toFixed(1)} km/h`;
+          eleValEl.textContent = `${sSign}${Math.abs(ghost.deltaSpeedKmh).toFixed(1)}`;
           eleValEl.classList.add(ghost.deltaSpeedKmh >= 0 ? 'live-val-pos' : 'live-val-neg');
         }
         if (extraLblEl) {
-          extraLblEl.textContent = ghost.isExecution ? '👥 Gemelo (Rec.)' : '👥 Gemelo';
-          extraLblEl.setAttribute('data-help', `Ventaja respecto a tu gemelo virtual sobre «${ghost.sourceName}» (+ vas delante, − el gemelo va delante).`);
+          extraLblEl.textContent = '👥 Gem.';
+          extraLblEl.setAttribute('data-help', `Ventaja respecto al gemelo virtual sobre «${ghost.sourceName}».`);
         }
         if (extraValEl) {
           extraValEl.textContent = formatTwinDistDelta(ghost.deltaDistM);
@@ -14813,36 +15621,32 @@
         }
       } else {
         if (eleLblEl) {
-          eleLblEl.textContent = 'Altitud';
+          eleLblEl.textContent = 'Alt';
           eleLblEl.removeAttribute('data-help');
         }
-        if (eleValEl) eleValEl.textContent = `${p.currentEle} m`;
+        if (eleValEl) eleValEl.textContent = `${p.currentEle}`;
         const liveHrFollow =
           (state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm) ? state.bleHr.currentBpm : null) ||
           (p.point && Number.isFinite(p.point.hr) ? p.point.hr : null);
         if (liveHrFollow) {
-          if (extraLblEl) extraLblEl.textContent = 'Pulso ❤️';
-          if (extraValEl) extraValEl.textContent = `${liveHrFollow} lpm`;
+          if (extraLblEl) extraLblEl.textContent = 'Pulso';
+          if (extraValEl) extraValEl.textContent = `${liveHrFollow}`;
         } else {
-          if (extraLblEl) extraLblEl.textContent = p.nextPoi ? 'Próx. POI' : 'Orientación';
-          if (p.nextPoi) {
-            const dStr = p.nextPoi.distanceKm < 1 ? `${Math.round(p.nextPoi.distanceKm * 1000)} m` : `${p.nextPoi.distanceKm.toFixed(1)} km`;
-            if (extraValEl) extraValEl.textContent = `${dStr} · ${p.nextPoi.poi.name.slice(0, 14)}`;
-          } else if (extraValEl) {
-            extraValEl.textContent = state.compass.mode === 'heading' ? 'Rumbo arriba' : 'Norte arriba';
-          }
+          if (extraLblEl) extraLblEl.textContent = 'ETE Fin';
+          if (extraValEl) extraValEl.textContent = p.remainingKm <= 0.02 ? '0m' : formatEteCompact(remFinishHours);
         }
       }
+      applyLiveMetricsVisibility();
       return;
     }
 
     // Priority 2: Active GPS Recording Mode (without following a route)
-    if (eleLblEl) eleLblEl.textContent = 'Altitud';
+    if (eleLblEl) eleLblEl.textContent = 'Alt';
     if (r.active) {
-      const analyzed = window.GPXEngine.analyzeTrack(r.points, 'senderismo');
+      const analyzed = window.GPXEngine.analyzeTrack(r.points, (activeRoute && activeRoute.activity) || 'senderismo');
       const lastPt = analyzed.points[analyzed.points.length - 1];
       const heading = Number.isFinite(r.lastBearing) ? r.lastBearing : state.compass.headingDeg || 0;
-      const spd = Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0);
+      const spd = r.autoPaused ? 0 : (Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0));
       const sleepMs = getSleepIntervalMs(state.gpsSettings.sampleMode);
 
       if (r.paused || r.autoPaused) {
@@ -14868,20 +15672,24 @@
         subEl.textContent = `Muestreo: ${state.gpsSettings.sampleMode} · ${state.gpsSettings.autoPause ? 'Auto-pausa ON' : 'Auto-pausa OFF'}`;
       }
 
-      $('liveDrawerSpeed').textContent = `${spd.toFixed(1)} km/h`;
-      $('liveDrawerDistLbl').textContent = 'Grabado';
-      $('liveDrawerDist').textContent = `${analyzed.stats.distanceKm.toFixed(2)} km`;
-      $('liveDrawerTime').textContent = formatDurationHMS(r.elapsedMs);
-      $('liveDrawerEle').textContent = `${lastPt ? Math.round(lastPt.ele) : 0} m`;
-      $('liveDrawerAscLbl').textContent = 'Desnivel +';
-      $('liveDrawerAsc').textContent = `+${analyzed.stats.ascentM} m`;
+      if ($('liveDrawerSpeed')) $('liveDrawerSpeed').textContent = spd.toFixed(1);
+      if (avgSpdEl) avgSpdEl.textContent = movAvgKmh.toFixed(1);
+      if ($('liveDrawerDistLbl')) $('liveDrawerDistLbl').textContent = 'Dist';
+      if ($('liveDrawerDist')) $('liveDrawerDist').textContent = analyzed.stats.distanceKm.toFixed(2);
+      if ($('liveDrawerTime')) $('liveDrawerTime').textContent = formatDurationHMS(r.elapsedMs);
+      if (eleValEl) eleValEl.textContent = `${lastPt ? Math.round(lastPt.ele) : 0}`;
+      if ($('liveDrawerAscLbl')) $('liveDrawerAscLbl').textContent = 'Des+';
+      if ($('liveDrawerAsc')) $('liveDrawerAsc').textContent = `+${analyzed.stats.ascentM}`;
+      if (ascRemLblEl) ascRemLblEl.textContent = 'D+ Res';
+      if (ascRemValEl) ascRemValEl.textContent = '—';
       if (state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm)) {
-        $('liveDrawerExtraLbl').textContent = 'Pulso ❤️';
-        $('liveDrawerExtra').textContent = `${state.bleHr.currentBpm} lpm`;
+        if (extraLblEl) extraLblEl.textContent = 'Pulso';
+        if (extraValEl) extraValEl.textContent = `${state.bleHr.currentBpm}`;
       } else {
-        $('liveDrawerExtraLbl').textContent = 'POIs / Puntos';
-        $('liveDrawerExtra').textContent = `${r.pois.length} POIs · ${r.points.length} pts`;
+        if (extraLblEl) extraLblEl.textContent = 'Pts';
+        if (extraValEl) extraValEl.textContent = `${r.points.length}`;
       }
+      applyLiveMetricsVisibility();
       return;
     }
 
@@ -14890,20 +15698,24 @@
     distEl.textContent = 'En espera';
     titleEl.textContent = 'Sin navegación ni grabación activa';
     subEl.textContent = 'Inicia «Seguir ruta» (para giros a 50 m) o «Grabar GPS»';
-    $('liveDrawerSpeed').textContent = '0.0 km/h';
-    $('liveDrawerDistLbl').textContent = 'Distancia';
-    $('liveDrawerDist').textContent = '0.00 km';
-    $('liveDrawerTime').textContent = '00:00:00';
-    $('liveDrawerEle').textContent = '0 m';
-    $('liveDrawerAscLbl').textContent = 'Desnivel +';
-    $('liveDrawerAsc').textContent = '+0 m';
-    $('liveDrawerExtraLbl').textContent = state.bleHr.connected ? 'Pulso ❤️' : 'Orientación';
-    $('liveDrawerExtra').textContent =
-      state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm)
-        ? `${state.bleHr.currentBpm} lpm`
-        : state.compass.mode === 'heading'
-          ? 'Rumbo arriba'
-          : 'Norte arriba';
+    if ($('liveDrawerSpeed')) $('liveDrawerSpeed').textContent = '0.0';
+    if (avgSpdEl) avgSpdEl.textContent = '0.0';
+    if ($('liveDrawerDistLbl')) $('liveDrawerDistLbl').textContent = 'Dist';
+    if ($('liveDrawerDist')) $('liveDrawerDist').textContent = '0.00';
+    if ($('liveDrawerTime')) $('liveDrawerTime').textContent = '00:00:00';
+    if (eleValEl) eleValEl.textContent = '0';
+    if ($('liveDrawerAscLbl')) $('liveDrawerAscLbl').textContent = 'Des+';
+    if ($('liveDrawerAsc')) $('liveDrawerAsc').textContent = '+0';
+    if (ascRemLblEl) ascRemLblEl.textContent = 'D+ Res';
+    if (ascRemValEl) ascRemValEl.textContent = '—';
+    if (extraLblEl) extraLblEl.textContent = state.bleHr.connected ? 'Pulso' : 'ETE Fin';
+    if (extraValEl) {
+      extraValEl.textContent =
+        state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm)
+          ? `${state.bleHr.currentBpm}`
+          : '—';
+    }
+    applyLiveMetricsVisibility();
   }
 
   /* ========================================================================
@@ -14921,15 +15733,28 @@
     if (state.follow.timerId) clearInterval(state.follow.timerId);
     state.follow.startTime = Date.now();
     state.follow.elapsedMs = 0;
+    state.follow.movingMs = 0;
+    state.follow.startCompletedKm = null;
     state.follow.twinSimSec = 0;
     state.follow.timerId = setInterval(() => {
       if (!state.follow.active) return;
       if (state.follow.mode === 'sim' && state.follow.simPaused) return;
-      state.follow.elapsedMs += 1000;
+      const recPaused = Boolean(state.record.active && (state.record.paused || state.record.autoPaused));
+      const thr = Number((state.gpsSettings && state.gpsSettings.autoPauseThresholdKmh) || 0.5);
+      const gpsStationary = Boolean(
+        state.follow.mode === 'gps' &&
+        state.gpsSettings &&
+        state.gpsSettings.autoPause !== false &&
+        state.follow.progress &&
+        state.follow.progress.liveSpeedKmh < thr
+      );
+      if (!recPaused) state.follow.elapsedMs += 1000;
+      if (!recPaused && !gpsStationary) state.follow.movingMs += 1000;
       if (state.follow.mode === 'gps') {
         updateGhostTwinLive();
       }
       if (state.chartMode === 'live') renderLiveTelemetryDrawer();
+      renderMapHud();
     }, 1000);
   }
 
@@ -15097,10 +15922,14 @@
     if (state.follow.mode === 'gps' && state.follow.lastCoord && isSpuriousGpsJump(state.follow.lastCoord, lat, lon, nowMs, route.activity)) {
       return; // Ignore physically impossible GPS jump
     }
-    const progress = window.GPXEngine.computeFollowProgress(route.analyzed, route.pois, lat, lon);
+    const minIdx = Number.isFinite(route.backtrackPivotIdx) ? route.backtrackPivotIdx : 0;
+    const progress = window.GPXEngine.computeFollowProgress(route.analyzed, route.pois, lat, lon, minIdx);
     if (!progress) return;
+    if (state.follow.startCompletedKm === null || !Number.isFinite(state.follow.startCompletedKm)) {
+      state.follow.startCompletedKm = progress.completedKm;
+    }
     progress.isOffTrack = progress.offTrackMeters > 50;
-    progress.liveSpeedKmh = Number.isFinite(speedMs) && speedMs > 0
+    progress.liveSpeedKmh = Number.isFinite(speedMs) && speedMs >= 0
       ? Number((speedMs * 3.6).toFixed(1))
       : progress.point.speedKmh;
     state.follow.progress = progress;
@@ -15170,6 +15999,8 @@
     state.follow.upcomingTurn = null;
     state.follow.lastCoord = null;
     state.follow.elapsedMs = 0;
+    state.follow.movingMs = 0;
+    state.follow.startCompletedKm = null;
     state.follow.twinSimSec = 0;
     state.follow.ghostState = null;
     state.follow.lastOffTrackAlertAt = 0;
@@ -15195,8 +16026,8 @@
     if (!climbInfo) return 'Llano';
     if (climbInfo.climbing && climbInfo.distanceM > 0) {
       return climbInfo.distanceM >= 1000
-        ? `${(climbInfo.distanceM / 1000).toFixed(2)} km`
-        : `${climbInfo.distanceM} m`;
+        ? (climbInfo.distanceM / 1000).toFixed(2)
+        : String(Math.round(climbInfo.distanceM));
     }
     return climbInfo.state === 'down' ? 'Bajada' : 'Llano';
   }
@@ -15207,12 +16038,14 @@
     let pM = Math.floor(minPerKm);
     let pS = Math.round((minPerKm - pM) * 60);
     if (pS === 60) { pM += 1; pS = 0; }
-    return `${pM}:${String(pS).padStart(2, '0')} /km`;
+    return `${pM}:${String(pS).padStart(2, '0')}`;
   }
 
   function renderMapHud() {
     const hud = $('mapHud');
     const offBadge = $('hudOffTrackBadge');
+    const sunsetBadge = $('hudSunsetAlertBadge');
+    const rainBadge = $('hudRainAlertBadge');
     const modeBtn = $('btnToggleHudMode');
     if (!hud) return;
 
@@ -15224,6 +16057,8 @@
     if (!hasFollow && !hasRec) {
       hud.classList.remove('visible');
       if (offBadge) offBadge.style.display = 'none';
+      if (sunsetBadge) sunsetBadge.style.display = 'none';
+      if (rainBadge) rainBadge.style.display = 'none';
       if (modeBtn) modeBtn.style.display = 'none';
       return;
     }
@@ -15232,6 +16067,7 @@
     const activeRoute = getActiveRoute();
 
     // Determine route progress (directly from Follow, or projected onto active route during Recording)
+    const minIdx = activeRoute && Number.isFinite(activeRoute.backtrackPivotIdx) ? activeRoute.backtrackPivotIdx : 0;
     let routeProgress = hasFollow && activeRoute ? f.progress : null;
     if (!routeProgress && hasRec && activeRoute && r.points.length > 0) {
       const lastRaw = r.points[r.points.length - 1];
@@ -15239,7 +16075,8 @@
         activeRoute.analyzed,
         activeRoute.pois,
         lastRaw.lat,
-        lastRaw.lon
+        lastRaw.lon,
+        minIdx
       );
     }
 
@@ -15253,32 +16090,19 @@
         modeBtn.title =
           effectiveMode === 'route'
             ? 'Mostrando datos de ruta · Pulsa para ver Ritmo / Pendiente GPS'
-            : 'Mostrando datos GPS · Pulsa para ver ETA / Restante de ruta';
+            : 'Mostrando datos GPS · Pulsa para ver ETE / DTW / POI';
       } else {
         modeBtn.style.display = 'none';
       }
     }
 
-    // Compute average speed & slope depending on active session
-    let avgKmh = 0;
+    const movAvgKmh = computeMovingAvgSpeedKmh(activeRoute, routeProgress);
     let curSlope = 0;
     let climbAhead = null;
     let climbRecorded = null;
 
-    if (hasFollow) {
+    if (hasFollow && f.progress) {
       const p = f.progress;
-      const defaultSpd = activeRoute && activeRoute.activity === 'bici' ? 14 : 4.2;
-      const routeAvgSpd =
-        activeRoute && activeRoute.analyzed && activeRoute.analyzed.stats && activeRoute.analyzed.stats.avgSpeedKmh > 0.5
-          ? activeRoute.analyzed.stats.avgSpeedKmh
-          : defaultSpd;
-      const elapsedHrs = (f.elapsedMs || 0) / 3600000;
-      avgKmh = routeAvgSpd;
-      if (f.mode === 'real' && elapsedHrs >= 15 / 3600 && p.completedKm >= 0.02) {
-        avgKmh = p.completedKm / elapsedHrs;
-      } else if (Number.isFinite(p.liveSpeedKmh) && p.liveSpeedKmh >= 0.5) {
-        avgKmh = p.liveSpeedKmh;
-      }
       curSlope = p.point && Number.isFinite(p.point.slopePct) ? p.point.slopePct : 0;
       if (activeRoute && activeRoute.analyzed && window.GPXEngine.computeCurrentClimbAhead) {
         climbAhead = window.GPXEngine.computeCurrentClimbAhead(activeRoute.analyzed.points, p.index, 1.5, 50);
@@ -15286,16 +16110,9 @@
     }
 
     if (hasRec && (!hasFollow || effectiveMode === 'gps')) {
-      const analyzed = window.GPXEngine.analyzeTrack(r.points, 'senderismo');
+      const analyzed = window.GPXEngine.analyzeTrack(r.points, activeRoute ? activeRoute.activity : 'senderismo');
       const lastPt = analyzed.points[analyzed.points.length - 1];
-      const dispSpd = r.autoPaused ? 0 : (Number.isFinite(r.lastSpeedKmh) ? r.lastSpeedKmh : (lastPt ? lastPt.speedKmh : 0));
-      const elapsedHrs = (r.elapsedMs || 0) / 3600000;
-      const recAvgKmh =
-        elapsedHrs >= 5 / 3600 && analyzed.stats.distanceKm >= 0.01
-          ? analyzed.stats.distanceKm / elapsedHrs
-          : dispSpd;
       if (!hasFollow) {
-        avgKmh = recAvgKmh;
         curSlope = lastPt && Number.isFinite(lastPt.slopePct) ? lastPt.slopePct : 0;
       }
       if (window.GPXEngine.computeCurrentClimbRecorded) {
@@ -15306,54 +16123,79 @@
       }
     }
 
+    const metricPoiEl = document.querySelector('#mapHud [data-live-metric="hudPoi"]');
+    const metricDplusEl = document.querySelector('#mapHud [data-live-metric="hudDplus"]');
+    const lv = (state.mapSettings && state.mapSettings.liveVisibility) || {};
+
     if (effectiveMode === 'route' && canShowRouteMode) {
-      const defaultSpd = activeRoute.activity === 'bici' ? 14 : 4.2;
-      const routeAvgSpd =
-        activeRoute.analyzed && activeRoute.analyzed.stats && activeRoute.analyzed.stats.avgSpeedKmh > 0.5
-          ? activeRoute.analyzed.stats.avgSpeedKmh
-          : defaultSpd;
-      const etaPace = avgKmh >= 0.8 ? avgKmh : routeAvgSpd;
-      let etaText = 'Meta';
-      if (routeProgress.remainingKm > 0.02 && etaPace > 0) {
-        const etaDate = new Date(Date.now() + (routeProgress.remainingKm / etaPace) * 3600000);
-        etaText = etaDate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+      const pts = activeRoute.analyzed.points || [];
+      const curIdx = routeProgress.index || 0;
+      const nextPoi = routeProgress.nextPoi || null;
+      const targetIdx = nextPoi && Number.isFinite(nextPoi.poiIdx) ? nextPoi.poiIdx : Math.max(0, pts.length - 1);
+      const targetDistKm = nextPoi ? nextPoi.distanceKm : routeProgress.remainingKm;
+      const targetRemAscM = nextPoi && Number.isFinite(nextPoi.remAscentM) ? nextPoi.remAscentM : routeProgress.remainingAscentM;
+      const targetName = nextPoi && nextPoi.poi && nextPoi.poi.name ? String(nextPoi.poi.name).trim().slice(0, 10) : 'Meta';
+
+      const weightedHrsToTarget = estimateWeightedHoursForRange(pts, curIdx, targetIdx, movAvgKmh);
+      const eteText = targetDistKm <= 0.02 ? '0m' : formatEteCompact(weightedHrsToTarget);
+
+      if (metricPoiEl && lv.hudPoi !== false) metricPoiEl.style.display = '';
+      if (metricDplusEl && lv.hudDplus !== false) metricDplusEl.style.display = '';
+      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'ETE';
+      if ($('hudEta')) $('hudEta').textContent = eteText;
+      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'DTW';
+      if ($('hudDistRem')) $('hudDistRem').textContent = targetDistKm.toFixed(2);
+      if ($('hudPoiNameLbl')) $('hudPoiNameLbl').textContent = 'POI';
+      if ($('hudPoiName')) {
+        $('hudPoiName').textContent = targetName;
+        $('hudPoiName').title = nextPoi && nextPoi.poi ? nextPoi.poi.name : 'Meta final';
       }
-      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'ETA';
-      if ($('hudEta')) $('hudEta').textContent = etaText;
-      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Restante';
-      if ($('hudDistRem')) $('hudDistRem').textContent = `${routeProgress.remainingKm.toFixed(2)} km`;
-      if ($('hudAvgSpeedLbl')) $('hudAvgSpeedLbl').textContent = 'Vel. media';
-      if ($('hudAvgSpeed')) $('hudAvgSpeed').textContent = `${avgKmh.toFixed(1)} km/h`;
-      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Dist. subida';
+      if ($('hudPoiClimbLbl')) $('hudPoiClimbLbl').textContent = 'D+ Pto';
+      if ($('hudPoiClimb')) $('hudPoiClimb').textContent = `+${Math.round(targetRemAscM || 0)}`;
+      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Sub.';
       if ($('hudClimbDist')) {
         $('hudClimbDist').textContent = formatClimbHudText(climbAhead);
         $('hudClimbDist').title = climbAhead && climbAhead.climbing
-          ? `Quedan ${climbAhead.distanceM} m de subida (+${climbAhead.gainM} m) hasta bajada o ≥50 m llanos`
+          ? `Quedan ${climbAhead.distanceM} m de subida (+${climbAhead.gainM} m)`
           : 'Sin subida continua activa en este tramo';
       }
+
+      // Trigger background weather / sunset refresh every 15 min & evaluate alerts
+      const finishHrs = estimateWeightedHoursForRange(pts, curIdx, Math.max(0, pts.length - 1), movAvgKmh);
+      maybeAutoRefreshRouteWeather(activeRoute, curIdx, movAvgKmh);
+      updateWeatherAndSunsetAlertPills(activeRoute, finishHrs);
     } else {
       const climbUse = hasFollow ? climbAhead : climbRecorded;
       const slopeText = `${curSlope > 0 ? '+' : ''}${curSlope.toFixed(1)}%`;
       if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'Ritmo';
-      if ($('hudEta')) $('hudEta').textContent = formatPaceMinKm(avgKmh);
-      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Pendiente';
+      if ($('hudEta')) $('hudEta').textContent = formatPaceMinKm(movAvgKmh);
+      if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'Pend.';
       if ($('hudDistRem')) $('hudDistRem').textContent = slopeText;
-      if ($('hudAvgSpeedLbl')) $('hudAvgSpeedLbl').textContent = 'Vel. media';
-      if ($('hudAvgSpeed')) $('hudAvgSpeed').textContent = `${avgKmh.toFixed(1)} km/h`;
-      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Dist. subida';
+      if (metricPoiEl) metricPoiEl.style.display = 'none';
+      if (metricDplusEl) metricDplusEl.style.display = 'none';
+      if ($('hudClimbDistLbl')) $('hudClimbDistLbl').textContent = 'Sub.';
       if ($('hudClimbDist')) {
         $('hudClimbDist').textContent = formatClimbHudText(climbUse);
         $('hudClimbDist').title = climbUse && climbUse.climbing
-          ? `${hasFollow ? 'Quedan' : 'Llevas'} ${climbUse.distanceM} m de subida continua (+${climbUse.gainM} m)`
-          : 'Sin subida continua activa en este tramo';
+          ? `${hasFollow ? 'Quedan' : 'Llevas'} ${climbUse.distanceM} m de subida (+${climbUse.gainM} m)`
+          : 'Sin subida continua activa';
+      }
+      if (activeRoute && routeProgress) {
+        const pts = activeRoute.analyzed.points || [];
+        const finishHrs = estimateWeightedHoursForRange(pts, routeProgress.index || 0, Math.max(0, pts.length - 1), movAvgKmh);
+        updateWeatherAndSunsetAlertPills(activeRoute, finishHrs);
+      } else {
+        if (sunsetBadge) sunsetBadge.style.display = 'none';
+        if (rainBadge) rainBadge.style.display = 'none';
       }
     }
 
     if (offBadge) {
       const showOff = Boolean(hasFollow && f.progress && f.progress.isOffTrack);
       offBadge.style.display = showOff ? 'inline-flex' : 'none';
-      if (showOff) offBadge.textContent = `⚠ FUERA DE RUTA (${f.progress.offTrackMeters} m)`;
+      if (showOff) offBadge.textContent = `⚠ DESVÍO (${f.progress.offTrackMeters} m)`;
     }
+    applyLiveMetricsVisibility();
   }
 
   let screenWakeLockSentinel = null;
@@ -18872,6 +19714,60 @@
       });
     });
 
+    // Sub-tabs inside Ajustes -> Visibilidad (Módulos | Datos en vivo)
+    document.querySelectorAll('.vis-subtab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sub = btn.dataset.visSubtab || 'modules';
+        document.querySelectorAll('.vis-subtab-btn').forEach((b) => {
+          const isAct = (b.dataset.visSubtab || 'modules') === sub;
+          b.classList.toggle('active', isAct);
+          b.classList.toggle('btn-primary', isAct);
+          b.classList.toggle('btn-ghost', !isAct);
+        });
+        if ($('visModulesPanel')) $('visModulesPanel').style.display = sub === 'modules' ? 'grid' : 'none';
+        if ($('visLivePanel')) $('visLivePanel').style.display = sub === 'live' ? 'grid' : 'none';
+      });
+    });
+    document.querySelectorAll('input[data-live-vis]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const key = chk.dataset.liveVis;
+        if (!key) return;
+        if (!state.mapSettings.liveVisibility) state.mapSettings.liveVisibility = {};
+        state.mapSettings.liveVisibility[key] = Boolean(chk.checked);
+        savePersistedState();
+        applyLiveMetricsVisibility();
+      });
+    });
+
+    const slopeInp = $('settingsSlopePenaltyPct');
+    if (slopeInp) {
+      const onSlopeChange = () => {
+        const val = Math.max(0, Math.min(80, Number(slopeInp.value)));
+        if (!Number.isFinite(val)) return;
+        state.gpsSettings.slopePenaltyPct = Math.round(val);
+        savePersistedState();
+        renderMapHud();
+        renderLiveTelemetryDrawer();
+      };
+      slopeInp.addEventListener('change', onSlopeChange);
+      slopeInp.addEventListener('input', onSlopeChange);
+    }
+
+    if ($('hudRainAlertBadge')) {
+      $('hudRainAlertBadge').addEventListener('click', () => {
+        const route = getActiveRoute();
+        if (!route) return;
+        state.routeWeatherLayerVisible = true;
+        ensureRouteWeatherForecast(route, { showLayer: true, silent: false });
+      });
+    }
+    if ($('hudSunsetAlertBadge')) {
+      $('hudSunsetAlertBadge').addEventListener('click', () => {
+        const msg = $('hudSunsetAlertBadge').dataset.detail || $('hudSunsetAlertBadge').title || 'Llegada cercana al ocaso.';
+        toast(msg, 4200);
+      });
+    }
+
     // POI Tab Place Search (center map before searching POIs)
     const runPoiPlaceSearch = async () => {
       const q = $('poiPlaceSearchInput') ? $('poiPlaceSearchInput').value.trim() : '';
@@ -21683,6 +22579,21 @@
     if ($('chkVisGis')) $('chkVisGis').checked = state.mapSettings.showGisTab !== false;
     if ($('chkVisChronology')) $('chkVisChronology').checked = state.mapSettings.showChronologyTab !== false;
     if ($('chkVisGallery')) $('chkVisGallery').checked = state.mapSettings.showGalleryBtn !== false;
+    const lv = (state.mapSettings && state.mapSettings.liveVisibility) || {};
+    document.querySelectorAll('input[data-live-vis]').forEach((chk) => {
+      const k = chk.dataset.liveVis;
+      if (k) chk.checked = lv[k] !== false;
+    });
+    applyLiveMetricsVisibility();
+  }
+
+  function applyLiveMetricsVisibility() {
+    const lv = (state.mapSettings && state.mapSettings.liveVisibility) || {};
+    document.querySelectorAll('[data-live-metric]').forEach((el) => {
+      const key = el.dataset.liveMetric;
+      if (!key) return;
+      el.style.display = lv[key] === false ? 'none' : '';
+    });
   }
 
   function applyWorkspaceVisibility() {

@@ -1476,13 +1476,20 @@ a:hover {
   backdrop-filter: blur(10px);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 7px 10px;
+  padding: 6px 9px;
   box-shadow: var(--shadow-md);
   display: none;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   max-width: calc(100% - 20px);
+}
+
+.map-hud::-webkit-scrollbar {
+  display: none;
 }
 
 .map-hud.visible {
@@ -1492,19 +1499,27 @@ a:hover {
 .hud-metric {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
+  line-height: 1.1;
 }
 
 .hud-lbl {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
 
 .hud-val {
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 15.5px;
+  font-weight: 800;
   color: var(--ink-primary);
+}
+
+.hud-metric-poi .hud-val {
+  max-width: 105px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-val.accent {
@@ -1513,12 +1528,12 @@ a:hover {
 
 .hud-mode-btn {
   margin-left: auto;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border-radius: var(--radius-full);
   border: 1px solid var(--border-strong);
   background: var(--bg-surface-alt);
   color: var(--accent-pine);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1528,6 +1543,42 @@ a:hover {
 .hud-mode-btn:hover {
   background: var(--accent-pine-soft);
   border-color: var(--accent-pine);
+}
+
+.map-hud-alerts {
+  position: absolute;
+  top: 96px;
+  left: 10px;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: calc(100% - 20px);
+  pointer-events: none;
+}
+
+.hud-alert-pill {
+  pointer-events: auto;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-sm);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.hud-alert-sunset {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+  cursor: pointer;
+}
+
+.hud-alert-rain {
+  background: #dbeafe;
+  color: #1e40af;
+  border-color: #3b82f6;
+  cursor: pointer;
 }
 
 .map-pick-banner {
@@ -1994,23 +2045,36 @@ a:hover {
   .map-hud {
     left: 8px;
     top: 44px;
-    max-width: calc(100% - 60px);
-    gap: 8px;
-    flex-wrap: wrap;
-    padding: 6px 8px;
+    max-width: calc(100% - 62px);
+    gap: 7px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 5px 8px;
+  }
+
+  .map-hud::-webkit-scrollbar {
+    display: none;
   }
 
   .map-hud .hud-lbl {
-    font-size: 9px;
+    font-size: 8.5px;
   }
 
   .map-hud .hud-val {
-    font-size: 12.5px;
+    font-size: 14.5px;
   }
 
   .map-hud .hud-mode-btn {
-    padding: 3px 7px;
-    font-size: 10.5px;
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+
+  .map-hud-alerts {
+    left: 8px;
+    top: 88px;
+    max-width: calc(100% - 62px);
   }
 
   .telemetry-bar {
@@ -4750,23 +4814,25 @@ a:hover {
 /* --- Redesigned Live GPS Telemetry Drawer (Big Center Arrow + Large Values) --- */
 .live-drawer-panel {
   display: grid;
-  grid-template-columns: 1fr minmax(82px, 108px) 1fr;
-  gap: 6px;
+  grid-template-columns: 1fr minmax(76px, 102px) 1fr;
+  gap: 5px;
   align-items: stretch;
-  padding: 6px 8px;
+  padding: 5px 7px;
   height: 100%;
 }
 
 .live-drawer-col {
-  display: grid;
-  grid-template-rows: repeat(3, 1fr);
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
+  height: 100%;
 }
 
 .live-drawer-cell {
+  flex: 1 1 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 4px;
   padding: 2px 7px;
@@ -4774,25 +4840,28 @@ a:hover {
   background: var(--bg-surface-alt);
   border: 1px solid var(--border-subtle);
   min-width: 0;
+  min-height: 0;
 }
 
 .live-drawer-lbl {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   color: var(--ink-muted);
   flex-shrink: 0;
+  line-height: 1;
 }
 
 .live-drawer-val {
-  font-size: 15.5px !important;
+  font-size: 16.5px !important;
   font-weight: 800;
   color: var(--ink-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.1;
+  line-height: 1.05;
+  text-align: right;
 }
 
 .live-turn-card.live-turn-center {
@@ -4819,19 +4888,25 @@ a:hover {
 }
 
 .live-turn-card.live-turn-center .live-turn-dist {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 800;
   line-height: 1.1;
 }
 
 @media (max-width: 480px) {
   .live-drawer-panel {
-    grid-template-columns: 1fr 78px 1fr;
+    grid-template-columns: 1fr 74px 1fr;
     gap: 4px;
     padding: 4px 5px;
   }
+  .live-drawer-cell {
+    padding: 1px 5px;
+  }
+  .live-drawer-lbl {
+    font-size: 9px;
+  }
   .live-drawer-val {
-    font-size: 14px !important;
+    font-size: 15px !important;
   }
   .live-turn-card.live-turn-center .live-turn-arrow {
     font-size: 44px;

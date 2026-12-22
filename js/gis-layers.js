@@ -282,7 +282,8 @@
 
   function saveLayers() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(gis.layers));
+      const toPersist = (gis.layers || []).filter((l) => !l.isTemporaryWeather);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(toPersist));
     } catch (err) {
       gis.toast('Aviso guardando capas GIS: ' + err.message);
     }
@@ -475,7 +476,8 @@
     gis.layerGroupsById.clear();
     syncGisVisButton();
 
-    if (!gis.layersGlobalVisible) {
+    const hasVisibleTempWeather = gis.layers.some((l) => l.isTemporaryWeather && l.visible);
+    if (!gis.layersGlobalVisible && !hasVisibleTempWeather) {
       renderDraftLayer();
       renderMeasureLayer();
       return;
@@ -486,35 +488,52 @@
 
     sorted.forEach((layer, zIdx) => {
       if (!layer.visible) return;
+      if (!gis.layersGlobalVisible && !layer.isTemporaryWeather) return;
       const lg = L.layerGroup().addTo(gis.map);
       gis.layerGroupsById.set(layer.id, lg);
 
-      const interactive = Boolean(gis.modeActive || gis.bottomTabActive);
+      const isTempWeather = Boolean(layer.isTemporaryWeather);
+      const interactive = Boolean(gis.modeActive || gis.bottomTabActive || isTempWeather);
       const isSelectedLayer = layer.id === gis.activeLayerId;
       const op = Number.isFinite(layer.opacity) ? layer.opacity : 0.78;
       const weight = Number(layer.strokeWeight) || 4;
+      const layerRenderer =
+        isTempWeather && layer.routeZPos === 'below' && gis.svgBelowRenderer
+          ? gis.svgBelowRenderer
+          : gis.svgRenderer;
+      const weatherPane =
+        isTempWeather && layer.routeZPos === 'below' ? 'gisBelowPane' : 'gisMarkerPane';
 
       (layer.features || []).forEach((feat) => {
         const isSelFeat =
           gis.selectedFeature &&
           gis.selectedFeature.layerId === layer.id &&
           gis.selectedFeature.featureId === feat.id;
+        const strokeCol = isSelFeat ? '#f59e0b' : (feat.strokeColor || layer.strokeColor);
+        const fillCol = feat.fillColor || layer.fillColor;
+        const featWeight = Number(feat.strokeWeight) || weight;
 
         if (feat.type === 'polygon' && Array.isArray(feat.coords) && feat.coords.length >= 3) {
+          const polyFillOp =
+            Number.isFinite(feat.fillOpacity)
+              ? feat.fillOpacity
+              : layer.fillPattern && layer.fillPattern !== 'solid'
+                ? 1
+                : op * 0.48;
           const poly = L.polygon(feat.coords, {
-            renderer: gis.svgRenderer,
-            color: isSelFeat ? '#f59e0b' : layer.strokeColor,
-            weight: isSelFeat ? weight + 2 : weight,
-            opacity: Math.min(1, op + 0.15),
-            fillColor: layer.fillColor,
-            fillOpacity: layer.fillPattern && layer.fillPattern !== 'solid' ? 1 : op * 0.48,
+            renderer: layerRenderer,
+            color: strokeCol,
+            weight: isSelFeat ? featWeight + 2 : (isTempWeather ? Math.min(featWeight, 2) : featWeight),
+            opacity: isTempWeather ? Math.min(0.85, polyFillOp + 0.25) : Math.min(1, op + 0.15),
+            fillColor: fillCol,
+            fillOpacity: polyFillOp,
             dashArray: isSelFeat ? '6 4' : null,
             interactive
           }).addTo(lg);
 
           // Apply SVG fill pattern after path is mounted
-          if (layer.fillPattern && layer.fillPattern !== 'solid') {
-            const patUrl = ensureSvgPattern(layer.fillPattern, layer.fillColor, op);
+          if (!isTempWeather && layer.fillPattern && layer.fillPattern !== 'solid') {
+            const patUrl = ensureSvgPattern(layer.fillPattern, fillCol, op);
             if (patUrl && poly._path) {
               poly._path.setAttribute('fill', patUrl);
               poly._path.setAttribute('fill-opacity', '1');
@@ -545,9 +564,20 @@
           }
 
           if (interactive) {
-            poly.bindTooltip(`${feat.name || 'Polígono'} · ${formatArea(areaM2)}`, { sticky: true });
+            const tip = feat.weatherType === 'rain'
+              ? `${feat.name || 'Lluvia'} · ${Number(feat.rainProbPct || 0)}% · ${Number(feat.rainMm || 0).toFixed(1)} mm/h`
+              : `${feat.name || 'Polígono'} · ${formatArea(areaM2)}`;
+            poly.bindTooltip(tip, { sticky: true });
             poly.on('click', (ev) => {
               if (!gis.modeActive) {
+                if (isTempWeather && gis.map) {
+                  L.DomEvent.stopPropagation(ev);
+                  L.popup({ maxWidth: 270 })
+                    .setLatLng(ev.latlng)
+                    .setContent(buildFeaturePopupHtml(layer, feat))
+                    .openOn(gis.map);
+                  return;
+                }
                 if (!gis.bottomTabActive) return;
                 L.DomEvent.stopPropagation(ev);
                 selectGisFeature(layer.id, feat.id, true);
@@ -580,20 +610,51 @@
           }
         } else if (feat.type === 'polyline' && Array.isArray(feat.coords) && feat.coords.length >= 2) {
           const line = L.polyline(feat.coords, {
-            renderer: gis.svgRenderer,
-            color: isSelFeat ? '#f59e0b' : layer.strokeColor,
-            weight: isSelFeat ? weight + 2 : weight,
-            opacity: op,
+            renderer: layerRenderer,
+            color: strokeCol,
+            weight: isSelFeat ? featWeight + 2 : featWeight,
+            opacity: Number.isFinite(feat.fillOpacity) ? Math.min(1, feat.fillOpacity + 0.2) : op,
             lineCap: 'round',
             lineJoin: 'round',
             interactive
           }).addTo(lg);
 
+          if (feat.weatherType === 'wind' && feat.coords.length >= 2) {
+            const p0 = feat.coords[feat.coords.length - 2];
+            const p1 = feat.coords[feat.coords.length - 1];
+            const dLat = p1[0] - p0[0];
+            const dLon = (p1[1] - p0[1]) * Math.cos((p1[0] * Math.PI) / 180);
+            const deg = (Math.atan2(dLon, dLat) * 180) / Math.PI;
+            const arrowIcon = L.divIcon({
+              className: '',
+              html: `<div style="transform:rotate(${deg.toFixed(1)}deg);color:${escHtml(strokeCol)};font-size:15px;font-weight:900;line-height:1;text-shadow:0 0 2px #fff;pointer-events:none">▲</div>`,
+              iconSize: [16, 16],
+              iconAnchor: [8, 8]
+            });
+            L.marker(p1, {
+              icon: arrowIcon,
+              interactive: false,
+              pane: weatherPane === 'gisBelowPane' ? 'gisBelowPane' : 'gisMarkerPane',
+              zIndexOffset: isTempWeather && layer.routeZPos === 'below' ? 385 : 680
+            }).addTo(lg);
+          }
+
           if (interactive) {
             const lenM = feat.lengthM || computePathLengthM(feat.coords, false);
-            line.bindTooltip(`${feat.name || 'Línea'} · ${formatDist(lenM)}`, { sticky: true });
+            const tip = feat.weatherType === 'wind'
+              ? `${feat.name || 'Viento'} · ${Number(feat.windSpeedKmh || 0).toFixed(0)} km/h (${feat.windDirCard || ''})`
+              : `${feat.name || 'Línea'} · ${formatDist(lenM)}`;
+            line.bindTooltip(tip, { sticky: true });
             line.on('click', (ev) => {
               if (!gis.modeActive) {
+                if (isTempWeather && gis.map) {
+                  L.DomEvent.stopPropagation(ev);
+                  L.popup({ maxWidth: 270 })
+                    .setLatLng(ev.latlng)
+                    .setContent(buildFeaturePopupHtml(layer, feat))
+                    .openOn(gis.map);
+                  return;
+                }
                 if (!gis.bottomTabActive) return;
                 L.DomEvent.stopPropagation(ev);
                 selectGisFeature(layer.id, feat.id, true);
@@ -890,14 +951,23 @@
     if (feat.type === 'polygon') {
       const areaM2 = feat.areaM2 || computePolygonAreaM2(feat.coords);
       const perimM = feat.perimeterM || computePathLengthM(feat.coords, true);
+      const rainHtml =
+        feat.weatherType === 'rain' || Number.isFinite(feat.rainProbPct) || Number.isFinite(feat.rainMm)
+          ? `<div style="margin-top:3px">🌧 <strong>Probabilidad:</strong> ${Number(feat.rainProbPct || 0)}% · <strong>Precipitación:</strong> ${Number(feat.rainMm || 0).toFixed(1)} mm/h</div>`
+          : '';
       body = `
         <div class="mono" style="font-size:11px;margin:4px 0">
+          ${rainHtml}
           <div>📐 <strong>Área:</strong> ${escHtml(formatArea(areaM2))}</div>
           <div>📏 <strong>Perímetro:</strong> ${escHtml(formatDist(perimM))}</div>
         </div>`;
     } else if (feat.type === 'polyline') {
       const lenM = feat.lengthM || computePathLengthM(feat.coords, false);
-      body = `<div class="mono" style="font-size:11px;margin:4px 0">📏 <strong>Longitud:</strong> ${escHtml(formatDist(lenM))}</div>`;
+      const windHtml =
+        feat.weatherType === 'wind' || Number.isFinite(feat.windSpeedKmh)
+          ? `<div>💨 <strong>Dirección:</strong> ${Number(feat.windDirDeg || 0)}° (${escHtml(feat.windDirCard || '')}) · <strong>Fuerza:</strong> ${Number(feat.windSpeedKmh || 0).toFixed(0)} km/h</div>`
+          : '';
+      body = `<div class="mono" style="font-size:11px;margin:4px 0">${windHtml}<div>📏 <strong>Longitud:</strong> ${escHtml(formatDist(lenM))}</div></div>`;
     } else if (feat.type === 'tree') {
       body = `
         <div style="font-size:11.5px;margin:4px 0">
@@ -2167,15 +2237,18 @@
             ]
               .filter(Boolean)
               .join(' · ') || 'Vacía';
+            const isTempWeather = Boolean(l.isTemporaryWeather);
+            const zPosLabel = l.routeZPos === 'below' ? '⬇ Debajo' : '⬆ Encima';
             return `
-              <div class="gis-layer-row ${isAct ? 'is-active' : ''}" data-gis-layer-id="${escHtml(l.id)}">
+              <div class="gis-layer-row ${isAct ? 'is-active' : ''} ${isTempWeather ? 'is-temp-weather' : ''}" data-gis-layer-id="${escHtml(l.id)}">
                 <input type="checkbox" data-gis-vis="${escHtml(l.id)}" ${l.visible ? 'checked' : ''} title="Mostrar/ocultar capa" />
                 <span class="gis-color-dot" style="background:${escHtml(l.fillColor)};border-color:${escHtml(l.strokeColor)}"></span>
                 <div class="gis-layer-info" data-gis-select="${escHtml(l.id)}">
-                  <div class="gis-layer-name">${escHtml(l.name)}</div>
+                  <div class="gis-layer-name">${escHtml(l.name)}${isTempWeather ? ' <span class="badge-pill" style="font-size:9px;padding:1px 5px;background:#e0f2fe;color:#0369a1">🌦 Temporal</span>' : ''}</div>
                   <div class="gis-layer-sub mono">${summary} · ${Math.round((l.opacity || 0.78) * 100)}%</div>
                 </div>
                 <div class="gis-layer-order">
+                  ${isTempWeather ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 5px;font-size:10px" data-gis-route-zpos="${escHtml(l.id)}" title="Poner debajo o encima de la ruta">${zPosLabel}</button><button type="button" class="btn btn-ghost btn-sm" style="padding:2px 5px;font-size:10px" data-gis-promote-weather="${escHtml(l.id)}" title="Guardar como capa normal permanente">💾</button>` : ''}
                   <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 5px" data-gis-up="${escHtml(l.id)}" ${idx === 0 ? 'disabled' : ''} title="Subir orden">▲</button>
                   <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 5px" data-gis-down="${escHtml(l.id)}" ${idx === sorted.length - 1 ? 'disabled' : ''} title="Bajar orden">▼</button>
                   <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 5px" data-gis-fit="${escHtml(l.id)}" title="Centrar en mapa">🎯</button>
@@ -2306,6 +2379,28 @@
     });
     body.querySelectorAll('button[data-gis-down]').forEach((btn) => {
       btn.onclick = () => reorderLayer(btn.dataset.gisDown, -1);
+    });
+    body.querySelectorAll('button[data-gis-route-zpos]').forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        const l = gis.layers.find((x) => x.id === btn.dataset.gisRouteZpos);
+        if (!l) return;
+        l.routeZPos = l.routeZPos === 'below' ? 'above' : 'below';
+        renderAllGisLayers();
+        renderGisPanel();
+        if (typeof gis.onTempWeatherChanged === 'function') gis.onTempWeatherChanged(l);
+      };
+    });
+    body.querySelectorAll('button[data-gis-promote-weather]').forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        if (typeof gis.onPromoteTempWeather === 'function') {
+          gis.onPromoteTempWeather();
+        } else {
+          const promoted = promoteTempWeatherToNormalLayer();
+          if (promoted) gis.toast(`💾 Capa guardada como normal: ${promoted.name}`);
+        }
+      };
     });
     body.querySelectorAll('button[data-gis-fit]').forEach((btn) => {
       btn.onclick = () => {
@@ -3021,6 +3116,10 @@
     gis.onEditModeChange = onEditModeChange || null;
 
     // Dedicated Leaflet panes so GIS layers stay interactive while routes/POIs become inert background in edit mode
+    if (!map.getPane('gisBelowPane')) {
+      const pBl = map.createPane('gisBelowPane');
+      pBl.style.zIndex = '380';
+    }
     if (!map.getPane('gisOverlayPane')) {
       const pOv = map.createPane('gisOverlayPane');
       pOv.style.zIndex = '460';
@@ -3030,6 +3129,7 @@
       pMk.style.zIndex = '660';
     }
 
+    gis.svgBelowRenderer = L.svg({ padding: 0.5, pane: 'gisBelowPane' }).addTo(map);
     gis.svgRenderer = L.svg({ padding: 0.5, pane: 'gisOverlayPane' }).addTo(map);
     gis.draftLayerGroup = L.layerGroup().addTo(map);
     gis.measureLayerGroup = L.layerGroup().addTo(map);
@@ -3134,7 +3234,111 @@
   }
 
   function getLayersSnapshot() {
-    return JSON.parse(JSON.stringify(gis.layers || []));
+    return JSON.parse(JSON.stringify((gis.layers || []).filter((l) => !l.isTemporaryWeather)));
+  }
+
+  const TEMP_WEATHER_LAYER_ID = 'gis-temp-weather';
+
+  function getTempWeatherLayer() {
+    return gis.layers.find((l) => l.id === TEMP_WEATHER_LAYER_ID || l.isTemporaryWeather) || null;
+  }
+
+  function upsertTempWeatherLayer({ name, visible, features, routeZPos } = {}) {
+    let layer = getTempWeatherLayer();
+    if (!layer) {
+      const minZ = gis.layers.reduce((m, l) => Math.min(m, Number(l.zOrder) || 0), 0);
+      layer = {
+        id: TEMP_WEATHER_LAYER_ID,
+        name: name || '🌦 Meteorología ruta',
+        visible: visible !== undefined ? Boolean(visible) : true,
+        opacity: 0.72,
+        zOrder: routeZPos === 'above' ? (gis.layers.length + 1) : (minZ - 1),
+        strokeColor: '#0284c7',
+        fillColor: '#38bdf8',
+        fillPattern: 'solid',
+        strokeWeight: 3,
+        isTemporaryWeather: true,
+        routeZPos: routeZPos === 'above' ? 'above' : 'below',
+        features: Array.isArray(features) ? features : []
+      };
+      gis.layers.push(layer);
+    } else {
+      if (name) layer.name = name;
+      if (visible !== undefined) layer.visible = Boolean(visible);
+      if (routeZPos === 'above' || routeZPos === 'below') layer.routeZPos = routeZPos;
+      if (Array.isArray(features)) layer.features = features;
+    }
+    renderAllGisLayers();
+    renderGisPanel();
+    renderGisTelemetryTab();
+    notifyVisibility();
+    return layer;
+  }
+
+  function setTempWeatherVisible(visible) {
+    const layer = getTempWeatherLayer();
+    if (!layer) return false;
+    layer.visible = Boolean(visible);
+    renderAllGisLayers();
+    renderGisPanel();
+    renderGisTelemetryTab();
+    notifyVisibility();
+    return true;
+  }
+
+  function setTempWeatherRouteZPos(pos) {
+    const layer = getTempWeatherLayer();
+    if (!layer) return false;
+    layer.routeZPos = pos === 'above' ? 'above' : 'below';
+    if (layer.routeZPos === 'above') {
+      const maxZ = gis.layers.reduce((m, l) => Math.max(m, Number(l.zOrder) || 0), 0);
+      layer.zOrder = maxZ + 1;
+    } else {
+      const minZ = gis.layers.reduce((m, l) => Math.min(m, Number(l.zOrder) || 0), 0);
+      layer.zOrder = minZ - 1;
+    }
+    renderAllGisLayers();
+    renderGisPanel();
+    return true;
+  }
+
+  function promoteTempWeatherToNormalLayer(customName = '') {
+    const temp = getTempWeatherLayer();
+    if (!temp || !Array.isArray(temp.features) || temp.features.length === 0) {
+      gis.toast('No hay datos meteorológicos temporales en la capa para exportar.');
+      return null;
+    }
+    const stamp = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    const clone = JSON.parse(JSON.stringify(temp));
+    clone.id = 'gis-meteo-' + Date.now().toString(36);
+    clone.name = (customName && customName.trim()) || `${temp.name || '🌦 Meteorología'} (${stamp})`;
+    clone.isTemporaryWeather = false;
+    clone.visible = true;
+    clone.zOrder = gis.layers.length;
+    gis.layers.push(clone);
+    gis.activeLayerId = clone.id;
+    gis.layersGlobalVisible = true;
+    saveLayers();
+    renderAllGisLayers();
+    renderGisPanel();
+    renderGisTelemetryTab();
+    notifyVisibility();
+    gis.toast(`💾 Capa normal «${clone.name}» guardada en Capas GIS.`);
+    return clone;
+  }
+
+  function removeTempWeatherLayer() {
+    const before = gis.layers.length;
+    gis.layers = gis.layers.filter((l) => l.id !== TEMP_WEATHER_LAYER_ID && !l.isTemporaryWeather);
+    if (gis.layers.length !== before) {
+      if (gis.activeLayerId === TEMP_WEATHER_LAYER_ID) {
+        gis.activeLayerId = gis.layers[0] ? gis.layers[0].id : null;
+      }
+      renderAllGisLayers();
+      renderGisPanel();
+      renderGisTelemetryTab();
+      notifyVisibility();
+    }
   }
 
   function getConfigSnapshot() {
@@ -3205,6 +3409,12 @@
     getConfigSnapshot,
     applyConfigSnapshot,
     getLayersSnapshot,
-    mergeImportedLayers
+    mergeImportedLayers,
+    upsertTempWeatherLayer,
+    getTempWeatherLayer,
+    setTempWeatherVisible,
+    setTempWeatherRouteZPos,
+    promoteTempWeatherToNormalLayer,
+    removeTempWeatherLayer
   };
 })(window);

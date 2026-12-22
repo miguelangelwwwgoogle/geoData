@@ -208,13 +208,14 @@
    * Project any GPS coordinate (lat, lon) onto the nearest point on a track
    * and calculate remaining distance, remaining elevation gain/loss, and next POI.
    */
-  function computeFollowProgress(analyzed, pois, lat, lon) {
+  function computeFollowProgress(analyzed, pois, lat, lon, minIndex = 0) {
     const pts = analyzed.points;
     if (!pts || pts.length === 0) return null;
 
-    let bestIdx = 0;
+    const minIdx = Math.max(0, Math.min(pts.length - 1, Math.floor(Number(minIndex) || 0)));
+    let bestIdx = minIdx;
     let minDistM = Infinity;
-    for (let i = 0; i < pts.length; i++) {
+    for (let i = minIdx; i < pts.length; i++) {
       const d = haversineMeters(lat, lon, pts[i].lat, pts[i].lon);
       if (d < minDistM) {
         minDistM = d;
@@ -234,20 +235,36 @@
       if (pts[i].ele > remMaxEle) remMaxEle = pts[i].ele;
     }
 
-    // Find next POI ahead along track
+    // Find next POI ahead along track (from minIdx onward so backtrack return POIs resolve ahead)
     let nextPoi = null;
     if (pois && pois.length > 0) {
       let bestPoiDelta = Infinity;
       for (const poi of pois) {
-        const poiIdx = findNearestTrackIndex(pts, poi.lat, poi.lon);
+        if (!poi || !Number.isFinite(Number(poi.lat)) || !Number.isFinite(Number(poi.lon))) continue;
+        const poiIdx = findNearestTrackIndex(pts, Number(poi.lat), Number(poi.lon), minIdx);
         const poiKm = pts[poiIdx].distKm;
         const deltaKm = poiKm - completedKm;
         if (deltaKm >= -0.05 && deltaKm < bestPoiDelta) {
           bestPoiDelta = deltaKm;
+          let remAscToPoi = 0;
+          if (poiIdx > bestIdx) {
+            let refE = Number(pts[bestIdx].ele) || 0;
+            for (let k = bestIdx + 1; k <= poiIdx; k++) {
+              const e = Number(pts[k].ele) || 0;
+              if (e - refE >= 1.2) {
+                remAscToPoi += e - refE;
+                refE = e;
+              } else if (refE - e >= 1.2) {
+                refE = e;
+              }
+            }
+          }
           nextPoi = {
             poi,
+            poiIdx,
             distanceKm: Math.max(0, deltaKm),
-            trackDistKm: poiKm
+            trackDistKm: poiKm,
+            remAscentM: Math.round(remAscToPoi)
           };
         }
       }
@@ -269,11 +286,12 @@
     };
   }
 
-  function findNearestTrackIndex(pts, lat, lon) {
+  function findNearestTrackIndex(pts, lat, lon, minIndex = 0) {
     if (!pts || pts.length === 0) return 0;
-    let best = 0;
+    const minIdx = Math.max(0, Math.min(pts.length - 1, Math.floor(Number(minIndex) || 0)));
+    let best = minIdx;
     let minD = Infinity;
-    for (let i = 0; i < pts.length; i++) {
+    for (let i = minIdx; i < pts.length; i++) {
       const d = haversineMeters(lat, lon, pts[i].lat, pts[i].lon);
       if (d < minD) {
         minD = d;

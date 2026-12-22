@@ -500,10 +500,16 @@
               </button>
             </div>
 
-            <!-- Workspace Tabs & Buttons Visibility -->
+            <!-- Workspace Tabs, Buttons & Live Metrics Visibility -->
             <div class="panel-card">
-              <div class="panel-card-title" data-help="Activa o desactiva las pestañas y botones visibles en la aplicación. Ajustes siempre permanece visible.">👁 Visibilidad de módulos</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 8px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+                <div class="panel-card-title" style="margin:0" data-help="Activa o desactiva las pestañas, botones y datos en vivo visibles. Ajustes siempre permanece visible.">👁 Visibilidad</div>
+                <div class="btn-group" role="tablist" style="display:flex;gap:3px">
+                  <button type="button" class="btn btn-primary btn-sm vis-subtab-btn active" data-vis-subtab="modules" style="padding:2px 7px;font-size:10.5px">Módulos</button>
+                  <button type="button" class="btn btn-ghost btn-sm vis-subtab-btn" data-vis-subtab="live" style="padding:2px 7px;font-size:10.5px">Datos en vivo</button>
+                </div>
+              </div>
+              <div id="visModulesPanel" style="display:grid;grid-template-columns:1fr 1fr;gap:5px 8px">
                 <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra Biblioteca, Ruta, Seguir ruta, Visualizar y las gráficas inferiores de altitud, velocidad y pulso.">
                   <input type="checkbox" id="chkVisRoutes" />
                   <span>🗺 Rutas (Bib./Ruta)</span>
@@ -528,6 +534,22 @@
                   <input type="checkbox" id="chkVisGallery" />
                   <span>🖼 Botón Galería</span>
                 </label>
+              </div>
+              <div id="visLivePanel" style="display:none;grid-template-columns:1fr 1fr;gap:4px 8px">
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="hudEte" checked /><span>⏱ Barra: ETE</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="hudDtw" checked /><span>📏 Barra: DTW</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="hudPoi" checked /><span>📍 Barra: POI</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="hudDplus" checked /><span>⛰ Barra: D+ Pto</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="hudSlope" checked /><span>📐 Barra: Subida</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsTurn" checked /><span>⬆ GPS: Flecha giro</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsSpeed" checked /><span>⚡ GPS: Vel</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsAvgSpeed" checked /><span>⏱ GPS: V.Med</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsDist" checked /><span>↔ GPS: Hec/Qda</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsTime" checked /><span>🕒 GPS: Tpo</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsEle" checked /><span>⛰ GPS: Alt</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsAsc" checked /><span>↗ GPS: Des+</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsAscRem" checked /><span>🏔 GPS: D+ Res</span></label>
+                <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsExtra" checked /><span>🏁 GPS: ETE Fin</span></label>
               </div>
             </div>
 
@@ -598,6 +620,13 @@
                   <input type="checkbox" id="chkFollowAudioAlert" checked />
                   <span>🔔 Avisos</span>
                 </label>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:7px" data-help="Proporción en que se reduce la velocidad estimada (ETE) por cada +10% de pendiente positiva restante (25% recomendado para persona no deportista).">
+                <label for="settingsSlopePenaltyPct" style="font-size:11.5px;color:var(--ink-secondary)">🏔 Red. vel. (+10% pend.):</label>
+                <div style="display:flex;align-items:center;gap:4px">
+                  <input type="number" id="settingsSlopePenaltyPct" class="input" min="0" max="80" step="1" value="25" style="width:62px;padding:3px 6px;font-size:12px;text-align:right" />
+                  <span style="font-size:11.5px;color:var(--ink-muted)">%</span>
+                </div>
               </div>
 
               <!-- BLE Connection & Device Picker -->
@@ -858,7 +887,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.6.12</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.7.0</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -907,30 +936,42 @@
             </button>
           </div>
 
-          <!-- Floating Live HUD (complementary metrics with Route <-> GPS/Ritmo toggle) -->
+          <!-- Floating Live HUD (single-line metrics + separate alerts strip) -->
           <div class="map-hud" id="mapHud">
-            <div class="hud-metric">
-              <span class="hud-lbl" id="hudEtaLbl">ETA</span>
+            <div class="hud-metric" data-live-metric="hudEte">
+              <span class="hud-lbl" id="hudEtaLbl">ETE</span>
               <span class="hud-val mono" id="hudEta">--:--</span>
             </div>
-            <div class="hud-metric">
-              <span class="hud-lbl" id="hudDistRemLbl">Restante</span>
-              <span class="hud-val mono" id="hudDistRem">0.00 km</span>
+            <div class="hud-metric" data-live-metric="hudDtw">
+              <span class="hud-lbl" id="hudDistRemLbl">DTW</span>
+              <span class="hud-val mono" id="hudDistRem">0.00</span>
             </div>
-            <div class="hud-metric">
-              <span class="hud-lbl" id="hudAvgSpeedLbl">Vel. med</span>
-              <span class="hud-val mono" id="hudAvgSpeed">0.0 km/h</span>
+            <div class="hud-metric hud-metric-poi" data-live-metric="hudPoi">
+              <span class="hud-lbl" id="hudPoiNameLbl">POI</span>
+              <span class="hud-val mono" id="hudPoiName">—</span>
             </div>
-            <div class="hud-metric">
-              <span class="hud-lbl" id="hudClimbDistLbl">Subida</span>
+            <div class="hud-metric" data-live-metric="hudDplus">
+              <span class="hud-lbl" id="hudPoiClimbLbl">D+ Pto</span>
+              <span class="hud-val mono" id="hudPoiClimb">+0</span>
+            </div>
+            <div class="hud-metric" data-live-metric="hudSlope">
+              <span class="hud-lbl" id="hudClimbDistLbl">Sub.</span>
               <span class="hud-val accent mono" id="hudClimbDist">Llano</span>
             </div>
-            <button type="button" class="hud-mode-btn" id="btnToggleHudMode" data-help="Alterna entre métricas de ruta (ETA/Restante) y ritmo GPS (Ritmo/Pendiente)." style="display:none">
+            <button type="button" class="hud-mode-btn" id="btnToggleHudMode" data-help="Alterna entre métricas de ruta (ETE/DTW/POI) y ritmo GPS (Ritmo/Pendiente)." style="display:none">
               Ruta ⇄
             </button>
-            <div class="badge badge-hard mono" id="hudOffTrackBadge" style="display:none;font-size:11px;padding:4px 8px">
+          </div>
+          <div class="map-hud-alerts" id="mapHudAlerts">
+            <div class="badge badge-hard mono hud-alert-pill" id="hudOffTrackBadge" style="display:none">
               ⚠ DESVÍO
             </div>
+            <button type="button" class="badge hud-alert-pill hud-alert-sunset mono" id="hudSunsetAlertBadge" style="display:none" title="Llegada cercana al ocaso o tras la puesta de sol">
+              🌅 Ocaso
+            </button>
+            <button type="button" class="badge hud-alert-pill hud-alert-rain mono" id="hudRainAlertBadge" style="display:none" title="Pulsa para ver zonas de lluvia y viento previstas en el mapa">
+              🌧 Lluvia
+            </button>
           </div>
 
           <!-- Floating Map Layer Switcher & Compass Orientation (single top row) -->
@@ -1105,36 +1146,44 @@
             <!-- Live GPS Telemetry + Large Center Turn Arrow (no verbose text comments) -->
             <div class="live-drawer-panel" id="liveTelemetryPanel" style="display:none">
               <div class="live-drawer-col">
-                <div class="live-drawer-cell">
+                <div class="live-drawer-cell" data-live-metric="gpsSpeed">
                   <span class="live-drawer-lbl">Vel</span>
                   <span class="live-drawer-val mono" id="liveDrawerSpeed">0.0</span>
                 </div>
-                <div class="live-drawer-cell">
+                <div class="live-drawer-cell" data-live-metric="gpsAvgSpeed">
+                  <span class="live-drawer-lbl">V.Med</span>
+                  <span class="live-drawer-val mono" id="liveDrawerAvgSpeed">0.0</span>
+                </div>
+                <div class="live-drawer-cell" data-live-metric="gpsDist">
                   <span class="live-drawer-lbl" id="liveDrawerDistLbl">Dist</span>
                   <span class="live-drawer-val mono" id="liveDrawerDist">0.00</span>
                 </div>
-                <div class="live-drawer-cell">
+                <div class="live-drawer-cell" data-live-metric="gpsTime">
                   <span class="live-drawer-lbl">Tpo</span>
                   <span class="live-drawer-val mono" id="liveDrawerTime">00:00</span>
                 </div>
               </div>
-              <div class="live-turn-card live-turn-center" id="liveTurnCard">
+              <div class="live-turn-card live-turn-center" id="liveTurnCard" data-live-metric="gpsTurn">
                 <div class="live-turn-arrow" id="liveTurnArrow" aria-hidden="true">⬆</div>
                 <div class="live-turn-dist mono" id="liveTurnDist">—</div>
                 <span id="liveTurnTitle" style="display:none"></span>
                 <span id="liveTurnSub" style="display:none"></span>
               </div>
               <div class="live-drawer-col">
-                <div class="live-drawer-cell">
+                <div class="live-drawer-cell" data-live-metric="gpsEle">
                   <span class="live-drawer-lbl" id="liveDrawerEleLbl">Alt</span>
-                  <span class="live-drawer-val mono" id="liveDrawerEle">0 m</span>
+                  <span class="live-drawer-val mono" id="liveDrawerEle">0</span>
                 </div>
-                <div class="live-drawer-cell">
+                <div class="live-drawer-cell" data-live-metric="gpsAsc">
                   <span class="live-drawer-lbl" id="liveDrawerAscLbl">Des+</span>
-                  <span class="live-drawer-val mono" id="liveDrawerAsc">+0 m</span>
+                  <span class="live-drawer-val mono" id="liveDrawerAsc">+0</span>
                 </div>
-                <div class="live-drawer-cell">
-                  <span class="live-drawer-lbl" id="liveDrawerExtraLbl">Est</span>
+                <div class="live-drawer-cell" data-live-metric="gpsAscRem">
+                  <span class="live-drawer-lbl" id="liveDrawerAscRemLbl">D+ Res</span>
+                  <span class="live-drawer-val mono" id="liveDrawerAscRem">—</span>
+                </div>
+                <div class="live-drawer-cell" data-live-metric="gpsExtra">
+                  <span class="live-drawer-lbl" id="liveDrawerExtraLbl">ETE Fin</span>
                   <span class="live-drawer-val mono" id="liveDrawerExtra">—</span>
                 </div>
               </div>
@@ -1799,6 +1848,6 @@
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/gis-layers.js?v=20261220-gis12"></script>
-  <script src="js/app.js?v=20261221-v1612"></script>
+  <script src="js/app.js?v=20261222-v1700"></script>
 </body>
 </html>
