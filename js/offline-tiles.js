@@ -50,12 +50,12 @@
       maxZoom: 19,
       avgTileKB: 18
     },
-    transit: {
-      name: 'Transporte Público',
-      url: 'https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png',
-      subdomains: [],
-      maxZoom: 18,
-      avgTileKB: 20
+    trails: {
+      name: 'Senderos (WMT)',
+      url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      subdomains: ['a', 'b', 'c'],
+      maxZoom: 19,
+      avgTileKB: 18
     }
   };
 

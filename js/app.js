@@ -160,6 +160,7 @@
     sortDir: 'asc',           // 'asc' | 'desc'
     routeActivityFilter: 'all', // 'all' | 'senderismo' | 'correr' | 'bici'
     searchQuery: '',
+    routesOnlyVisibleMap: false,
     activeTab: 'library',
     chartMode: 'elevation',
     hudMode: 'route',         // 'route' (ETA/Restante/Vel.media/Dist.subida) | 'gps' (Ritmo/Pendiente/Vel.media/Dist.subida)
@@ -1756,10 +1757,17 @@
           attribution: '&copy; IGN España'
         }
       ),
-      transit: makeLayer('transit', 'https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png', {
-        maxZoom: 18,
-        attribution: '&copy; OPNVKarte / OpenStreetMap'
-      })
+      trails: L.layerGroup([
+        makeLayer('osm', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap'
+        }),
+        L.tileLayer('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png', {
+          maxZoom: 18,
+          opacity: 0.92,
+          attribution: '&copy; Waymarked Trails'
+        })
+      ])
     };
 
     const savedLayer = state.mapSettings && state.mapSettings.mapLayer;
@@ -1789,6 +1797,7 @@
       updateTourStartIndicator();
       if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
       if (state.activeTab === 'pois' && state.poiUi && state.poiUi.onlyVisible) renderPoisTab();
+      if (state.activeTab === 'library' && state.routesOnlyVisibleMap) renderRoutesList();
     });
     if (L.Popup && L.Popup.prototype && !L.Popup.prototype._geodataUprightPatched) {
       const origPopupUpdate = L.Popup.prototype._updatePosition;
@@ -2875,6 +2884,67 @@
     const hdrLabel = isActive ? `🔴 Activa · ${escapeHtml(route.zone)}` : `👁 ${escapeHtml(route.zone)}`;
     const infoHelp = [route.description, route.tips].filter(Boolean).join(' · ');
 
+    // Mini SVG elevation profile (downsampled to ~60 points)
+    let eleSvgHtml = '';
+    const pts = (route.analyzed && Array.isArray(route.analyzed.points)) ? route.analyzed.points : [];
+    if (pts.length >= 2) {
+      const target = 60;
+      const step = Math.max(1, (pts.length - 1) / (target - 1));
+      const sampled = [];
+      for (let i = 0; i < target && Math.round(i * step) < pts.length; i++) {
+        sampled.push(pts[Math.round(i * step)]);
+      }
+      if (sampled[sampled.length - 1] !== pts[pts.length - 1]) sampled.push(pts[pts.length - 1]);
+      let minE = Infinity;
+      let maxE = -Infinity;
+      sampled.forEach((p) => {
+        const e = Number(p.ele) || 0;
+        if (e < minE) minE = e;
+        if (e > maxE) maxE = e;
+      });
+      const rangeE = Math.max(5, maxE - minE);
+      const w = 240;
+      const h = 44;
+      const pad = 4;
+      const coords = sampled.map((p, idx) => {
+        const x = (idx / Math.max(1, sampled.length - 1)) * w;
+        const y = h - pad - (((Number(p.ele) || 0) - minE) / rangeE) * (h - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      });
+      const areaPath = `M0,${h} L${coords.join(' L')} L${w},${h} Z`;
+      const linePath = `M${coords.join(' L')}`;
+      eleSvgHtml = `<svg class="map-info-ele-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Perfil de elevación">
+        <path d="${areaPath}" fill="${color}" fill-opacity="0.2"></path>
+        <path d="${linePath}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"></path>
+      </svg>`;
+    }
+
+    // Scrollable box with description, comments & POIs
+    const scrollParts = [];
+    if (route.description) {
+      scrollParts.push(`<div style="margin-bottom:4px">${escapeHtml(route.description)}</div>`);
+    }
+    if (Array.isArray(route.comments) && route.comments.length > 0) {
+      scrollParts.push(
+        `<div style="margin-bottom:4px"><strong>💬 Comentarios (${route.comments.length}):</strong> ${route.comments
+          .slice(0, 6)
+          .map((c) => escapeHtml(c.text || ''))
+          .filter(Boolean)
+          .join(' · ')}</div>`
+      );
+    }
+    if (Array.isArray(route.pois) && route.pois.length > 0) {
+      scrollParts.push(
+        `<div><strong>📍 Puntos (${route.pois.length}):</strong> ${route.pois
+          .slice(0, 12)
+          .map((p) => escapeHtml(p.name || 'POI'))
+          .join(', ')}${route.pois.length > 12 ? ` (+${route.pois.length - 12})` : ''}</div>`
+      );
+    }
+    const scrollBoxHtml = scrollParts.length
+      ? `<div class="map-info-scroll-box">${scrollParts.join('')}</div>`
+      : '';
+
     card.innerHTML = `
       <div class="map-route-info-stripe" style="background:${color}"></div>
       <div class="map-route-info-body">
@@ -2908,6 +2978,8 @@
             <div class="map-route-info-stat-val mono">${durStr} · ${s.avgSpeedKmh}</div>
           </div>
         </div>
+        ${eleSvgHtml}
+        ${scrollBoxHtml}
         ${
           cats.length
             ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px">${cats
@@ -2919,16 +2991,20 @@
                 .join('')}</div>`
             : ''
         }
-        <div style="display:flex;gap:5px">
+        <div style="display:flex;gap:4px;flex-wrap:wrap">
           ${
             isActive
-              ? `<button type="button" class="btn btn-ochre btn-sm btn-block" id="btnMapInfoDeactivate" data-help="Desactiva esta ruta como ruta activa (permanece visible en el mapa).">
+              ? `<button type="button" class="btn btn-ochre btn-sm" id="btnMapInfoDeactivate" style="flex:1 1 auto" data-help="Desactiva esta ruta como ruta activa (permanece visible en el mapa).">
                   ➖ Desactivar
                 </button>`
-              : `<button type="button" class="btn btn-danger btn-sm btn-block" id="btnMapInfoActivate" style="background:#dc2626" data-help="Establece esta ruta como la ruta activa.">
+              : `<button type="button" class="btn btn-danger btn-sm" id="btnMapInfoActivate" style="background:#dc2626;flex:1 1 auto" data-help="Establece esta ruta como la ruta activa.">
                   ★ Activar
                 </button>`
           }
+          <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoFicha" style="padding:4px 7px" title="Abrir ficha estadística">📋 Ficha</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoHide" style="padding:4px 7px;border:1px solid var(--border-subtle)" title="Ocultar ruta del mapa">🙈 Ocultar</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoSeeLib" style="padding:4px 7px;border:1px solid var(--border-subtle)" title="Ver en Biblioteca">📚 Ver</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoMore" style="padding:4px 7px;border:1px solid var(--border-subtle);font-weight:800" title="Ir a pestaña Ruta activa">⋮</button>
         </div>
       </div>
     `;
@@ -2944,6 +3020,57 @@
       $('btnMapInfoActivate').addEventListener('click', () => {
         hideMapRouteInfoCard();
         selectRoute(route.id, true);
+      });
+    }
+    if ($('btnMapInfoFicha')) {
+      $('btnMapInfoFicha').addEventListener('click', () => {
+        openRouteStatsModal(route.id, null);
+      });
+    }
+    if ($('btnMapInfoHide')) {
+      $('btnMapInfoHide').addEventListener('click', () => {
+        if (isActive) {
+          deactivateActiveRoute(false);
+        } else {
+          state.selectedMapRouteIds.delete(route.id);
+        }
+        hideMapRouteInfoCard();
+        renderMultiRoutesOnMap();
+        renderRoutesList();
+        updateMapSelectionBar();
+      });
+    }
+    if ($('btnMapInfoSeeLib')) {
+      $('btnMapInfoSeeLib').addEventListener('click', () => {
+        switchTab('library', true);
+        let cardEl = document.querySelector(`.route-card[data-route-id="${CSS.escape(route.id)}"]`);
+        if (!cardEl) {
+          state.activeCategoryGroup = 'general';
+          state.activeFilter = route.isChronology ? '__cronologia' : 'Todas';
+          renderCategoryChips();
+          renderRoutesList();
+          cardEl = document.querySelector(`.route-card[data-route-id="${CSS.escape(route.id)}"]`);
+        }
+        if (cardEl) {
+          cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const prevShadow = cardEl.style.boxShadow;
+          const prevOutline = cardEl.style.outline;
+          cardEl.style.outline = '2px solid var(--accent-pine)';
+          cardEl.style.boxShadow = '0 0 0 4px rgba(27,94,75,0.22)';
+          setTimeout(() => {
+            cardEl.style.outline = prevOutline;
+            cardEl.style.boxShadow = prevShadow;
+          }, 1800);
+        }
+      });
+    }
+    if ($('btnMapInfoMore')) {
+      $('btnMapInfoMore').addEventListener('click', () => {
+        hideMapRouteInfoCard();
+        if (!isActive) {
+          selectRoute(route.id, true);
+        }
+        switchTab('detail', true);
       });
     }
   }
@@ -3219,36 +3346,42 @@
   function showRoutesInVisibleMapArea() {
     if (!map) return;
     const bounds = map.getBounds();
-    const filteredRoutes = getFilteredRoutes({ ignoreProximity: true }).map((x) => x.route);
-    const matches = filteredRoutes.filter((r) => routeIntersectsBounds(r, bounds));
-    const visiblePoiMatches = getFilteredUnifiedPois({ ignoreRadius: true, boundsOverride: bounds }).filter(
-      (it) => it.source !== 'public' && it.source !== 'photos'
-    );
+    state.activeCategoryGroup = 'general';
+    state.activeFilter = 'Todas';
+    renderCategoryChips();
 
+    const filteredRoutes = getFilteredRoutes({ ignoreProximity: true })
+      .map((x) => x.route)
+      .filter((r) => !r.isChronology);
+    const matches = filteredRoutes.filter((r) => routeIntersectsBounds(r, bounds));
+    const visiblePoiMatches = getFilteredUnifiedPois({ ignoreRadius: true, boundsOverride: bounds });
+
+    state.selectedMapRouteIds = new Set(matches.map((r) => r.id));
+    matches.forEach((r) => getMultiRouteColor(r.id));
+
+    state.poiScreenFilterActive = false;
+    if (state.poiUi) {
+      state.poiUi.onlyVisible = true;
+      state.poiUi.allSelected = false;
+      state.poiUi.showAllOnMap = false;
+    }
+    if ($('chkPoiOnlyVisibleMap')) $('chkPoiOnlyVisibleMap').checked = true;
+    state.selectedMapPoiUids = new Set(visiblePoiMatches.map((it) => it.uid));
+
+    renderMultiRoutesOnMap();
+    renderUnifiedPoisOnMap(visiblePoiMatches);
+    updateMapSelectionBar();
+    renderRoutesList();
+    syncSelectAllCategoryCheckbox();
+    renderPoisTab();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
+
+    const zoneBtn = $('btnShowVisibleAreaRoutes');
+    if (zoneBtn) zoneBtn.classList.toggle('has-zone-routes', matches.length > 0 || visiblePoiMatches.length > 0);
     if (matches.length === 0 && visiblePoiMatches.length === 0) {
       toast('No hay rutas ni puntos que cumplan los filtros actuales en la zona visible.');
       return;
     }
-
-    matches.forEach((r) => {
-      state.selectedMapRouteIds.add(r.id);
-      getMultiRouteColor(r.id);
-    });
-
-    if (visiblePoiMatches.length > 0) {
-      if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
-      visiblePoiMatches.forEach((it) => state.selectedMapPoiUids.add(it.uid));
-    }
-
-    renderMultiRoutesOnMap();
-    renderUnifiedPoisOnMap();
-    updateMapSelectionBar();
-    renderRoutesList();
-    syncSelectAllCategoryCheckbox();
-    if (state.activeTab === 'pois') renderPoisTab();
-
-    const zoneBtn = $('btnShowVisibleAreaRoutes');
-    if (zoneBtn) zoneBtn.classList.add('has-zone-routes');
     const parts = [];
     if (matches.length) parts.push(`${matches.length} ruta(s)`);
     if (visiblePoiMatches.length) parts.push(`${visiblePoiMatches.length} punto(s)`);
@@ -4724,6 +4857,8 @@
     if ($('routeActivityFilter')) $('routeActivityFilter').value = 'all';
     state.activeCategoryGroup = 'general';
     state.activeFilter = 'Todas';
+    state.routesOnlyVisibleMap = false;
+    if ($('chkRoutesOnlyVisibleMap')) $('chkRoutesOnlyVisibleMap').checked = false;
     state.sortBy = 'default';
     state.sortDir = 'asc';
     if ($('routeSortBy')) $('routeSortBy').value = 'default';
@@ -4785,6 +4920,7 @@
     renderCategoryChips();
     renderRoutesList();
     updateMapSelectionBar();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
     toast('↺ Filtros y rutas seleccionadas reseteados (la ruta activa se mantiene).');
   }
 
@@ -5898,6 +6034,7 @@
     }
 
     state.userRoutes = state.userRoutes.filter((r) => !idSet.has(r.id));
+    invalidateChronologyDateIndex();
     state.deletedRouteIds = Array.from(delBuiltInSet);
     for (const rid of idSet) {
       state.selectedMapRouteIds.delete(rid);
@@ -6422,6 +6559,9 @@
       if (!matchesAdvFilters(r)) {
         return false;
       }
+      if (state.routesOnlyVisibleMap && map && typeof routeIntersectsBounds === 'function') {
+        if (!routeIntersectsBounds(r, map.getBounds())) return false;
+      }
       return true;
     });
 
@@ -6444,6 +6584,7 @@
 
     state.lastFilteredRouteIds = filtered.map((x) => x.route.id);
     syncSelectAllCategoryCheckbox();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
 
     // Show quick "Assign found routes to category / new category" bar when searching by point or query
     if (proxBar) {
@@ -6523,6 +6664,7 @@
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
                 ${isActive ? '<span class="badge badge-active-red">★ Activa</span>' : `<span class="badge ${r.isUserRoute ? 'badge-user' : diffCls}">${r.isUserRoute ? 'Propia' : escapeHtml(r.difficulty)}</span>`}
                 <button type="button" class="btn btn-ghost btn-sm" data-cat-route-card="${escapeAttr(r.id)}" data-help="Asignar categorías." style="padding:2px 4px;font-size:11px">🏷</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-route-to-exec="${escapeAttr(r.id)}" title="Convertir en recorrido de otra ruta" style="padding:2px 4px;font-size:11px">↪</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-del-route="${escapeAttr(r.id)}" data-help="${r.isUserRoute ? 'Eliminar ruta propia.' : 'Ocultar ruta original (restaurable en Ajustes).'}" style="padding:2px 5px;color:var(--accent-danger)">🗑</button>
               </div>
             </div>
@@ -6592,6 +6734,13 @@
             routeIds: [r.id]
           });
         }
+      });
+    });
+
+    container.querySelectorAll('button[data-route-to-exec]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openConvertToExecutionModal(btn.dataset.routeToExec);
       });
     });
 
@@ -12651,6 +12800,7 @@
     if (map && !map.dragging.enabled()) map.dragging.enable();
     if (editorLayerGroup) editorLayerGroup.clearLayers();
     if ($('routeEditorToolbar')) $('routeEditorToolbar').style.display = 'none';
+    setTelemetryDrawerHiddenForEdit(false);
     if ($('editorSaveModal')) $('editorSaveModal').classList.remove('open');
     if (state.tourCandidates && state.tourCandidates.length > 0) renderTourCandidates();
 
@@ -14739,7 +14889,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.0';
+  const WEB_APP_VERSION = '1.8.1';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14913,7 +15063,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261222-v1800', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261222-v1810', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -15216,17 +15366,20 @@
     const isLive = state.chartMode === 'live';
     const isGis = state.chartMode === 'gis';
     const isCrono = state.chartMode === 'crono';
-    const hideChart = isLive || isGis || isCrono;
+    const isFilters = state.chartMode === 'filters';
+    const hideChart = isLive || isGis || isCrono || isFilters;
     const canvas = $('telemetryChart');
     const tip = $('chartTooltip');
     const livePanel = $('liveTelemetryPanel');
     const gisPanel = $('gisTelemetryPanel');
     const cronoPanel = $('cronoTelemetryPanel');
+    const filtersPanel = $('filtersTelemetryPanel');
     if (canvas) canvas.style.display = hideChart ? 'none' : 'block';
     if (tip) tip.style.display = hideChart ? 'none' : '';
     if (livePanel) livePanel.style.display = isLive ? 'grid' : 'none';
     if (gisPanel) gisPanel.style.display = isGis ? 'block' : 'none';
     if (cronoPanel) cronoPanel.style.display = isCrono ? 'block' : 'none';
+    if (filtersPanel) filtersPanel.style.display = isFilters ? 'flex' : 'none';
     if (window.GisLayersEngine && typeof window.GisLayersEngine.setBottomTabActive === 'function') {
       window.GisLayersEngine.setBottomTabActive(isGis);
     } else if (isGis && window.GisLayersEngine && typeof window.GisLayersEngine.renderGisTelemetryTab === 'function') {
@@ -15236,6 +15389,9 @@
       renderChronologyBottomBar();
       const chDate = (state.chronology && state.chronology.selectedDate) || getLocalDateKey();
       renderChronologyDayOnMap(chDate, false);
+    }
+    if (isFilters) {
+      renderBottomFiltersPanel();
     }
     syncChartZoomUI(chart && chart.getZoomLevel ? chart.getZoomLevel() : 1);
 
@@ -15275,10 +15431,144 @@
       renderLiveTelemetryDrawer();
     } else if (isCrono) {
       renderChronologyBottomBar();
+    } else if (isFilters) {
+      renderBottomFiltersPanel();
     } else if (chart) {
       chart.setMode(state.chartMode);
     }
     syncTelemetryExecutionControls();
+  }
+
+  function renderBottomFiltersPanel() {
+    const panel = $('filtersTelemetryPanel');
+    if (!panel) return;
+    const ui = state.poiUi || { search: '', source: 'all' };
+    const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+    const sidebarChks = Array.from(document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk'));
+    const catDefs = sidebarChks.length
+      ? sidebarChks.map((c) => {
+          const lbl = c.parentElement && c.parentElement.querySelector('span');
+          return {
+            value: c.value,
+            label: lbl ? lbl.textContent.trim() : c.value,
+            checked: Boolean(c.checked),
+            disabled: Boolean(c.disabled)
+          };
+        })
+      : Object.keys(cats).map((k) => ({
+          value: k,
+          label: `${cats[k].icon || '📍'} ${cats[k].label || k}`,
+          checked: true,
+          disabled: false
+        }));
+
+    const parts = [];
+    const catLabel =
+      state.activeFilter === 'Todas'
+        ? 'Todas'
+        : state.activeFilter === 'Mis Rutas'
+          ? 'Mis Rutas'
+          : state.activeFilter === '__tracks'
+            ? 'Tracks'
+            : state.activeFilter === '__recent'
+              ? 'Recientes'
+              : state.activeFilter === '__cronologia'
+                ? 'Cronología'
+                : typeof state.activeFilter === 'string' && state.activeFilter.startsWith('__group_')
+                  ? state.activeFilter.replace('__group_', '').toUpperCase()
+                  : ((state.categories || []).find((c) => c.id === state.activeFilter) || {}).name || state.activeFilter;
+    if (catLabel && catLabel !== 'Todas') parts.push(`Cat: ${catLabel}`);
+    if ((state.searchQuery || '').trim()) parts.push(`Texto: "${state.searchQuery.trim()}"`);
+    if (state.routeActivityFilter && state.routeActivityFilter !== 'all') {
+      const m = getActivityMeta(state.routeActivityFilter);
+      parts.push(`Tipo: ${m ? m.label : state.routeActivityFilter}`);
+    }
+    if (state.routesOnlyVisibleMap) parts.push('En pantalla');
+    if (Array.isArray(state.advFilters) && state.advFilters.length > 0) {
+      state.advFilters.forEach((f) => {
+        if (f && f.label) parts.push(f.label);
+      });
+    }
+    if (state.refPoint) parts.push(`Radio: ${state.proxRadiusKm} km`);
+    if (state.minDistKm > 0 || state.maxDistKm < 50) {
+      parts.push(`Dist: ${state.minDistKm}–${state.maxDistKm} km`);
+    }
+    const routeSummaryText = parts.length ? parts.join(' · ') : 'Sin filtros de ruta activos (Todas)';
+
+    panel.innerHTML = `
+      <div class="filters-drawer-grid">
+        <input class="input" id="btmPoiSearchInput" type="search" placeholder="Filtrar POI, __ o comentario..." value="${escapeAttr(ui.search || '')}" style="font-size:11px;padding:4px 7px" aria-label="Filtrar POI" />
+        <select class="select" id="btmPoiSourceFilter" style="font-size:11px;padding:4px 5px" aria-label="Origen de POI">
+          <option value="all" ${ui.source === 'all' ? 'selected' : ''}>Origen: Todos</option>
+          <option value="library" ${ui.source === 'library' ? 'selected' : ''}>⭐ Biblioteca</option>
+          <option value="routes" ${ui.source === 'routes' ? 'selected' : ''}>🗺 De rutas</option>
+          <option value="public" ${ui.source === 'public' ? 'selected' : ''}>🏛 Públicos</option>
+          <option value="photos" ${ui.source === 'photos' ? 'selected' : ''}>🖼 Fotos</option>
+        </select>
+      </div>
+      <div class="filters-drawer-cats" id="btmPoiCatChks">
+        ${catDefs
+          .map(
+            (c) => `<label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;opacity:${c.disabled ? '0.45' : '1'}">
+              <input type="checkbox" class="btm-poi-cat-chk" value="${escapeAttr(c.value)}" ${c.checked ? 'checked' : ''} ${c.disabled ? 'disabled' : ''} />
+              <span>${escapeHtml(c.label)}</span>
+            </label>`
+          )
+          .join('')}
+      </div>
+      <div class="filters-drawer-route-bar">
+        <div style="min-width:0;flex:1;line-height:1.3"><strong>Rutas:</strong> ${escapeHtml(routeSummaryText)}</div>
+        <div style="display:flex;gap:4px;flex-shrink:0">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBtmGoLibrary" style="padding:3px 7px;font-size:10.5px">📚 Biblioteca</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:3px 7px;font-size:10.5px;border:1px solid var(--border-subtle)">↺ Reset rutas</button>
+        </div>
+      </div>
+    `;
+
+    const btmSearch = $('btmPoiSearchInput');
+    if (btmSearch) {
+      const applySearch = () => {
+        const val = btmSearch.value.trim();
+        state.poiUi.search = val;
+        if ($('poiSearchInput')) $('poiSearchInput').value = val;
+        renderPoisTab();
+      };
+      btmSearch.addEventListener('input', applySearch);
+      btmSearch.addEventListener('search', applySearch);
+    }
+    const btmSrc = $('btmPoiSourceFilter');
+    if (btmSrc) {
+      btmSrc.addEventListener('change', (e) => {
+        const val = e.target.value || 'all';
+        state.poiUi.source = val;
+        if ($('poiSourceFilter')) $('poiSourceFilter').value = val;
+        const isPublic = val === 'public';
+        document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
+          const meta = cats[chk.value];
+          const disabled = Boolean(isPublic && meta && meta.publicSupported === false);
+          chk.disabled = disabled;
+          if (chk.parentElement) chk.parentElement.style.opacity = disabled ? '0.45' : '1';
+        });
+        renderPoisTab();
+        renderBottomFiltersPanel();
+      });
+    }
+    panel.querySelectorAll('.btm-poi-cat-chk').forEach((bChk) => {
+      bChk.addEventListener('change', () => {
+        const sideChk = Array.from(document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk')).find((x) => x.value === bChk.value);
+        if (sideChk) sideChk.checked = bChk.checked;
+        renderPoisTab();
+      });
+    });
+    if ($('btnBtmGoLibrary')) {
+      $('btnBtmGoLibrary').addEventListener('click', () => switchTab('library', true));
+    }
+    if ($('btnBtmResetRoutes')) {
+      $('btnBtmResetRoutes').addEventListener('click', () => {
+        resetLibrarySearchAndFilters();
+        renderBottomFiltersPanel();
+      });
+    }
   }
 
   /* ========================================================================
@@ -18586,6 +18876,7 @@
         if (Array.isArray(data.userRoutes)) {
           const ids = new Set(state.userRoutes.map((r) => r.id));
           data.userRoutes.forEach((r) => { if (!ids.has(r.id)) state.userRoutes.push(r); });
+          invalidateChronologyDateIndex();
         }
         if (Array.isArray(data.libraryPois)) {
           if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
@@ -19086,6 +19377,13 @@
     if ($('btnMapZoomOut')) $('btnMapZoomOut').addEventListener('click', () => map && map.zoomOut());
     if ($('btnShowVisibleAreaRoutes')) $('btnShowVisibleAreaRoutes').addEventListener('click', showRoutesInVisibleMapArea);
     if ($('btnLibraryResetFilters')) $('btnLibraryResetFilters').addEventListener('click', resetLibrarySearchAndFilters);
+    if ($('chkRoutesOnlyVisibleMap')) {
+      $('chkRoutesOnlyVisibleMap').addEventListener('change', (e) => {
+        state.routesOnlyVisibleMap = Boolean(e.target.checked);
+        renderRoutesList();
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
+      });
+    }
     if ($('btnLibraryClearMap')) $('btnLibraryClearMap').addEventListener('click', clearAllRoutesSelection);
     if ($('btnBulkDeleteFilteredRoutes')) $('btnBulkDeleteFilteredRoutes').addEventListener('click', openBulkDeleteRoutesModal);
     if ($('btnToggleHudMode')) {
@@ -19107,12 +19405,68 @@
     if ($('btnChartZoomIn')) $('btnChartZoomIn').addEventListener('click', () => chart && chart.zoomIn());
     if ($('btnChartZoomOut')) $('btnChartZoomOut').addEventListener('click', () => chart && chart.zoomOut());
     if ($('btnChartZoomReset')) $('btnChartZoomReset').addEventListener('click', () => chart && chart.resetZoom());
-    $('btnToggleTelemetry').addEventListener('click', () => {
-      const drawer = $('telemetryDrawer');
-      drawer.classList.toggle('collapsed');
-      $('btnToggleTelemetry').textContent = drawer.classList.contains('collapsed') ? '▲ Ver' : '▼ Ocultar';
-      setTimeout(() => { map.invalidateSize(); if (state.chartMode !== 'live') chart.render(); }, 220);
-    });
+    if ($('btnToggleTelemetry')) {
+      $('btnToggleTelemetry').addEventListener('click', () => {
+        const drawer = $('telemetryDrawer');
+        if (!drawer) return;
+        drawer.classList.toggle('collapsed');
+        $('btnToggleTelemetry').textContent = drawer.classList.contains('collapsed') ? '▲ Ver' : '▼ Ocultar';
+        setTimeout(() => { map.invalidateSize(); if (state.chartMode !== 'live') chart.render(); }, 220);
+      });
+    }
+    const telDrawer = $('telemetryDrawer');
+    if (telDrawer && !telDrawer._swipeCollapseBound) {
+      telDrawer._swipeCollapseBound = true;
+      let swipeStartY = null;
+      let swipeStartX = null;
+      let swipeScrollEl = null;
+      let swipeCanCollapse = false;
+      const findDrawerScrollable = (target) => {
+        let cur = target;
+        while (cur && cur !== telDrawer) {
+          const st = window.getComputedStyle(cur);
+          if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) {
+            return cur;
+          }
+          cur = cur.parentElement;
+        }
+        return null;
+      };
+      telDrawer.addEventListener('touchstart', (ev) => {
+        if (telDrawer.classList.contains('collapsed') || !ev.touches || ev.touches.length !== 1) {
+          swipeStartY = null;
+          return;
+        }
+        const t = ev.touches[0];
+        if (ev.target && ev.target.closest && ev.target.closest('#telemetryChart')) {
+          swipeStartY = null;
+          return;
+        }
+        swipeStartY = t.clientY;
+        swipeStartX = t.clientX;
+        swipeScrollEl = findDrawerScrollable(ev.target);
+        swipeCanCollapse = !swipeScrollEl || swipeScrollEl.scrollTop <= 0;
+      }, { passive: true });
+      telDrawer.addEventListener('touchmove', (ev) => {
+        if (swipeStartY === null || !ev.touches || ev.touches.length !== 1) return;
+        if (swipeScrollEl && swipeScrollEl.scrollTop > 0) swipeCanCollapse = false;
+      }, { passive: true });
+      telDrawer.addEventListener('touchend', (ev) => {
+        if (swipeStartY === null || !swipeCanCollapse || !ev.changedTouches || ev.changedTouches.length !== 1) {
+          swipeStartY = null;
+          return;
+        }
+        const t = ev.changedTouches[0];
+        const dy = t.clientY - swipeStartY;
+        const dx = Math.abs(t.clientX - swipeStartX);
+        const bodyHeight = Math.max(80, telDrawer.getBoundingClientRect().height || 180);
+        swipeStartY = null;
+        if (dy >= bodyHeight * 0.6 && dy > dx * 1.3) {
+          telDrawer.classList.add('collapsed');
+          setTimeout(() => { if (map) map.invalidateSize(); }, 220);
+        }
+      }, { passive: true });
+    }
 
     // Floating Compass Orientation Button (Norte arriba <-> Rumbo arriba)
     if ($('btnMapCompass')) {
@@ -20714,6 +21068,7 @@
     const runPoiSearch = () => {
       state.poiUi.search = $('poiSearchInput') ? $('poiSearchInput').value.trim() : '';
       renderPoisTab();
+      if (state.chartMode === 'filters') renderBottomFiltersPanel();
     };
     if ($('btnPoiSearchGo')) $('btnPoiSearchGo').addEventListener('click', runPoiSearch);
     if ($('poiSearchInput')) {
@@ -20729,11 +21084,13 @@
         state.poiUi.source = e.target.value || 'all';
         syncCategoryFilterForSource();
         renderPoisTab();
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
       });
     }
     document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
       chk.addEventListener('change', () => {
         renderPoisTab();
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
       });
     });
     if ($('poiSortBy')) {
@@ -23648,7 +24005,7 @@
 
   function getOrCreateChronologyRoute(dateKey) {
     const routeId = `cronologia-${dateKey}`;
-    let raw = (state.userRoutes || []).find((r) => r && r.id === routeId);
+    let raw = getChronologyRouteByDateFast(dateKey) || (state.userRoutes || []).find((r) => r && r.id === routeId);
     if (!raw) {
       raw = {
         id: routeId,
@@ -23670,6 +24027,7 @@
         comments: []
       };
       state.userRoutes.unshift(raw);
+      invalidateChronologyDateIndex();
     }
     raw.isChronology = true;
     raw.chronologyDate = raw.chronologyDate || dateKey;
@@ -24373,6 +24731,7 @@
         }
       } else if (shared.type === 'route' && shared.route) {
         state.userRoutes.unshift(shared.route);
+        if (shared.route.isChronology) invalidateChronologyDateIndex();
         savePersistedState();
         initialId = shared.route.id;
         toast(`Ruta compartida cargada: ${shared.route.name}`);
@@ -24417,6 +24776,7 @@
         route.activity = window.GPXEngine.classifyActivityByMetrics(route.track, { id: route.id, name: route.name });
       }
       state.userRoutes.unshift(route);
+      if (route.isChronology) invalidateChronologyDateIndex();
       if (route.health) {
         state.userRouteHealth[route.id] = route.health;
       }

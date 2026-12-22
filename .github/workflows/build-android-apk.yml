@@ -40,11 +40,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.0 (Última versión)
+          name: geoData GPS · Android APK v1.8.1 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.0`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.1`).
 
-            Novedades en `v1.8.0`:
+            Novedades en `v1.8.1`:
+            - **Cronología indexada por fecha**: conectado `getChronologyRouteByDateFast` / `invalidateChronologyDateIndex` al motor de cronología para búsquedas y renderizado diario instantáneo
+            - **Mapas**: recuperado `🥾 Senderos (WMT)` y retirado `Transporte Público`
+            - **Convertir en recorrido desde Biblioteca**: botón `↪` en todas las tarjetas normales de ruta (además de en Duplicadas)
+            - **Sincronización natural Pantalla ↔ POI / Biblioteca**: nuevo filtro `En pantalla` en Biblioteca; pulsar `👁` resetea la selección con los filtros activos (excluyendo cronologías salvo categoría `Cronología`)
+            - **Panel inferior sin botón `Ocultar` + nueva pestaña `👁` de filtros**: deslizar hacia abajo (≥60% de altura) oculta el panel y tocar cualquier pestaña lo reabre; corregido el bug tras guardar en el editor de rutas; nueva pestaña inferior `👁` sincronizada con filtros de POI, resumen de filtros de ruta y botón `↺ Reset rutas`
+            - **Tarjeta de ruta en mapa enriquecida**: mini perfil de elevación SVG, cuadro desplazable con comentarios y POIs, y botones `Ocultar`, `Ficha`, `Ver` (en Biblioteca) y `⋮` (ir a `Ruta activa`)
+
+            Novedades previas en `v1.8.0`:
             - **Optimización energética y de rendimiento para salidas largas**: persistencia incremental GPS en IndexedDB (`geodata_rec_draft_v1`) y disco nativo (`rec_buffer.ndjson` en `GpsRecordingService`), estadísticas `O(1)` durante grabación (`statsAcc`), simplificación de polilíneas Douglas-Peucker según zoom, actualización ligera en `applyFollowPosition()` sin recrear capas estáticas, actualización diferencial DOM agrupada con `requestAnimationFrame()`, suspensión al apagar pantalla (`visibilitychange`), caché LRU en memoria de teselas (`offline-tiles.js`) y reducción min-max en gráficas (`charts.js`)
             - **Previsión meteorológica y análisis solar/viento DEM en `Ruta activa`**: selector de fecha y hora de salida con temperatura, sensación térmica, viento/rachas, probabilidad de lluvia, puesta de sol, caché por zona/fecha (30 min) y estimación de horas de sol y sombra (DEM y cobertura de bosque/pinar)
             - **Rutas y POIs duplicados + convertir en recorrido**: buscador de rutas con trazado ≥97% idéntico agrupadas consecutivamente con opción `↪ A recorrido` para moverla dentro de otra ruta; buscador de POIs duplicados que excluye referencias compartidas y puntos con contenido distinto
