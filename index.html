@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261222-v1820" />
+  <link rel="stylesheet" href="css/styles.css?v=20261222-v1830" />
 </head>
 <body>
   <div class="app-shell">
@@ -299,11 +299,12 @@
                 <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx" data-help="Descarga la ruta activa en formato GPX.">⬇ GPX</button>
                 <button class="btn btn-secondary btn-sm" id="btnExportCurrentPdf" data-help="Genera y descarga un informe PDF con la ruta, mapa, estadísticas, comentarios y fotos.">⬇ PDF</button>
               </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:5px">
                 <button class="btn btn-primary btn-sm" id="btnShareCurrentKmz" data-help="Comparte el KMZ con fotos en miniatura usando WhatsApp, gestor de ficheros, Dropbox u otra app.">📤 KMZ</button>
                 <button class="btn btn-primary btn-sm" id="btnShareCurrentGpx" data-help="Comparte el GPX usando WhatsApp, gestor de ficheros, Dropbox u otra app.">📤 GPX</button>
                 <button class="btn btn-primary btn-sm" id="btnShareCurrentPdf" data-help="Comparte el informe PDF (ruta, estadísticas, fotos y comentarios) mediante WhatsApp, Dropbox, correo o gestor de ficheros.">📤 PDF</button>
               </div>
+              <button class="btn btn-secondary btn-sm btn-block" id="btnShareCurrentAi" type="button" data-help="Copia al portapapeles un contexto estructurado de esta ruta (sin datos personales) y abre tu IA configurada en Ajustes.">🤖 Analizar ruta con IA</button>
             </div>
           </section>
 
@@ -903,6 +904,25 @@
               </div>
             </div>
 
+            <!-- Asistente IA (sin API ni claves) -->
+            <div class="panel-card">
+              <div class="panel-card-title" data-help="Configura la dirección web de la IA (por defecto ChatGPT) y el alcance del contexto GIS al pulsar «🤖 IA».">🤖 Asistente IA (análisis de ruta)</div>
+              <div class="field-group" style="margin-bottom:6px">
+                <label class="field-label" for="setAiUrl">URL de la IA</label>
+                <input class="input" id="setAiUrl" type="url" value="https://chatgpt.com/" placeholder="https://chatgpt.com/" style="font-size:11.5px" />
+              </div>
+              <div class="form-row">
+                <div class="field-group">
+                  <label class="field-label" for="setAiGisRadiusM">Radio GIS (m)</label>
+                  <input class="input mono" id="setAiGisRadiusM" type="number" min="100" max="10000" step="100" value="1000" style="font-size:11.5px" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="setAiGisMaxItems">Máx. elem. GIS</label>
+                  <input class="input mono" id="setAiGisMaxItems" type="number" min="5" max="80" step="1" value="25" style="font-size:11.5px" />
+                </div>
+              </div>
+            </div>
+
             <!-- Backup & App Update -->
             <div class="panel-card">
               <div class="panel-card-title" data-help="Gestiona copias de seguridad JSON, restauración y actualización de la aplicación.">💾 Copia de seguridad y app</div>
@@ -916,7 +936,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.2</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.3</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1954,6 +1974,7 @@
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/pdf-export.js?v=20261222-v1720"></script>
   <script src="js/gis-layers.js?v=20261220-gis12"></script>
-  <script src="js/app.js?v=20261222-v1820"></script>
+  <script src="js/ai-assistant.js?v=20261222-v1830"></script>
+  <script src="js/app.js?v=20261222-v1830"></script>
 </body>
 </html>

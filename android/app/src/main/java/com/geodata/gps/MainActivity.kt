@@ -3,6 +3,7 @@ package com.geodata.gps
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -522,11 +523,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.8.2"
+            val verName = pInfo.versionName ?: "1.8.3"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.8.2", 38L)
+            Pair("1.8.3", 39L)
         }
     }
 
@@ -1316,6 +1317,79 @@ class MainActivity : AppCompatActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun openExternalUrl(url: String, floating: Boolean): Boolean {
+            return try {
+                val trimmed = url.trim()
+                if (!trimmed.startsWith("https://", ignoreCase = true) && !trimmed.startsWith("http://", ignoreCase = true)) {
+                    return false
+                }
+                val uri = Uri.parse(trimmed)
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (floating && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode) {
+                        addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                    }
+                }
+                runOnUiThread {
+                    try {
+                        startActivity(intent)
+                    } catch (ex: Exception) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No se pudo abrir el navegador: ${ex.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun copyToClipboard(text: String): Boolean {
+            return try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+                val clip = ClipData.newPlainText("geoData AI Prompt", text)
+                runOnUiThread {
+                    try {
+                        cm.setPrimaryClip(clip)
+                    } catch (_: Exception) {}
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun shareText(text: String, chooserTitle: String): Boolean {
+            return try {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    if (chooserTitle.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, chooserTitle)
+                }
+                val title = chooserTitle.ifBlank { "Compartir prompt de ruta" }
+                runOnUiThread {
+                    try {
+                        startActivity(Intent.createChooser(sendIntent, title))
+                    } catch (ex: Exception) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No hay aplicación compatible: ${ex.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                true
+            } catch (_: Exception) {
                 false
             }
         }

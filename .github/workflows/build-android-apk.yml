@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.2 (Última versión)
+          name: geoData GPS · Android APK v1.8.3 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.2`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.3`).
 
-            Novedades en `v1.8.2`:
+            Novedades en `v1.8.3`:
+            - **Asistente «Analizar ruta con IA» (sin API ni claves)**: nuevo botón `🤖 IA` en la tarjeta flotante de ruta, en `Biblioteca` y en `Ruta activa`. Construye un informe estructurado con datos reales de la ruta, geometría simplificada, POIs/capas GIS cercanas y posición GPS si está activa (sin datos personales), lo copia al portapapeles, abre la URL configurada en `Ajustes` (por defecto `https://chatgpt.com/`) en navegador externo/flotante y permite copiar de nuevo, editar preguntas o compartir vía Android
+            - **Tarjeta flotante de ruta más práctica**: permanece visible al pulsar en espacio en blanco o un POI, se cierra con `✕`, `📚 Ver`, `🙈 Ocultar` o `⋮`, y reserva el hueco de `⋮` en una sola fila de botones sin saltos de línea
+            - **Panel inferior `👁` limpio**: oculta los controles `+`/`−` de zoom de gráfica en pestañas no gráficas (`👁`, `Capas`, `Crono.`, `GPS`)
+
+            Novedades previas en `v1.8.2`:
             - **Botón `👁` respeta categoría y filtros de Biblioteca**: ya no resetea a categoría general `Todas`; muestra solo las rutas que cumplen la categoría y filtros actuales en el área visible
             - **Filtrado real de POIs de rutas (mapa y lista)**: los POIs pertenecientes a rutas ahora respetan los filtros activos (categorías, origen y texto) tanto desde la pestaña `POI` como desde la pestaña inferior `👁`, y al usar `En pantalla` se muestran todos los POIs visibles sin recorte por radio
             - **Tarjeta flotante de ruta compacta y arriba**: fijada en la parte superior del mapa para dejar más espacio visible, sin chips de categoría, botón `⋮` solo en la ruta activa y carga automática DEM del perfil de elevación si faltan datos

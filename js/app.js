@@ -382,6 +382,9 @@
       poiArrivalAlertEnabled: true,
       dirPointAlertEnabled: true,
       mapLayer: 'osm',
+      aiUrl: 'https://chatgpt.com/',
+      aiGisRadiusM: 1000,
+      aiGisMaxItems: 25,
       liveVisibility: {}
     },
     chronology: {
@@ -631,6 +634,9 @@
           showDirPoints: parsed.mapSettings.showDirPoints !== undefined ? Boolean(parsed.mapSettings.showDirPoints) : true,
           poiArrivalAlertEnabled: parsed.mapSettings.poiArrivalAlertEnabled !== undefined ? Boolean(parsed.mapSettings.poiArrivalAlertEnabled) : true,
           dirPointAlertEnabled: parsed.mapSettings.dirPointAlertEnabled !== undefined ? Boolean(parsed.mapSettings.dirPointAlertEnabled) : true,
+          aiUrl: String(parsed.mapSettings.aiUrl || '').trim() || 'https://chatgpt.com/',
+          aiGisRadiusM: Number(parsed.mapSettings.aiGisRadiusM) || 1000,
+          aiGisMaxItems: Number(parsed.mapSettings.aiGisMaxItems) || 25,
           liveVisibility:
             parsed.mapSettings.liveVisibility && typeof parsed.mapSettings.liveVisibility === 'object'
               ? { ...parsed.mapSettings.liveVisibility }
@@ -1955,7 +1961,6 @@
         handleEditorMapClick(e.latlng.lat, e.latlng.lng);
         return;
       }
-      hideMapRouteInfoCard();
     });
 
     if ($('routeEditorToolbar') && window.L && L.DomEvent) {
@@ -2798,6 +2803,50 @@
     return nextColor;
   }
 
+  function launchAiForRoute(route) {
+    if (!route) {
+      toast('Selecciona primero una ruta para analizar con IA.');
+      return;
+    }
+    if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForRoute !== 'function') {
+      toast('El asistente de IA aún no se ha cargado. Recarga la aplicación.');
+      return;
+    }
+    let gisLayers = [];
+    try {
+      if (window.GisLayersEngine && typeof window.GisLayersEngine.getLayersSnapshot === 'function') {
+        const snap = window.GisLayersEngine.getLayersSnapshot();
+        gisLayers = Array.isArray(snap) ? snap.filter((l) => l && l.visible !== false && !l.isTempWeather) : [];
+      }
+    } catch (_) {}
+    let cachedForecast = null;
+    try {
+      if (typeof forecastCacheByKey !== 'undefined' && forecastCacheByKey && forecastCacheByKey.size > 0) {
+        const lastEntry = Array.from(forecastCacheByKey.values()).pop();
+        if (lastEntry && lastEntry.ts) {
+          cachedForecast = {
+            summary: `Consulta previa guardada (${new Date(lastEntry.ts).toLocaleString('es-ES')}) en Open-Meteo.`
+          };
+        }
+      }
+    } catch (_) {}
+    window.AiRouteAssistant.openAiForRoute({
+      route,
+      gisLayers,
+      libraryPois: Array.isArray(state.libraryPois) ? state.libraryPois : [],
+      follow: state.follow || null,
+      record: state.record || null,
+      cachedForecast,
+      settings: {
+        aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/',
+        aiGisRadiusM: (state.mapSettings && state.mapSettings.aiGisRadiusM) || 1000,
+        aiGisMaxItems: (state.mapSettings && state.mapSettings.aiGisMaxItems) || 25
+      },
+      getNativeBridge,
+      toast
+    });
+  }
+
   function hideMapRouteInfoCard() {
     const card = $('mapRouteInfoCard');
     if (card) {
@@ -2994,20 +3043,25 @@
         </div>
         ${eleSvgHtml}
         ${scrollBoxHtml}
-        <div style="display:flex;gap:4px;flex-wrap:wrap">
+        <div style="display:flex;gap:3px;flex-wrap:nowrap;align-items:center">
           ${
             isActive
-              ? `<button type="button" class="btn btn-ochre btn-sm" id="btnMapInfoDeactivate" style="flex:1 1 auto" data-help="Desactiva esta ruta como ruta activa (permanece visible en el mapa).">
-                  ➖ Desactivar
+              ? `<button type="button" class="btn btn-ochre btn-sm" id="btnMapInfoDeactivate" style="flex:1 1 auto;padding:4px 6px;font-size:10.5px;white-space:nowrap" data-help="Desactiva esta ruta como ruta activa (permanece visible en el mapa).">
+                  ➖ Desact.
                 </button>`
-              : `<button type="button" class="btn btn-danger btn-sm" id="btnMapInfoActivate" style="background:#dc2626;flex:1 1 auto" data-help="Establece esta ruta como la ruta activa.">
+              : `<button type="button" class="btn btn-danger btn-sm" id="btnMapInfoActivate" style="background:#dc2626;flex:1 1 auto;padding:4px 6px;font-size:10.5px;white-space:nowrap" data-help="Establece esta ruta como la ruta activa.">
                   ★ Activar
                 </button>`
           }
-          <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoFicha" style="padding:4px 7px" title="Abrir ficha estadística">📋 Ficha</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoHide" style="padding:4px 7px;border:1px solid var(--border-subtle)" title="Ocultar ruta del mapa">🙈 Ocultar</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoSeeLib" style="padding:4px 7px;border:1px solid var(--border-subtle)" title="Ver en Biblioteca">📚 Ver</button>
-          ${isActive ? `<button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoMore" style="padding:4px 7px;border:1px solid var(--border-subtle);font-weight:800" title="Ir a pestaña Ruta activa">⋮</button>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoFicha" style="padding:4px 6px;font-size:10.5px;white-space:nowrap;flex-shrink:0" title="Abrir ficha estadística">Ficha</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoHide" style="padding:4px 6px;font-size:10.5px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Ocultar ruta del mapa">Ocultar</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoSeeLib" style="padding:4px 6px;font-size:10.5px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Ver en Biblioteca">Ver</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoAi" style="padding:4px 6px;font-size:10.5px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Analizar ruta con IA">🤖</button>
+          ${
+            isActive
+              ? `<button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoMore" style="width:24px;padding:4px 0;font-size:12px;flex-shrink:0;border:1px solid var(--border-subtle);font-weight:800;justify-content:center" title="Ir a pestaña Ruta activa">⋮</button>`
+              : `<span id="mapInfoMoreSpacer" style="width:24px;flex-shrink:0;display:inline-block" aria-hidden="true"></span>`
+          }
         </div>
       </div>
     `;
@@ -3060,6 +3114,7 @@
     }
     if ($('btnMapInfoSeeLib')) {
       $('btnMapInfoSeeLib').addEventListener('click', () => {
+        hideMapRouteInfoCard();
         switchTab('library', true);
         let cardEl = document.querySelector(`.route-card[data-route-id="${CSS.escape(route.id)}"]`);
         if (!cardEl) {
@@ -3080,6 +3135,11 @@
             cardEl.style.boxShadow = prevShadow;
           }, 1800);
         }
+      });
+    }
+    if ($('btnMapInfoAi')) {
+      $('btnMapInfoAi').addEventListener('click', () => {
+        launchAiForRoute(route);
       });
     }
     if ($('btnMapInfoMore')) {
@@ -6685,8 +6745,9 @@
             </div>
             <div class="route-card-foot">
               <span>📍 ${r.pois.length} · 📷 ${photoCount} · 💬 ${r.comments.length}</span>
-              <div style="display:flex;align-items:center;gap:5px">
+              <div style="display:flex;align-items:center;gap:4px">
                 ${tracksBadgeHtml}
+                <button type="button" class="btn btn-ghost btn-sm route-card-foot-btn" data-ai-route-card="${escapeAttr(r.id)}" title="Analizar ruta con IA" style="border:1px solid var(--border-subtle);padding:2px 6px">🤖 IA</button>
                 <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-stats-route-card="${escapeAttr(r.id)}" data-help="Abre el panel completo de estadísticas de esta ruta.">📋 Ficha</button>
               </div>
             </div>
@@ -6702,6 +6763,13 @@
       chk.addEventListener('change', (ev) => {
         ev.stopPropagation();
         toggleMapRouteVisibility(chk.dataset.mapVis, chk.checked);
+      });
+    });
+
+    container.querySelectorAll('button[data-ai-route-card]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        launchAiForRoute(getRouteById(btn.dataset.aiRouteCard));
       });
     });
 
@@ -14877,7 +14945,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.2';
+  const WEB_APP_VERSION = '1.8.3';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15051,7 +15119,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261222-v1820', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261222-v1830', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -15337,7 +15405,8 @@
     const btnIn = $('btnChartZoomIn');
     const btnOut = $('btnChartZoomOut');
     const btnReset = $('btnChartZoomReset');
-    if (ctrl) ctrl.style.display = state.chartMode === 'live' ? 'none' : 'flex';
+    const hideZoom = state.chartMode === 'live' || state.chartMode === 'gis' || state.chartMode === 'crono' || state.chartMode === 'filters';
+    if (ctrl) ctrl.style.display = hideZoom ? 'none' : 'flex';
     if (btnOut) btnOut.disabled = z <= 1.01;
     if (btnIn) btnIn.disabled = z >= 15.9;
     if (btnReset) {
@@ -20540,6 +20609,7 @@
     if ($('btnShareCurrentKmz')) $('btnShareCurrentKmz').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'kmz'));
     if ($('btnShareCurrentGpx')) $('btnShareCurrentGpx').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'gpx'));
     if ($('btnShareCurrentPdf')) $('btnShareCurrentPdf').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'pdf'));
+    if ($('btnShareCurrentAi')) $('btnShareCurrentAi').addEventListener('click', () => launchAiForRoute(getActiveRoute()));
     if ($('poiDescInput')) {
       $('poiDescInput').addEventListener('input', () => { state.poiDescTouched = true; });
     }
@@ -20958,6 +21028,31 @@
         applyLiveMetricsVisibility();
       });
     });
+
+    if ($('setAiUrl')) {
+      const saveAiUrl = () => {
+        state.mapSettings.aiUrl = String($('setAiUrl').value || '').trim() || 'https://chatgpt.com/';
+        savePersistedState();
+      };
+      $('setAiUrl').addEventListener('change', saveAiUrl);
+      $('setAiUrl').addEventListener('input', saveAiUrl);
+    }
+    if ($('setAiGisRadiusM')) {
+      $('setAiGisRadiusM').addEventListener('change', () => {
+        const v = Math.max(100, Math.min(10000, Number($('setAiGisRadiusM').value) || 1000));
+        state.mapSettings.aiGisRadiusM = v;
+        $('setAiGisRadiusM').value = String(v);
+        savePersistedState();
+      });
+    }
+    if ($('setAiGisMaxItems')) {
+      $('setAiGisMaxItems').addEventListener('change', () => {
+        const v = Math.max(5, Math.min(80, Number($('setAiGisMaxItems').value) || 25));
+        state.mapSettings.aiGisMaxItems = v;
+        $('setAiGisMaxItems').value = String(v);
+        savePersistedState();
+      });
+    }
 
     const slopeInp = $('settingsSlopePenaltyPct');
     if (slopeInp) {
@@ -23838,6 +23933,9 @@
     if ($('chkVisGis')) $('chkVisGis').checked = state.mapSettings.showGisTab !== false;
     if ($('chkVisChronology')) $('chkVisChronology').checked = state.mapSettings.showChronologyTab !== false;
     if ($('chkVisGallery')) $('chkVisGallery').checked = state.mapSettings.showGalleryBtn !== false;
+    if ($('setAiUrl')) $('setAiUrl').value = String((state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/');
+    if ($('setAiGisRadiusM')) $('setAiGisRadiusM').value = String((state.mapSettings && state.mapSettings.aiGisRadiusM) || 1000);
+    if ($('setAiGisMaxItems')) $('setAiGisMaxItems').value = String((state.mapSettings && state.mapSettings.aiGisMaxItems) || 25);
     const lv = (state.mapSettings && state.mapSettings.liveVisibility) || {};
     document.querySelectorAll('input[data-live-vis]').forEach((chk) => {
       const k = chk.dataset.liveVis;
