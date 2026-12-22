@@ -40,15 +40,20 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.1 (Última versión)
+          name: geoData GPS · Android APK v1.8.2 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.1`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.2`).
 
-            Novedades en `v1.8.1`:
+            Novedades en `v1.8.2`:
+            - **Botón `👁` respeta categoría y filtros de Biblioteca**: ya no resetea a categoría general `Todas`; muestra solo las rutas que cumplen la categoría y filtros actuales en el área visible
+            - **Filtrado real de POIs de rutas (mapa y lista)**: los POIs pertenecientes a rutas ahora respetan los filtros activos (categorías, origen y texto) tanto desde la pestaña `POI` como desde la pestaña inferior `👁`, y al usar `En pantalla` se muestran todos los POIs visibles sin recorte por radio
+            - **Tarjeta flotante de ruta compacta y arriba**: fijada en la parte superior del mapa para dejar más espacio visible, sin chips de categoría, botón `⋮` solo en la ruta activa y carga automática DEM del perfil de elevación si faltan datos
+
+            Novedades previas en `v1.8.1`:
             - **Cronología indexada por fecha**: conectado `getChronologyRouteByDateFast` / `invalidateChronologyDateIndex` al motor de cronología para búsquedas y renderizado diario instantáneo
             - **Mapas**: recuperado `🥾 Senderos (WMT)` y retirado `Transporte Público`
             - **Convertir en recorrido desde Biblioteca**: botón `↪` en todas las tarjetas normales de ruta (además de en Duplicadas)
-            - **Sincronización natural Pantalla ↔ POI / Biblioteca**: nuevo filtro `En pantalla` en Biblioteca; pulsar `👁` resetea la selección con los filtros activos (excluyendo cronologías salvo categoría `Cronología`)
+            - **Sincronización natural Pantalla ↔ POI / Biblioteca**: nuevo filtro `En pantalla` en Biblioteca y selección de POIs visibles
             - **Panel inferior sin botón `Ocultar` + nueva pestaña `👁` de filtros**: deslizar hacia abajo (≥60% de altura) oculta el panel y tocar cualquier pestaña lo reabre; corregido el bug tras guardar en el editor de rutas; nueva pestaña inferior `👁` sincronizada con filtros de POI, resumen de filtros de ruta y botón `↺ Reset rutas`
             - **Tarjeta de ruta en mapa enriquecida**: mini perfil de elevación SVG, cuadro desplazable con comentarios y POIs, y botones `Ocultar`, `Ficha`, `Ver` (en Biblioteca) y `⋮` (ir a `Ruta activa`)
 

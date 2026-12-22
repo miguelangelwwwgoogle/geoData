@@ -2747,16 +2747,18 @@ a:hover {
 
 .map-route-info-card {
   position: absolute;
-  left: 14px;
-  bottom: 14px;
-  z-index: 430;
-  width: min(335px, calc(100% - 28px));
+  left: 8px;
+  top: 6px;
+  bottom: auto;
+  z-index: 460;
+  width: min(335px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
   background: var(--bg-surface);
   color: var(--ink-primary);
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lg);
-  overflow: hidden;
   animation: fadeIn 150ms ease;
 }
 

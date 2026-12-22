@@ -2803,6 +2803,7 @@
     if (card) {
       card.style.display = 'none';
       card.innerHTML = '';
+      delete card.dataset.routeId;
     }
   }
 
@@ -2873,8 +2874,8 @@
   function showMapRouteInfoCard(route, color, isActive = false) {
     const card = $('mapRouteInfoCard');
     if (!card || !route) return;
+    card.dataset.routeId = route.id;
     const s = route.analyzed.stats;
-    const cats = getCategoriesForRoute(route);
     const actIcon = getActivityMeta(route.activity).icon;
     const typeLbl = route.circular ? 'Circular' : 'Lineal';
     const durH = Math.floor(s.durationMin / 60);
@@ -2884,10 +2885,25 @@
     const hdrLabel = isActive ? `🔴 Activa · ${escapeHtml(route.zone)}` : `👁 ${escapeHtml(route.zone)}`;
     const infoHelp = [route.description, route.tips].filter(Boolean).join(' · ');
 
-    // Mini SVG elevation profile (downsampled to ~60 points)
+    // Mini SVG elevation profile (downsampled to ~60 points) with DEM auto-load if missing/flat
     let eleSvgHtml = '';
     const pts = (route.analyzed && Array.isArray(route.analyzed.points)) ? route.analyzed.points : [];
-    if (pts.length >= 2) {
+    const needsDem = typeof routeNeedsDem === 'function' && routeNeedsDem(route);
+    let minE = Infinity;
+    let maxE = -Infinity;
+    let validEleCount = 0;
+    pts.forEach((p) => {
+      const e = Number(p.ele);
+      if (Number.isFinite(e)) {
+        validEleCount++;
+        if (e < minE) minE = e;
+        if (e > maxE) maxE = e;
+      }
+    });
+    const hasEleProfile = pts.length >= 2 && validEleCount >= Math.ceil(pts.length * 0.5) && (maxE - minE >= 0.8);
+    if (!showMapRouteInfoCard._demTriedIds) showMapRouteInfoCard._demTriedIds = new Set();
+    const demTried = showMapRouteInfoCard._demTriedIds.has(route.id);
+    if (hasEleProfile) {
       const target = 60;
       const step = Math.max(1, (pts.length - 1) / (target - 1));
       const sampled = [];
@@ -2895,20 +2911,14 @@
         sampled.push(pts[Math.round(i * step)]);
       }
       if (sampled[sampled.length - 1] !== pts[pts.length - 1]) sampled.push(pts[pts.length - 1]);
-      let minE = Infinity;
-      let maxE = -Infinity;
-      sampled.forEach((p) => {
-        const e = Number(p.ele) || 0;
-        if (e < minE) minE = e;
-        if (e > maxE) maxE = e;
-      });
       const rangeE = Math.max(5, maxE - minE);
       const w = 240;
       const h = 44;
       const pad = 4;
       const coords = sampled.map((p, idx) => {
         const x = (idx / Math.max(1, sampled.length - 1)) * w;
-        const y = h - pad - (((Number(p.ele) || 0) - minE) / rangeE) * (h - pad * 2);
+        const val = Number.isFinite(Number(p.ele)) ? Number(p.ele) : minE;
+        const y = h - pad - ((val - minE) / rangeE) * (h - pad * 2);
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       });
       const areaPath = `M0,${h} L${coords.join(' L')} L${w},${h} Z`;
@@ -2917,6 +2927,10 @@
         <path d="${areaPath}" fill="${color}" fill-opacity="0.2"></path>
         <path d="${linePath}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"></path>
       </svg>`;
+    } else if (needsDem && !demTried && window.GeoServices && window.GeoServices.enrichTrackElevation) {
+      eleSvgHtml = `<div style="font-size:10px;color:var(--ink-muted);margin:2px 0 5px">⏳ Cargando perfil de elevación DEM...</div>`;
+    } else {
+      eleSvgHtml = `<div style="font-size:10px;color:var(--ink-muted);margin:2px 0 5px">Sin datos de altitud (DEM)</div>`;
     }
 
     // Scrollable box with description, comments & POIs
@@ -2980,17 +2994,6 @@
         </div>
         ${eleSvgHtml}
         ${scrollBoxHtml}
-        ${
-          cats.length
-            ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px">${cats
-                .slice(0, 4)
-                .map(
-                  (c) =>
-                    `<span style="font-size:10px;padding:1px 6px;border-radius:99px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);color:var(--ink-secondary)">${escapeHtml(c.name)}</span>`
-                )
-                .join('')}</div>`
-            : ''
-        }
         <div style="display:flex;gap:4px;flex-wrap:wrap">
           ${
             isActive
@@ -3004,11 +3007,26 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoFicha" style="padding:4px 7px" title="Abrir ficha estadística">📋 Ficha</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoHide" style="padding:4px 7px;border:1px solid var(--border-subtle)" title="Ocultar ruta del mapa">🙈 Ocultar</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoSeeLib" style="padding:4px 7px;border:1px solid var(--border-subtle)" title="Ver en Biblioteca">📚 Ver</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoMore" style="padding:4px 7px;border:1px solid var(--border-subtle);font-weight:800" title="Ir a pestaña Ruta activa">⋮</button>
+          ${isActive ? `<button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoMore" style="padding:4px 7px;border:1px solid var(--border-subtle);font-weight:800" title="Ir a pestaña Ruta activa">⋮</button>` : ''}
         </div>
       </div>
     `;
     card.style.display = 'block';
+
+    if (!hasEleProfile && needsDem && !demTried && window.GeoServices && window.GeoServices.enrichTrackElevation) {
+      showMapRouteInfoCard._demTriedIds.add(route.id);
+      const targetId = route.id;
+      ensureActiveRouteDem(route)
+        .then((ok) => {
+          if (card.style.display !== 'none' && card.dataset.routeId === targetId) {
+            const refreshed = getRouteById(targetId) || route;
+            if (ok || card.innerHTML.includes('Cargando perfil de elevación DEM')) {
+              showMapRouteInfoCard(refreshed, color, isActive);
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
     $('btnCloseMapRouteInfo').addEventListener('click', hideMapRouteInfoCard);
     if (isActive) {
@@ -3067,9 +3085,6 @@
     if ($('btnMapInfoMore')) {
       $('btnMapInfoMore').addEventListener('click', () => {
         hideMapRouteInfoCard();
-        if (!isActive) {
-          selectRoute(route.id, true);
-        }
         switchTab('detail', true);
       });
     }
@@ -3199,17 +3214,7 @@
       });
 
       // Also render interactive POIs (with info + photo popup!) for visualized non-active routes
-      const multiPois =
-        state.poisScreenVisible === false
-          ? []
-          : state.poiScreenFilterActive
-            ? (route.pois || []).filter(
-                (poi) =>
-                  state.selectedMapPoiUids &&
-                  (state.selectedMapPoiUids.has(`route:${route.id}:${poi.id}`) ||
-                    (poi.libraryPoiId && state.selectedMapPoiUids.has(`lib:${poi.libraryPoiId}`)))
-              )
-            : (route.pois || []);
+      const multiPois = (route.pois || []).filter((poi) => doesRoutePoiMatchActivePoiFilters(route, poi));
       multiPois.forEach((poi) => {
         if (!Number.isFinite(poi.lat) || !Number.isFinite(poi.lon)) return;
         const cat = cats[poi.category] || cats.naturaleza;
@@ -3346,13 +3351,7 @@
   function showRoutesInVisibleMapArea() {
     if (!map) return;
     const bounds = map.getBounds();
-    state.activeCategoryGroup = 'general';
-    state.activeFilter = 'Todas';
-    renderCategoryChips();
-
-    const filteredRoutes = getFilteredRoutes({ ignoreProximity: true })
-      .map((x) => x.route)
-      .filter((r) => !r.isChronology);
+    const filteredRoutes = getFilteredRoutes({ ignoreProximity: true }).map((x) => x.route);
     const matches = filteredRoutes.filter((r) => routeIntersectsBounds(r, bounds));
     const visiblePoiMatches = getFilteredUnifiedPois({ ignoreRadius: true, boundsOverride: bounds });
 
@@ -3898,18 +3897,7 @@
 
     // POI Markers (dynamic popup so "➕ Añadir a ruta" appears immediately when Route Creator is active!)
     const cats = window.SanlucarLibrary.POI_CATEGORIES;
-    const screenFilter = Boolean(state.poiScreenFilterActive);
-    const selPoiUids = state.selectedMapPoiUids || new Set();
-    const visibleRoutePois =
-      state.poisScreenVisible === false
-        ? []
-        : screenFilter
-          ? route.pois.filter(
-              (poi) =>
-                selPoiUids.has(`route:${route.id}:${poi.id}`) ||
-                (poi.libraryPoiId && selPoiUids.has(`lib:${poi.libraryPoiId}`))
-            )
-          : route.pois;
+    const visibleRoutePois = (route.pois || []).filter((poi) => doesRoutePoiMatchActivePoiFilters(route, poi));
     visibleRoutePois.forEach((poi) => {
       const cat = cats[poi.category] || cats.naturaleza;
       const icon = L.divIcon({
@@ -14889,7 +14877,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.1';
+  const WEB_APP_VERSION = '1.8.2';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15063,7 +15051,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261222-v1810', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261222-v1820', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -21892,6 +21880,31 @@
     return items;
   }
 
+  function doesRoutePoiMatchActivePoiFilters(route, poi) {
+    if (!poi) return false;
+    if (state.poisScreenVisible === false) return false;
+    if (state.poiScreenFilterActive) {
+      const sel = state.selectedMapPoiUids || new Set();
+      if (!sel.has(`route:${route.id}:${poi.id}`) && !(poi.libraryPoiId && sel.has(`lib:${poi.libraryPoiId}`))) {
+        return false;
+      }
+    }
+    const ui = state.poiUi || { search: '', source: 'all' };
+    if (ui.source === 'public' || ui.source === 'photos') return false;
+    if (ui.source === 'library' && !poi.libraryPoiId) return false;
+    const selectedCats = new Set(getSelectedPoiCategories());
+    if (!selectedCats.has(poi.category || 'naturaleza')) return false;
+    const q = (ui.search || '').trim();
+    if (q) {
+      const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+      const catLbl = (cats[poi.category] && cats[poi.category].label) || poi.category || '';
+      const cmtsText = (poi.comments || []).map((c) => `${c.author || ''} ${c.text || ''}`).join(' ');
+      const hay = `${poi.name || ''} ${catLbl} ${poi.description || ''} ${poi.author || ''} ${(route && route.name) || ''} ${cmtsText}`;
+      if (!matchesTextSearch(hay, q)) return false;
+    }
+    return true;
+  }
+
   function getFilteredUnifiedPois({ ignoreRadius = false, boundsOverride = null } = {}) {
     const ui = state.poiUi || { search: '', source: 'all', category: 'all', sort: 'distance', onlyVisible: false, dateField: 'createdAt', dateFrom: '', dateTo: '' };
     const startPt = getEffectiveTourStart();
@@ -21921,7 +21934,7 @@
       } else if (!selectedCats.has(it.category || 'naturaleza')) {
         return false;
       }
-      if (!ignoreRadius && Number.isFinite(it.distKm) && it.distKm > radiusKm) return false;
+      if (!ignoreRadius && !bounds && Number.isFinite(it.distKm) && it.distKm > radiusKm) return false;
       if (bounds && !bounds.contains([it.lat, it.lon])) return false;
       if (hasDateFilter) {
         const ts = Number(it[dateField]) || 0;
@@ -22232,6 +22245,18 @@
         (allCheckedMode || (state.selectedMapPoiUids && items.every((x) => state.selectedMapPoiUids.has(x.uid))));
     }
     renderUnifiedPoisOnMap(items);
+    if (typeof renderMultiRoutesOnMap === 'function' && state.selectedMapRouteIds && state.selectedMapRouteIds.size > 0) {
+      renderMultiRoutesOnMap();
+    }
+    if (
+      state.activeRouteId &&
+      !(state.editor && state.editor.active) &&
+      !(state.follow && state.follow.active) &&
+      !(state.record && state.record.active)
+    ) {
+      const actR = getActiveRoute();
+      if (actR) renderRouteOnMap(actR, false);
+    }
     updatePoiSelectionBar(items);
 
     if (items.length === 0) {
@@ -22593,19 +22618,6 @@
       return;
     }
     const toDraw = candidateItems.slice();
-    if (selSet.size > 0) {
-      const drawnUids = new Set(toDraw.map((x) => x.uid));
-      const missingSel = Array.from(selSet).filter((u) => !drawnUids.has(u));
-      if (missingSel.length > 0) {
-        const missingSet = new Set(missingSel);
-        getUnifiedPoisList().forEach((it) => {
-          if (missingSet.has(it.uid)) {
-            toDraw.push(it);
-            lastUnifiedPoisByUid.set(it.uid, it);
-          }
-        });
-      }
-    }
     toDraw.forEach((it) => {
       if (it.source === 'public') return; // already rendered by tourCandidateLayerGroup
       if (it.source === 'photos' && !selSet.has(it.uid)) return;
