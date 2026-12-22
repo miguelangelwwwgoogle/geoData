@@ -42,6 +42,41 @@
       subdomains: [],
       maxZoom: 17,
       avgTileKB: 28
+    },
+    dark: {
+      name: 'Modo Oscuro',
+      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      subdomains: ['a', 'b', 'c', 'd'],
+      maxZoom: 19,
+      avgTileKB: 18
+    },
+    hybrid: {
+      name: 'Híbrido (Sat.+Etiq.)',
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      subdomains: [],
+      maxZoom: 18,
+      avgTileKB: 22
+    },
+    trails: {
+      name: 'Senderos (WMT)',
+      url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      subdomains: ['a', 'b', 'c'],
+      maxZoom: 19,
+      avgTileKB: 18
+    },
+    catastro: {
+      name: 'Catastro / Límites',
+      url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      subdomains: ['a', 'b', 'c'],
+      maxZoom: 19,
+      avgTileKB: 18
+    },
+    transit: {
+      name: 'Transporte Público',
+      url: 'https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png',
+      subdomains: [],
+      maxZoom: 18,
+      avgTileKB: 20
     }
   };
 

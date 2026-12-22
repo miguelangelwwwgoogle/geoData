@@ -40,11 +40,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.7.1 (Última versión)
+          name: geoData GPS · Android APK v1.7.2 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.7.1`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.7.2`).
 
-            Novedades en `v1.7.1`:
+            Novedades en `v1.7.2`:
+            - **Compartir rutas en `Ruta` como KMZ (con fotos en miniatura), GPX y PDF completo**: nuevos botones `⬇ PDF`, `📤 KMZ`, `📤 GPX` y `📤 PDF` junto a la exportación, generando informe PDF con mapa/trazado, perfil, estadísticas, comentarios, POIs y miniaturas y abriendo el selector nativo de Android (WhatsApp, Dropbox, Gestor de ficheros, etc.). Se elimina la caja obsoleta de enlace y botón copiar en `Ajustes`
+            - **Abrir y recibir `.gpx` desde otras apps y gestores de archivos**: `geoData GPS` aparece en «Abrir con» (`ACTION_VIEW`) y «Compartir» (`ACTION_SEND`) para archivos GPX, importando la ruta y poniéndola activa automáticamente
+            - **Selector desplegable compacto de mapas (`#mapLayerSelect`)**: sustituye a los botones fijos para dejar espacio al botón de visibilidad de POIs, añadiendo `🌙 Modo Oscuro` (CartoDB Dark Matter), `📐 Catastro / Límites`, `🥾 Senderos` (Waymarked Trails), `🛰 Híbrido (Sat.+Etiq.)`, `🇪🇸 IGN España` y `🚌 Transporte Público`
+            - **Silenciar aviso de giro con un toque**: al pulsar sobre el cartel grande `#dirAlertBanner` o sobre el icono del giro en el mapa se detiene de inmediato el aviso sonoro de llegada
+            - **Añadir punto en pantalla (`📍`)**: selecciona por defecto el icono `ℹ️ Información` y sitúa el foco en los comentarios con todo el texto seleccionado para sobrescribir directamente al empezar a escribir
+
+            Novedades previas en `v1.7.1`:
             - **Botón GPS como toggle «Centrar y seguir GPS»**: se activa automáticamente al empezar a grabar o seguir una ruta, se desbloquea al arrastrar el mapa a mano (permitiendo zoom con dos dedos sin desactivarse), vuelve a centrar al zoom actual y prioriza el GPS sobre el gemelo o la ruta
             - **Panel inferior `GPS` optimizado**: etiqueta arriba a la izquierda y valor más grande centrado en los dos tercios derechos
             - **Cursor GPS más grande + flechas de sentido más discretas + brújula compacta**: cursor mayor que las flechas de sentido e indicativo superior con cardinal de máx. 2 letras y grados (`N 0°`, `SO 225°`) sin la palabra «Rumbo»

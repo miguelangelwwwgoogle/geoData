@@ -222,7 +222,9 @@
       upcomingTurn: null,
       lastOffTrackAlertAt: 0,
       announcedPoiIds: new Set(),
+      silencedDirPointIds: new Set(),
       approachingDirPointId: null,
+      displayedDirPointId: null,
       lastDirAlertAt: 0,
       dismissedDirPointId: null,
       dirBannerTimer: null
@@ -378,6 +380,7 @@
       showDirPoints: true,
       poiArrivalAlertEnabled: true,
       dirPointAlertEnabled: true,
+      mapLayer: 'osm',
       liveVisibility: {}
     },
     chronology: {
@@ -1724,10 +1727,72 @@
       sat: makeLayer('sat', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 18,
         attribution: 'Tiles &copy; Esri'
+      }),
+      hybrid: L.layerGroup([
+        makeLayer('sat', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 18,
+          attribution: 'Tiles &copy; Esri'
+        }),
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
+          subdomains: 'abcd',
+          maxZoom: 19,
+          attribution: '&copy; CARTO'
+        })
+      ]),
+      dark: makeLayer('dark', 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      }),
+      trails: L.layerGroup([
+        makeLayer('osm', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap'
+        }),
+        L.tileLayer('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png', {
+          maxZoom: 18,
+          opacity: 0.92,
+          attribution: '&copy; Waymarked Trails'
+        })
+      ]),
+      catastro: L.layerGroup([
+        makeLayer('osm', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap'
+        }),
+        L.tileLayer.wms('https://www.ign.es/wms-inspire/unidades-administrativas', {
+          layers: 'AU.AdministrativeBoundary',
+          format: 'image/png',
+          transparent: true,
+          opacity: 0.72,
+          attribution: '&copy; IGN Límites'
+        }),
+        L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', {
+          layers: 'Catastro',
+          format: 'image/png',
+          transparent: true,
+          maxZoom: 20,
+          attribution: '&copy; Catastro'
+        })
+      ]),
+      ign: makeLayer(
+        'ign',
+        'https://www.ign.es/wmts/mapa-raster?layer=MTN&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image%2Fjpeg&TileMatrix={z}&TileCol={x}&TileRow={y}',
+        {
+          maxZoom: 17,
+          attribution: '&copy; IGN España'
+        }
+      ),
+      transit: makeLayer('transit', 'https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png', {
+        maxZoom: 18,
+        attribution: '&copy; OPNVKarte / OpenStreetMap'
       })
     };
 
-    tileLayers.osm.addTo(map);
+    const savedLayer = state.mapSettings && state.mapSettings.mapLayer;
+    activeTileKey = savedLayer && tileLayers[savedLayer] ? savedLayer : 'osm';
+    tileLayers[activeTileKey].addTo(map);
+    if ($('mapLayerSelect')) $('mapLayerSelect').value = activeTileKey;
 
     multiRouteLayerGroup = L.layerGroup().addTo(map);
     routeLayerGroup = L.layerGroup().addTo(map);
@@ -2382,13 +2447,21 @@
   }
 
   function switchMapLayer(key) {
-    if (!tileLayers[key] || key === activeTileKey) return;
-    map.removeLayer(tileLayers[activeTileKey]);
-    tileLayers[key].addTo(map);
-    activeTileKey = key;
-    document.querySelectorAll('.layer-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.layer === key);
-    });
+    if (!tileLayers[key]) return;
+    if (key !== activeTileKey) {
+      if (tileLayers[activeTileKey] && map.hasLayer(tileLayers[activeTileKey])) {
+        map.removeLayer(tileLayers[activeTileKey]);
+      }
+      tileLayers[key].addTo(map);
+      activeTileKey = key;
+      if (state.mapSettings) {
+        state.mapSettings.mapLayer = key;
+        savePersistedState();
+      }
+    }
+    if ($('mapLayerSelect') && $('mapLayerSelect').value !== key) {
+      $('mapLayerSelect').value = key;
+    }
     const active = getActiveRoute();
     if (active) refreshDetailOfflineBox(active);
   }
@@ -3781,6 +3854,7 @@
           { maxWidth: 270 }
         );
         dpMarker.on('click', () => {
+          silenceApproachingDirPoint(dp.id);
           showDirAlertBanner(dp, null, 6000);
         });
       });
@@ -8489,6 +8563,7 @@
     state.editingPoiTarget = null;
     state.pendingPoiPhoto = null;
     state.pendingPoiPhotoRemoved = false;
+    state.poiDescTouched = false;
     const activeRoute = getActiveRoute();
     const activeExec = getActiveExecution(activeRoute);
     const zone = guessZoneLabelForCoords(lat, lon);
@@ -8505,7 +8580,7 @@
     $('poiModalTitle').textContent = '📍 Nuevo Punto de Interés';
     $('poiLatInput').value = lat.toFixed(6);
     $('poiLonInput').value = lon.toFixed(6);
-    $('poiCatInput').value = 'naturaleza';
+    $('poiCatInput').value = 'info';
     $('poiNameInput').value = autoName;
     $('poiDescInput').value = autoDesc;
     $('poiAuthorInput').value = author;
@@ -8530,8 +8605,11 @@
           if ($('poiNameInput') && $('poiNameInput').value === autoName) {
             $('poiNameInput').value = `__${streetLbl} · ${stamp}`;
           }
-          if ($('poiDescInput') && $('poiDescInput').value === autoDesc) {
+          if (!state.poiDescTouched && $('poiDescInput') && $('poiDescInput').value === autoDesc) {
             $('poiDescInput').value = `__${streetLbl}${routeRef} · ${lat.toFixed(5)}, ${lon.toFixed(5)} (${stamp})`;
+            if (document.activeElement === $('poiDescInput')) {
+              $('poiDescInput').select();
+            }
           }
         })
         .catch(() => {});
@@ -8579,6 +8657,13 @@
       $('poiModalRelatedBox').innerHTML = '';
     }
     $('poiModal').classList.add('open');
+    setTimeout(() => {
+      const descEl = $('poiDescInput');
+      if (descEl && $('poiModal').classList.contains('open') && !state.editingPoiTarget) {
+        descEl.focus();
+        descEl.select();
+      }
+    }, 50);
   }
 
   function populatePoiModalForEdit(poi, target) {
@@ -14639,7 +14724,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.7.1';
+  const WEB_APP_VERSION = '1.7.2';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -14813,7 +14898,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261222-v1710', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261222-v1720', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -16168,9 +16253,37 @@
     return DIR_POINT_TYPES[dirType] || DIR_POINT_TYPES.left;
   }
 
+  let activeDirAudioCtx = null;
+
+  function stopDirPointSound() {
+    try {
+      if (navigator.vibrate) navigator.vibrate(0);
+    } catch (_) {}
+    if (activeDirAudioCtx) {
+      try {
+        activeDirAudioCtx.close().catch(() => {});
+      } catch (_) {}
+      activeDirAudioCtx = null;
+    }
+  }
+
+  function silenceApproachingDirPoint(dpId = null) {
+    stopDirPointSound();
+    if (!state.follow) return;
+    if (!(state.follow.silencedDirPointIds instanceof Set)) {
+      state.follow.silencedDirPointIds = new Set();
+    }
+    const targetId = dpId || state.follow.approachingDirPointId || state.follow.displayedDirPointId;
+    if (targetId) {
+      state.follow.silencedDirPointIds.add(targetId);
+    }
+    state.follow.lastDirAlertAt = Date.now();
+  }
+
   function showDirAlertBanner(dp, distMeters = null, autoHideMs = 0) {
     const banner = $('dirAlertBanner');
     if (!banner || !dp) return;
+    if (state.follow) state.follow.displayedDirPointId = dp.id || null;
     const meta = getDirPointMeta(dp.dirType);
     if ($('dirAlertIcon')) {
       $('dirAlertIcon').textContent = meta.icon;
@@ -16205,12 +16318,14 @@
     }
     if (manual && state.follow && state.follow.approachingDirPointId) {
       state.follow.dismissedDirPointId = state.follow.approachingDirPointId;
+      silenceApproachingDirPoint(state.follow.approachingDirPointId);
     }
   }
 
   function playLoudDirPointSound(distMeters) {
     const audioEnabled = $('chkFollowAudioAlert') ? $('chkFollowAudioAlert').checked : true;
     if (!audioEnabled) return;
+    stopDirPointSound();
     try {
       if (navigator.vibrate) {
         navigator.vibrate(distMeters <= 20 ? [220, 70, 220, 70, 240] : [180, 80, 180]);
@@ -16220,6 +16335,7 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      activeDirAudioCtx = ctx;
       const bursts = distMeters <= 20 ? 4 : distMeters <= 35 ? 3 : 2;
       const baseFreq = distMeters <= 20 ? 1180 : 940;
       for (let i = 0; i < bursts; i++) {
@@ -16236,7 +16352,10 @@
         osc.start(t);
         osc.stop(t + 0.15);
       }
-      setTimeout(() => ctx.close().catch(() => {}), bursts * 210 + 180);
+      setTimeout(() => {
+        if (activeDirAudioCtx === ctx) activeDirAudioCtx = null;
+        ctx.close().catch(() => {});
+      }, bursts * 210 + 180);
     } catch (_) {}
   }
 
@@ -16246,9 +16365,13 @@
     if (!dirPoints.length || !pts.length || state.mapSettings.dirPointAlertEnabled === false) {
       if (state.follow.approachingDirPointId) {
         state.follow.approachingDirPointId = null;
+        stopDirPointSound();
         hideDirAlertBanner(false);
       }
       return;
+    }
+    if (!(state.follow.silencedDirPointIds instanceof Set)) {
+      state.follow.silencedDirPointIds = new Set();
     }
     const minIdx = Number.isFinite(route.backtrackPivotIdx) ? route.backtrackPivotIdx : 0;
     const curDistKm = progress && progress.point ? Number(progress.point.distKm || 0) : 0;
@@ -16280,7 +16403,7 @@
         state.follow.dismissedDirPointId = null;
         state.follow.lastDirAlertAt = 0;
       }
-      if (now - (state.follow.lastDirAlertAt || 0) >= repeatIntervalMs) {
+      if (!state.follow.silencedDirPointIds.has(dp.id) && now - (state.follow.lastDirAlertAt || 0) >= repeatIntervalMs) {
         state.follow.lastDirAlertAt = now;
         playLoudDirPointSound(distM);
       }
@@ -16288,8 +16411,11 @@
         showDirAlertBanner(dp, distM, 0);
       }
     } else if (state.follow.approachingDirPointId) {
+      const prevId = state.follow.approachingDirPointId;
       state.follow.approachingDirPointId = null;
       state.follow.dismissedDirPointId = null;
+      state.follow.silencedDirPointIds.delete(prevId);
+      stopDirPointSound();
       hideDirAlertBanner(false);
     }
   }
@@ -16387,9 +16513,11 @@
     state.follow.ghostState = null;
     state.follow.lastOffTrackAlertAt = 0;
     state.follow.announcedPoiIds = new Set();
+    state.follow.silencedDirPointIds = new Set();
     state.follow.approachingDirPointId = null;
     state.follow.lastDirAlertAt = 0;
     state.follow.dismissedDirPointId = null;
+    stopDirPointSound();
     hideDirAlertBanner(false);
     clearGhostTwinMarker();
     if (userGpsMarker && !state.record.active) {
@@ -18025,6 +18153,121 @@
     }
   }
 
+  async function downloadRoutePDF(route) {
+    if (!route) {
+      toast('Activa o selecciona una ruta para generar el PDF.');
+      return;
+    }
+    if (!window.RoutePdfEngine || typeof window.RoutePdfEngine.generateRoutePdfBlob !== 'function') {
+      toast('Generador PDF no disponible.');
+      return;
+    }
+    try {
+      toast('Generando informe PDF de la ruta...');
+      const snapshot = buildExportRouteSnapshot(route);
+      const health = route.health || state.userRouteHealth[route.id] || null;
+      const { blob, filename, pageCount } = await window.RoutePdfEngine.generateRoutePdfBlob(snapshot, {
+        thumbImg: route.thumbImg || null,
+        health
+      });
+      triggerBlobDownload(blob, filename);
+      toast(`PDF generado (${pageCount} pág.): ${filename}`);
+    } catch (err) {
+      toast('Error generando PDF: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  async function shareRouteFile(route, format) {
+    if (!route) {
+      toast('Activa o selecciona una ruta para compartir.');
+      return;
+    }
+    try {
+      const snapshot = buildExportRouteSnapshot(route);
+      let blob, filename, mimeType, title;
+      if (format === 'kmz') {
+        const includePhotos = $('chkKmzPhotos') ? $('chkKmzPhotos').checked : true;
+        const includeComments = $('chkKmzComments') ? $('chkKmzComments').checked : true;
+        toast('Preparando KMZ con miniaturas para compartir...');
+        const res = await window.KMZEngine.generateKMZBlob(snapshot, { includePhotos, includeComments });
+        blob = res.blob;
+        filename = res.filename;
+        mimeType = 'application/vnd.google-earth.kmz';
+        title = `Ruta KMZ: ${route.name}`;
+      } else if (format === 'pdf') {
+        if (!window.RoutePdfEngine || typeof window.RoutePdfEngine.generateRoutePdfBlob !== 'function') {
+          toast('Generador PDF no disponible.');
+          return;
+        }
+        toast('Generando informe PDF para compartir...');
+        const health = route.health || state.userRouteHealth[route.id] || null;
+        const res = await window.RoutePdfEngine.generateRoutePdfBlob(snapshot, {
+          thumbImg: route.thumbImg || null,
+          health
+        });
+        blob = res.blob;
+        filename = res.filename;
+        mimeType = 'application/pdf';
+        title = `Informe PDF: ${route.name}`;
+      } else {
+        const xml = window.GPXEngine.generateGPX(snapshot);
+        blob = new Blob([xml], { type: 'application/gpx+xml;charset=utf-8' });
+        filename = `${slugify(route.name)}.gpx`;
+        mimeType = 'application/gpx+xml';
+        title = `Ruta GPX: ${route.name}`;
+      }
+      await triggerNativeOrWebShare(blob, filename, mimeType, title);
+    } catch (err) {
+      toast('Error al compartir ruta: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  function triggerNativeOrWebShare(blob, filename, mimeType, title) {
+    return new Promise((resolve) => {
+      const bridge = getNativeBridge();
+      if (bridge && typeof bridge.shareFileBase64 === 'function') {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = String(reader.result || '');
+          const comma = res.indexOf(',');
+          const b64 = comma >= 0 ? res.slice(comma + 1) : res;
+          try {
+            const ok = bridge.shareFileBase64(filename, mimeType || blob.type || 'application/octet-stream', b64, title || filename);
+            if (!ok) toast('No se encontró una aplicación compatible para compartir.');
+          } catch (err) {
+            toast('Error al abrir compartir: ' + (err && err.message ? err.message : String(err)));
+          }
+          resolve();
+        };
+        reader.readAsDataURL(blob);
+        return;
+      }
+
+      if (navigator.share && typeof File === 'function') {
+        try {
+          const fileObj = new File([blob], filename, { type: mimeType || blob.type || 'application/octet-stream' });
+          if (!navigator.canShare || navigator.canShare({ files: [fileObj] })) {
+            navigator
+              .share({ title: title || filename, text: title || filename, files: [fileObj] })
+              .then(() => resolve())
+              .catch((err) => {
+                if (!err || err.name !== 'AbortError') {
+                  triggerBlobDownload(blob, filename);
+                  toast(`Archivo descargado (${filename}).`);
+                }
+                resolve();
+              });
+            return;
+          }
+        } catch (_) {}
+      }
+
+      triggerBlobDownload(blob, filename);
+      toast(`Archivo descargado (${filename}).`);
+      resolve();
+    });
+  }
+
   function triggerBlobDownload(blob, filename) {
     const bridge = getNativeBridge();
     if (bridge && bridge.saveFileBase64) {
@@ -18061,34 +18304,8 @@
       .replace(/^-|-$/g, '') || 'ruta-geodata';
   }
 
-  async function updateSharePreview(route) {
-    const input = $('shareUrlInput');
-    if (!route || !input) return;
-    const builtIn = isBuiltInRoute(route.id);
-    const extraPois = state.userPoisByRoute[route.id] || [];
-    const extraComments = state.userCommentsByRoute[route.id] || [];
-    input.value = await window.GPXEngine.buildShareUrl(route, builtIn, extraPois, extraComments);
-  }
-
-  async function copyShareLink() {
-    const route = getActiveRoute();
-    if (!route) return;
-    await updateSharePreview(route);
-    const url = $('shareUrlInput').value;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: `geoData: ${route.name}`, url });
-        return;
-      } catch (_) {}
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      toast('Enlace copiado al portapapeles.');
-    } catch (_) {
-      $('shareUrlInput').select();
-      document.execCommand('copy');
-      toast('Enlace copiado.');
-    }
+  async function updateSharePreview() {
+    // Share-URL field intentionally removed in favor of direct GPX / KMZ / PDF file sharing
   }
 
   function buildJsonBackupPayload() {
@@ -18457,8 +18674,7 @@
       btn.addEventListener('click', () => $(btn.dataset.acc).classList.toggle('open'));
     });
 
-    // Ajustes quick actions (Share & Theme)
-    if ($('btnSettingsShare')) $('btnSettingsShare').addEventListener('click', copyShareLink);
+    // Ajustes quick actions (Theme)
     if ($('btnThemeToggle')) $('btnThemeToggle').addEventListener('click', toggleTheme);
 
     // Place Search
@@ -18692,7 +18908,9 @@
         renderMapHud();
       });
     }
-    document.querySelectorAll('.layer-btn').forEach((btn) => btn.addEventListener('click', () => switchMapLayer(btn.dataset.layer)));
+    if ($('mapLayerSelect')) {
+      $('mapLayerSelect').addEventListener('change', (e) => switchMapLayer(e.target.value));
+    }
     $('btnFloatingClearMap').addEventListener('click', clearAllRoutesSelection);
     if ($('btnCenterOnGps')) $('btnCenterOnGps').addEventListener('click', () => centerMapOnCurrentGps(false));
     document.querySelectorAll('.chart-tab').forEach((btn) => {
@@ -19786,10 +20004,16 @@
       });
     }
 
-    // Export KMZ, GPX, Share Link & JSON Backup
-    $('btnExportCurrentKmz').addEventListener('click', () => downloadRouteKMZ(getActiveRoute()));
-    $('btnExportCurrentGpx').addEventListener('click', () => downloadRouteGPX(getActiveRoute()));
-    $('btnCopyShareUrl').addEventListener('click', copyShareLink);
+    // Export & Share KMZ (with thumbnail photos), GPX, PDF & JSON Backup
+    if ($('btnExportCurrentKmz')) $('btnExportCurrentKmz').addEventListener('click', () => downloadRouteKMZ(getActiveRoute()));
+    if ($('btnExportCurrentGpx')) $('btnExportCurrentGpx').addEventListener('click', () => downloadRouteGPX(getActiveRoute()));
+    if ($('btnExportCurrentPdf')) $('btnExportCurrentPdf').addEventListener('click', () => downloadRoutePDF(getActiveRoute()));
+    if ($('btnShareCurrentKmz')) $('btnShareCurrentKmz').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'kmz'));
+    if ($('btnShareCurrentGpx')) $('btnShareCurrentGpx').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'gpx'));
+    if ($('btnShareCurrentPdf')) $('btnShareCurrentPdf').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'pdf'));
+    if ($('poiDescInput')) {
+      $('poiDescInput').addEventListener('input', () => { state.poiDescTouched = true; });
+    }
     $('btnExportJson').addEventListener('click', exportJsonBackup);
     $('btnImportJson').addEventListener('click', () => $('jsonFileInput').click());
     $('btnRestoreOriginRoutes').addEventListener('click', restoreOriginCatalog);
@@ -19807,8 +20031,18 @@
     if ($('btnEdFinish')) $('btnEdFinish').addEventListener('click', openEditorFinishModal);
     if ($('btnEdCancel')) $('btnEdCancel').addEventListener('click', () => cancelRouteEditor(false));
 
+    if ($('dirAlertBanner')) {
+      $('dirAlertBanner').addEventListener('click', () => {
+        silenceApproachingDirPoint();
+        hideDirAlertBanner(true);
+      });
+    }
     if ($('btnCloseDirAlertBanner')) {
-      $('btnCloseDirAlertBanner').addEventListener('click', () => hideDirAlertBanner(true));
+      $('btnCloseDirAlertBanner').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        silenceApproachingDirPoint();
+        hideDirAlertBanner(true);
+      });
     }
     if ($('dirPointIconGrid')) {
       $('dirPointIconGrid').querySelectorAll('[data-dir-type]').forEach((btn) => {
@@ -23955,10 +24189,51 @@
     }
 
     applyWorkspaceVisibility();
+    window.__onAndroidExternalGpx = (payload) => importExternalGpxPayload(payload);
+    try {
+      const bridge = getNativeBridge();
+      if (bridge && typeof bridge.consumePendingExternalGpx === 'function') {
+        const pendingRaw = bridge.consumePendingExternalGpx();
+        if (pendingRaw) importExternalGpxPayload(pendingRaw);
+      }
+    } catch (_) {}
     setTimeout(checkRecoverRecordingDraft, 450);
     setTimeout(backfillMissingUserRouteThumbs, 2500);
     preloadIndexedGalleryPhotos();
     initChronologyEngine();
+  }
+
+  function importExternalGpxPayload(rawPayload) {
+    try {
+      const data = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : rawPayload;
+      if (!data || !data.xmlText) return false;
+      const filename = String(data.filename || 'ruta-externa.gpx');
+      const xmlText = String(data.xmlText);
+      const route = window.GPXEngine.parseGPX(xmlText, filename);
+      if (!route || !Array.isArray(route.track) || route.track.length < 2) {
+        toast('El archivo GPX recibido no contiene un trazado válido.');
+        return false;
+      }
+      if (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
+        route.activity = window.GPXEngine.classifyActivityByMetrics(route.track, { id: route.id, name: route.name });
+      }
+      state.userRoutes.unshift(route);
+      if (route.health) {
+        state.userRouteHealth[route.id] = route.health;
+      }
+      savePersistedState();
+      ensureUserRouteThumbAndPlace(route);
+      selectRoute(route.id, true);
+      if (state.mapSettings.showRoutesTab !== false) {
+        switchTab('detail', false);
+      }
+      const poisCount = Array.isArray(route.pois) ? route.pois.length : 0;
+      toast(`📂 GPX importado y activado: ${route.name} (${route.track.length} pts${poisCount ? `, ${poisCount} POIs` : ''})`);
+      return true;
+    } catch (err) {
+      toast('Error importando GPX externo: ' + (err && err.message ? err.message : String(err)));
+      return false;
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

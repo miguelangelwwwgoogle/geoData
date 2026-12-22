@@ -2,6 +2,7 @@ package com.geodata.gps
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -22,6 +23,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
 import java.io.ByteArrayOutputStream
@@ -79,6 +81,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingCameraPhotoUri: Uri? = null
     private var pendingHealthPermCallbackId: String? = null
+    private var pendingIncomingGpxJson: String? = null
+    private var webPageFinished: Boolean = false
     private var lastBackPressAt: Long = 0L
 
     private val locationPermLauncher = registerForActivityResult(
@@ -187,6 +191,20 @@ class MainActivity : AppCompatActivity() {
                         true
                     } catch (_: Exception) {
                         false
+                    }
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    webPageFinished = true
+                    val payload = pendingIncomingGpxJson
+                    if (!payload.isNullOrBlank()) {
+                        val js = "window.__onAndroidExternalGpx && window.__onAndroidExternalGpx(${JSONObject.quote(payload)});"
+                        view.evaluateJavascript(js) { res ->
+                            if (res == "true") {
+                                pendingIncomingGpxJson = null
+                            }
+                        }
                     }
                 }
             }
@@ -336,6 +354,106 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun resolveUriDisplayName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = c.getString(idx)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "ruta.gpx" } ?: "ruta.gpx"
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND) return
+
+        val streamUri: Uri? = when (action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> {
+                val u = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                u ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            }
+            else -> null
+        }
+
+        val extraText = if (action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
+        if (streamUri == null && extraText.isNullOrBlank()) return
+
+        mainScope.launch(Dispatchers.IO) {
+            try {
+                val filename: String
+                val xmlText: String
+                if (streamUri != null) {
+                    filename = resolveUriDisplayName(streamUri)
+                    val bytes = contentResolver.openInputStream(streamUri)?.use { input ->
+                        val buffer = ByteArrayOutputStream()
+                        val chunk = ByteArray(16384)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(chunk)
+                            if (n <= 0) break
+                            total += n
+                            if (total > 15 * 1024 * 1024) break
+                            buffer.write(chunk, 0, n)
+                        }
+                        buffer.toByteArray()
+                    } ?: return@launch
+                    xmlText = String(bytes, Charsets.UTF_8)
+                } else {
+                    filename = "ruta-compartida.gpx"
+                    xmlText = extraText ?: ""
+                }
+
+                if (!filename.endsWith(".gpx", ignoreCase = true) && !xmlText.contains("<gpx", ignoreCase = true)) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "El archivo recibido no es un GPX válido.", Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+
+                val payload = JSONObject().apply {
+                    put("filename", filename)
+                    put("xmlText", xmlText)
+                }.toString()
+
+                pendingIncomingGpxJson = payload
+                if (webPageFinished) {
+                    runOnUiThread {
+                        val js = "window.__onAndroidExternalGpx && window.__onAndroidExternalGpx(${JSONObject.quote(payload)});"
+                        webView.evaluateJavascript(js) { res ->
+                            if (res == "true") {
+                                pendingIncomingGpxJson = null
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Error abriendo GPX: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -404,11 +522,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.7.1"
+            val verName = pInfo.versionName ?: "1.7.2"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.7.1", 34L)
+            Pair("1.7.2", 35L)
         }
     }
 
@@ -1138,6 +1256,63 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(
                         this@MainActivity,
                         "Error al guardar archivo: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun consumePendingExternalGpx(): String? {
+            val payload = pendingIncomingGpxJson
+            pendingIncomingGpxJson = null
+            return payload
+        }
+
+        @JavascriptInterface
+        fun shareFileBase64(filename: String, mimeType: String, base64Data: String, chooserTitle: String): Boolean {
+            return try {
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val exportDir = File(cacheDir, "exports").apply { if (!exists()) mkdirs() }
+                val outFile = File(exportDir, safeName)
+                FileOutputStream(outFile).use { it.write(bytes) }
+                val uri = FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", outFile)
+                val isPdf = safeName.endsWith(".pdf", ignoreCase = true)
+                val resolvedMime = when {
+                    isPdf -> "application/pdf"
+                    else -> "*/*"
+                }
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = resolvedMime
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, safeName)
+                    if (chooserTitle.isNotBlank()) putExtra(Intent.EXTRA_TEXT, chooserTitle)
+                    if (!isPdf && mimeType.isNotBlank()) {
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(mimeType, "application/octet-stream", "*/*"))
+                    }
+                    clipData = ClipData.newUri(contentResolver, safeName, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val title = chooserTitle.ifBlank { "Compartir $safeName" }
+                runOnUiThread {
+                    try {
+                        startActivity(Intent.createChooser(sendIntent, title))
+                    } catch (ex: Exception) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No hay aplicación compatible: ${ex.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                true
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Error al compartir archivo: ${e.message}",
                         Toast.LENGTH_LONG
                     ).show()
                 }

@@ -7,6 +7,7 @@
   'use strict';
 
   const POI_CATEGORIES = {
+    info:        { label: 'Información / Nota',    icon: 'ℹ️', color: '#2563eb', publicSupported: true },
     historia:    { label: 'Historia / Patrimonio', icon: '🏰', color: '#9a3412', publicSupported: true },
     museos:      { label: 'Museos / Cultura',      icon: '🏺', color: '#7c3aed', publicSupported: true },
     mirador:     { label: 'Mirador / Paisaje',     icon: '🔭', color: '#1b5e4b', publicSupported: true },

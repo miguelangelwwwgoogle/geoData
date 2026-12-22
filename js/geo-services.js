@@ -1757,6 +1757,9 @@ LIMIT 80`;
 
     // Granular Overpass query aligned with unified POI_CATEGORIES
     const qlParts = [];
+    if (groupSet.has('info')) {
+      qlParts.push(`nwr["tourism"="information"]["name"](${bboxStr});`);
+    }
     if (groupSet.has('historia')) {
       qlParts.push(`nwr["heritage"]["name"][!"highway"][!"boundary"](${bboxStr});`);
       qlParts.push(`nwr["historic"]["name"][!"highway"][!"boundary"](${bboxStr});`);
