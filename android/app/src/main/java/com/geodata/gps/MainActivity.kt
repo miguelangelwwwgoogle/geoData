@@ -523,11 +523,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.8.3"
+            val verName = pInfo.versionName ?: "1.8.4"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.8.3", 39L)
+            Pair("1.8.4", 40L)
         }
     }
 

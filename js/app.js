@@ -8212,8 +8212,9 @@
         <div class="health-route-card" id="detailHealthBox"></div>
         ${demBoxHtml}`
               : `
-        <div class="detail-actions">
+        <div class="detail-actions" style="grid-template-columns:1fr auto 1fr">
           <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de la ruta.">📋 Ficha</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDetailOpenAi" data-help="Prepara el contexto de esta ruta para analizarla con IA.">🤖 IA</button>
           <button type="button" class="btn btn-danger btn-sm" id="btnDetailDeactivate" style="background:#dc2626;color:#fff;font-weight:700" data-help="Desactiva esta ruta para explorar o grabar sin ruta activa.">⏹ Desactivar</button>
         </div>
         <div class="detail-actions" style="margin-top:6px">
@@ -8341,6 +8342,9 @@
       $('btnDetailOpenStats').addEventListener('click', () => {
         openRouteStatsModal(route.id, state.activeExecutionId || null);
       });
+    }
+    if ($('btnDetailOpenAi')) {
+      $('btnDetailOpenAi').addEventListener('click', () => launchAiForRoute(route));
     }
     const deactBtn = $('btnDetailDeactivate');
     if (deactBtn) {
@@ -14945,7 +14949,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.3';
+  const WEB_APP_VERSION = '1.8.4';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15119,7 +15123,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261222-v1830', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261223-v1840', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })

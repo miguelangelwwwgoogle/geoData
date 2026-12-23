@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.3 (Última versión)
+          name: geoData GPS · Android APK v1.8.4 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.3`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.4`).
 
-            Novedades en `v1.8.3`:
+            Novedades en `v1.8.4`:
+            - **Botón `🤖 IA` en la cabecera de `Ruta activa`**: acceso directo junto a `📋 Ficha` y `⏹ Desactivar`
+            - **Panel previo del asistente IA configurable**: checkboxes para los 8 apartados del informe (todos activos por defecto) + `Quitar / poner todos`, campo editable para preguntas concretas (ej.: *«¿Va a llover?, ¿hay sombra?, ¿hay un puente romano cerca?...»*), vista previa en vivo y botón `🌐 Abrir navegador` que copia los apartados marcados + pregunta al portapapeles y abre la IA configurada
+
+            Novedades previas en `v1.8.3`:
             - **Asistente «Analizar ruta con IA» (sin API ni claves)**: nuevo botón `🤖 IA` en la tarjeta flotante de ruta, en `Biblioteca` y en `Ruta activa`. Construye un informe estructurado con datos reales de la ruta, geometría simplificada, POIs/capas GIS cercanas y posición GPS si está activa (sin datos personales), lo copia al portapapeles, abre la URL configurada en `Ajustes` (por defecto `https://chatgpt.com/`) en navegador externo/flotante y permite copiar de nuevo, editar preguntas o compartir vía Android
             - **Tarjeta flotante de ruta más práctica**: permanece visible al pulsar en espacio en blanco o un POI, se cierra con `✕`, `📚 Ver`, `🙈 Ocultar` o `⋮`, y reserva el hueco de `⋮` en una sola fila de botones sin saltos de línea
             - **Panel inferior `👁` limpio**: oculta los controles `+`/`−` de zoom de gráfica en pestañas no gráficas (`👁`, `Capas`, `Crono.`, `GPS`)

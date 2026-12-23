@@ -471,6 +471,206 @@
       posLines.push('- Sin seguimiento ni grabación GPS en vivo en este momento (análisis sobre datos históricos de la ruta).');
     }
 
+    const PROMPT_SECTIONS = [
+      {
+        id: 'resumen',
+        label: '1. Resumen general',
+        lines: [
+          'Resumen general',
+          '',
+          'Describe el recorrido, sus características geográficas, longitud, desnivel, dificultad y principales particularidades.',
+          '',
+          'Indica si los datos permiten determinar razonablemente el nivel de dificultad y qué factores podrían modificarlo.'
+        ]
+      },
+      {
+        id: 'meteo',
+        label: '2. Meteorología',
+        lines: [
+          'Meteorología',
+          '',
+          'Consulta la meteorología actualizada para la zona y para la fecha prevista de realización.',
+          '',
+          'Analiza:',
+          '',
+          '- Temperatura y sensación térmica.',
+          '- Probabilidad e intensidad de precipitaciones.',
+          '- Viento, rachas y dirección.',
+          '- Humedad.',
+          '- Nubosidad y visibilidad.',
+          '- Riesgo de tormentas.',
+          '- Horas de salida y puesta del sol.',
+          '',
+          'Considera que la meteorología puede variar a lo largo del recorrido por diferencias de altitud y exposición.',
+          '',
+          'Si no se indica fecha, interpreta que se desea realizar la ruta en la fecha actual.',
+          '',
+          'Si la actividad está prevista para una fecha demasiado lejana para disponer de una previsión fiable, indícalo expresamente.'
+        ]
+      },
+      {
+        id: 'alertas',
+        label: '3. Alertas y seguridad',
+        lines: [
+          'Alertas y seguridad',
+          '',
+          'Busca avisos oficiales relevantes para el recorrido:',
+          '',
+          '- Avisos meteorológicos de AEMET.',
+          '- Riesgo de tormentas, inundaciones o crecidas.',
+          '- Riesgo de incendios forestales.',
+          '- Restricciones de acceso a espacios naturales.',
+          '- Cierres de caminos o senderos.',
+          '- Alertas de protección civil.',
+          '- Riesgos específicos del terreno.',
+          '',
+          'Prioriza fuentes oficiales y actuales.',
+          '',
+          'Distingue entre alertas confirmadas, riesgos potenciales y recomendaciones preventivas.',
+          '',
+          'No afirmes que existe una alerta si no puedes verificarla.'
+        ]
+      },
+      {
+        id: 'lugares',
+        label: '4. Lugares interesantes',
+        lines: [
+          'Lugares interesantes que visitar',
+          '',
+          'Identifica los lugares de interés próximos al recorrido:',
+          '',
+          '- Patrimonio histórico y arqueológico.',
+          '- Monumentos y arquitectura.',
+          '- Paisajes singulares.',
+          '- Árboles y especies vegetales destacables.',
+          '- Espacios naturales.',
+          '- Miradores.',
+          '- Fuentes, ríos y otros elementos naturales.',
+          '- Lugares de interés cultural o etnográfico.',
+          '',
+          'Utiliza primero los objetos GIS proporcionados por geoData y amplía la información mediante búsquedas web.',
+          '',
+          'Para cada lugar indica:',
+          '',
+          '- Nombre.',
+          '- Qué es y por qué merece la visita.',
+          '- Distancia aproximada a la ruta.',
+          '- Si requiere desviarse.',
+          '- Coordenadas, cuando estén disponibles.',
+          '- Tiempo aproximado adicional de visita, si puede estimarse.',
+          '',
+          'Diferencia los elementos registrados en geoData de los descubiertos mediante búsquedas externas.'
+        ]
+      },
+      {
+        id: 'servicios',
+        label: '5. Servicios y logística',
+        lines: [
+          'Servicios y logística',
+          '',
+          'Investiga, cuando sea relevante:',
+          '',
+          '- Aparcamientos.',
+          '- Áreas recreativas.',
+          '- Fuentes de agua potable.',
+          '- Restaurantes y establecimientos.',
+          '- Alojamientos.',
+          '- Transporte público.',
+          '- Centros de visitantes.',
+          '- Servicios sanitarios próximos.',
+          '',
+          'Indica cuándo no se ha podido verificar que un servicio esté abierto o disponible.'
+        ]
+      },
+      {
+        id: 'recorrido',
+        label: '6. Análisis del recorrido',
+        lines: [
+          'Análisis del recorrido',
+          '',
+          'Estudia:',
+          '',
+          '- Tramos con mayor pendiente.',
+          '- Posibles zonas complicadas.',
+          '- Tramos expuestos al sol.',
+          '- Zonas con sombra.',
+          '- Posibles dificultades de orientación.',
+          '- Cruces de carreteras.',
+          '- Posibles problemas de barro o inundación.',
+          '- Alternativas de recorrido, cuando existan datos suficientes.',
+          '',
+          'Relaciona las recomendaciones con los puntos y coordenadas de la ruta.'
+        ]
+      },
+      {
+        id: 'recomendaciones',
+        label: '7. Recomendaciones',
+        lines: [
+          'Recomendaciones prácticas',
+          '',
+          'Proporciona recomendaciones sobre:',
+          '',
+          '- Equipamiento.',
+          '- Agua necesaria.',
+          '- Protección solar.',
+          '- Ropa adecuada según meteorología.',
+          '- Horario recomendado de salida.',
+          '- Duración estimada.',
+          '- Precauciones específicas.',
+          '- Posibles alternativas si las condiciones meteorológicas son desfavorables.'
+        ]
+      },
+      {
+        id: 'ejecutivo',
+        label: '8. Resumen ejecutivo',
+        lines: [
+          'Resumen ejecutivo',
+          '',
+          'Termina con una valoración sintética:',
+          '',
+          '- Interés paisajístico.',
+          '- Interés cultural.',
+          '- Exigencia física.',
+          '- Riesgo meteorológico.',
+          '- Principales precauciones.',
+          '- Tres lugares que no debería perderme.',
+          '',
+          'Indica si recomendarías realizar la ruta en las condiciones consultadas y explica los motivos.'
+        ]
+      }
+    ];
+
+    const selectedIds = Array.isArray(ctx.selectedSectionIds)
+      ? new Set(ctx.selectedSectionIds)
+      : new Set(PROMPT_SECTIONS.map((s) => s.id));
+    const chosenSections = PROMPT_SECTIONS.filter((s) => selectedIds.has(s.id));
+    const customQuestion = String(ctx.customQuestion || '').trim();
+
+    const analysisBlock = [];
+    if (chosenSections.length > 0) {
+      analysisBlock.push('ANÁLISIS SOLICITADO', '');
+      chosenSections.forEach((sec, idx) => {
+        const [title, ...rest] = sec.lines;
+        analysisBlock.push(`${idx + 1}. ${title}`, ...rest, '');
+      });
+    }
+
+    const questionBlock = [];
+    if (customQuestion) {
+      questionBlock.push(
+        'PREGUNTA CONCRETA DEL USUARIO',
+        '',
+        customQuestion,
+        ''
+      );
+      if (chosenSections.length === 0) {
+        questionBlock.push(
+          'Responde de forma directa y concisa a esta pregunta concreta apoyándote en los datos de la ruta y, si es necesario, consultando fuentes actuales en Internet.',
+          ''
+        );
+      }
+    }
+
     const prompt = [
       'INFORME INTELIGENTE DE RUTA',
       '',
@@ -492,134 +692,8 @@
       '',
       ...posLines,
       '',
-      'ANÁLISIS SOLICITADO',
-      '',
-      '1. Resumen general',
-      '',
-      'Describe el recorrido, sus características geográficas, longitud, desnivel, dificultad y principales particularidades.',
-      '',
-      'Indica si los datos permiten determinar razonablemente el nivel de dificultad y qué factores podrían modificarlo.',
-      '',
-      '2. Meteorología',
-      '',
-      'Consulta la meteorología actualizada para la zona y para la fecha prevista de realización.',
-      '',
-      'Analiza:',
-      '',
-      '- Temperatura y sensación térmica.',
-      '- Probabilidad e intensidad de precipitaciones.',
-      '- Viento, rachas y dirección.',
-      '- Humedad.',
-      '- Nubosidad y visibilidad.',
-      '- Riesgo de tormentas.',
-      '- Horas de salida y puesta del sol.',
-      '',
-      'Considera que la meteorología puede variar a lo largo del recorrido por diferencias de altitud y exposición.',
-      '',
-      'Si no se indica fecha, interpreta que se desea realizar la ruta en la fecha actual.',
-      '',
-      'Si la actividad está prevista para una fecha demasiado lejana para disponer de una previsión fiable, indícalo expresamente.',
-      '',
-      '3. Alertas y seguridad',
-      '',
-      'Busca avisos oficiales relevantes para el recorrido:',
-      '',
-      '- Avisos meteorológicos de AEMET.',
-      '- Riesgo de tormentas, inundaciones o crecidas.',
-      '- Riesgo de incendios forestales.',
-      '- Restricciones de acceso a espacios naturales.',
-      '- Cierres de caminos o senderos.',
-      '- Alertas de protección civil.',
-      '- Riesgos específicos del terreno.',
-      '',
-      'Prioriza fuentes oficiales y actuales.',
-      '',
-      'Distingue entre alertas confirmadas, riesgos potenciales y recomendaciones preventivas.',
-      '',
-      'No afirmes que existe una alerta si no puedes verificarla.',
-      '',
-      '4. Lugares interesantes que visitar',
-      '',
-      'Identifica los lugares de interés próximos al recorrido:',
-      '',
-      '- Patrimonio histórico y arqueológico.',
-      '- Monumentos y arquitectura.',
-      '- Paisajes singulares.',
-      '- Árboles y especies vegetales destacables.',
-      '- Espacios naturales.',
-      '- Miradores.',
-      '- Fuentes, ríos y otros elementos naturales.',
-      '- Lugares de interés cultural o etnográfico.',
-      '',
-      'Utiliza primero los objetos GIS proporcionados por geoData y amplía la información mediante búsquedas web.',
-      '',
-      'Para cada lugar indica:',
-      '',
-      '- Nombre.',
-      '- Qué es y por qué merece la visita.',
-      '- Distancia aproximada a la ruta.',
-      '- Si requiere desviarse.',
-      '- Coordenadas, cuando estén disponibles.',
-      '- Tiempo aproximado adicional de visita, si puede estimarse.',
-      '',
-      'Diferencia los elementos registrados en geoData de los descubiertos mediante búsquedas externas.',
-      '',
-      '5. Servicios y logística',
-      '',
-      'Investiga, cuando sea relevante:',
-      '',
-      '- Aparcamientos.',
-      '- Áreas recreativas.',
-      '- Fuentes de agua potable.',
-      '- Restaurantes y establecimientos.',
-      '- Alojamientos.',
-      '- Transporte público.',
-      '- Centros de visitantes.',
-      '- Servicios sanitarios próximos.',
-      '',
-      'Indica cuándo no se ha podido verificar que un servicio esté abierto o disponible.',
-      '',
-      '6. Análisis del recorrido',
-      '',
-      'Estudia:',
-      '',
-      '- Tramos con mayor pendiente.',
-      '- Posibles zonas complicadas.',
-      '- Tramos expuestos al sol.',
-      '- Zonas con sombra.',
-      '- Posibles dificultades de orientación.',
-      '- Cruces de carreteras.',
-      '- Posibles problemas de barro o inundación.',
-      '- Alternativas de recorrido, cuando existan datos suficientes.',
-      '',
-      'Relaciona las recomendaciones con los puntos y coordenadas de la ruta.',
-      '',
-      '7. Recomendaciones prácticas',
-      '',
-      'Proporciona recomendaciones sobre:',
-      '',
-      '- Equipamiento.',
-      '- Agua necesaria.',
-      '- Protección solar.',
-      '- Ropa adecuada según meteorología.',
-      '- Horario recomendado de salida.',
-      '- Duración estimada.',
-      '- Precauciones específicas.',
-      '- Posibles alternativas si las condiciones meteorológicas son desfavorables.',
-      '',
-      '8. Resumen ejecutivo',
-      '',
-      'Termina con una valoración sintética:',
-      '',
-      '- Interés paisajístico.',
-      '- Interés cultural.',
-      '- Exigencia física.',
-      '- Riesgo meteorológico.',
-      '- Principales precauciones.',
-      '- Tres lugares que no debería perderme.',
-      '',
-      'Indica si recomendarías realizar la ruta en las condiciones consultadas y explica los motivos.',
-      '',
+      ...analysisBlock,
+      ...questionBlock,
       'CRITERIOS DE FIABILIDAD',
       '',
       '- No inventes información.',
@@ -631,7 +705,9 @@
       '- Si no encuentras información fiable, dilo expresamente.',
       '- No confundas proximidad geográfica con acceso real desde el sendero.',
       '',
-      'El informe debe ser práctico, descriptivo y adaptado a la ruta concreta, evitando explicaciones genéricas sobre senderismo y conciso para que se pueda visualizar en una o dos pantallas de PC.',
+      chosenSections.length > 0
+        ? 'El informe debe ser práctico, descriptivo y adaptado a la ruta concreta, evitando explicaciones genéricas sobre senderismo y conciso para que se pueda visualizar en una o dos pantallas de PC.'
+        : 'La respuesta debe ser práctica, directa y adaptada a la ruta concreta.',
       '',
       'Nota: Puedes modificar las preguntas anteriores o añadir otras concretas según lo que necesites antes de enviarlo.'
     ].join('\n');
@@ -643,10 +719,23 @@
         totalGis: gisRes.totalEligible,
         radiusM,
         trackPts: simplified.length,
-        hasCoords: Boolean(firstPt)
+        hasCoords: Boolean(firstPt),
+        sectionsCount: chosenSections.length,
+        hasQuestion: Boolean(customQuestion)
       }
     };
   }
+
+  const PROMPT_SECTION_DEFS = [
+    { id: 'resumen', label: '1. Resumen general' },
+    { id: 'meteo', label: '2. Meteorología' },
+    { id: 'alertas', label: '3. Alertas y seguridad' },
+    { id: 'lugares', label: '4. Lugares interesantes' },
+    { id: 'servicios', label: '5. Servicios y logística' },
+    { id: 'recorrido', label: '6. Análisis del recorrido' },
+    { id: 'recomendaciones', label: '7. Recomendaciones' },
+    { id: 'ejecutivo', label: '8. Resumen ejecutivo' }
+  ];
 
   async function copyPromptToClipboard(text, bridge) {
     let copied = false;
@@ -703,7 +792,7 @@
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.innerHTML = `
-      <div class="modal-card" style="max-width:480px;width:calc(100% - 20px)">
+      <div class="modal-card" style="max-width:480px;width:calc(100% - 20px);max-height:90vh;overflow-y:auto">
         <div class="modal-header">
           <span class="modal-title">🤖 Analizar ruta con IA</span>
           <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAiPromptModal" aria-label="Cerrar">✕</button>
@@ -731,87 +820,175 @@
     const settings = ctx.settings || {};
     const targetUrl = String(settings.aiUrl || DEFAULT_AI_URL).trim() || DEFAULT_AI_URL;
 
-    toast('⏳ Preparando contexto de ruta para IA...', 2200);
+    const initialBuilt = buildRoutePrompt({
+      ...ctx,
+      selectedSectionIds: PROMPT_SECTION_DEFS.map((s) => s.id),
+      customQuestion: ''
+    });
+    if (!initialBuilt.prompt) {
+      toast('No hay datos suficientes de esta ruta para generar el prompt.');
+      return;
+    }
 
-    setTimeout(async () => {
-      const { prompt, stats } = buildRoutePrompt(ctx);
-      if (!prompt) {
-        toast('No hay datos suficientes de esta ruta para generar el prompt.');
+    const stats = initialBuilt.stats;
+    const missingNotes = [];
+    if (!stats.hasCoords) missingNotes.push('sin coordenadas');
+    if (stats.gisCount === 0) missingNotes.push('sin elementos GIS cercanos');
+
+    const modal = ensureAiPromptModal();
+    const body = modal.querySelector('#aiPromptModalBody');
+    if (!body) return;
+
+    body.innerHTML = `
+      <div class="mono" style="font-size:11px;color:var(--ink-secondary);margin-bottom:8px">
+        Ruta: <strong>${escHtml(route.name || 'Sin nombre')}</strong> · ${stats.trackPts} pts · ${stats.gisCount}/${stats.totalGis} GIS (${stats.radiusM} m) · IA: ${escHtml(targetUrl)}${missingNotes.length ? ` · ⚠ ${escHtml(missingNotes.join(', '))}` : ''}
+      </div>
+
+      <div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--border-subtle)">
+          <strong style="font-size:11.5px">Apartados del informe</strong>
+          <label class="check-row" style="margin:0;font-size:11px;font-weight:700;color:var(--accent-pine);cursor:pointer">
+            <input type="checkbox" id="chkAiToggleAll" checked />
+            <span>Quitar / poner todos</span>
+          </label>
+        </div>
+        <div id="aiSectionsGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px">
+          ${PROMPT_SECTION_DEFS.map(
+            (s) => `<label class="check-row" style="margin:0;font-size:11px;cursor:pointer">
+              <input type="checkbox" class="ai-section-chk" value="${escHtml(s.id)}" checked />
+              <span>${escHtml(s.label)}</span>
+            </label>`
+          ).join('')}
+        </div>
+      </div>
+
+      <div style="margin-bottom:8px">
+        <label for="aiCustomQuestion" style="display:block;font-weight:700;font-size:11.5px;margin-bottom:3px">Pregunta concreta (opcional)</label>
+        <div style="font-size:10.5px;color:var(--ink-muted);margin-bottom:4px">
+          Si no quieres el informe completo, desmarca apartados y escribe preguntas concretas (ej.: <em>«¿Va a llover?, ¿hay sombra?, ¿hay un puente romano cerca?...»</em>).
+        </div>
+        <textarea id="aiCustomQuestion" rows="2" placeholder="Ej.: ¿Va a llover? ¿Hay sombra? ¿Hay un puente romano cerca?" style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <button type="button" class="btn btn-primary btn-sm" id="btnAiOpenBrowser" style="flex:1 1 auto">🌐 Abrir navegador</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiCopyAgain">📋 Copiar</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiSharePrompt">📤 Compartir</button>
+      </div>
+
+      <details style="font-size:11px">
+        <summary id="aiPromptPreviewSummary" style="cursor:pointer;font-weight:700;color:var(--accent-pine);margin-bottom:4px">Ver o editar prompt completo (<span id="aiPromptCharCount">${initialBuilt.prompt.length}</span> caracteres)</summary>
+        <textarea id="aiPromptPreviewText" style="width:100%;height:180px;font-size:10.5px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);color:var(--ink-primary)">${escHtml(initialBuilt.prompt)}</textarea>
+      </details>
+
+      <div style="font-size:10.5px;color:var(--ink-muted);margin-top:6px">
+        Al pulsar «Abrir navegador» se copiarán al portapapeles los apartados marcados más tu pregunta para pegarlos en la conversación. Funciona también sin Internet para preparar, copiar o compartir.
+      </div>
+    `;
+
+    const chkAll = body.querySelector('#chkAiToggleAll');
+    const secChks = Array.from(body.querySelectorAll('.ai-section-chk'));
+    const qInput = body.querySelector('#aiCustomQuestion');
+    const previewTa = body.querySelector('#aiPromptPreviewText');
+    const charCountEl = body.querySelector('#aiPromptCharCount');
+    let previewManuallyEdited = false;
+
+    const getSelectedIds = () => secChks.filter((c) => c.checked).map((c) => c.value);
+
+    const buildCurrentPrompt = () =>
+      buildRoutePrompt({
+        ...ctx,
+        selectedSectionIds: getSelectedIds(),
+        customQuestion: qInput ? qInput.value : ''
+      });
+
+    const refreshPreview = () => {
+      previewManuallyEdited = false;
+      const { prompt: nextPrompt } = buildCurrentPrompt();
+      if (previewTa) previewTa.value = nextPrompt;
+      if (charCountEl) charCountEl.textContent = String(nextPrompt.length);
+      if (chkAll) {
+        chkAll.checked = secChks.length > 0 && secChks.every((c) => c.checked);
+      }
+      return nextPrompt;
+    };
+
+    const getFinalPromptText = () => {
+      if (previewManuallyEdited && previewTa) return previewTa.value;
+      return refreshPreview();
+    };
+
+    if (chkAll) {
+      chkAll.addEventListener('change', () => {
+        const checked = Boolean(chkAll.checked);
+        secChks.forEach((c) => { c.checked = checked; });
+        refreshPreview();
+      });
+    }
+    secChks.forEach((c) => {
+      c.addEventListener('change', refreshPreview);
+    });
+    if (qInput) {
+      qInput.addEventListener('input', refreshPreview);
+    }
+    if (previewTa) {
+      previewTa.addEventListener('input', () => {
+        previewManuallyEdited = true;
+        if (charCountEl) charCountEl.textContent = String(previewTa.value.length);
+      });
+    }
+
+    body.querySelector('#btnAiOpenBrowser').addEventListener('click', async () => {
+      const txt = getFinalPromptText();
+      const ids = getSelectedIds();
+      const hasQ = Boolean(qInput && qInput.value.trim());
+      if (ids.length === 0 && !hasQ && !previewManuallyEdited) {
+        toast('Marca al menos un apartado o escribe una pregunta concreta.');
         return;
       }
-      const copied = await copyPromptToClipboard(prompt, bridge);
-      const missingNotes = [];
-      if (!stats.hasCoords) missingNotes.push('sin coordenadas');
-      if (stats.gisCount === 0) missingNotes.push('sin elementos GIS cercanos');
-
+      const copied = await copyPromptToClipboard(txt, bridge);
       const opened = launchAiUrl(targetUrl, bridge);
-      const modal = ensureAiPromptModal();
-      const body = modal.querySelector('#aiPromptModalBody');
-      if (body) {
-        body.innerHTML = `
-          <div style="padding:8px 10px;border-radius:8px;background:var(--accent-pine-soft);border:1px solid var(--accent-pine);margin-bottom:8px">
-            <strong>${copied ? '✅ Contexto copiado al portapapeles.' : '⚠️ No se pudo copiar automáticamente.'}</strong><br/>
-            <span>Pégalo en la conversación de tu IA (${escHtml(targetUrl)}). <em>Puedes cambiar las preguntas o añadir otras concretas antes de enviarlo.</em></span>
-          </div>
-          <div class="mono" style="font-size:11px;color:var(--ink-secondary);margin-bottom:8px">
-            Ruta: <strong>${escHtml(route.name || 'Sin nombre')}</strong> · ${stats.trackPts} pts trazado · ${stats.gisCount}/${stats.totalGis} elem. GIS (radio ${stats.radiusM} m)${missingNotes.length ? ` · ⚠ ${escHtml(missingNotes.join(', '))}` : ''}
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
-            <button type="button" class="btn btn-primary btn-sm" id="btnAiCopyAgain">📋 Copiar de nuevo</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnAiSharePrompt">📤 Compartir</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnAiOpenBrowser">🌐 Abrir IA</button>
-          </div>
-          <details style="font-size:11px">
-            <summary style="cursor:pointer;font-weight:700;color:var(--accent-pine);margin-bottom:4px">Ver o editar prompt completo (${prompt.length} caracteres)</summary>
-            <textarea id="aiPromptPreviewText" style="width:100%;height:190px;font-size:10.5px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);color:var(--ink-primary)">${escHtml(prompt)}</textarea>
-          </details>
-          <div style="font-size:10.5px;color:var(--ink-muted);margin-top:6px">
-            ${opened ? 'Navegador solicitado en modo flotante/externo.' : 'Pulsa «Abrir IA» si el navegador no se abrió automáticamente.'} La preparación del prompt funciona también sin Internet.
-          </div>
-        `;
-        const getCurrentText = () => {
-          const ta = body.querySelector('#aiPromptPreviewText');
-          return ta ? ta.value : prompt;
-        };
-        body.querySelector('#btnAiCopyAgain').addEventListener('click', async () => {
-          const ok = await copyPromptToClipboard(getCurrentText(), bridge);
-          toast(ok ? '📋 Prompt copiado al portapapeles.' : 'No se pudo copiar; selecciónalo en el cuadro.');
-        });
-        body.querySelector('#btnAiSharePrompt').addEventListener('click', async () => {
-          const txt = getCurrentText();
-          if (bridge && typeof bridge.shareText === 'function') {
-            try {
-              bridge.shareText(txt, `Analizar ruta: ${route.name || 'geoData'}`);
-              return;
-            } catch (_) {}
-          }
-          if (global.navigator && typeof global.navigator.share === 'function') {
-            try {
-              await global.navigator.share({ title: `Analizar ruta: ${route.name || 'geoData'}`, text: txt });
-              return;
-            } catch (_) {}
-          }
-          const ok = await copyPromptToClipboard(txt, bridge);
-          toast(ok ? '📋 Prompt copiado para compartir manualmente.' : 'Copia el texto desde el cuadro desplegable.');
-        });
-        body.querySelector('#btnAiOpenBrowser').addEventListener('click', () => {
-          launchAiUrl(targetUrl, bridge);
-        });
-      }
-      modal.classList.add('open');
       toast(
         copied
-          ? '🤖 Contexto copiado al portapapeles. Pégalo en la conversación de tu IA.'
-          : '🤖 Prompt generado. Pulsa «Copiar de nuevo» para copiarlo.',
+          ? opened
+            ? '✅ Contexto copiado al portapapeles. Pégalo en la conversación de tu IA.'
+            : '✅ Contexto copiado. Abre tu navegador si no se lanzó automáticamente.'
+          : '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.',
         3800
       );
-    }, 10);
+    });
+
+    body.querySelector('#btnAiCopyAgain').addEventListener('click', async () => {
+      const ok = await copyPromptToClipboard(getFinalPromptText(), bridge);
+      toast(ok ? '📋 Prompt copiado al portapapeles.' : 'No se pudo copiar; selecciónalo en la vista previa.');
+    });
+
+    body.querySelector('#btnAiSharePrompt').addEventListener('click', async () => {
+      const txt = getFinalPromptText();
+      if (bridge && typeof bridge.shareText === 'function') {
+        try {
+          bridge.shareText(txt, `Analizar ruta: ${route.name || 'geoData'}`);
+          return;
+        } catch (_) {}
+      }
+      if (global.navigator && typeof global.navigator.share === 'function') {
+        try {
+          await global.navigator.share({ title: `Analizar ruta: ${route.name || 'geoData'}`, text: txt });
+          return;
+        } catch (_) {}
+      }
+      const ok = await copyPromptToClipboard(txt, bridge);
+      toast(ok ? '📋 Prompt copiado para compartir manualmente.' : 'Copia el texto desde la vista previa.');
+    });
+
+    modal.classList.add('open');
   }
 
   global.AiRouteAssistant = {
     DEFAULT_AI_URL,
     DEFAULT_GIS_RADIUS_M,
     DEFAULT_GIS_MAX_ITEMS,
+    PROMPT_SECTION_DEFS,
     buildRoutePrompt,
     openAiForRoute
   };
