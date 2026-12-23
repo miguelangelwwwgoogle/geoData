@@ -3,19 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Ayuda · geoData GPS</title>
-  <meta name="description" content="Guía práctica de geoData GPS: interfaz minimalista de 4 pestañas, controles GPS superiores, bocadillos por pulsación larga, editor de rutas, GeoTag, PMC y análisis deportivo avanzado." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <title>Ayuda y Guía de Uso · geoData GPS</title>
+  <meta name="description" content="Guía completa de geoData GPS: definiciones, reglas generales, estructura de la interfaz y 15 casos de uso paso a paso (rutas, POI, IA, navegación, capas GIS, actividades, GeoTag, mapas offline y DEM)." />
   <style>
     :root {
       --bg-page: #f4f1ea;
       --bg-card: #ffffff;
       --bg-soft: #f6f4ee;
       --ink: #18221f;
-      --ink-2: #43534e;
-      --ink-muted: #667570;
+      --ink-2: #3d4d48;
+      --ink-muted: #5d6e68;
       --border: #dcd5c7;
       --pine: #1b5e4b;
       --pine-soft: #e5f3ee;
@@ -25,9 +22,8 @@
       --ochre-soft: #fcece5;
       --blue: #2563eb;
       --blue-soft: #e0ecff;
-      --teal: #0e7490;
-      --radius: 14px;
-      --shadow: 0 4px 16px rgba(20, 34, 28, 0.08);
+      --radius: 13px;
+      --shadow: 0 3px 14px rgba(20, 34, 28, 0.08);
     }
 
     [data-theme="dark"] {
@@ -51,11 +47,11 @@
       overflow-x: hidden;
       background: var(--bg-page);
       color: var(--ink);
-      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       font-size: 14.5px;
-      line-height: 1.5;
+      line-height: 1.55;
     }
-    .mono { font-family: 'JetBrains Mono', monospace; }
+    .mono { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 0.92em; }
 
     .topbar {
       position: sticky;
@@ -68,17 +64,18 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-wrap: wrap;
     }
     .topbar-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
     .logo-dot {
-      width: 32px; height: 32px; border-radius: 9px;
+      width: 34px; height: 34px; border-radius: 9px;
       background: var(--pine); color: #fff;
-      font-weight: 800; font-size: 16px;
+      font-weight: 800; font-size: 17px;
       display: grid; place-items: center; flex-shrink: 0;
     }
-    .topbar-title { font-size: 15px; font-weight: 800; line-height: 1.15; }
-    .topbar-sub { font-size: 11px; color: var(--ink-muted); }
-    .topbar-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .topbar-title { font-size: 15.5px; font-weight: 800; line-height: 1.15; }
+    .topbar-sub { font-size: 11.5px; color: var(--ink-muted); }
+    .topbar-actions { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -88,453 +85,570 @@
       text-decoration: none; cursor: pointer;
     }
     .btn-primary { background: var(--pine); border-color: var(--pine); color: #fff; }
-    .btn:disabled { opacity: 0.4; pointer-events: none; }
 
     .nav-strip {
-      position: sticky; top: 53px; z-index: 50;
+      position: sticky; top: 55px; z-index: 50;
       background: var(--bg-page); border-bottom: 1px solid var(--border);
       padding: 8px 12px; display: flex; gap: 6px;
-      overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+      overflow-x: auto; scrollbar-width: none;
     }
     .nav-strip::-webkit-scrollbar { display: none; }
     .pill {
       flex-shrink: 0; border: 1px solid var(--border); background: var(--bg-card);
-      color: var(--ink-2); border-radius: 999px; padding: 6px 12px;
+      color: var(--ink-2); border-radius: 999px; padding: 6px 13px;
       font-family: inherit; font-size: 12.5px; font-weight: 700;
       cursor: pointer; white-space: nowrap;
     }
     .pill.active { background: var(--pine); border-color: var(--pine); color: #fff; }
 
-    .wrap { max-width: 720px; margin: 0 auto; padding: 14px 12px 92px; }
-    .screen { display: none; animation: fadeUp 160ms ease; }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 16px 14px 72px; }
+    .screen { display: none; }
     .screen.active { display: block; }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(5px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
+
+    .print-cover { display: none; }
 
     .kicker {
-      display: inline-block; font-size: 11.5px; font-weight: 800;
-      color: var(--pine); background: var(--pine-soft);
+      display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 0.03em;
+      text-transform: uppercase; color: var(--pine); background: var(--pine-soft);
       padding: 3px 10px; border-radius: 999px; margin-bottom: 8px;
     }
-    h1 { font-size: 21px; font-weight: 800; line-height: 1.2; margin-bottom: 8px; }
-    .lead { font-size: 13.5px; color: var(--ink-2); margin-bottom: 14px; }
+    h1 { font-size: 22px; font-weight: 800; line-height: 1.2; margin-bottom: 8px; }
+    h2 { font-size: 16.5px; font-weight: 800; color: var(--pine); margin-bottom: 8px; }
+    h3 { font-size: 14.5px; font-weight: 800; margin: 10px 0 4px; color: var(--ink); }
+    p { margin-bottom: 8px; color: var(--ink-2); }
+    ul, ol { margin: 6px 0 10px 18px; color: var(--ink-2); }
+    li { margin-bottom: 4px; }
+    strong { color: var(--ink); }
 
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 13px 14px;
-      margin-bottom: 11px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
       box-shadow: var(--shadow);
     }
-    .card h2 {
-      font-size: 15px; font-weight: 800; margin-bottom: 7px;
-      display: flex; align-items: center; gap: 6px;
-    }
-    .card p { font-size: 13.5px; color: var(--ink-2); margin-bottom: 8px; }
-    .card p:last-child { margin-bottom: 0; }
 
-    .steps { list-style: none; display: flex; flex-direction: column; gap: 7px; margin-top: 6px; }
-    .steps li {
-      display: flex; align-items: flex-start; gap: 9px;
-      font-size: 13.2px; color: var(--ink-2);
+    .def-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+      margin-top: 8px;
     }
-    .step-n {
-      width: 22px; height: 22px; border-radius: 7px; flex-shrink: 0;
-      background: var(--pine-soft); color: var(--pine);
-      font-size: 11.5px; font-weight: 800;
-      display: grid; place-items: center; margin-top: 1px;
+    .def-item {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .def-title { font-weight: 800; font-size: 13.5px; color: var(--ink); margin-bottom: 3px; }
+    .def-item p { font-size: 13px; margin: 0; }
+
+    .callout {
+      background: var(--pine-soft);
+      border-left: 4px solid var(--pine);
+      border-radius: 8px;
+      padding: 9px 12px;
+      margin: 8px 0 10px;
+      font-size: 13.5px;
+      color: var(--ink);
+    }
+    .callout.warn {
+      background: var(--ochre-soft);
+      border-left-color: var(--ochre);
     }
 
     .kbd {
-      display: inline-flex; align-items: center; gap: 3px;
-      padding: 1px 6px; border-radius: 6px;
-      background: var(--bg-soft); border: 1px solid var(--border);
-      color: var(--ink); font-size: 12px; font-weight: 700;
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
       white-space: nowrap;
     }
-    .kbd-teal { background: rgba(13, 148, 136, 0.22); border-color: #14b8a6; color: #5eead4; }
-    .kbd-red { background: rgba(220, 38, 38, 0.22); border-color: #f87171; color: #fca5a5; }
 
-    .mock-topbar {
-      display: flex; align-items: center; gap: 4px;
-      background: var(--bg-soft); border: 1px solid var(--border);
-      border-radius: 10px; padding: 6px; margin: 10px 0 4px;
-      overflow-x: auto;
+    .usecase-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
     }
-    .mock-tab {
-      flex: 1; text-align: center; padding: 5px 4px; border-radius: 7px;
-      font-size: 11px; font-weight: 800; color: var(--ink-2); background: var(--bg-card);
-      border: 1px solid var(--border); white-space: nowrap;
+    .usecase-num {
+      display: inline-grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--pine);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      flex-shrink: 0;
     }
-    .mock-tab.on { background: var(--pine-soft); color: var(--pine); border-color: var(--pine); }
-    .mock-ico {
-      width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0;
-      display: grid; place-items: center; font-size: 13px; font-weight: 800;
+    .usecase-title { font-size: 15px; font-weight: 800; color: var(--ink); }
+
+    table.ref-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 10px;
+      font-size: 13px;
+    }
+    table.ref-table th, table.ref-table td {
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    table.ref-table th {
+      background: var(--bg-soft);
+      color: var(--ink);
+      font-weight: 800;
+    }
+    table.ref-table td { color: var(--ink-2); }
+
+    .footer-nav {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 14px;
     }
 
-    .metric-grid {
-      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px;
+    @media print {
+      :root, [data-theme="dark"] {
+        --bg-page: #ffffff;
+        --bg-card: #ffffff;
+        --bg-soft: #f6f4ee;
+        --ink: #111816;
+        --ink-2: #2b3834;
+        --ink-muted: #52615c;
+        --border: #d5cfc2;
+        --pine: #1b5e4b;
+        --pine-soft: #e7f4ef;
+        --ochre: #b44b26;
+        --ochre-soft: #fdf0ea;
+        --shadow: none;
+      }
+      body { font-size: 10.5pt; line-height: 1.42; background: #fff; color: #111816; }
+      .topbar, .nav-strip, .footer-nav { display: none !important; }
+      .wrap { max-width: 100%; padding: 0; }
+      .screen { display: block !important; page-break-before: always; }
+      .screen:first-of-type { page-break-before: auto; }
+      .print-cover {
+        display: block;
+        border: 2px solid var(--pine);
+        border-radius: 12px;
+        padding: 18px 20px;
+        margin-bottom: 16px;
+        background: var(--pine-soft);
+      }
+      .print-cover h1 { font-size: 20pt; color: var(--pine); margin-bottom: 4px; }
+      .print-cover p { margin: 0; font-size: 10.5pt; color: var(--ink); }
+      .card { box-shadow: none; break-inside: avoid; padding: 10px 12px; margin-bottom: 9px; }
+      .def-item { break-inside: avoid; }
     }
-    @media (max-width: 520px) { .metric-grid { grid-template-columns: 1fr; } }
-    .metric-box {
-      background: var(--bg-soft); border: 1px solid var(--border);
-      border-radius: 10px; padding: 9px 10px;
-    }
-    .metric-box strong { display: block; font-size: 13px; color: var(--ink); margin-bottom: 2px; }
-    .metric-box span { font-size: 12px; color: var(--ink-muted); line-height: 1.38; display: block; }
-
-    .tip {
-      background: var(--pine-soft); border: 1px solid var(--pine);
-      border-radius: 10px; padding: 9px 11px; font-size: 12.8px;
-      color: var(--ink); margin-top: 8px;
-    }
-
-    .bottom-nav {
-      position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
-      background: var(--bg-card); border-top: 1px solid var(--border);
-      padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    }
-    .page-ind { font-size: 12px; font-weight: 700; color: var(--ink-muted); }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-left">
-      <div class="logo-dot">🧭</div>
+      <div class="logo-dot">G</div>
       <div>
-        <div class="topbar-title">Guía geoData GPS</div>
-        <div class="topbar-sub">Interfaz minimalista · Rutas · Deporte · Offline</div>
+        <div class="topbar-title">Ayuda · geoData GPS</div>
+        <div class="topbar-sub">Definiciones, interfaz y 15 casos de uso (v1.8.4)</div>
       </div>
     </div>
     <div class="topbar-actions">
-      <button type="button" class="btn" id="btnToggleHelpTheme" title="Cambiar tema">☀️</button>
-      <a class="btn btn-primary" href="index.html">← Volver</a>
+      <a class="btn btn-primary" href="Guia_geoData_GPS.pdf" download>⬇ PDF</a>
+      <button type="button" class="btn" id="btnToggleTheme" title="Cambiar tema claro/oscuro">☀/🌙</button>
+      <a class="btn" href="index.html">← App</a>
     </div>
   </header>
 
-  <nav class="nav-strip" id="helpNavStrip" role="tablist" aria-label="Temas de ayuda">
-    <button type="button" class="pill active" data-screen="ui">🏠 Interfaz</button>
-    <button type="button" class="pill" data-screen="library">📚 Biblioteca</button>
-    <button type="button" class="pill" data-screen="route">📍 Ruta y Editor</button>
-    <button type="button" class="pill" data-screen="gps">🛰 GPS y BLE</button>
-    <button type="button" class="pill" data-screen="activities">🏃 Activ. y PMC</button>
-    <button type="button" class="pill" data-screen="analytics">📊 Análisis</button>
-    <button type="button" class="pill" data-screen="settings">⚙ Ajustes</button>
+  <nav class="nav-strip" aria-label="Secciones de ayuda">
+    <button type="button" class="pill active" data-screen="defs">1. Definiciones y reglas</button>
+    <button type="button" class="pill" data-screen="ui">2. Estructura de la interfaz</button>
+    <button type="button" class="pill" data-screen="cases1">3. Casos de uso (1–8)</button>
+    <button type="button" class="pill" data-screen="cases2">4. Casos de uso (9–15)</button>
   </nav>
 
   <main class="wrap">
-    <!-- 1. INTERFAZ -->
-    <section class="screen active" id="screen-ui">
-      <span class="kicker">1 · Interfaz minimalista</span>
-      <h1>Barra superior unificada y bocadillos de ayuda</h1>
-      <p class="lead">Toda la aplicación se organiza en 4 pestañas compactas, 3 botones GPS directos en la misma barra superior y ayuda instantánea por pulsación larga.</p>
+    <div class="print-cover">
+      <h1>Guía Completa de Uso · geoData GPS</h1>
+      <p>Definiciones del sistema, estructura de la interfaz y 15 casos de uso paso a paso (rutas, POIs, navegación, IA, capas GIS, actividades, GeoTag, categorías, mapas offline y DEM). Versión v1.8.4.</p>
+    </div>
+
+    <!-- ===================================================================
+         SECCIÓN 1: DEFINICIONES Y REGLAS GENERALES
+         =================================================================== -->
+    <section class="screen active" id="screen-defs">
+      <span class="kicker">Sección 1 · Conceptos clave</span>
+      <h1>Definiciones y reglas generales del sistema</h1>
+      <p>Antes de ver los casos prácticos, conviene entender qué significa cada concepto en <strong>geoData GPS</strong> y cómo se relacionan entre sí la <strong>Biblioteca</strong>, los <strong>POI</strong>, las <strong>Capas GIS</strong> y la pantalla del mapa.</p>
 
       <div class="card">
-        <h2>🧭 Barra superior siempre visible</h2>
-        <div class="mock-topbar" aria-hidden="true">
-          <span class="mock-tab on">Biblioteca</span>
-          <span class="mock-tab">Ruta</span>
-          <span class="mock-tab">Activ.</span>
-          <span class="mock-tab">Ajustes</span>
-          <span class="mock-ico" style="background:#0d9488;color:#fff">🧭</span>
-          <span class="mock-ico" style="background:#dc2626;color:#fff">●</span>
-          <span class="mock-ico" style="background:var(--bg-card);border:1px solid var(--border)">📍</span>
-          <span class="mock-ico" style="background:var(--pine-soft);color:var(--pine);border:1px solid var(--pine)">🗺</span>
-        </div>
-        <ul class="steps">
-          <li><span class="step-n">1</span><span><strong>Pestañas</strong>: toca una pestaña para abrir su panel lateral; vuelve a tocar la misma pestaña, toca el mapa o pulsa <span class="kbd">🗺</span> para cerrarlo y ver el mapa completo.</span></li>
-          <li><span class="step-n">2</span><span><strong>Controles GPS directos</strong>: <span class="kbd kbd-teal">🧭</span> inicia/detiene seguir la ruta activa; <span class="kbd kbd-red">●</span> inicia la grabación GPS (al grabar aparecen <span class="kbd">⏸</span> pausar y <span class="kbd">■</span> guardar); <span class="kbd">📍</span> añade un punto en tu GPS o tocando el mapa.</span></li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <h2>💬 Bocadillos temporales (Pulsación larga)</h2>
-        <p>Para mantener las pantallas limpias sin textos largos, los botones, títulos y controles muestran etiquetas de 1–2 palabras.</p>
-        <div class="tip">
-          <strong>Truco:</strong> mantén pulsado ~0,5 s sobre cualquier botón, campo, cabecera o métrica (en ordenador, pasa el ratón o mantén pulsado) para ver un <strong>bocadillo explicativo</strong>. Desaparece automáticamente al soltar el dedo.
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>🗺 Mapa, HUD dual y gráficas inferiores</h2>
-        <ul class="steps">
-          <li><span class="step-n">+</span><span><strong>Arriba izquierda</strong>: zoom horizontal <span class="kbd">+ −</span> y <span class="kbd">👁 Zona</span> (dibuja todas las rutas que pasan por el encuadre visible).</span></li>
-          <li><span class="step-n">⇄</span><span><strong>Barra HUD superior</strong>: muestra ETA, distancia restante, velocidad media y distancia de subida actual. Pulsa <span class="kbd">Ruta ⇄</span> para alternar entre métricas de ruta y métricas de ritmo/pendiente GPS.</span></li>
-          <li><span class="step-n">📈</span><span><strong>Panel inferior</strong>: alterna entre <span class="kbd">Alt+Vel</span>, <span class="kbd">Altura</span>, <span class="kbd">Velocidad</span>, <span class="kbd">❤️</span> y <span class="kbd">GPS</span>. Usa <span class="kbd">+ −</span> a la izquierda para hacer zoom sobre el cursor y arrastra hasta los bordes para seguir desplazándote.</span></li>
-        </ul>
-      </div>
-    </section>
-
-    <!-- 2. BIBLIOTECA -->
-    <section class="screen" id="screen-library">
-      <span class="kicker">2 · Biblioteca y búsquedas</span>
-      <h1>Explora rutas locales, públicas y filtros avanzados</h1>
-      <p class="lead">Encuentra rutas por zona, cercanía, características numéricas o diseña recorridos entre dos puntos y monumentos.</p>
-
-      <div class="card">
-        <h2>🔎 Búsqueda textual, frases exactas y filtros por tipo</h2>
-        <ul class="steps">
-          <li><span class="step-n">🔎</span><span>El buscador busca simultáneamente en <strong>título, zona, descripción, puntos de interés, descripciones de puntos y comentarios</strong>. Escribe entre <span class="kbd">"comillas"</span> para buscar una frase íntegra exacta (p. ej. <em>"castillo de santiago"</em>).</span></li>
-          <li><span class="step-n">🥾</span><span>Usa el desplegable <span class="kbd">Tipo</span> junto a ordenación para filtrar rápidamente por <strong>🥾 Andar</strong>, <strong>🏃 Correr</strong> o <strong>🚴 Bici</strong>, o pulsa <span class="kbd">🎛 Filtros</span> para combinar reglas avanzadas.</span></li>
-          <li><span class="step-n">↺</span><span>Pulsa <span class="kbd">↺ Resetear</span> para limpiar filtros y rutas visualizadas (mantiene la ruta activa) o <span class="kbd">🧹 Limpiar</span> para vaciar el mapa.</span></li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <h2>🏷 Categorías, 🏃 Tracks y 📋 Ficha</h2>
-        <ul class="steps">
-          <li><span class="step-n">🏃</span><span>Todas las rutas que contengan recorridos seguidos o importados muestran un contador <span class="kbd">🏃 N</span> y aparecen automáticamente en la categoría <strong>Tracks</strong>.</span></li>
-          <li><span class="step-n">📋</span><span>Cada tarjeta de la lista muestra el pequeño icono de su modalidad (<span class="kbd">🥾</span> / <span class="kbd">🏃</span> / <span class="kbd">🚴</span>) y el botón <span class="kbd">📋 Ficha</span>.</span></li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <h2>📡 Cercanas / Públicas, 🔀 A→B y 🏛 Monumentos</h2>
-        <ul class="steps">
-          <li><span class="step-n">🌐</span><span><strong>Cercanas / Públicas</strong>: elige un punto en el mapa o GPS y pulsa <span class="kbd">🌐 Públicas</span> (dibuja directamente rutas OSM sobre el mapa para tocarlas y guardarlas) o <span class="kbd">📚 Biblioteca</span> (oculta públicas y muestra las locales cercanas).</span></li>
-          <li><span class="step-n">🔀</span><span><strong>Ruta A → B</strong>: traza recorridos a pie o en bici por caminos OpenStreetMap entre origen y destino, con enlace directo a Google Maps.</span></li>
-          <li><span class="step-n">🏛</span><span><strong>Monumentos</strong>: descubre monumentos, miradores y lugares de interés y calcula la ruta peatonal más corta (o añádelos paso a paso en modo creación).</span></li>
-        </ul>
-      </div>
-    </section>
-
-    <!-- 3. RUTA Y EDITOR -->
-    <section class="screen" id="screen-route">
-      <span class="kicker">3 · Ruta activa, editor y GeoTag</span>
-      <h1>Gestiona la ruta activa y edita trazados</h1>
-      <p class="lead">Interfaz directa: activa o desactiva tocando la polilínea en el mapa y accede a edición, ficha, exportación, estilo y fotos desde <strong>Ruta</strong>.</p>
-
-      <div class="card">
-        <h2>👆 Activar o desactivar desde el mapa</h2>
-        <p>Al tocar cualquier polilínea en el mapa se abre su resumen compacto con un único botón de acción: <span class="kbd">★ Activar</span> (si está en visualización) o <span class="kbd">➖ Desactivar</span> (si es la ruta activa; si estás siguiendo con GPS te avisa antes y mantiene la grabación activa).</p>
-      </div>
-
-      <div class="card">
-        <h2>✏️ Crear y editar rutas (sobre copia)</h2>
-        <ul class="steps">
-          <li><span class="step-n">1</span><span>En la pestaña <strong>Ruta</strong>, pulsa <span class="kbd">✏️ Editar</span> (edita una copia de la ruta actual) o <span class="kbd">➕ Nueva</span> (crea una ruta desde cero).</span></li>
-          <li><span class="step-n">2</span><span>Usa la barra inferior del editor: <span class="kbd">➕ Añadir</span> (tocar puntos; toca el inicio para cerrar circular), <span class="kbd">〰️ Deslizar</span> (dibujo con 1 dedo; mueve/zoom con 2 dedos), <span class="kbd">➖ Tramo</span> + <span class="kbd">🗑 Borrar</span> (marca 2 puntos de la línea para eliminar ese tramo) y <span class="kbd">⇄ Sentido</span> (invierte salida ↔ meta).</span></li>
-          <li><span class="step-n">3</span><span>También puedes tocar puntos de otras rutas o monumentos visibles y pulsar <em>Añadir a ruta</em> para enlazarlos directamente. Al pulsar <span class="kbd">✓ Terminar</span> se guarda por defecto como copia (<span class="mono">_1, _2…</span>) o sustituyendo la original si lo confirmas.</span></li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <h2>🎨 Tipo de ruta, Estilo, DEM y 📷 GeoTag</h2>
-        <ul class="steps">
-          <li><span class="step-n">🥾</span><span>Elige o cambia el tipo de actividad (<span class="kbd">🥾 Andar</span> · <span class="kbd">🏃 Correr</span> · <span class="kbd">🚴 Bici</span>) directamente en la cabecera de <strong>Ruta</strong> (las rutas nuevas se clasifican automáticamente según velocidad y distancia; ante duda, se marcan como Andar).</span></li>
-          <li><span class="step-n">🎨</span><span>Colorea la ruta activa por <strong>Color sólido</strong>, <strong>Pendiente</strong>, <strong>Velocidad</strong> o <strong>Pulso Z1–Z5</strong>, activa marcas cada N metros, activa/desactiva el <span class="kbd">👥 Gemelo</span> y descarga altitudes <strong>DEM</strong>.</span></li>
-          <li><span class="step-n">📷</span><span>Despliega <span class="kbd">📷 GeoTag fotos (N) ▾</span> dentro de <strong>Ruta</strong>, pulsa <span class="kbd">📂 Elegir fotos</span> para abrir tu galería, ajusta el desfase si hace falta y aplica como POIs o descarga un ZIP con coordenadas EXIF.</span></li>
-        </ul>
-      </div>
-    </section>
-
-    <!-- 4. GPS Y BLE -->
-    <section class="screen" id="screen-gps">
-      <span class="kicker">4 · Seguimiento GPS, Gemelo, batería y BLE</span>
-      <h1>Navega con tu Gemelo virtual y conecta sensores</h1>
-      <p class="lead">Los controles de inicio están siempre en la barra superior; todos los parámetros técnicos viven ordenados en <strong>Ajustes → 🛰 GPS y BLE</strong>.</p>
-
-      <div class="card">
-        <h2>👥 Gemelo virtual en tiempo real</h2>
-        <p>Al seguir una ruta (con <span class="kbd">👥 Gemelo virtual</span> activo en <strong>Ajustes</strong> o en <strong>Ruta → 🎨 Estilo línea</strong>), aparece en el mapa un pequeño icono con la velocidad de referencia en ese punto (si tienes un <strong>recorrido</strong> seleccionado en la ruta, usa las velocidades reales de ese recorrido).</p>
-        <p>En la pestaña inferior <strong>GPS</strong>, las casillas de <em>Altitud</em> y <em>Orientación</em> se convierten automáticamente en <strong>Δ Vel. punto</strong> (diferencia de velocidad respecto a la ruta/recorrido en tu punto exacto) y <strong>👥 Gemelo</strong> (metros positivos si vas delante o negativos si el gemelo te lleva ventaja).</p>
-      </div>
-
-      <div class="card">
-        <h2>🔋 Modos de muestreo y Ahorro máximo</h2>
-        <ul class="steps">
-          <li><span class="step-n">⚡</span><span><strong>Adaptativa / Técnico (1 s) / Travesía (5 s) / Larga (10 s)</strong>: máxima precisión en senderos técnicos y curvas.</span></li>
-          <li><span class="step-n">📏</span><span><strong>Por distancia (15 m / 100 m)</strong>: solo registra cuando recorres esa distancia real.</span></li>
-          <li><span class="step-n">🔋</span><span><strong>Ahorro máx. (1 / 5 / 10 min)</strong>: desconecta el chip GPS entre lecturas para permitir jornadas completas de 12–24 h en segundo plano ahorrando batería.</span></li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <h2>📍 Añadir puntos y sensores ❤️ BLE</h2>
-        <ul class="steps">
-          <li><span class="step-n">📍</span><span>Pulsa <span class="kbd">📍</span> en la barra superior en cualquier momento (con o sin ruta activa) y elige <span class="kbd">📍 En GPS</span> o toca el mapa. Todos los puntos y fotos de la ruta o del track activo se pueden editar o borrar tocándolos.</span></li>
-          <li><span class="step-n">❤️</span><span>En <strong>Ajustes → 🛰 GPS y BLE</strong>, usa <span class="kbd">❤️ Auto BLE</span> o abre el panel <span class="kbd">🔍 Elegir BLE</span> (compatible con relojes y cintas pectorales Bluetooth antiguos). En Ajustes verás el sensor seleccionado/conectado con botón para <strong>Desconectar</strong>.</span></li>
-        </ul>
-      </div>
-    </section>
-
-    <!-- 5. ACTIVIDADES Y PMC -->
-    <section class="screen" id="screen-activities">
-      <span class="kicker">5 · Seguimiento deportivo</span>
-      <h1>Pestaña Activ.: Progreso, Forma/Fatiga (PMC) y PRs</h1>
-      <p class="lead">Reúne todas tus rutas y recorridos realizados con GPS y fecha, analiza tu evolución en los últimos 10 periodos y controla tu carga de entrenamiento.</p>
-
-      <div class="card">
-        <h2>📈 Progreso por últimos 10 tramos</h2>
-        <p>Alterna entre <strong>Días</strong>, <strong>Sem.</strong> y <strong>Meses</strong> y grafica <strong>km</strong>, <strong>Tiempo</strong>, <strong>Kcal</strong> o <strong>Carga (TRIMP)</strong> con cálculo automático de tendencia entre los últimos 5 tramos y los 5 anteriores.</p>
-      </div>
-
-      <div class="card">
-        <h2>⚡ Control de Carga PMC (CTL / ATL / TSB / ACWR)</h2>
-        <div class="metric-grid">
-          <div class="metric-box">
-            <strong>CTL (Forma 42d)</strong>
-            <span>Media exponencial de carga diaria TRIMP en los últimos 42 días. Refleja tu base aeróbica acumulada.</span>
+        <h2>Glosario esencial</h2>
+        <div class="def-grid">
+          <div class="def-item">
+            <div class="def-title">🗺️ Ruta</div>
+            <p>Un trazado geográfico (GPX, KML, KMZ o dibujado a mano) con distancia, desnivel, perfil de elevación, dificultad, comentarios, puntos de interés (POI) y puntos de giro opcionales.</p>
           </div>
-          <div class="metric-box">
-            <strong>ATL (Fatiga 7d)</strong>
-            <span>Carga aguda de la última semana. Sube rápido tras salidas intensas o largas.</span>
+          <div class="def-item">
+            <div class="def-title">📚 Rutas de la Biblioteca</div>
+            <p>Son las rutas guardadas en tu dispositivo: el catálogo base incluido + tus rutas propias (grabadas, dibujadas, importadas o guardadas desde búsquedas públicas). Se organizan en categorías.</p>
           </div>
-          <div class="metric-box">
-            <strong>TSB (Frescura = CTL − ATL)</strong>
-            <span>Positivo = descansado y listo para rendir; negativo = acumulando carga de entrenamiento.</span>
+          <div class="def-item">
+            <div class="def-title">🌐 Rutas públicas</div>
+            <p>Rutas obtenidas de fuentes externas (OpenStreetMap / Overpass / servicios públicos) alrededor de un lugar o entre A y B. Se previsualizan en el mapa y solo pasan a tu Biblioteca si decides guardarlas.</p>
           </div>
-          <div class="metric-box">
-            <strong>ACWR (Ratio ATL / CTL)</strong>
-            <span>Zona dulce entre <span class="mono">0.80–1.30</span> (Óptimo). Por encima de <span class="mono">1.50</span> alerta de posible sobrecarga.</span>
+          <div class="def-item">
+            <div class="def-title">🧭 Camino entre A y B</div>
+            <p>Cálculo automático de un itinerario real entre un punto de salida <strong>A</strong> y un destino <strong>B</strong> a pie (<span class="kbd">+Pie</span>) o en bicicleta (<span class="kbd">+Bici</span>), eligiendo preferencia (más corta, menos pendiente, evitar carretera, senderos/pistas).</p>
+          </div>
+          <div class="def-item">
+            <div class="def-title">🚶 Ruta corta</div>
+            <p>Ruta rápida generada automáticamente enlazando un conjunto de <strong>POIs, monumentos o fotos</strong> seleccionados en la pestaña POI. Ideal para visitar una ciudad o una zona concreta sin dibujar a mano.</p>
+          </div>
+          <div class="def-item">
+            <div class="def-title">🏃 Itinerario / Recorrido (Track)</div>
+            <p>Cada realización concreta de una ruta (grabada con GPS o importada de Garmin/Strava/Mi Fitness). Vive <strong>dentro de su ruta</strong> con fecha, tiempos, pulso, comentarios y fotos propias, sin duplicar la ruta base.</p>
+          </div>
+          <div class="def-item">
+            <div class="def-title">📍 POI (Punto de Interés)</div>
+            <p>Cualquier punto marcado con coordenadas, categoría, descripción, comentarios y foto. Puede pertenecer a la <strong>Biblioteca de POIs</strong>, a una o varias <strong>rutas</strong>, venir de <strong>búsqueda pública</strong> o de <strong>fotos</strong>. Los POIs compartidos no se duplican salvo edición exclusiva en una ruta.</p>
+          </div>
+          <div class="def-item">
+            <div class="def-title">📐 Capa GIS</div>
+            <p>Sistema independiente de las rutas para cartografía y gestión de campo: polígonos (con área en m²/ha y perímetro), líneas, mediciones, árboles, tareas, setas, arqueología y objetos personalizados. Se importa y exporta en GeoJSON, KML y KMZ.</p>
+          </div>
+          <div class="def-item">
+            <div class="def-title">🕒 Cronología</div>
+            <p>Modo opcional en segundo plano con ahorro máximo de batería que registra tu recorrido diario en una ruta especial (<span class="mono">cronologia_AAAA-MM-DD</span>) y asocia estancias de más de 30 min a POIs cercanos. Solo aparece en la categoría protegida <strong>Cronología</strong> o en la pestaña inferior <span class="kbd">🕒 Crono.</span>.</p>
+          </div>
+          <div class="def-item">
+            <div class="def-title">🎯 Seguir una ruta</div>
+            <p>Modo de navegación GPS guiada sobre la ruta activa: muestra progreso, distancia/subida restante, avisos de desvío, llegada a POI y giros a 50 m, gemelo virtual, ETE/DTW y alertas meteorológicas.</p>
           </div>
         </div>
       </div>
 
       <div class="card">
-        <h2>🏆 Récords (PRs), Comparador y 📥 Excel con hasta 10 Gráficas</h2>
-        <p>Despliega <span class="kbd">🏆 Récords (PRs)</span> para ver tus mejores marcas. Marca varias actividades y pulsa <span class="kbd">📊 Comparar</span> para abrir el Dashboard, o pulsa <span class="kbd">📥 Excel (.xlsx)</span> para descargar un libro editable con fórmulas vivas y <strong>gráficas nativas interactivas</strong> (PMC 42 días, Progreso 10 tramos, Tiempos, Pulsaciones, Dispersión Vel/FC, TSS/TRIMP/Durabilidad, Zonas Z1–Z5 polarizadas 80/20 de Seiler, Monotonía/Strain de Foster y Perfil GPS). Si todas las actividades exportadas son del mismo tipo, añade automáticamente una hoja y sección específica (<strong>🥾 Andar</strong>: Naismith/MIDE/Km Esfuerzo/Pasos/Hidratación · <strong>🏃 Correr</strong>: GAP/Zancada/Riegel 5K-10K-21K/rTSS · <strong>🚴 Bici</strong>: Trabajo kJ/W·kg Coggan/IBP/Vel. llano eq.) con 2 gráficas dedicadas.</p>
+        <h2>Reglas de oro de los filtros (Biblioteca y POI)</h2>
+        <ul>
+          <li><strong>La lista filtrada manda:</strong> tanto en <strong>Biblioteca</strong> como en <strong>POI</strong>, los filtros (categoría, texto, tipo, origen, fechas, distancia o <span class="kbd">En pantalla</span>) determinan qué elementos forman parte de tu consulta actual.</li>
+          <li><strong>Sincronización natural con el mapa:</strong> al pulsar el botón <span class="kbd">👁</span> (arriba a la izquierda), el mapa dibuja las rutas y POIs que cumplen tus filtros actuales dentro del área visible, <strong>sin resetear tu categoría ni tus filtros</strong>. Para quitar una categoría hay que hacerlo en Biblioteca.</li>
+          <li><strong>Visibilidad temporal vs. selección:</strong> los botones de ocultar/mostrar POI (<span class="kbd">📍</span>) o Capas solo ocultan o muestran visualmente en el mapa, sin borrar ni cambiar lo que tengas marcado en las listas.</li>
+          <li><strong>Separación de Cronología:</strong> las rutas de Cronología nunca ensucian las búsquedas normales de Biblioteca; solo se muestran si seleccionas explícitamente la categoría <strong>Cronología</strong> (que no se puede borrar, igual que <em>Todas</em>, <em>Mis Rutas</em>, <em>Recientes</em> o <em>Tracks</em>).</li>
+          <li><strong>Ayuda contextual en cualquier botón:</strong> mantén pulsado brevemente cualquier botón o control de la app para ver su bocadillo explicativo.</li>
+        </ul>
+      </div>
+
+      <div class="footer-nav">
+        <span></span>
+        <button type="button" class="btn btn-primary" data-jump="ui">Siguiente: Estructura de la interfaz →</button>
       </div>
     </section>
 
-    <!-- 6. ANALISIS DEPORTIVO -->
-    <section class="screen" id="screen-analytics">
-      <span class="kicker">6 · Análisis científico</span>
-      <h1>Dashboard de 4 pestañas y métricas avanzadas</h1>
-      <p class="lead">Cuando una ruta tiene varios recorridos (o comparas varias actividades en <strong>Activ.</strong>), pulsa <span class="kbd">📊</span> junto a las flechas <span class="kbd">▲ ▼</span> de la gráfica inferior.</p>
+    <!-- ===================================================================
+         SECCIÓN 2: ESTRUCTURA DE LA INTERFAZ
+         =================================================================== -->
+    <section class="screen" id="screen-ui">
+      <span class="kicker">Sección 2 · Mapa, controles y paneles</span>
+      <h1>Estructura de la interfaz</h1>
+      <p>La pantalla de <strong>geoData GPS</strong> se organiza en cuatro zonas claras: menú lateral de pestañas, barra de visualización arriba a la izquierda, controles de orientación y GPS a la derecha, y panel inferior de gráficas y utilidades.</p>
 
       <div class="card">
-        <h2>🗂 Las 4 pestañas del Dashboard</h2>
-        <ul class="steps">
-          <li><span class="step-n">⏱</span><span><strong>Temporal</strong>: tabla global comparativa, barras de tiempo total y velocidad por tramos (250 m / 500 m / 1 km).</span></li>
-          <li><span class="step-n">❤️</span><span><strong>Cardíaco</strong>: media/máxima, evolución del pulso por distancia, recuperación cardíaca y zonas Z1–Z5 personalizadas.</span></li>
-          <li><span class="step-n">🗺</span><span><strong>Geográfico</strong>: mapa de diferencias de velocidad o pulso (<span class="mono">Δ</span>) tramo a tramo entre dos sesiones (y botón para proyectarlo al mapa principal).</span></li>
-          <li><span class="step-n">⚡</span><span><strong>Rendimiento</strong>: dispersión velocidad vs pulso y tabla de indicadores fisiológicos avanzados.</span></li>
+        <h2>1. Botones de visualización (arriba a la izquierda del mapa)</h2>
+        <div class="callout">
+          <strong>Regla clave:</strong> estos botones <em>visualizan en pantalla</em> lo que reflejan tus filtros, pero <strong>no cambian el contenido ni la categoría activa</strong>. Si haces zoom (amplías o reduces la pantalla) y vuelves a pulsar <span class="kbd">👁</span>, se restringe a la nueva zona visible.
+        </div>
+        <table class="ref-table">
+          <thead>
+            <tr><th>Control</th><th>Función exacta</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="kbd">👁</span> <strong>Ver zona visible</strong></td>
+              <td>Equivalente directo de Biblioteca + POI en pantalla: dibuja las rutas y POIs que cumplen los filtros y la categoría actuales dentro del encuadre visible.</td>
+            </tr>
+            <tr>
+              <td><span class="kbd">📐</span> <strong>Capas GIS</strong></td>
+              <td>Muestra u oculta las capas GIS activas en pantalla (solo visible si el módulo Capas está activado en Ajustes).</td>
+            </tr>
+            <tr>
+              <td><span class="kbd">📍</span> <strong>Visibilidad POI</strong></td>
+              <td>Oculta o vuelve a mostrar temporalmente <em>todos</em> los POIs en pantalla para ver el trazado limpio, sin perder tu selección en la pestaña POI.</td>
+            </tr>
+            <tr>
+              <td><span class="kbd">🖼</span> <strong>Marco de fotos</strong></td>
+              <td>Si tienes la galería indexada, muestra tus fotos geolocalizadas en el mapa. Aunque estés mirando una zona, las proyecta sobre todo el mapa al desplazarte.</td>
+            </tr>
+            <tr>
+              <td><span class="kbd">🧹</span> <strong>Limpiar</strong></td>
+              <td>Limpia las rutas y POIs visualizados en pantalla (si hay ruta activa, pregunta si deseas desactivarla).</td>
+            </tr>
+            <tr>
+              <td><span class="kbd">🗺 Selector de mapas</span></td>
+              <td>Desplegable compacto con <strong>OSM</strong>, <strong>Topográfico</strong>, <strong>Satélite</strong>, <strong>Catastro</strong> y <strong>🥾 Senderos (WMT)</strong>. El mapa de <em>Senderos</em> resalta senderos señalizados cercanos (PR, GR, SL) muy útiles para descubrir nuevas rutas o enlaces.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>2. Brújula y controles de GPS (lateral derecho)</h2>
+        <ul>
+          <li><strong>Brújula (<span class="kbd">N 0°</span> / <span class="kbd">SO 225°</span>):</strong> alterna entre mapa fijo al <strong>Norte arriba</strong> y mapa orientado al <strong>Rumbo arriba</strong> según tu desplazamiento. Muestra la dirección en máximo 2 letras y grados.</li>
+          <li><strong>Seguir ruta (<span class="kbd">▶</span>):</strong> inicia o detiene la navegación guiada sobre la ruta activa.</li>
+          <li><strong>Grabar / Pausa / Parar (<span class="kbd">⏺</span> / <span class="kbd">⏸</span> / <span class="kbd">⏹</span>):</strong> controla la grabación GPS en tiempo real (incluso con la pantalla apagada en Android gracias al servicio nativo).</li>
+          <li><strong>Añadir punto (<span class="kbd">+</span>):</strong> crea un POI al instante en tu GPS o tocando el mapa (visible si Rutas o POI están activos).</li>
+          <li><strong>Situar y seguir GPS (<span class="kbd">◎</span>):</strong> botón <em>toggle</em> siempre visible. Activado, mantiene el mapa centrado en tu posición GPS respetando tu nivel de zoom (puedes hacer zoom con dos dedos). Si arrastras el mapa a mano se desbloquea; al volver a pulsarlo, centra de nuevo en tu GPS y retoma el seguimiento.</li>
         </ul>
       </div>
 
       <div class="card">
-        <h2>🧪 Indicadores avanzados explicados</h2>
-        <div class="metric-grid">
-          <div class="metric-box">
-            <strong>⛰ VAM (m/h)</strong>
-            <span>Velocidad Ascensional Media en rampas ≥ 3%. Mide cuántos metros de desnivel subes por hora.</span>
-          </div>
-          <div class="metric-box">
-            <strong>🏃 GAP (Ritmo ajustado)</strong>
-            <span>Modelo Minetti que traduce tu esfuerzo en subidas y bajadas al ritmo equivalente en terreno llano.</span>
-          </div>
-          <div class="metric-box">
-            <strong>⚡ Potencia (W y W/kg)</strong>
-            <span>Estimación mecánica (gravedad + rodadura + aerodinámica / carrera) usando tu peso corporal y pendiente.</span>
-          </div>
-          <div class="metric-box">
-            <strong>🫁 VO₂max estimado</strong>
-            <span>Consumo máximo de oxígeno (ml/kg/min) estimado combinando ritmo/potencia y tu reserva cardíaca.</span>
-          </div>
-          <div class="metric-box">
-            <strong>📈 Deriva cardíaca (%)</strong>
-            <span>Desacoplo aeróbico 1ª→2ª mitad. Menos de 5% indica excelente resistencia; valores altos reflejan fatiga o calor.</span>
-          </div>
-          <div class="metric-box">
-            <strong>🎯 Consistencia (σ) y Split %</strong>
-            <span>Desviación estándar de velocidad entre tramos y cambio de ritmo 1ª→2ª mitad (positivo = <em>negative split</em>).</span>
-          </div>
+        <h2>3. Panel inferior de gráficas y pestañas</h2>
+        <p>En la parte inferior se muestran los datos relacionados con la ruta activa, la grabación o los módulos activos:</p>
+        <ul>
+          <li><strong>Ocultar y mostrar:</strong> para ocultar el panel inferior y ganar mapa, <strong>desliza el dedo hacia abajo</strong> al menos 2/3 de su altura. Para volver a abrirlo, toca cualquier pestaña inferior.</li>
+          <li><strong>Altura:</strong> perfil altimétrico de la ruta activa o en grabación (con botones <span class="kbd">+</span>/<span class="kbd">−</span> de zoom).</li>
+          <li><strong>Velocidad:</strong> curva de velocidad (y color variable por velocidad/pendiente en el mapa).</li>
+          <li><strong>❤️ Pulsaciones:</strong> muestra la frecuencia cardíaca en directo si tienes un <strong>sensor BLE</strong> conectado; si no, se rellena al incorporar los datos al final desde <strong>Google Health / GPX / TCX</strong> (de lo contrario aparece en blanco).</li>
+          <li><strong>GPS:</strong> panel numérico en vivo (velocidad media sin pausas, velocidad actual, distancia hecha/restante, D+ restante, ETE y asistente de giro).</li>
+          <li><strong>👁 Visualización / Filtros:</strong> muestra los filtros activos de rutas y POIs, permite cambiar directamente los filtros de POI (texto, origen y tipos) y ofrece un botón <span class="kbd">↺ Reset rutas</span>.</li>
+          <li><strong>📐 Capas:</strong> área en m²/ha, perímetro, selección de polígonos, líneas, árboles, setas, arqueología y tareas ordenables por fecha/estado/prioridad.</li>
+          <li><strong>🕒 Crono.:</strong> navegación rápida por día y mes sobre tus cronologías diarias.</li>
+        </ul>
+        <div class="callout warn">
+          <strong>Importante:</strong> las pestañas y botones de cada módulo (Rutas, POI, Actividades, Capas, Cronología y Galería) solo se muestran si están activados en <strong>Ajustes → Visibilidad</strong>.
         </div>
       </div>
+
+      <div class="footer-nav">
+        <button type="button" class="btn" data-jump="defs">← Definiciones</button>
+        <button type="button" class="btn btn-primary" data-jump="cases1">Siguiente: Casos de uso (1–8) →</button>
+      </div>
     </section>
 
-    <!-- 7. AJUSTES -->
-    <section class="screen" id="screen-settings">
-      <span class="kicker">7 · Configuración y copias</span>
-      <h1>Perfil biométrico, flechas, mapas offline y backup</h1>
-      <p class="lead">Personaliza tus parámetros físicos y visuales una sola vez; todo se guarda automáticamente en tu dispositivo.</p>
+    <!-- ===================================================================
+         SECCIÓN 3: CASOS DE USO (1 AL 8)
+         =================================================================== -->
+    <section class="screen" id="screen-cases1">
+      <span class="kicker">Sección 3 · Casos prácticos (1–8)</span>
+      <h1>Casos de uso: creación, búsqueda, filtros, IA, actividades y capas</h1>
 
       <div class="card">
-        <h2>👤 Perfil deportivo</h2>
-        <p>Introduce <strong>Peso</strong>, <strong>Edad</strong>, <strong>Género</strong>, <strong>Altura</strong> y <strong>FC reposo</strong> en <strong>Ajustes</strong>. Se utilizan para calcular tu FCmáx (Tanaka), calorías reales (Keytel/METs), zonas Z1–Z5, potencia <span class="mono">W/kg</span>, TRIMP y VO₂max.</p>
+        <div class="usecase-head"><span class="usecase-num">1</span><div class="usecase-title">Cómo crear una ruta entre dos puntos (A ↔ B)</div></div>
+        <ol>
+          <li>Abre la pestaña <strong>Biblioteca</strong>. En el buscador unificado, asigna el punto <strong>A</strong> (desde el mapa, tu GPS o eligiendo un lugar de la lista de búsqueda) y el punto <strong>B</strong>.</li>
+          <li>Elige el criterio deseado: <em>Varias</em>, <em>Más corta</em>, <em>Menos pendiente</em>, <em>Evitar carretera</em> o <em>Senderos / pistas</em>.</li>
+          <li>Pulsa <span class="kbd">+Pie</span> o <span class="kbd">+Bici</span>. geoData calculará las alternativas (OSRM / BRouter), las etiquetará en comentarios y te preguntará si añadirlas a la lista o resetear.</li>
+          <li>Pulsa sobre la propuesta que prefieras para previsualizarla y guárdala en tu Biblioteca.</li>
+        </ol>
       </div>
 
       <div class="card">
-        <h2>🎨 Color, marcas y flechas opcionales</h2>
-        <ul class="steps">
-          <li><span class="step-n">🎨</span><span>Define el color por defecto para rutas activas y la distancia entre hitos kilométricos (por defecto <span class="mono">1000 m</span>).</span></li>
-          <li><span class="step-n">➤</span><span>Activa <span class="kbd">➤ Flechas sentido</span> si deseas ver pequeñas flechas discretas y transparentes indicando el sentido de marcha sobre la ruta activa (desactivado por defecto).</span></li>
+        <div class="usecase-head"><span class="usecase-num">2</span><div class="usecase-title">Cómo crear una ruta corta con puntos públicos para explorar una ciudad o zona</div></div>
+        <ol>
+          <li>Centra el mapa en la ciudad o zona que quieres visitar (o busca el lugar en la pestaña <strong>POI</strong>).</li>
+          <li>Marca las categorías de interés (<em>Historia</em>, <em>Museos</em>, <em>Miradores</em>, <em>Naturaleza</em>, etc.) y pulsa <strong>Buscar públicos</strong>.</li>
+          <li>Por defecto se preseleccionan los 10 primeros. Marca o desmarca los puntos que quieras visitar (también puedes mezclar POIs de tu Biblioteca o fotos).</li>
+          <li>Pulsa <strong>Generar ruta corta</strong>: geoData ordena el recorrido y crea una ruta lista para seguir o guardar en tu Biblioteca (los puntos se referencian sin duplicar).</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">3</span><div class="usecase-title">Cómo incluir o excluir puntos de una ruta en creación o edición</div></div>
+        <ul>
+          <li><strong>Incluir un POI o foto existente:</strong> mientras estás en modo <strong>Editar / Crear ruta</strong>, pulsa directamente sobre cualquier POI o foto visible en el mapa; se añade automáticamente como referencia al trazado sin preguntar.</li>
+          <li><strong>Cerrar ruta circular:</strong> al volver a pulsar cerca del punto de inicio, la ruta se cierra como circular.</li>
+          <li><strong>Excluir un punto o tramo:</strong> usa la herramienta <strong>Borrar / Cortar</strong> del editor, o desde la pestaña <strong>Ruta activa</strong> abre la edición de un POI y pulsa quitar asociación/borrar.</li>
         </ul>
       </div>
 
       <div class="card">
-        <h2>📂 Archivos, mapas offline y restauración</h2>
-        <ul class="steps">
-          <li><span class="step-n">🗺</span><span><strong>Mapas offline</strong>: configura límite de MB, zoom y margen, y descarga el corredor de cada ruta desde su panel para navegar sin cobertura.</span></li>
-          <li><span class="step-n">📂</span><span><strong>Importar / Exportar</strong>: soporta <span class="mono">.GPX</span> (con pulso), <span class="mono">.TCX</span> (Mi Fitness, Garmin, Strava), <span class="mono">.KMZ</span> (con fotos y comentarios) y <span class="mono">.KML</span>.</span></li>
-          <li><span class="step-n">💾</span><span><strong>Enlace y copia</strong>: copia enlace compartible, crea copias de seguridad <span class="mono">.JSON</span>, recupera rutas originales ocultas con <span class="kbd">↺ Originales</span> (sin borrar las tuyas) o actualiza la app con <span class="kbd">🔄 Caché HD</span>.</span></li>
+        <div class="usecase-head"><span class="usecase-num">4</span><div class="usecase-title">Cómo buscar rutas públicas o existentes cerca de una zona en pantalla y en listas</div></div>
+        <ul>
+          <li><strong>En pantalla:</strong> encuadra el mapa en la zona y pulsa <span class="kbd">👁</span> (arriba a la izquierda) para dibujar todas las rutas de tu lista filtrada que pasen por esa vista.</li>
+          <li><strong>Restringir la lista al encuadre:</strong> marca <span class="kbd">En pantalla</span> en la barra de Biblioteca (o en POI) para que la lista solo muestre lo que cae dentro del mapa actual; al mover el mapa la lista se actualiza sola.</li>
+          <li><strong>Buscar públicas o cercanas:</strong> en Biblioteca, escribe un lugar o fija el punto A y pulsa <strong>Buscar</strong> (elige <em>Biblioteca</em> o <em>Públicas</em> y modalidad <em>Andar/Correr/Bici</em>). Si rellenas también B, buscará rutas que pasen por A y B en cualquier sentido.</li>
         </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">5</span><div class="usecase-title">Cómo usar los filtros</div></div>
+        <ul>
+          <li><strong>En Biblioteca:</strong> combina categoría, búsqueda por texto (cualquier palabra en nombre/descripción/paraje), modalidad, distancia mín./máx., ordenación (incl. fecha reciente) y filtros avanzados (circular, desnivel, pulso, fechas de alta/modificación).</li>
+          <li><strong>En POI:</strong> filtra por texto (título o comentarios), categorías (checkboxes), origen (<em>Todos</em>, <em>Biblioteca</em>, <em>De rutas</em>, <em>Públicos</em>, <em>Fotos</em>), radio (en lista) o <span class="kbd">En pantalla</span>. Al filtrar POIs se filtran también los POIs pertenecientes a rutas en el mapa.</li>
+          <li><strong>Desde el panel inferior <span class="kbd">👁</span>:</strong> comparte exactamente el mismo estado que la pestaña POI para ajustar filtros sin abrir el menú lateral, y muestra un resumen de los filtros de rutas con botón <span class="kbd">↺ Reset rutas</span>.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">6</span><div class="usecase-title">Ver información de la ruta activa, tarjeta flotante y uso de la IA (<span class="kbd">🤖 IA</span>)</div></div>
+        <ul>
+          <li><strong>Tarjeta flotante en mapa:</strong> al pulsar una ruta en pantalla aparece arriba una tarjeta compacta con estadísticas, <strong>perfil de elevación SVG</strong> (descarga DEM automáticamente si falta), cuadro desplazable con comentarios/POIs y botones en una sola fila: <span class="kbd">★ Activar</span>/<span class="kbd">➖ Desact.</span>, <span class="kbd">Ficha</span>, <span class="kbd">Ocultar</span>, <span class="kbd">Ver</span> (te lleva a su posición en Biblioteca y cierra la tarjeta), <span class="kbd">🤖</span> y <span class="kbd">⋮</span> (solo en la ruta activa, abre la pestaña <em>Ruta activa</em>). La tarjeta permanece visible si pulsas en espacio en blanco o un POI.</li>
+          <li><strong>Asistente IA (<span class="kbd">🤖 IA</span>):</strong> disponible en la tarjeta flotante, en cada tarjeta de Biblioteca y en la cabecera de <em>Ruta activa</em>. Al pulsarlo se abre un panel previo donde:
+            <ol>
+              <li>Puedes marcar o desmarcar cualquiera de los <strong>8 apartados</strong> del informe (todos activos por defecto) o usar <strong>Quitar / poner todos</strong>.</li>
+              <li>Puedes escribir una <strong>pregunta concreta</strong> en el cuadro inferior (por ejemplo: <em>«¿Va a llover?, ¿hay sombra?, ¿hay un puente romano cerca?»</em>) si no necesitas el informe completo.</li>
+              <li>Al pulsar <span class="kbd">🌐 Abrir navegador</span>, geoData copia al portapapeles el contexto real de la ruta + elementos GIS cercanos + apartados marcados + tu pregunta (sin datos personales y sin necesitar API) y abre la IA configurada en Ajustes (por defecto <span class="mono">chatgpt.com</span>) para que solo tengas que pegar.</li>
+            </ol>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">7</span><div class="usecase-title">Uso deportivo de las Actividades</div></div>
+        <p>La pestaña <strong>Actividades</strong> agrupa todas tus salidas (rutas grabadas y recorridos/tracks) con:</p>
+        <ul>
+          <li><strong>Métricas PMC de forma y fatiga:</strong> evolución de <strong>CTL</strong> (forma), <strong>ATL</strong> (fatiga), <strong>TSB</strong> (frescura) y <strong>ACWR</strong> (relación carga aguda/crónica) agrupables por días, semanas o meses.</li>
+          <li><strong>Récords, progreso y comparativa:</strong> compara varios recorridos de una misma ruta, ordena de forma ascendente o descendente por fecha, kilómetros, tiempo, calorías o TRIMP, y pulsa en cualquier actividad para abrir su detalle completo.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">8</span><div class="usecase-title">Uso de las Capas GIS y gestión de campo</div></div>
+        <ol>
+          <li>Activa el módulo en <strong>Ajustes → Visibilidad → Capas</strong> y abre la pestaña <strong>Capas</strong>.</li>
+          <li>Crea una capa nueva o importa una existente (<strong>GeoJSON, KML o KMZ</strong>).</li>
+          <li>Pulsa <strong>Editar capa</strong>: las rutas y POIs quedan en segundo plano para evitar toques accidentales. Puedes dibujar polígonos (con relleno, trama, color y transparencia), líneas, medir distancias entre puntos, o marcar <strong>árboles, tareas (con fecha, prioridad y duración), setas, hallazgos de arqueología u objetos personalizados</strong> (configurables en Ajustes).</li>
+          <li>En la pestaña inferior <span class="kbd">📐 Capas</span> consulta áreas en m² y hectáreas, perímetros, ordena tareas o cambia el orden de capas manteniendo pulsado. Exporta en <strong>KMZ</strong> (con prefijo de fecha <span class="mono">AAAAMMDD_</span>) o GeoJSON.</li>
+        </ol>
+      </div>
+
+      <div class="footer-nav">
+        <button type="button" class="btn" data-jump="ui">← Interfaz</button>
+        <button type="button" class="btn btn-primary" data-jump="cases2">Siguiente: Casos de uso (9–15) →</button>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         SECCIÓN 4: CASOS DE USO (9 AL 15)
+         =================================================================== -->
+    <section class="screen" id="screen-cases2">
+      <span class="kicker">Sección 4 · Casos prácticos (9–15)</span>
+      <h1>Casos de uso: POIs, edición, navegación, ajustes, GeoTag y offline</h1>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">9</span><div class="usecase-title">Añadir y manejar puntos (POI)</div></div>
+        <ul>
+          <li><strong>Crear rápido:</strong> pulsa <span class="kbd">+</span> en el mapa y elige <em>GPS</em> o <em>Tocar mapa</em>. Se rellena automáticamente con icono <em>Información</em>, tu usuario de Ajustes y referencia dinámica de calle/zona (<span class="mono">__...</span>) seleccionada para sobrescribir al instante.</li>
+          <li><strong>Cámara directa:</strong> dentro del formulario del punto, pulsa el icono de cámara para hacer la foto y guardarla directamente en el POI.</li>
+          <li><strong>Mover un POI:</strong> mantén pulsado sobre su marcador en el mapa y arrástralo; al soltar te pedirá confirmación para actualizar coordenadas.</li>
+          <li><strong>Editar, asociar y acciones en bloque:</strong> al pulsar un POI puedes editar título, comentarios, foto o quitar asociaciones; desde la lista de POI usa la barra superior para <span class="kbd">🖥 Pantalla</span>, <span class="kbd">⭐ +Biblioteca</span>, <span class="kbd">🔄 Ruta</span>, <span class="kbd">➕ +Rutas</span> o borrado masivo.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">10</span><div class="usecase-title">Edición manual de rutas y puntos de giro (<span class="kbd">🪧 Giro</span>)</div></div>
+        <ol>
+          <li>En <strong>Ruta activa</strong> pulsa <span class="kbd">✏️ Editar</span> y elige si <strong>crear una copia</strong> (<span class="mono">_copia</span>) o <strong>modificar la original</strong> (o crea una desde cero con <span class="kbd">➕ Nueva</span>).</li>
+          <li>Usa <strong>Añadir</strong> (toque a toque), <strong>Deslizar</strong> (dibujo continuo con un dedo; dos dedos siempre mueven/hacen zoom), <strong>Cortar tramo</strong> o <strong>Invertir</strong>.</li>
+          <li><strong>Puntos de giro (<span class="kbd">🪧 Giro</span>):</strong> exclusivos de la ruta (no aparecen en el buscador de POIs). Coloca un icono de giro (izquierda, derecha, cruce, etc.) con un comentario claro (p. ej. <em>«Por la derecha del pino»</em>). Al navegar, desde <strong>50 m antes</strong> sonará un aviso creciente, el icono parpadeará ampliado y aparecerá el texto en grande (pulsa sobre el aviso o el icono para silenciarlo).</li>
+          <li>Al pulsar <strong>Guardar</strong>, el panel inferior de gráficas se restaura automáticamente.</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">11</span><div class="usecase-title">Navegando con una ruta: métricas, avisos, gemelo, meteo y gráficas</div></div>
+        <p>Activa una ruta y pulsa <span class="kbd">▶</span> (Seguir ruta). Conceptos clave durante la marcha:</p>
+        <table class="ref-table">
+          <thead>
+            <tr><th>Término</th><th>Significado práctico</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>ETE</strong></td><td><em>Estimated Time Enroute</em>: tiempo estimado que queda hasta el próximo POI o hasta el final, calculado con tu velocidad media ponderada por la pendiente restante (penalización configurable en Ajustes).</td></tr>
+            <tr><td><strong>DTW</strong></td><td><em>Distance To Waypoint</em>: distancia siguiendo el trazado de la ruta hasta el próximo punto de interés o giro (junto a los primeros 10 caracteres de su nombre).</td></tr>
+            <tr><td><strong>ETA</strong></td><td>Hora estimada de llegada al final de la ruta.</td></tr>
+            <tr><td><strong>D+ Pto / D+ Res</strong></td><td>Desnivel positivo (subida) restante hasta el próximo punto (<strong>D+ Pto</strong>) y hasta el final de la ruta (<strong>D+ Res</strong>).</td></tr>
+            <tr><td><strong>V.Med / Vel</strong></td><td>Velocidad media desde el inicio <em>sin contar paradas en pausa</em> (<strong>V.Med</strong>) y velocidad instantánea actual (<strong>Vel</strong>).</td></tr>
+            <tr><td><strong>Modo Ruta vs. Ritmo</strong></td><td>Pulsa la barra HUD superior para alternar entre vista <strong>Ruta</strong> (ETE, DTW, próximo punto, subida) y vista <strong>Ritmo</strong> (min/km, pendiente actual y ritmo medio).</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><strong>Avisos:</strong> alerta sonora/visual al desviarte del trazado, al acercarte a un POI (&lt; 30 m), a un punto de giro (&lt; 50 m) y aviso de <strong>🌅 Ocaso</strong> si tu llegada estimada está a menos de 1 h de la puesta de sol.</li>
+          <li><strong>Gemelo virtual:</strong> marcador que avanza al ritmo de referencia de la ruta (o de un recorrido anterior) para saber si vas por delante o por detrás.</li>
+          <li><strong>Invertir sentido y ↩ Volver atrás:</strong> puedes invertir el sentido temporalmente durante el seguimiento o pulsar <span class="kbd">↩ Volver atrás</span> para convertir lo ya recorrido en una ruta circular de regreso con tus POIs y ver en la gráfica el camino de vuelta.</li>
+          <li><strong>Meteorología y capa temporal:</strong> en <em>Ruta activa</em> tienes previsión por fecha/hora (temperatura, sensación térmica, viento/rachas, lluvia, sol/sombra DEM) y alertas cada 30 min con polígonos de lluvia y flechas de viento visibles como capa temporal (guardable como capa GIS normal).</li>
+          <li><strong>Recorrer gráficas:</strong> desliza el dedo sobre las gráficas de <strong>Altura</strong>, <strong>Velocidad</strong> o <strong>Pulso</strong> para inspeccionar pendientes exactas y ver moverse el marcador sobre el mapa en tiempo real (la banda de datos aparece por encima para no tapar la curva).</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">12</span><div class="usecase-title">Explicación de Ajustes</div></div>
+        <ul>
+          <li><strong>Perfil biométrico y usuario:</strong> peso, edad, FC reposo/máx. (para calorías y TRIMP) y nombre por defecto al crear POIs.</li>
+          <li><strong>Visibilidad:</strong> activa o desactiva módulos completos (Rutas, POI, Actividades, Capas, Cronología, Galería) y, en la sub-pestaña <em>Datos en vivo</em>, decide qué métricas mostrar en el panel GPS.</li>
+          <li><strong>GPS, cursor y BLE:</strong> intervalo de grabación, penalización por pendiente para ETE, filtro de saltos GPS, estilo de cursor y emparejamiento de sensor de pulso Bluetooth.</li>
+          <li><strong>🤖 Asistente IA:</strong> URL de tu IA (por defecto <span class="mono">https://chatgpt.com/</span>), radio de elementos GIS cercanos (m) y máximo de elementos a incluir.</li>
+          <li><strong>Galería, Capas, Cronología, Mapas offline y Backup:</strong> carpeta e indexación de fotos, objetos y acciones de tareas GIS, intervalo de cronología, gestión de caché offline, copia de seguridad JSON y botón <span class="kbd">🚀 Actualizar app</span>.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">13</span><div class="usecase-title">Importación y exportación de rutas y capas</div></div>
+        <ul>
+          <li><strong>Rutas:</strong> en <strong>Ruta activa</strong> importa GPX/KML/KMZ, descarga en <strong>KMZ, GPX o PDF</strong>, o comparte directamente (<span class="kbd">📤 KMZ</span>, <span class="kbd">📤 GPX</span>, <span class="kbd">📤 PDF</span>) hacia WhatsApp, Dropbox o gestor de archivos. También puedes abrir o compartir cualquier archivo <span class="mono">.gpx</span> desde otra app hacia geoData y se importará y activará al instante.</li>
+          <li><strong>Recorridos:</strong> dentro de una ruta, importa tracks GPX/TCX (Garmin, Strava, Mi Fitness) o convierte cualquier ruta de Biblioteca en recorrido de otra con el botón <span class="kbd">↪</span>.</li>
+          <li><strong>Capas GIS:</strong> importa y exporta en <strong>GeoJSON, KML y KMZ</strong> desde la pestaña Capas.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">14</span><div class="usecase-title">GeoTag de fotos e indexación de galería</div></div>
+        <ul>
+          <li><strong>Indexar galería:</strong> en Ajustes (o desde POI) selecciona tu carpeta de fotos, rango de fechas e indexación incremental. Si una foto no tiene coordenadas GPS pero sí dirección de calle, geoData deduce sus coordenadas aproximadas y guarda la calle en comentarios.</li>
+          <li><strong>GeoTag en rutas:</strong> en <strong>Ruta activa</strong> (o sin ruta activa para escaneo global) empareja fotos por <em>Timestamp/Hora</em> (por defecto) o por cercanía GPS, con barra de progreso cancelable. Los POIs creados en ruta se nombran <span class="mono">I_&lt;km&gt;</span> y los añadidos directo a Biblioteca <span class="mono">I&lt;aammddhhmm&gt;</span>, guardando el nombre original del archivo en comentarios.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="usecase-head"><span class="usecase-num">15</span><div class="usecase-title">Uso de categorías · Mapas offline y altitud DEM</div></div>
+        <ul>
+          <li><strong>Categorías:</strong> organizadas por grupos (General, Cádiz, Huelva, Portugal). Puedes crear categorías manuales o por palabras clave, reordenarlas con <span class="kbd">◀</span>/<span class="kbd">▶</span>, renombrarlas o eliminarlas sin perder nunca las rutas. Las categorías automáticas (<em>Todas</em>, <em>Recientes</em>, <em>Tracks</em>, <em>Mis Rutas</em>, <em>Cronología</em>) están protegidas.</li>
+          <li><strong>Mapas offline:</strong> en <strong>Ruta activa</strong> descarga las teselas del corredor de la ruta (con margen y niveles de zoom configurables en Ajustes) para navegar sin cobertura. La caché LRU en memoria mantiene el mapa fluido y limita el espacio usado.</li>
+          <li><strong>Altitud DEM:</strong> si una ruta dibujada o importada carece de alturas o viene plana, geoData descarga automáticamente el perfil de elevación DEM (o puedes forzarlo desde <em>Ruta activa</em>) para calcular desniveles, pendientes y gráficas reales.</li>
+        </ul>
+      </div>
+
+      <div class="footer-nav">
+        <button type="button" class="btn" data-jump="cases1">← Casos de uso (1–8)</button>
+        <a class="btn btn-primary" href="Guia_geoData_GPS.pdf" download>⬇ Descargar esta guía en PDF</a>
       </div>
     </section>
   </main>
 
-  <footer class="bottom-nav">
-    <button type="button" class="btn" id="btnPrevScreen" disabled>← Anterior</button>
-    <span class="page-ind mono" id="pageIndicator">1 / 7</span>
-    <button type="button" class="btn btn-primary" id="btnNextScreen">Siguiente →</button>
-  </footer>
-
   <script>
     (function () {
-      const screens = ['ui', 'library', 'route', 'gps', 'activities', 'analytics', 'settings'];
-      let currentIdx = 0;
-
-      // Match app theme from localStorage if saved
-      try {
-        const raw = localStorage.getItem('geodata_sanlucar_state_v1') || localStorage.getItem('sanlucar_gps_state_v1');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.theme === 'light') {
-            document.documentElement.setAttribute('data-theme', 'light');
-          }
-        }
-      } catch (_) {}
-
-      const themeBtn = document.getElementById('btnToggleHelpTheme');
-      function syncThemeBtn() {
-        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        themeBtn.textContent = isDark ? '☀️' : '🌙';
+      const root = document.documentElement;
+      const savedTheme = localStorage.getItem('geodata_help_theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        root.setAttribute('data-theme', savedTheme);
       }
-      syncThemeBtn();
-      themeBtn.addEventListener('click', () => {
-        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
-        syncThemeBtn();
-      });
 
-      function goTo(idx) {
-        currentIdx = Math.max(0, Math.min(screens.length - 1, idx));
-        const key = screens[currentIdx];
-        document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === `screen-${key}`));
-        document.querySelectorAll('#helpNavStrip .pill').forEach((p) => {
-          const on = p.dataset.screen === key;
-          p.classList.toggle('active', on);
-          if (on) p.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-        });
-        document.getElementById('btnPrevScreen').disabled = currentIdx === 0;
-        document.getElementById('btnNextScreen').disabled = currentIdx === screens.length - 1;
-        document.getElementById('pageIndicator').textContent = `${currentIdx + 1} / ${screens.length}`;
+      function showScreen(id) {
+        document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === 'screen-' + id));
+        document.querySelectorAll('.pill').forEach((p) => p.classList.toggle('active', p.dataset.screen === id));
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
-      document.querySelectorAll('#helpNavStrip .pill').forEach((p) => {
-        p.addEventListener('click', () => {
-          const idx = screens.indexOf(p.dataset.screen);
-          if (idx >= 0) goTo(idx);
-        });
+      document.querySelectorAll('.pill').forEach((p) => {
+        p.addEventListener('click', () => showScreen(p.dataset.screen));
       });
-      document.getElementById('btnPrevScreen').addEventListener('click', () => goTo(currentIdx - 1));
-      document.getElementById('btnNextScreen').addEventListener('click', () => goTo(currentIdx + 1));
+      document.querySelectorAll('[data-jump]').forEach((b) => {
+        b.addEventListener('click', () => showScreen(b.dataset.jump));
+      });
+      const themeBtn = document.getElementById('btnToggleTheme');
+      if (themeBtn) {
+        themeBtn.addEventListener('click', () => {
+          const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          localStorage.setItem('geodata_help_theme', next);
+        });
+      }
     })();
   </script>
 </body>
