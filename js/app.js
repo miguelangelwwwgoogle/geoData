@@ -644,6 +644,7 @@
         };
       }
       if (Array.isArray(parsed.libraryPois)) state.libraryPois = parsed.libraryPois;
+      state.activeRouteId = typeof parsed.activeRouteId === 'string' && parsed.activeRouteId ? parsed.activeRouteId : null;
       if (Array.isArray(parsed.recentRouteIds)) state.recentRouteIds = parsed.recentRouteIds.slice(0, 10);
       if (parsed.routeDemCache && typeof parsed.routeDemCache === 'object') {
         state.routeDemCache = parsed.routeDemCache;
@@ -849,6 +850,7 @@
         userPoiEdits: state.userPoiEdits,
         deletedPoiIds: state.deletedPoiIds,
         libraryPois: state.libraryPois,
+        activeRouteId: state.activeRouteId || null,
         recentRouteIds: (state.recentRouteIds || []).slice(0, 10),
         routeExecutionsByRoute: state.routeExecutionsByRoute,
         userRouteHealth: state.userRouteHealth,
@@ -2902,6 +2904,10 @@
       if (validIds.length > 0) {
         state.selectedMapRouteIds = new Set(validIds);
         validIds.forEach((id) => getMultiRouteColor(id));
+        state.sortBy = 'selected';
+        state.sortDir = 'asc';
+        if ($('routeSortBy')) $('routeSortBy').value = 'selected';
+        if ($('btnRouteSortDir')) $('btnRouteSortDir').textContent = '↑';
         renderMultiRoutesOnMap();
         updateMapSelectionBar();
       }
@@ -3509,12 +3515,22 @@
 
     state.selectedMapRouteIds = new Set(matches.map((r) => r.id));
     matches.forEach((r) => getMultiRouteColor(r.id));
+    if (matches.length > 0) {
+      state.sortBy = 'selected';
+      state.sortDir = 'asc';
+      if ($('routeSortBy')) $('routeSortBy').value = 'selected';
+      if ($('btnRouteSortDir')) $('btnRouteSortDir').textContent = '↑';
+    }
 
     state.poiScreenFilterActive = false;
     if (state.poiUi) {
       state.poiUi.onlyVisible = true;
       state.poiUi.allSelected = false;
       state.poiUi.showAllOnMap = false;
+      if (visiblePoiMatches.length > 0) {
+        state.poiUi.sort = 'selected';
+        if ($('poiSortBy')) $('poiSortBy').value = 'selected';
+      }
     }
     if ($('chkPoiOnlyVisibleMap')) $('chkPoiOnlyVisibleMap').checked = true;
     state.selectedMapPoiUids = new Set(visiblePoiMatches.map((it) => it.uid));
@@ -6418,7 +6434,11 @@
       const ra = a.route;
       const rb = b.route;
       let cmp = 0;
-      if (sortBy === 'date') {
+      if (sortBy === 'selected') {
+        const selA = (state.selectedMapRouteIds && state.selectedMapRouteIds.has(ra.id)) || ra.id === state.activeRouteId ? 0 : 1;
+        const selB = (state.selectedMapRouteIds && state.selectedMapRouteIds.has(rb.id)) || rb.id === state.activeRouteId ? 0 : 1;
+        cmp = selA - selB;
+      } else if (sortBy === 'date') {
         cmp = getRouteRecordedDateMs(ra) - getRouteRecordedDateMs(rb);
       } else if (sortBy === 'length') {
         cmp = ra.analyzed.stats.distanceKm - rb.analyzed.stats.distanceKm;
@@ -15041,7 +15061,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.6';
+  const WEB_APP_VERSION = '1.8.7';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15215,7 +15235,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261223-v1860', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261223-v1870', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -22146,7 +22166,15 @@
       return true;
     });
 
-    if (ui.sort === 'category') {
+    if (ui.sort === 'selected') {
+      const selSet = state.selectedMapPoiUids || new Set();
+      const planSet = state.routePlanPoiUids || new Set();
+      list.sort((a, b) => {
+        const sa = selSet.has(a.uid) || planSet.has(a.uid) ? 0 : 1;
+        const sb = selSet.has(b.uid) || planSet.has(b.uid) ? 0 : 1;
+        return (sa - sb) || (a.distKm - b.distKm);
+      });
+    } else if (ui.sort === 'category') {
       list.sort((a, b) => {
         const la = (cats[a.category] && cats[a.category].label) || a.category || '';
         const lb = (cats[b.category] && cats[b.category].label) || b.category || '';
@@ -24922,10 +24950,8 @@
     renderLiveTelemetryDrawer();
     renderCategoryChips();
 
-    const available = getAllRoutes();
-    const normalAvailable = available.filter((r) => !r.isChronology);
     const showRoutesAtInit = state.mapSettings.showRoutesTab !== false;
-    let initialId = showRoutesAtInit && normalAvailable.length > 0 ? normalAvailable[0].id : null;
+    let initialId = showRoutesAtInit && state.activeRouteId && getRouteById(state.activeRouteId) ? state.activeRouteId : null;
     const shared = await window.GPXEngine.parseShareHash(window.location.hash);
     if (shared) {
       if (shared.type === 'id' && getRouteById(shared.id)) {
@@ -24949,8 +24975,14 @@
     if (initialId && showRoutesAtInit) {
       selectRoute(initialId, true);
     } else {
+      state.activeRouteId = null;
       renderRoutesList();
       renderRouteDetail(null);
+      setTimeout(() => {
+        if (!state.activeRouteId && !(state.record && state.record.active)) {
+          centerMapOnCurrentGps(true, { preserveZoom: false });
+        }
+      }, 350);
     }
 
     applyWorkspaceVisibility();

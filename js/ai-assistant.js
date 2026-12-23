@@ -1036,20 +1036,79 @@
       const shown = routes.slice(0, MAX_LIB_ROUTES_IN_PROMPT);
       lines.push('FILTROS ACTIVOS EN BIBLIOTECA', '', `- ${activeFiltersText}`, '');
       lines.push(
-        `RUTAS FILTRADAS (mostrando ${shown.length} de ${routes.length}; formato compacto ID | Nombre | Zona | Modalidad | Dist | D+ | Dificultad | Tipo)`,
+        `RUTAS FILTRADAS (mostrando ${shown.length} de ${routes.length} con contexto detallado: métricas, perfil/tramos, POIs y comentarios):`,
         ''
       );
       if (shown.length === 0) {
         lines.push('- No hay rutas en la lista filtrada actual.');
       } else {
+        const cats = (global.SanlucarLibrary && global.SanlucarLibrary.POI_CATEGORIES) || {};
         shown.forEach((r, idx) => {
-          const s = (r && r.analyzed && r.analyzed.stats) || {};
-          const dist = Number.isFinite(Number(s.distanceKm)) ? `${Number(s.distanceKm).toFixed(1)}km` : '?';
-          const asc = Number.isFinite(Number(s.ascentM)) ? `+${Math.round(Number(s.ascentM))}m` : '?';
+          const an = (r && r.analyzed) || {};
+          const s = an.stats || {};
+          const pts = Array.isArray(an.points) ? an.points : Array.isArray(r.track) ? r.track : [];
+          const dist = Number.isFinite(Number(s.distanceKm)) ? `${Number(s.distanceKm).toFixed(1)} km` : '?';
+          const asc = Number.isFinite(Number(s.ascentM)) ? `+${Math.round(Number(s.ascentM))} m` : '?';
+          const desc = Number.isFinite(Number(s.descentM)) ? `-${Math.round(Number(s.descentM))} m` : '';
+          const cota = Number.isFinite(Number(s.minEle)) && Number.isFinite(Number(s.maxEle)) ? `${Math.round(s.minEle)}–${Math.round(s.maxEle)} m` : '';
+          const dur = fmtDuration(s.durationMin) || '';
+          const vel = Number.isFinite(Number(s.avgSpeedKmh)) && Number(s.avgSpeedKmh) > 0 ? `${Number(s.avgSpeedKmh).toFixed(1)} km/h` : '';
           const tipo = r.circular ? 'Circular' : 'Lineal';
-          const zone = r.placeInfo || r.zone || '';
+          const zone = [r.placeInfo, r.zone].filter(Boolean).join(' · ');
+
+          // Perfil/tramos resumidos (4 hitos) y pendiente máxima si existen datos
+          let tramosStr = '';
+          if (pts.length >= 2) {
+            let maxG = -Infinity;
+            let eleValid = 0;
+            for (let i = 0; i < pts.length; i++) {
+              if (Number.isFinite(Number(pts[i] && pts[i].ele))) eleValid++;
+              const g = Number(pts[i] && pts[i].gradePct);
+              if (Number.isFinite(g) && g > maxG) maxG = g;
+            }
+            const partsT = [];
+            if (eleValid >= 2) {
+              const segs = [];
+              for (let k = 0; k <= 3; k++) {
+                const p = pts[Math.round(((pts.length - 1) * k) / 3)];
+                if (p && Number.isFinite(Number(p.ele))) {
+                  const kmLbl = Number.isFinite(Number(p.distKm)) ? `${Number(p.distKm).toFixed(1)}km` : `${Math.round((k / 3) * 100)}%`;
+                  segs.push(`${kmLbl}:${Math.round(Number(p.ele))}m`);
+                }
+              }
+              if (segs.length) partsT.push(`Tramos ${segs.join('→')}`);
+            }
+            if (Number.isFinite(maxG) && maxG > 0) partsT.push(`Pend.máx +${maxG.toFixed(1)}%`);
+            if (pts[0]) partsT.push(`Inicio ${fmtCoord(pts[0].lat, pts[0].lon)}`);
+            tramosStr = partsT.join(' · ');
+          }
+
+          const poisArr = Array.isArray(r.pois) ? r.pois : [];
+          const poisStr = poisArr.length
+            ? `POIs(${poisArr.length}): ${poisArr
+                .slice(0, 7)
+                .map((p) => {
+                  const cl = (cats[p.category] && cats[p.category].label) || p.category || '';
+                  return cl ? `${truncate(p.name, 28)}[${cl}]` : truncate(p.name, 28);
+                })
+                .join(', ')}${poisArr.length > 7 ? ` (+${poisArr.length - 7})` : ''}`
+            : '';
+
+          const cmtsArr = Array.isArray(r.comments) ? r.comments : [];
+          const cmtsStr = cmtsArr.length
+            ? `Comentarios(${cmtsArr.length}): ${cmtsArr
+                .slice(0, 2)
+                .map((c) => truncate(c && c.text, 90))
+                .filter(Boolean)
+                .join(' | ')}`
+            : '';
+
+          const descStr = [truncate(r.description, 140), truncate(r.tips, 90)].filter(Boolean).join(' · ');
+          const metaParts = [dist, `${asc}${desc ? '/' + desc : ''}`, cota ? `Cota ${cota}` : '', dur, vel].filter(Boolean).join(' · ');
+          const extraParts = [tramosStr, descStr ? `Info: ${descStr}` : '', poisStr, cmtsStr].filter(Boolean).join(' | ');
+
           lines.push(
-            `${idx + 1}. ${r.id} | ${truncate(r.name, 48)} | ${truncate(zone, 28)} | ${r.activity || 'senderismo'} | ${dist} | ${asc} | ${r.difficulty || 'Media'} | ${tipo}`
+            `${idx + 1}. [${r.id}] ${truncate(r.name, 56)} (${zone || 'Sin zona'} · ${r.activity || 'senderismo'} · ${tipo} · ${r.difficulty || 'Media'}) — ${metaParts}${extraParts ? `\n   ${extraParts}` : ''}`
           );
         });
         if (routes.length > MAX_LIB_ROUTES_IN_PROMPT) {
