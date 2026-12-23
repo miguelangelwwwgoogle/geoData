@@ -15041,7 +15041,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.5';
+  const WEB_APP_VERSION = '1.8.6';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15215,7 +15215,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261223-v1850', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261223-v1860', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })

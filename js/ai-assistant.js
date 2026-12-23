@@ -1012,7 +1012,8 @@
     }
   ];
 
-  const MAX_LIB_ROUTES_IN_PROMPT = 25;
+  const MAX_LIB_ROUTES_IN_PROMPT = 150;
+  const WARN_LIB_ROUTES_THRESHOLD = 40;
 
   function buildLibraryPrompt(ctx = {}) {
     const routes = Array.isArray(ctx.routes) ? ctx.routes : [];
@@ -1053,16 +1054,16 @@
         });
         if (routes.length > MAX_LIB_ROUTES_IN_PROMPT) {
           lines.push(
-            `... (${routes.length - MAX_LIB_ROUTES_IN_PROMPT} rutas adicionales omitidas para mantener el contexto compacto; sugiere criterios de filtro si hace falta acotar más).`
+            `... (${routes.length - MAX_LIB_ROUTES_IN_PROMPT} rutas adicionales omitidas por límite de ${MAX_LIB_ROUTES_IN_PROMPT}; sugiere criterios de filtro si hace falta acotar más).`
           );
         }
       }
       lines.push('');
     } else {
       lines.push(
-        'MODO CONSULTA DE FILTRO SIN LISTADO DE RUTAS',
+        'MODO CONSULTA PARA CONSTRUIR FILTRO (SIN LISTADO DE RUTAS)',
         '',
-        '- No se adjuntan filtros activos ni listado de rutas. Devuélveme directamente el bloque GEODATA_FILTER adecuado a mi petición para aplicarlo en geoData.',
+        '- No se adjuntan filtros activos ni listado de rutas. Construye y devuélveme directamente el bloque GEODATA_FILTER adecuado al criterio que te indico abajo para pegarlo y ejecutarlo en geoData.',
         ''
       );
     }
@@ -1076,7 +1077,7 @@
     }
 
     if (customQuestion) {
-      lines.push('PREGUNTA CONCRETA', '', customQuestion, '');
+      lines.push('CRITERIO / PREGUNTA CONCRETA', '', customQuestion, '');
     }
 
     lines.push(
@@ -1189,10 +1190,26 @@
     const targetUrl = String(settings.aiUrl || DEFAULT_AI_URL).trim() || DEFAULT_AI_URL;
     const routes = Array.isArray(ctx.routes) ? ctx.routes : [];
 
+    let initialIncludeData = true;
+    let emptyModeGuided = false;
+    if (routes.length > WARN_LIB_ROUTES_THRESHOLD) {
+      const msg =
+        `Hay ${routes.length} rutas seleccionadas. Quizás son demasiadas rutas: a partir de ${WARN_LIB_ROUTES_THRESHOLD} puede tardar o tener resultados poco concluyentes (máx. ${MAX_LIB_ROUTES_IN_PROMPT} en el contexto).\n\n` +
+        `Recomendación: ir sin rutas ni filtros para que la IA construya primero un filtro.\n\n` +
+        `• Aceptar: continuar enviando las rutas (hasta ${MAX_LIB_ROUTES_IN_PROMPT}).\n` +
+        `• Cancelar: abrir en vacío para escribir tu criterio de filtro y pegarlo luego en Biblioteca.`;
+      const goWithRoutes = typeof global.confirm === 'function' ? global.confirm(msg) : true;
+      if (!goWithRoutes) {
+        initialIncludeData = false;
+        emptyModeGuided = true;
+      }
+    }
+
+    const defaultLibSecs = emptyModeGuided ? ['filtro'] : LIB_PROMPT_SECTIONS.map((s) => s.id);
     const initial = buildLibraryPrompt({
       ...ctx,
-      includeData: true,
-      selectedSectionIds: LIB_PROMPT_SECTIONS.map((s) => s.id),
+      includeData: initialIncludeData,
+      selectedSectionIds: defaultLibSecs,
       customQuestion: ''
     });
 
@@ -1200,13 +1217,21 @@
     const body = modal.querySelector('#aiLibraryModalBody');
     if (!body) return;
 
+    const warnBannerHtml =
+      routes.length > WARN_LIB_ROUTES_THRESHOLD
+        ? `<div id="aiLibManyRoutesWarn" style="padding:6px 8px;border-radius:7px;background:rgba(200,90,50,0.14);border:1px solid #c85a32;font-size:11px;margin-bottom:7px">
+            ⚠️ <strong>${routes.length} rutas:</strong> a partir de ${WARN_LIB_ROUTES_THRESHOLD} puede tardar o dar resultados poco concluyentes (límite ${MAX_LIB_ROUTES_IN_PROMPT}).${emptyModeGuided ? ' <strong>Modo en vacío activado:</strong> escribe abajo tu criterio para que la IA genere el filtro y pégalo luego en el cuadro inferior.' : ''}
+          </div>`
+        : '';
+
     body.innerHTML = `
       <div class="mono" style="font-size:11px;color:var(--ink-secondary);margin-bottom:6px">
-        Rutas filtradas: <strong>${routes.length}</strong>${routes.length > MAX_LIB_ROUTES_IN_PROMPT ? ` (envía máx. ${MAX_LIB_ROUTES_IN_PROMPT} para no saturar)` : ''} · IA: ${escHtml(targetUrl)}
+        Rutas filtradas: <strong>${routes.length}</strong>${routes.length > MAX_LIB_ROUTES_IN_PROMPT ? ` (envía máx. ${MAX_LIB_ROUTES_IN_PROMPT})` : ''} · IA: ${escHtml(targetUrl)}
       </div>
+      ${warnBannerHtml}
 
       <label class="check-row" style="margin:0 0 8px;padding:6px 8px;border-radius:7px;background:var(--pine-soft,var(--accent-pine-soft));border:1px solid var(--accent-pine);font-size:11.5px;font-weight:700;cursor:pointer">
-        <input type="checkbox" id="chkAiLibIncludeData" checked />
+        <input type="checkbox" id="chkAiLibIncludeData" ${initialIncludeData ? 'checked' : ''} />
         <span>Incluir filtros activos y resumen de rutas filtradas</span>
       </label>
 
@@ -1214,14 +1239,14 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--border-subtle)">
           <strong style="font-size:11.5px">¿Qué quieres consultar?</strong>
           <label class="check-row" style="margin:0;font-size:11px;font-weight:700;color:var(--accent-pine);cursor:pointer">
-            <input type="checkbox" id="chkAiLibToggleAll" checked />
+            <input type="checkbox" id="chkAiLibToggleAll" ${!emptyModeGuided ? 'checked' : ''} />
             <span>Marcar todos / nada</span>
           </label>
         </div>
         <div style="display:grid;grid-template-columns:1fr;gap:4px">
           ${LIB_PROMPT_SECTIONS.map(
             (s) => `<label class="check-row" style="margin:0;font-size:11px;cursor:pointer">
-              <input type="checkbox" class="ai-lib-sec-chk" value="${escHtml(s.id)}" checked />
+              <input type="checkbox" class="ai-lib-sec-chk" value="${escHtml(s.id)}" ${defaultLibSecs.includes(s.id) ? 'checked' : ''} />
               <span>${escHtml(s.label)}</span>
             </label>`
           ).join('')}
@@ -1229,8 +1254,8 @@
       </div>
 
       <div style="margin-bottom:8px">
-        <label for="aiLibCustomQuestion" style="display:block;font-weight:700;font-size:11.5px;margin-bottom:3px">Tu pregunta (opcional)</label>
-        <textarea id="aiLibCustomQuestion" rows="2" placeholder="Ej.: Quiero una ruta circular de menos de 10 km con sombra para ir con niños..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
+        <label for="aiLibCustomQuestion" style="display:block;font-weight:700;font-size:11.5px;margin-bottom:3px">${emptyModeGuided ? 'Escribe tu criterio para construir el filtro' : 'Tu pregunta o criterio de filtro (opcional)'}</label>
+        <textarea id="aiLibCustomQuestion" rows="2" placeholder="Ej.: Rutas circulares de menos de 12 km, dificultad baja o media, por pinares o costa..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
       </div>
 
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
@@ -1339,6 +1364,9 @@
     });
 
     modal.classList.add('open');
+    if (emptyModeGuided && qInput) {
+      setTimeout(() => { try { qInput.focus(); } catch (_) {} }, 50);
+    }
   }
 
   global.AiRouteAssistant = {
