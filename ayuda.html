@@ -216,6 +216,38 @@
       margin-top: 14px;
     }
 
+    .doc-fig {
+      margin: 10px 0 6px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px;
+      text-align: center;
+    }
+    .doc-fig img {
+      display: block;
+      max-width: 100%;
+      max-height: 440px;
+      width: auto;
+      height: auto;
+      margin: 0 auto;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+    }
+    .doc-fig figcaption {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-top: 5px;
+      font-weight: 600;
+    }
+    .doc-fig-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+      margin: 10px 0 6px;
+    }
+    .doc-fig-row .doc-fig { margin: 0; }
+
     @media print {
       :root, [data-theme="dark"] {
         --bg-page: #ffffff;
@@ -231,7 +263,7 @@
         --ochre-soft: #fdf0ea;
         --shadow: none;
       }
-      body { font-size: 10.5pt; line-height: 1.42; background: #fff; color: #111816; }
+      body { font-size: 10pt; line-height: 1.4; background: #fff; color: #111816; }
       .topbar, .nav-strip, .footer-nav { display: none !important; }
       .wrap { max-width: 100%; padding: 0; }
       .screen { display: block !important; page-break-before: always; }
@@ -240,14 +272,15 @@
         display: block;
         border: 2px solid var(--pine);
         border-radius: 12px;
-        padding: 18px 20px;
-        margin-bottom: 16px;
+        padding: 16px 18px;
+        margin-bottom: 14px;
         background: var(--pine-soft);
       }
-      .print-cover h1 { font-size: 20pt; color: var(--pine); margin-bottom: 4px; }
-      .print-cover p { margin: 0; font-size: 10.5pt; color: var(--ink); }
-      .card { box-shadow: none; break-inside: avoid; padding: 10px 12px; margin-bottom: 9px; }
-      .def-item { break-inside: avoid; }
+      .print-cover h1 { font-size: 19pt; color: var(--pine); margin-bottom: 4px; }
+      .print-cover p { margin: 0; font-size: 10pt; color: var(--ink); }
+      .card { box-shadow: none; break-inside: avoid; padding: 9px 11px; margin-bottom: 9px; }
+      .def-item, .doc-fig { break-inside: avoid; }
+      .doc-fig img { max-height: 250px; }
     }
   </style>
 </head>
@@ -257,7 +290,7 @@
       <div class="logo-dot">G</div>
       <div>
         <div class="topbar-title">Ayuda · geoData GPS</div>
-        <div class="topbar-sub">Definiciones, interfaz y 15 casos de uso (v1.8.4)</div>
+        <div class="topbar-sub">Definiciones, interfaz ilustrada y 15 casos de uso (v1.8.5)</div>
       </div>
     </div>
     <div class="topbar-actions">
@@ -277,7 +310,7 @@
   <main class="wrap">
     <div class="print-cover">
       <h1>Guía Completa de Uso · geoData GPS</h1>
-      <p>Definiciones del sistema, estructura de la interfaz y 15 casos de uso paso a paso (rutas, POIs, navegación, IA, capas GIS, actividades, GeoTag, categorías, mapas offline y DEM). Versión v1.8.4.</p>
+      <p>Definiciones del sistema, estructura ilustrada de la interfaz y 15 casos de uso paso a paso (rutas, POIs, navegación, IA en ruta y Biblioteca, capas GIS, actividades, GeoTag, categorías, mapas offline y DEM). Versión v1.8.5.</p>
     </div>
 
     <!-- ===================================================================
@@ -359,6 +392,11 @@
       <h1>Estructura de la interfaz</h1>
       <p>La pantalla de <strong>geoData GPS</strong> se organiza en cuatro zonas claras: menú lateral de pestañas, barra de visualización arriba a la izquierda, controles de orientación y GPS a la derecha, y panel inferior de gráficas y utilidades.</p>
 
+      <figure class="doc-fig">
+        <img src="docs/img/screen-map.png" alt="Pantalla principal de geoData GPS con mapa, controles y tarjeta flotante de ruta" />
+        <figcaption>Vista general: panel lateral izquierdo, controles de visualización arriba-izquierda, tarjeta flotante de ruta, brújula/GPS a la derecha y gráficas abajo.</figcaption>
+      </figure>
+
       <div class="card">
         <h2>1. Botones de visualización (arriba a la izquierda del mapa)</h2>
         <div class="callout">
@@ -421,6 +459,10 @@
           <li><strong>📐 Capas:</strong> área en m²/ha, perímetro, selección de polígonos, líneas, árboles, setas, arqueología y tareas ordenables por fecha/estado/prioridad.</li>
           <li><strong>🕒 Crono.:</strong> navegación rápida por día y mes sobre tus cronologías diarias.</li>
         </ul>
+        <figure class="doc-fig">
+          <img src="docs/img/drawer-filters.png" alt="Panel inferior en pestaña de Visualización y Filtros" />
+          <figcaption>Panel inferior en la pestaña 👁: filtros rápidos de POI sincronizados + resumen de filtros de ruta y botón ↺ Reset rutas.</figcaption>
+        </figure>
         <div class="callout warn">
           <strong>Importante:</strong> las pestañas y botones de cada módulo (Rutas, POI, Actividades, Capas, Cronología y Galería) solo se muestran si están activados en <strong>Ajustes → Visibilidad</strong>.
         </div>
@@ -475,6 +517,10 @@
           <li><strong>Restringir la lista al encuadre:</strong> marca <span class="kbd">En pantalla</span> en la barra de Biblioteca (o en POI) para que la lista solo muestre lo que cae dentro del mapa actual; al mover el mapa la lista se actualiza sola.</li>
           <li><strong>Buscar públicas o cercanas:</strong> en Biblioteca, escribe un lugar o fija el punto A y pulsa <strong>Buscar</strong> (elige <em>Biblioteca</em> o <em>Públicas</em> y modalidad <em>Andar/Correr/Bici</em>). Si rellenas también B, buscará rutas que pasen por A y B en cualquier sentido.</li>
         </ul>
+        <figure class="doc-fig">
+          <img src="docs/img/tab-library.png" alt="Pestaña Biblioteca de geoData GPS" />
+          <figcaption>Pestaña Biblioteca: buscador A↔B, filtros avanzados, botón 🤖 IA, categorías, «En pantalla» y tarjetas de rutas.</figcaption>
+        </figure>
       </div>
 
       <div class="card">
@@ -490,14 +536,13 @@
         <div class="usecase-head"><span class="usecase-num">6</span><div class="usecase-title">Ver información de la ruta activa, tarjeta flotante y uso de la IA (<span class="kbd">🤖 IA</span>)</div></div>
         <ul>
           <li><strong>Tarjeta flotante en mapa:</strong> al pulsar una ruta en pantalla aparece arriba una tarjeta compacta con estadísticas, <strong>perfil de elevación SVG</strong> (descarga DEM automáticamente si falta), cuadro desplazable con comentarios/POIs y botones en una sola fila: <span class="kbd">★ Activar</span>/<span class="kbd">➖ Desact.</span>, <span class="kbd">Ficha</span>, <span class="kbd">Ocultar</span>, <span class="kbd">Ver</span> (te lleva a su posición en Biblioteca y cierra la tarjeta), <span class="kbd">🤖</span> y <span class="kbd">⋮</span> (solo en la ruta activa, abre la pestaña <em>Ruta activa</em>). La tarjeta permanece visible si pulsas en espacio en blanco o un POI.</li>
-          <li><strong>Asistente IA (<span class="kbd">🤖 IA</span>):</strong> disponible en la tarjeta flotante, en cada tarjeta de Biblioteca y en la cabecera de <em>Ruta activa</em>. Al pulsarlo se abre un panel previo donde:
-            <ol>
-              <li>Puedes marcar o desmarcar cualquiera de los <strong>8 apartados</strong> del informe (todos activos por defecto) o usar <strong>Quitar / poner todos</strong>.</li>
-              <li>Puedes escribir una <strong>pregunta concreta</strong> en el cuadro inferior (por ejemplo: <em>«¿Va a llover?, ¿hay sombra?, ¿hay un puente romano cerca?»</em>) si no necesitas el informe completo.</li>
-              <li>Al pulsar <span class="kbd">🌐 Abrir navegador</span>, geoData copia al portapapeles el contexto real de la ruta + elementos GIS cercanos + apartados marcados + tu pregunta (sin datos personales y sin necesitar API) y abre la IA configurada en Ajustes (por defecto <span class="mono">chatgpt.com</span>) para que solo tengas que pegar.</li>
-            </ol>
-          </li>
+          <li><strong>Asistente IA en Ruta (<span class="kbd">🤖 IA</span>):</strong> disponible en la tarjeta flotante, en cada tarjeta de Biblioteca y en la cabecera de <em>Ruta activa</em>. Abre un panel previo con <strong>8 apartados marcables</strong> + <strong>Quitar / poner todos</strong>, campo para <strong>pregunta concreta</strong> (p. ej. <em>«¿Va a llover?, ¿hay sombra?, ¿hay un puente romano cerca?»</em>) y botón <span class="kbd">🌐 Abrir navegador</span> que copia el contexto real al portapapeles y abre tu IA configurada en Ajustes.</li>
+          <li><strong>Asistente IA en Biblioteca (<span class="kbd">🤖 IA</span> junto a Resetear):</strong> envía un resumen compacto (máx. 25 rutas para no saturar) de tus rutas filtradas y filtros activos —o solo el formato de filtro si desmarcas <em>Incluir filtros activos y resumen</em>—, permite marcar qué comparar/preguntar y añade un cuadro <strong>«📥 Pegar filtro / selección devuelto por la IA»</strong> con <span class="kbd">▶ Ejecutar filtro en Biblioteca</span> para aplicar automáticamente el bloque <span class="mono">GEODATA_FILTER</span> devuelto por la IA.</li>
         </ul>
+        <figure class="doc-fig">
+          <img src="docs/img/tab-detail.png" alt="Pestaña Ruta activa de geoData GPS" />
+          <figcaption>Pestaña Ruta activa: botones Ficha, 🤖 IA, Desactivar, Editar, Sentido, Volver atrás, meteorología, avisos y exportación.</figcaption>
+        </figure>
       </div>
 
       <div class="card">
@@ -507,6 +552,10 @@
           <li><strong>Métricas PMC de forma y fatiga:</strong> evolución de <strong>CTL</strong> (forma), <strong>ATL</strong> (fatiga), <strong>TSB</strong> (frescura) y <strong>ACWR</strong> (relación carga aguda/crónica) agrupables por días, semanas o meses.</li>
           <li><strong>Récords, progreso y comparativa:</strong> compara varios recorridos de una misma ruta, ordena de forma ascendente o descendente por fecha, kilómetros, tiempo, calorías o TRIMP, y pulsa en cualquier actividad para abrir su detalle completo.</li>
         </ul>
+        <figure class="doc-fig">
+          <img src="docs/img/tab-activities.png" alt="Pestaña Actividades deportivas de geoData GPS" />
+          <figcaption>Pestaña Actividades: evolución deportiva, métricas PMC (CTL/ATL/TSB/ACWR), filtros y ordenación.</figcaption>
+        </figure>
       </div>
 
       <div class="card">
@@ -517,6 +566,10 @@
           <li>Pulsa <strong>Editar capa</strong>: las rutas y POIs quedan en segundo plano para evitar toques accidentales. Puedes dibujar polígonos (con relleno, trama, color y transparencia), líneas, medir distancias entre puntos, o marcar <strong>árboles, tareas (con fecha, prioridad y duración), setas, hallazgos de arqueología u objetos personalizados</strong> (configurables en Ajustes).</li>
           <li>En la pestaña inferior <span class="kbd">📐 Capas</span> consulta áreas en m² y hectáreas, perímetros, ordena tareas o cambia el orden de capas manteniendo pulsado. Exporta en <strong>KMZ</strong> (con prefijo de fecha <span class="mono">AAAAMMDD_</span>) o GeoJSON.</li>
         </ol>
+        <figure class="doc-fig">
+          <img src="docs/img/tab-gis.png" alt="Pestaña Capas GIS de geoData GPS" />
+          <figcaption>Pestaña Capas GIS: creación, importación/exportación KMZ/GeoJSON, edición de polígonos y objetos de campo.</figcaption>
+        </figure>
       </div>
 
       <div class="footer-nav">
@@ -540,6 +593,10 @@
           <li><strong>Mover un POI:</strong> mantén pulsado sobre su marcador en el mapa y arrástralo; al soltar te pedirá confirmación para actualizar coordenadas.</li>
           <li><strong>Editar, asociar y acciones en bloque:</strong> al pulsar un POI puedes editar título, comentarios, foto o quitar asociaciones; desde la lista de POI usa la barra superior para <span class="kbd">🖥 Pantalla</span>, <span class="kbd">⭐ +Biblioteca</span>, <span class="kbd">🔄 Ruta</span>, <span class="kbd">➕ +Rutas</span> o borrado masivo.</li>
         </ul>
+        <figure class="doc-fig">
+          <img src="docs/img/tab-pois.png" alt="Pestaña POI de geoData GPS" />
+          <figcaption>Pestaña POI: búsqueda por texto, categorías, origen, fechas, puntos públicos, fotos y acciones en bloque.</figcaption>
+        </figure>
       </div>
 
       <div class="card">
@@ -578,7 +635,7 @@
       </div>
 
       <div class="card">
-        <div class="usecase-head"><span class="usecase-num">12</span><div class="usecase-title">Explicación de Ajustes</div></div>
+        <div class="usecase-head"><span class="usecase-num">12</span><div class="usecase-title">Explicación de Ajustes y Cronología</div></div>
         <ul>
           <li><strong>Perfil biométrico y usuario:</strong> peso, edad, FC reposo/máx. (para calorías y TRIMP) y nombre por defecto al crear POIs.</li>
           <li><strong>Visibilidad:</strong> activa o desactiva módulos completos (Rutas, POI, Actividades, Capas, Cronología, Galería) y, en la sub-pestaña <em>Datos en vivo</em>, decide qué métricas mostrar en el panel GPS.</li>
@@ -586,6 +643,16 @@
           <li><strong>🤖 Asistente IA:</strong> URL de tu IA (por defecto <span class="mono">https://chatgpt.com/</span>), radio de elementos GIS cercanos (m) y máximo de elementos a incluir.</li>
           <li><strong>Galería, Capas, Cronología, Mapas offline y Backup:</strong> carpeta e indexación de fotos, objetos y acciones de tareas GIS, intervalo de cronología, gestión de caché offline, copia de seguridad JSON y botón <span class="kbd">🚀 Actualizar app</span>.</li>
         </ul>
+        <div class="doc-fig-row">
+          <figure class="doc-fig">
+            <img src="docs/img/tab-settings.png" alt="Pestaña Ajustes de geoData GPS" />
+            <figcaption>Pestaña Ajustes: visibilidad, perfil, GPS, IA, capas y backup.</figcaption>
+          </figure>
+          <figure class="doc-fig">
+            <img src="docs/img/tab-crono.png" alt="Pestaña Cronología de geoData GPS" />
+            <figcaption>Pestaña Cronología: navegación diaria/mensual y estancias.</figcaption>
+          </figure>
+        </div>
       </div>
 
       <div class="card">

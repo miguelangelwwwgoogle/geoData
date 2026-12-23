@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.4 (Última versión)
+          name: geoData GPS · Android APK v1.8.5 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.4`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.5`).
 
-            Novedades en `v1.8.4`:
+            Novedades en `v1.8.5`:
+            - **Asistente IA en Biblioteca (`🤖 IA`)**: envía un resumen compacto (máx. 25 rutas para no saturar el contexto) de las rutas filtradas y filtros activos (desmarcable si solo quieres pedir un filtro nuevo), checkboxes de consulta + `Marcar todos / nada`, pregunta propia, botón `🌐 Abrir navegador` y cuadro **«Pegar filtro / selección devuelto por la IA»** con `▶ Ejecutar filtro en Biblioteca` que aplica automáticamente el bloque `GEODATA_FILTER`
+            - **Ayuda ilustrada (`ayuda.html` y `Guia_geoData_GPS.pdf`)**: incorporadas capturas reales de la pantalla principal y de cada pestaña en los apartados correspondientes
+
+            Novedades previas en `v1.8.4`:
             - **Botón `🤖 IA` en la cabecera de `Ruta activa`**: acceso directo junto a `📋 Ficha` y `⏹ Desactivar`
             - **Panel previo del asistente IA configurable**: checkboxes para los 8 apartados del informe (todos activos por defecto) + `Quitar / poner todos`, campo editable para preguntas concretas (ej.: *«¿Va a llover?, ¿hay sombra?, ¿hay un puente romano cerca?...»*), vista previa en vivo y botón `🌐 Abrir navegador` que copia los apartados marcados + pregunta al portapapeles y abre la IA configurada
 

@@ -2847,6 +2847,98 @@
     });
   }
 
+  function applyAiLibraryFilter(parsed) {
+    if (!parsed || typeof parsed !== 'object') return;
+    if (typeof parsed.texto === 'string') {
+      state.searchQuery = parsed.texto;
+      if ($('routeSearch')) $('routeSearch').value = parsed.texto;
+    }
+    if (parsed.actividad) {
+      state.routeActivityFilter = parsed.actividad;
+      if ($('routeActivityFilter')) $('routeActivityFilter').value = parsed.actividad;
+    }
+    if (Number.isFinite(parsed.distMin)) {
+      state.minDistKm = parsed.distMin;
+      if ($('distMinInput')) $('distMinInput').value = String(parsed.distMin);
+    }
+    if (Number.isFinite(parsed.distMax)) {
+      state.maxDistKm = parsed.distMax;
+      if ($('distMaxInput')) $('distMaxInput').value = String(parsed.distMax);
+    }
+    if (typeof parsed.circular === 'boolean') {
+      state.advFilters = (state.advFilters || []).filter((f) => f.field !== 'circular');
+      state.advFilters.push({
+        id: 'af-ai-circ-' + Date.now().toString(36),
+        field: 'circular',
+        op: 'eq',
+        value: parsed.circular,
+        label: `Circular: ${parsed.circular ? 'Sí' : 'No'}`
+      });
+    }
+    if (Number.isFinite(parsed.subidaMax)) {
+      state.advFilters = (state.advFilters || []).filter((f) => !(f.field === 'ascent' && f.op === 'lte'));
+      state.advFilters.push({
+        id: 'af-ai-asc-' + Date.now().toString(36),
+        field: 'ascent',
+        op: 'lte',
+        value: parsed.subidaMax,
+        label: `Subida ≤ ${parsed.subidaMax} m`
+      });
+    }
+    if (parsed.dificultad) {
+      state.advFilters = (state.advFilters || []).filter((f) => f.field !== 'difficulty');
+      state.advFilters.push({
+        id: 'af-ai-diff-' + Date.now().toString(36),
+        field: 'difficulty',
+        op: 'eq',
+        value: parsed.dificultad,
+        label: `Dificultad = ${parsed.dificultad}`
+      });
+    }
+    renderAdvFilterChips();
+
+    if (Array.isArray(parsed.ids) && parsed.ids.length > 0) {
+      const validIds = parsed.ids.filter((id) => Boolean(getRouteById(id)));
+      if (validIds.length > 0) {
+        state.selectedMapRouteIds = new Set(validIds);
+        validIds.forEach((id) => getMultiRouteColor(id));
+        renderMultiRoutesOnMap();
+        updateMapSelectionBar();
+      }
+    }
+
+    renderRoutesList();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
+    const count = Array.isArray(state.lastFilteredRouteIds) ? state.lastFilteredRouteIds.length : 0;
+    toast(`🤖 Filtro de IA aplicado (${count} rutas en Biblioteca${parsed.ids && parsed.ids.length ? ` · ${parsed.ids.length} marcadas en mapa` : ''}).`, 3600);
+  }
+
+  function launchAiForLibrary() {
+    if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForLibrary !== 'function') {
+      toast('El asistente de IA aún no se ha cargado. Recarga la aplicación.');
+      return;
+    }
+    const filtered = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route);
+    const parts = [];
+    if (state.activeFilter && state.activeFilter !== 'Todas') parts.push(`Categoría: ${state.activeFilter}`);
+    if ((state.searchQuery || '').trim()) parts.push(`Texto: "${state.searchQuery.trim()}"`);
+    if (state.routeActivityFilter && state.routeActivityFilter !== 'all') parts.push(`Modalidad: ${state.routeActivityFilter}`);
+    if (state.routesOnlyVisibleMap) parts.push('En pantalla');
+    if (state.minDistKm > 0 || state.maxDistKm < 50) parts.push(`Distancia: ${state.minDistKm}–${state.maxDistKm} km`);
+    (state.advFilters || []).forEach((f) => { if (f && f.label) parts.push(f.label); });
+
+    window.AiRouteAssistant.openAiForLibrary({
+      routes: filtered,
+      activeFiltersText: parts.length ? parts.join(' · ') : 'Sin filtros activos (Todas)',
+      settings: {
+        aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/'
+      },
+      onApplyFilter: applyAiLibraryFilter,
+      getNativeBridge,
+      toast
+    });
+  }
+
   function hideMapRouteInfoCard() {
     const card = $('mapRouteInfoCard');
     if (card) {
@@ -14949,7 +15041,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.4';
+  const WEB_APP_VERSION = '1.8.5';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15123,7 +15215,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261223-v1840', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261223-v1850', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -19437,6 +19529,7 @@
     if ($('btnMapZoomIn')) $('btnMapZoomIn').addEventListener('click', () => map && map.zoomIn());
     if ($('btnMapZoomOut')) $('btnMapZoomOut').addEventListener('click', () => map && map.zoomOut());
     if ($('btnShowVisibleAreaRoutes')) $('btnShowVisibleAreaRoutes').addEventListener('click', showRoutesInVisibleMapArea);
+    if ($('btnLibraryAiAssistant')) $('btnLibraryAiAssistant').addEventListener('click', launchAiForLibrary);
     if ($('btnLibraryResetFilters')) $('btnLibraryResetFilters').addEventListener('click', resetLibrarySearchAndFilters);
     if ($('chkRoutesOnlyVisibleMap')) {
       $('chkRoutesOnlyVisibleMap').addEventListener('change', (e) => {

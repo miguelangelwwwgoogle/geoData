@@ -984,12 +984,373 @@
     modal.classList.add('open');
   }
 
+  const LIB_PROMPT_SECTIONS = [
+    {
+      id: 'elegir',
+      label: '1. Recomendar 3 mejores',
+      text: 'Recomienda las 3 mejores rutas según mis criterios y explica brevemente por qué destaca cada una.'
+    },
+    {
+      id: 'comparar',
+      label: '2. Comparar exigencia',
+      text: 'Compara en una tabla compacta la exigencia física (distancia, desnivel, dificultad y tipo circular/lineal).'
+    },
+    {
+      id: 'orden',
+      label: '3. Plan / orden progresivo',
+      text: 'Propón un orden recomendado para hacerlas (de menor a mayor exigencia o agrupadas por zona).'
+    },
+    {
+      id: 'filtro',
+      label: '4. Devolver filtro geoData',
+      text: 'Devuelve un bloque GEODATA_FILTER listo para pegar y ejecutar en geoData con el filtro o los IDs exactos recomendados.'
+    },
+    {
+      id: 'epoca',
+      label: '5. Época, sombra y consejo',
+      text: 'Indica cuál conviene más según exposición solar, época del año o logística práctica.'
+    }
+  ];
+
+  const MAX_LIB_ROUTES_IN_PROMPT = 25;
+
+  function buildLibraryPrompt(ctx = {}) {
+    const routes = Array.isArray(ctx.routes) ? ctx.routes : [];
+    const activeFiltersText = String(ctx.activeFiltersText || 'Sin filtros activos (Todas)').trim();
+    const includeData = ctx.includeData !== false;
+    const selectedIds = Array.isArray(ctx.selectedSectionIds)
+      ? new Set(ctx.selectedSectionIds)
+      : new Set(LIB_PROMPT_SECTIONS.map((s) => s.id));
+    const chosen = LIB_PROMPT_SECTIONS.filter((s) => selectedIds.has(s.id));
+    const customQuestion = String(ctx.customQuestion || '').trim();
+
+    const lines = [
+      'ASISTENTE DE SELECCIÓN Y FILTRADO DE RUTAS (geoData)',
+      '',
+      'Actúa como un experto en senderismo, ciclismo y planificación de rutas al aire libre.',
+      ''
+    ];
+
+    if (includeData) {
+      const shown = routes.slice(0, MAX_LIB_ROUTES_IN_PROMPT);
+      lines.push('FILTROS ACTIVOS EN BIBLIOTECA', '', `- ${activeFiltersText}`, '');
+      lines.push(
+        `RUTAS FILTRADAS (mostrando ${shown.length} de ${routes.length}; formato compacto ID | Nombre | Zona | Modalidad | Dist | D+ | Dificultad | Tipo)`,
+        ''
+      );
+      if (shown.length === 0) {
+        lines.push('- No hay rutas en la lista filtrada actual.');
+      } else {
+        shown.forEach((r, idx) => {
+          const s = (r && r.analyzed && r.analyzed.stats) || {};
+          const dist = Number.isFinite(Number(s.distanceKm)) ? `${Number(s.distanceKm).toFixed(1)}km` : '?';
+          const asc = Number.isFinite(Number(s.ascentM)) ? `+${Math.round(Number(s.ascentM))}m` : '?';
+          const tipo = r.circular ? 'Circular' : 'Lineal';
+          const zone = r.placeInfo || r.zone || '';
+          lines.push(
+            `${idx + 1}. ${r.id} | ${truncate(r.name, 48)} | ${truncate(zone, 28)} | ${r.activity || 'senderismo'} | ${dist} | ${asc} | ${r.difficulty || 'Media'} | ${tipo}`
+          );
+        });
+        if (routes.length > MAX_LIB_ROUTES_IN_PROMPT) {
+          lines.push(
+            `... (${routes.length - MAX_LIB_ROUTES_IN_PROMPT} rutas adicionales omitidas para mantener el contexto compacto; sugiere criterios de filtro si hace falta acotar más).`
+          );
+        }
+      }
+      lines.push('');
+    } else {
+      lines.push(
+        'MODO CONSULTA DE FILTRO SIN LISTADO DE RUTAS',
+        '',
+        '- No se adjuntan filtros activos ni listado de rutas. Devuélveme directamente el bloque GEODATA_FILTER adecuado a mi petición para aplicarlo en geoData.',
+        ''
+      );
+    }
+
+    if (chosen.length > 0) {
+      lines.push('QUÉ NECESITO', '');
+      chosen.forEach((sec, idx) => {
+        lines.push(`${idx + 1}. ${sec.text}`);
+      });
+      lines.push('');
+    }
+
+    if (customQuestion) {
+      lines.push('PREGUNTA CONCRETA', '', customQuestion, '');
+    }
+
+    lines.push(
+      'FORMATO DE FILTRO APLICABLE EN GEODATA (incluye este bloque al final para poder pegarlo y ejecutarlo automáticamente; omite las líneas que no apliquen):',
+      '',
+      'GEODATA_FILTER',
+      'texto: palabra clave opcional',
+      'actividad: all | senderismo | correr | bici',
+      'circular: si | no',
+      'dist_min: 0',
+      'dist_max: 20',
+      'subida_max: 500',
+      'dificultad: Baja | Media | Alta',
+      'ids: id_ruta_1, id_ruta_2',
+      'END_GEODATA_FILTER',
+      '',
+      'Sé conciso y práctico (que quepa en 1 pantalla). No inventes IDs que no estén en la lista.'
+    );
+
+    return {
+      prompt: lines.join('\n'),
+      stats: {
+        totalRoutes: routes.length,
+        includedRoutes: includeData ? Math.min(routes.length, MAX_LIB_ROUTES_IN_PROMPT) : 0,
+        includeData
+      }
+    };
+  }
+
+  function parseAiFilterResponse(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return null;
+    const match = text.match(/GEODATA_FILTER([\s\S]*?)END_GEODATA_FILTER/i);
+    const body = match ? match[1] : text;
+    const out = {};
+    let foundAny = false;
+    body.split(/\r?\n/).forEach((line) => {
+      const m = line.match(/^\s*[-*]?\s*([a-zA-Z_]+)\s*:\s*(.+?)\s*$/);
+      if (!m) return;
+      const key = m[1].toLowerCase();
+      const val = m[2].trim();
+      if (!val || /^ningun|ninguna|n\/a|opcional|-$/i.test(val)) return;
+      if (key === 'texto' || key === 'text' || key === 'buscar') {
+        out.texto = val;
+        foundAny = true;
+      } else if (key === 'actividad' || key === 'activity' || key === 'tipo') {
+        const low = normText(val);
+        if (low.includes('bici')) out.actividad = 'bici';
+        else if (low.includes('corr')) out.actividad = 'correr';
+        else if (low.includes('send') || low.includes('andar') || low.includes('pie')) out.actividad = 'senderismo';
+        else if (low === 'all' || low === 'todas' || low === 'todos') out.actividad = 'all';
+        if (out.actividad) foundAny = true;
+      } else if (key === 'circular') {
+        const low = normText(val);
+        if (low === 'si' || low === 'true' || low === 'yes') { out.circular = true; foundAny = true; }
+        else if (low === 'no' || low === 'false' || low === 'lineal') { out.circular = false; foundAny = true; }
+      } else if (key === 'dist_min' || key === 'min_km') {
+        const n = parseFloat(val.replace(',', '.'));
+        if (Number.isFinite(n) && n >= 0) { out.distMin = n; foundAny = true; }
+      } else if (key === 'dist_max' || key === 'max_km') {
+        const n = parseFloat(val.replace(',', '.'));
+        if (Number.isFinite(n) && n > 0) { out.distMax = n; foundAny = true; }
+      } else if (key === 'subida_max' || key === 'ascent_max' || key === 'desnivel_max') {
+        const n = parseFloat(val.replace(',', '.'));
+        if (Number.isFinite(n) && n >= 0) { out.subidaMax = n; foundAny = true; }
+      } else if (key === 'dificultad' || key === 'difficulty') {
+        const low = normText(val);
+        if (low.includes('baja')) { out.dificultad = 'Baja'; foundAny = true; }
+        else if (low.includes('alta')) { out.dificultad = 'Alta'; foundAny = true; }
+        else if (low.includes('media')) { out.dificultad = 'Media'; foundAny = true; }
+      } else if (key === 'ids' || key === 'rutas') {
+        const arr = val.split(/[,\s;]+/).map((s) => s.trim()).filter((s) => s.length >= 2 && !/^id_ruta_/i.test(s));
+        if (arr.length > 0) { out.ids = arr; foundAny = true; }
+      }
+    });
+    return foundAny ? out : null;
+  }
+
+  function ensureAiLibraryModal() {
+    let modal = document.getElementById('aiLibraryModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'aiLibraryModal';
+    modal.className = 'modal-backdrop';
+    modal.style.zIndex = '9855';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:500px;width:calc(100% - 20px);max-height:90vh;overflow-y:auto">
+        <div class="modal-header">
+          <span class="modal-title">🤖 Asistente IA · Biblioteca</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAiLibraryModal" aria-label="Cerrar">✕</button>
+        </div>
+        <div id="aiLibraryModalBody" style="font-size:12px;line-height:1.45"></div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#btnCloseAiLibraryModal').addEventListener('click', () => {
+      modal.classList.remove('open');
+    });
+    modal.addEventListener('click', (ev) => {
+      if (ev.target === modal) modal.classList.remove('open');
+    });
+    return modal;
+  }
+
+  function openAiForLibrary(ctx = {}) {
+    const toast = typeof ctx.toast === 'function' ? ctx.toast : () => {};
+    const bridge = typeof ctx.getNativeBridge === 'function' ? ctx.getNativeBridge() : global.GeoDataAndroid || null;
+    const settings = ctx.settings || {};
+    const targetUrl = String(settings.aiUrl || DEFAULT_AI_URL).trim() || DEFAULT_AI_URL;
+    const routes = Array.isArray(ctx.routes) ? ctx.routes : [];
+
+    const initial = buildLibraryPrompt({
+      ...ctx,
+      includeData: true,
+      selectedSectionIds: LIB_PROMPT_SECTIONS.map((s) => s.id),
+      customQuestion: ''
+    });
+
+    const modal = ensureAiLibraryModal();
+    const body = modal.querySelector('#aiLibraryModalBody');
+    if (!body) return;
+
+    body.innerHTML = `
+      <div class="mono" style="font-size:11px;color:var(--ink-secondary);margin-bottom:6px">
+        Rutas filtradas: <strong>${routes.length}</strong>${routes.length > MAX_LIB_ROUTES_IN_PROMPT ? ` (envía máx. ${MAX_LIB_ROUTES_IN_PROMPT} para no saturar)` : ''} · IA: ${escHtml(targetUrl)}
+      </div>
+
+      <label class="check-row" style="margin:0 0 8px;padding:6px 8px;border-radius:7px;background:var(--pine-soft,var(--accent-pine-soft));border:1px solid var(--accent-pine);font-size:11.5px;font-weight:700;cursor:pointer">
+        <input type="checkbox" id="chkAiLibIncludeData" checked />
+        <span>Incluir filtros activos y resumen de rutas filtradas</span>
+      </label>
+
+      <div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--border-subtle)">
+          <strong style="font-size:11.5px">¿Qué quieres consultar?</strong>
+          <label class="check-row" style="margin:0;font-size:11px;font-weight:700;color:var(--accent-pine);cursor:pointer">
+            <input type="checkbox" id="chkAiLibToggleAll" checked />
+            <span>Marcar todos / nada</span>
+          </label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:4px">
+          ${LIB_PROMPT_SECTIONS.map(
+            (s) => `<label class="check-row" style="margin:0;font-size:11px;cursor:pointer">
+              <input type="checkbox" class="ai-lib-sec-chk" value="${escHtml(s.id)}" checked />
+              <span>${escHtml(s.label)}</span>
+            </label>`
+          ).join('')}
+        </div>
+      </div>
+
+      <div style="margin-bottom:8px">
+        <label for="aiLibCustomQuestion" style="display:block;font-weight:700;font-size:11.5px;margin-bottom:3px">Tu pregunta (opcional)</label>
+        <textarea id="aiLibCustomQuestion" rows="2" placeholder="Ej.: Quiero una ruta circular de menos de 10 km con sombra para ir con niños..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        <button type="button" class="btn btn-primary btn-sm" id="btnAiLibOpenBrowser" style="flex:1 1 auto">🌐 Abrir navegador</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiLibCopy">📋 Copiar</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiLibShare">📤 Compartir</button>
+      </div>
+
+      <div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px">
+        <label for="aiLibApplyInput" style="display:block;font-weight:700;font-size:11.5px;margin-bottom:3px">📥 Pegar filtro / selección devuelto por la IA</label>
+        <textarea id="aiLibApplyInput" rows="3" placeholder="Pega aquí el bloque GEODATA_FILTER que te devolvió la IA..." style="width:100%;font-size:11px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);margin-bottom:6px"></textarea>
+        <button type="button" class="btn btn-primary btn-sm btn-block" id="btnAiLibApplyFilter">▶ Ejecutar filtro en Biblioteca</button>
+      </div>
+
+      <details style="font-size:11px">
+        <summary style="cursor:pointer;font-weight:700;color:var(--accent-pine);margin-bottom:4px">Ver prompt completo (<span id="aiLibCharCount">${initial.prompt.length}</span> caracteres)</summary>
+        <textarea id="aiLibPreviewText" style="width:100%;height:150px;font-size:10.5px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);color:var(--ink-primary)">${escHtml(initial.prompt)}</textarea>
+      </details>
+    `;
+
+    const chkInclude = body.querySelector('#chkAiLibIncludeData');
+    const chkAll = body.querySelector('#chkAiLibToggleAll');
+    const secChks = Array.from(body.querySelectorAll('.ai-lib-sec-chk'));
+    const qInput = body.querySelector('#aiLibCustomQuestion');
+    const previewTa = body.querySelector('#aiLibPreviewText');
+    const charEl = body.querySelector('#aiLibCharCount');
+    let manualEdit = false;
+
+    const getSelectedIds = () => secChks.filter((c) => c.checked).map((c) => c.value);
+
+    const refresh = () => {
+      manualEdit = false;
+      const { prompt } = buildLibraryPrompt({
+        ...ctx,
+        includeData: chkInclude ? Boolean(chkInclude.checked) : true,
+        selectedSectionIds: getSelectedIds(),
+        customQuestion: qInput ? qInput.value : ''
+      });
+      if (previewTa) previewTa.value = prompt;
+      if (charEl) charEl.textContent = String(prompt.length);
+      if (chkAll) chkAll.checked = secChks.length > 0 && secChks.every((c) => c.checked);
+      return prompt;
+    };
+
+    const getFinalText = () => (manualEdit && previewTa ? previewTa.value : refresh());
+
+    if (chkInclude) chkInclude.addEventListener('change', refresh);
+    if (chkAll) {
+      chkAll.addEventListener('change', () => {
+        const v = Boolean(chkAll.checked);
+        secChks.forEach((c) => { c.checked = v; });
+        refresh();
+      });
+    }
+    secChks.forEach((c) => c.addEventListener('change', refresh));
+    if (qInput) qInput.addEventListener('input', refresh);
+    if (previewTa) {
+      previewTa.addEventListener('input', () => {
+        manualEdit = true;
+        if (charEl) charEl.textContent = String(previewTa.value.length);
+      });
+    }
+
+    body.querySelector('#btnAiLibOpenBrowser').addEventListener('click', async () => {
+      const txt = getFinalText();
+      const copied = await copyPromptToClipboard(txt, bridge);
+      const opened = launchAiUrl(targetUrl, bridge);
+      toast(
+        copied
+          ? opened
+            ? '✅ Contexto de Biblioteca copiado. Pégalo en tu IA.'
+            : '✅ Contexto copiado. Abre tu navegador si no se lanzó.'
+          : '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.',
+        3600
+      );
+    });
+
+    body.querySelector('#btnAiLibCopy').addEventListener('click', async () => {
+      const ok = await copyPromptToClipboard(getFinalText(), bridge);
+      toast(ok ? '📋 Prompt de Biblioteca copiado.' : 'No se pudo copiar.');
+    });
+
+    body.querySelector('#btnAiLibShare').addEventListener('click', async () => {
+      const txt = getFinalText();
+      if (bridge && typeof bridge.shareText === 'function') {
+        try { bridge.shareText(txt, 'Asistente IA · Biblioteca geoData'); return; } catch (_) {}
+      }
+      if (global.navigator && typeof global.navigator.share === 'function') {
+        try { await global.navigator.share({ title: 'Asistente IA · Biblioteca geoData', text: txt }); return; } catch (_) {}
+      }
+      const ok = await copyPromptToClipboard(txt, bridge);
+      toast(ok ? '📋 Copiado para compartir manualmente.' : 'Copia el texto desde la vista previa.');
+    });
+
+    body.querySelector('#btnAiLibApplyFilter').addEventListener('click', () => {
+      const raw = body.querySelector('#aiLibApplyInput') ? body.querySelector('#aiLibApplyInput').value : '';
+      const parsed = parseAiFilterResponse(raw);
+      if (!parsed) {
+        toast('No se encontró ningún filtro válido (GEODATA_FILTER o líneas texto:/actividad:/ids:).', 3400);
+        return;
+      }
+      if (typeof ctx.onApplyFilter === 'function') {
+        ctx.onApplyFilter(parsed);
+      }
+      modal.classList.remove('open');
+    });
+
+    modal.classList.add('open');
+  }
+
   global.AiRouteAssistant = {
     DEFAULT_AI_URL,
     DEFAULT_GIS_RADIUS_M,
     DEFAULT_GIS_MAX_ITEMS,
     PROMPT_SECTION_DEFS,
+    LIB_PROMPT_SECTIONS,
     buildRoutePrompt,
-    openAiForRoute
+    openAiForRoute,
+    buildLibraryPrompt,
+    parseAiFilterResponse,
+    openAiForLibrary
   };
 })(window);
