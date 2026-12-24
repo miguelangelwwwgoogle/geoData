@@ -2971,12 +2971,18 @@
     const useSelected = forceOnlySelected || selectedItems.length > 0;
     const target = useSelected ? selectedItems : filtered;
     const pmc = SA && SA.computeTrainingLoadPMC ? SA.computeTrainingLoadPMC(useSelected ? target : allItems) : null;
+    const periodNames = { days: 'Días', weeks: 'Semanas', months: 'Meses' };
+    const buckets = typeof computeActivityProgressBuckets === 'function'
+      ? computeActivityProgressBuckets(target, ui.period || 'weeks')
+      : [];
 
     window.AiRouteAssistant.openAiForActivities({
       activities: target,
       onlySelected: useSelected,
       userProfile: state.userProfile || {},
       pmc,
+      buckets,
+      periodLabel: periodNames[ui.period] || 'Semanas',
       settings: {
         aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/'
       },
@@ -15290,7 +15296,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.8';
+  const WEB_APP_VERSION = '1.8.9';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15464,7 +15470,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261224-v1880', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261224-v1890', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })

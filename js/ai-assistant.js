@@ -1505,41 +1505,74 @@
       lines.push(`- PMC (Carga acumulada): ${pmcParts.join(' | ')}`);
     }
 
-    lines.push('', `ACTIVIDADES A ANALIZAR (${Math.min(activities.length, 40)} de ${activities.length})`);
+    const buckets = Array.isArray(ctx.buckets) ? ctx.buckets : [];
+    const periodLabel = ctx.periodLabel || 'Semanas';
+
+    lines.push('', `ACTIVIDADES A ANALIZAR (${Math.min(activities.length, 40)} de ${activities.length}) — DATOS COMPLETOS TIPO EXCEL`);
     const cap = activities.slice(0, 40);
     cap.forEach((it, idx) => {
-      const m = it.metrics || {};
+      const m = it.metrics || it || {};
+      const ef = m.efficiency || {};
       const dateStr = it.dateMs ? new Date(it.dateMs).toISOString().slice(0, 10) : (m.date ? String(m.date).slice(0, 10) : 's/f');
-      const distKm = Number(m.distKm || 0);
-      const totalSec = Number(m.totalSec || m.durationSec || 0);
-      const movSec = Number(m.movingSec || totalSec);
-      const asc = Math.round(Number(m.ascentM || m.ascent || 0));
-      const desc = Math.round(Number(m.descentM || m.descent || 0));
-      const avgSpd = Number(m.avgSpeedKmh || m.avgSpeed || 0);
-      const maxSpd = Number(m.maxSpeedKmh || m.maxSpeed || 0);
-      const avgHr = Number(m.avgHr || (it.health && it.health.avgHr) || 0);
-      const maxHr = Number(m.maxHr || (it.health && it.health.maxHr) || 0);
-      const kcal = Math.round(Number(m.calories || m.kcal || (it.health && it.health.calories) || 0));
-      const trimp = Number(m.trimp || 0);
-      const powerW = Number(m.avgPowerW || m.powerW || 0);
+      const distKm = Number(m.totalDistKm ?? m.distKm ?? 0) || 0;
+      const totalSec = Number(m.totalSec ?? m.durationSec ?? 0) || 0;
+      const movSec = Number(m.movingSec ?? totalSec) || totalSec;
+      const totMin = totalSec / 60;
+      const movMin = movSec / 60;
+      const asc = Math.round(Number(m.ascentM ?? m.ascent ?? 0) || 0);
+      const desc = Math.round(Number(m.descentM ?? m.descent ?? 0) || 0);
+      const avgSpd = totMin > 0 && distKm > 0 ? distKm / (totMin / 60) : Number(m.avgSpeedKmh ?? m.avgSpeed ?? 0) || 0;
+      const movSpd = movMin > 0 && distKm > 0 ? distKm / (movMin / 60) : Number(m.avgMovingSpeedKmh ?? avgSpd) || avgSpd;
+      const maxSpd = Number(m.maxSpeedKmh ?? m.maxSpeed ?? 0) || 0;
+      const paceMinKm = distKm > 0 && movMin > 0 ? (movMin / distKm).toFixed(2) : null;
+      const gapMinKm = Number.isFinite(ef.gapSecPerKm) ? (ef.gapSecPerKm / 60).toFixed(2) : null;
+      const avgHr = Number(m.avgHr ?? (it.health && it.health.avgHr) ?? 0) || 0;
+      const maxHr = Number(m.maxHr ?? (it.health && it.health.maxHr) ?? 0) || 0;
+      const kcal = Math.round(Number(m.calories ?? m.kcal ?? (it.health && it.health.calories) ?? 0) || 0);
+      const kcalKm = kcal > 0 && distKm > 0 ? (kcal / distKm).toFixed(1) : null;
+      const trimp = Number(m.trimp ?? 0) || 0;
+      const tss = Number.isFinite(Number(ef.tss ?? m.tss)) ? Math.round(Number(ef.tss ?? m.tss)) : null;
+      const ifVal = Number.isFinite(Number(ef.intensityFactor ?? m.intensityFactor)) ? Number(ef.intensityFactor ?? m.intensityFactor).toFixed(2) : null;
+      const vo2 = Number.isFinite(Number(ef.estVo2Max ?? m.estVo2Max)) ? Number(ef.estVo2Max ?? m.estVo2Max).toFixed(1) : null;
+      const powerW = Number(ef.avgPowerW ?? m.avgPowerW ?? m.powerW ?? 0) || 0;
       const wKg = powerW > 0 && weightKg > 0 ? (powerW / weightKg).toFixed(2) : null;
-      const drift = Number.isFinite(Number(m.hrDriftPct)) ? Number(m.hrDriftPct).toFixed(1) : null;
-      const ef = Number.isFinite(Number(m.efficiencyFactor)) ? Number(m.efficiencyFactor).toFixed(2) : null;
-      const vam = Number.isFinite(Number(m.vam)) && m.vam > 0 ? Math.round(Number(m.vam)) : null;
+      const vam = Number(ef.vamMh ?? m.vamMh ?? m.vam ?? 0) || 0;
+      const cad = Number(m.avgCadence ?? 0) || 0;
+      const vel100 = avgHr > 0 && movSpd > 0 ? ((movSpd / avgHr) * 100).toFixed(2) : null;
+      const efVal = avgHr > 0 && movSpd > 0 ? (((movSpd * 1000) / 60) / avgHr).toFixed(2) : null;
+      const drift = Number.isFinite(Number(ef.cardiacDriftPct ?? m.hrDriftPct)) ? Number(ef.cardiacDriftPct ?? m.hrDriftPct).toFixed(1) : null;
+      const h1Hr = Number.isFinite(Number(ef.firstHalfHr)) ? Math.round(Number(ef.firstHalfHr)) : null;
+      const h2Hr = Number.isFinite(Number(ef.secondHalfHr)) ? Math.round(Number(ef.secondHalfHr)) : null;
+      const spdCv = Number.isFinite(Number(ef.speedCvPct)) ? Number(ef.speedCvPct).toFixed(1) : null;
+      const splitPct = Number.isFinite(Number(ef.splitPct ?? m.splitPct)) ? Number(ef.splitPct ?? m.splitPct).toFixed(1) : null;
+      const durPct = Number.isFinite(Number(ef.durabilityPct ?? m.durabilityPct)) ? Number(ef.durabilityPct ?? m.durabilityPct).toFixed(1) : null;
+      const beatsKm = avgHr > 0 && distKm > 0 && totMin > 0 ? Math.round((avgHr * totMin) / distKm) : null;
+      const hrRec = Number.isFinite(Number(ef.hrRecoveryDrop)) ? Math.round(Number(ef.hrRecoveryDrop)) : null;
 
       const row = [
-        `${idx + 1}. "${it.name || 'Actividad'}" (${dateStr}, ${it.activity || 'senderismo'}${it.zone ? ', ' + it.zone : ''})`,
+        `${idx + 1}. "${it.name || m.name || 'Actividad'}" (${dateStr}, ${it.activity || m.activity || 'senderismo'}${it.zone ? ', ' + it.zone : ''})`,
         `Dist:${distKm.toFixed(2)}km`,
         `Tiempo:${formatDurationSec(totalSec)}${movSec && Math.abs(totalSec - movSec) > 60 ? ' (mov ' + formatDurationSec(movSec) + ')' : ''}`,
         `D+${asc}m/D-${desc}m`,
-        avgSpd > 0 ? `Vel:${avgSpd.toFixed(1)}km/h${maxSpd > 0 ? ' (máx ' + maxSpd.toFixed(1) + ')' : ''}` : null,
+        avgSpd > 0 ? `Vel:${avgSpd.toFixed(1)}km/h (mov ${movSpd.toFixed(1)}${maxSpd > 0 ? ', máx ' + maxSpd.toFixed(1) : ''})` : null,
+        paceMinKm ? `Ritmo:${paceMinKm}min/km${gapMinKm ? ' (GAP ' + gapMinKm + ')' : ''}` : null,
         avgHr > 0 ? `FC:${Math.round(avgHr)}lpm (${Math.round((avgHr / maxHrEst) * 100)}%FCmáx)${maxHr > 0 ? '/máx ' + Math.round(maxHr) : ''}` : null,
-        kcal > 0 ? `Kcal:${kcal}` : null,
+        cad > 0 ? `Cad:${Math.round(cad)}` : null,
+        kcal > 0 ? `Kcal:${kcal}${kcalKm ? ' (' + kcalKm + '/km)' : ''}` : null,
         trimp > 0 ? `TRIMP:${trimp.toFixed(0)}` : null,
+        tss !== null ? `TSS:${tss}` : null,
+        ifVal !== null ? `IF:${ifVal}` : null,
+        vo2 !== null ? `VO2max:${vo2}` : null,
         powerW > 0 ? `Pot:${Math.round(powerW)}W${wKg ? ' (' + wKg + 'W/kg)' : ''}` : null,
-        vam ? `VAM:${vam}m/h` : null,
-        ef ? `EF:${ef}` : null,
-        drift !== null ? `DerivaFC:${drift}%` : null
+        vam > 0 ? `VAM:${Math.round(vam)}m/h` : null,
+        vel100 ? `Vel/100lpm:${vel100}` : null,
+        efVal ? `EF:${efVal}` : null,
+        drift !== null ? `DerivaFC:${drift}%${h1Hr && h2Hr ? ' (1ª:' + h1Hr + '/2ª:' + h2Hr + ')' : ''}` : null,
+        spdCv !== null ? `CVvel:${spdCv}%` : null,
+        splitPct !== null ? `Split:${splitPct}%` : null,
+        durPct !== null ? `Durab:${durPct}%` : null,
+        beatsKm ? `Lat/km:${beatsKm}` : null,
+        hrRec !== null ? `RecupFC:-${hrRec}lpm` : null
       ].filter(Boolean);
 
       const zones = m.hrZonesPct || (it.health && it.health.zonesPct);
@@ -1548,6 +1581,18 @@
       }
       lines.push(row.join(' | '));
     });
+
+    if (buckets.length) {
+      lines.push('', `PROGRESO POR ${periodLabel.toUpperCase()} (${buckets.length} tramos)`);
+      buckets.forEach((b) => {
+        const bDist = Number(b.distKm || 0).toFixed(1);
+        const bAsc = Math.round(Number(b.ascentM || 0));
+        const bCnt = Number(b.count || 0);
+        const bTrimp = Math.round(Number(b.trimp || 0));
+        const bKcal = Math.round(Number(b.calories || 0));
+        lines.push(`- ${b.label || 'Tramo'}: ${bCnt} ses. | ${bDist} km | D+${bAsc}m${bTrimp ? ' | TRIMP:' + bTrimp : ''}${bKcal ? ' | ' + bKcal + ' kcal' : ''}`);
+      });
+    }
 
     const chosenSecs = ACT_PROMPT_SECTIONS.filter((s) => selectedIds.has(s.id));
     if (chosenSecs.length) {
