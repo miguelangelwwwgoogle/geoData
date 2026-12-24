@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261223-v1870" />
+  <link rel="stylesheet" href="css/styles.css?v=20261224-v1880" />
 </head>
 <body>
   <div class="app-shell">
@@ -502,6 +502,7 @@
                     <option value="name_desc">🔤 Nombre Z–A</option>
                   </select>
                   <button type="button" class="btn btn-secondary btn-sm" id="btnExportActivitiesExcel" data-help="Descarga un archivo Excel (.xlsx) editable con fórmulas vivas, perfil biométrico, PMC (CTL/ATL/TSB/ACWR), récords, progreso 10 tramos, actividades y tramos GPS.">📥 Excel</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnActivitiesAiAssistant" style="padding:3px 7px;font-size:11px" data-help="Asistente IA de Actividades: compara las actividades seleccionadas (o filtradas) con criterios del Excel y datos de salud, edad y carga PMC.">🤖 IA</button>
                 </div>
               </div>
               <div id="actCompareBar" class="act-compare-bar" style="display:none">
@@ -509,6 +510,7 @@
                 <div style="display:flex;gap:5px">
                   <button type="button" class="btn btn-primary btn-sm" id="btnCompareSelectedActs" data-help="Compara rendimiento deportivo, pulsaciones, eficiencia, deriva, carga TRIMP y calorías entre las actividades marcadas.">📊 Comparar</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btnExportCompareExcel" data-help="Descarga un Excel (.xlsx) editable solo con las actividades seleccionadas y todos sus cálculos y fórmulas.">📥 Excel</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCompareSelectedActsAi" style="padding:3px 7px;font-size:11px" data-help="Compara con IA las actividades seleccionadas usando los criterios del Excel, datos de salud, edad y carga.">🤖 IA</button>
                   <button type="button" class="btn btn-ghost btn-sm" id="btnClearSelectedActs">✕</button>
                 </div>
               </div>
@@ -939,7 +941,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.7</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.8</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1075,6 +1077,7 @@
             <button type="button" class="topbar-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
             <button type="button" class="topbar-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
             <button type="button" class="topbar-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
+            <button type="button" class="topbar-gps-btn gps-dock-ai" id="btnMapGpsAi" aria-label="Asistente IA en vivo" data-help="Asistente IA GPS en vivo: analiza tu posición, recorrido realizado, esfuerzo restante, llegada, rutas cercanas o de vuelta, meteo y vegetación (y aplica filtros en Biblioteca).">🤖</button>
           </div>
 
           <!-- Floating On-Map Route Info Box -->
@@ -1977,7 +1980,7 @@
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/pdf-export.js?v=20261222-v1720"></script>
   <script src="js/gis-layers.js?v=20261220-gis12"></script>
-  <script src="js/ai-assistant.js?v=20261223-v1870"></script>
-  <script src="js/app.js?v=20261223-v1870"></script>
+  <script src="js/ai-assistant.js?v=20261224-v1880"></script>
+  <script src="js/app.js?v=20261224-v1880"></script>
 </body>
 </html>

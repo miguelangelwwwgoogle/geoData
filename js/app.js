@@ -2945,6 +2945,234 @@
     });
   }
 
+  function launchAiForActivities(forceOnlySelected = false) {
+    if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForActivities !== 'function') {
+      toast('El asistente de IA aún no se ha cargado. Recarga la aplicación.');
+      return;
+    }
+    const SA = window.SportsAnalytics;
+    const ui = state.activitiesUi || {};
+    const allItems = collectPerformedActivities();
+    const qRaw = (ui.search || '').trim();
+    const filtered = allItems.filter((it) => {
+      if (ui.type && ui.type !== 'all' && it.activity !== ui.type) return false;
+      const mins = (it.metrics && it.metrics.totalSec ? it.metrics.totalSec : 0) / 60;
+      if (ui.dur === 'lt30' && !(mins < 30)) return false;
+      if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
+      if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
+      if (ui.dur === 'gt120' && !(mins > 120)) return false;
+      if (ui.hrOnly && !(it.metrics && it.metrics.avgHr)) return false;
+      if (qRaw && !matchesTextSearch(it.searchHaystack || normSearchText(`${it.name} ${it.parentName} ${it.zone}`), qRaw)) return false;
+      return true;
+    });
+    const selectedItems = ui.selectedIds && ui.selectedIds.size > 0
+      ? allItems.filter((x) => ui.selectedIds.has(x.uid))
+      : [];
+    const useSelected = forceOnlySelected || selectedItems.length > 0;
+    const target = useSelected ? selectedItems : filtered;
+    const pmc = SA && SA.computeTrainingLoadPMC ? SA.computeTrainingLoadPMC(useSelected ? target : allItems) : null;
+
+    window.AiRouteAssistant.openAiForActivities({
+      activities: target,
+      onlySelected: useSelected,
+      userProfile: state.userProfile || {},
+      pmc,
+      settings: {
+        aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/'
+      },
+      getNativeBridge,
+      toast
+    });
+  }
+
+  function launchAiForLiveGps() {
+    if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForLiveGps !== 'function') {
+      toast('El asistente de IA aún no se ha cargado. Recarga la aplicación.');
+      return;
+    }
+    const hav = (aLat, aLon, bLat, bLon) => {
+      if (window.GPXEngine && typeof window.GPXEngine.haversineKm === 'function') {
+        return window.GPXEngine.haversineKm(aLat, aLon, bLat, bLon);
+      }
+      const R = 6371;
+      const dLat = ((bLat - aLat) * Math.PI) / 180;
+      const dLon = ((bLon - aLon) * Math.PI) / 180;
+      const s1 = Math.sin(dLat / 2);
+      const s2 = Math.sin(dLon / 2);
+      const a = s1 * s1 + Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * s2 * s2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    // Current position: prefer live follow/record GPS, fallback to map center
+    let currentPos = null;
+    if (state.follow && state.follow.lastCoord && Number.isFinite(state.follow.lastCoord.lat)) {
+      currentPos = {
+        lat: state.follow.lastCoord.lat,
+        lon: state.follow.lastCoord.lon,
+        ele: Number.isFinite(state.follow.lastCoord.ele) ? state.follow.lastCoord.ele : null,
+        speedKmh: state.follow.progress && Number.isFinite(state.follow.progress.liveSpeedKmh) ? state.follow.progress.liveSpeedKmh : null,
+        bearingDeg: Number.isFinite(state.record && state.record.lastBearing) ? state.record.lastBearing : null,
+        source: 'GPS seguimiento'
+      };
+    } else if (state.record && state.record.lastRawCoord && Number.isFinite(state.record.lastRawCoord.lat)) {
+      currentPos = {
+        lat: state.record.lastRawCoord.lat,
+        lon: state.record.lastRawCoord.lon,
+        ele: Number.isFinite(state.record.lastRawCoord.ele) ? state.record.lastRawCoord.ele : null,
+        speedKmh: Number.isFinite(state.record.lastSpeedKmh) ? state.record.lastSpeedKmh : null,
+        bearingDeg: Number.isFinite(state.record.lastBearing) ? state.record.lastBearing : null,
+        source: 'GPS grabación'
+      };
+    } else if (map && typeof map.getCenter === 'function') {
+      const c = map.getCenter();
+      currentPos = { lat: c.lat, lon: c.lng, ele: null, speedKmh: null, bearingDeg: null, source: 'Centro mapa' };
+    }
+
+    // Recording summary
+    let recordSummary = null;
+    let startCoord = null;
+    if (state.record && state.record.active && Array.isArray(state.record.points) && state.record.points.length) {
+      const pts = state.record.points;
+      startCoord = { lat: pts[0].lat, lon: pts[0].lon };
+      const elapsedSec = Math.max(1, Math.round(((state.record.elapsedMs || 0) + (state.record.paused ? 0 : (Date.now() - (state.record.segmentStartMs || Date.now())))) / 1000));
+      const inc = state.record.incStats || {};
+      const distKm = Number(inc.distKm || 0);
+      const avgSpeedKmh = elapsedSec > 10 && distKm > 0 ? distKm / (elapsedSec / 3600) : 0;
+      recordSummary = {
+        active: true,
+        distKm,
+        elapsedSec,
+        avgSpeedKmh,
+        ascentM: Number(inc.ascentM || 0),
+        descentM: Number(inc.descentM || 0),
+        avgHr: Number(inc.avgHr || 0),
+        startCoord
+      };
+    }
+
+    // Active route & follow progress
+    const activeRoute = state.activeRouteId ? getRouteById(state.activeRouteId) : null;
+    let followSummary = null;
+    if (activeRoute) {
+      const pts = (activeRoute.analyzed && activeRoute.analyzed.points) || [];
+      if (!startCoord && pts.length) startCoord = { lat: pts[0].lat, lon: pts[0].lon };
+      const prog = state.follow && state.follow.progress ? state.follow.progress : null;
+      if (prog && Number.isFinite(prog.remainingKm)) {
+        const totalKm = (activeRoute.analyzed && activeRoute.analyzed.stats && activeRoute.analyzed.stats.distKm) || 0;
+        const doneKm = Math.max(0, totalKm - prog.remainingKm);
+        const pct = totalKm > 0 ? Math.min(100, (doneKm / totalKm) * 100) : 0;
+        const effSpeed = (recordSummary && recordSummary.avgSpeedKmh > 0.8)
+          ? recordSummary.avgSpeedKmh
+          : (Number.isFinite(prog.avgSpeedKmh) && prog.avgSpeedKmh > 0.8 ? prog.avgSpeedKmh : 4.2);
+        const slopePenalty = Math.max(0, Number(prog.remainingAscentM || 0)) / 600; // ~1h per 600m D+
+        const remHours = (prog.remainingKm / effSpeed) + slopePenalty * 0.5;
+        const etaDate = new Date(Date.now() + remHours * 3600 * 1000);
+        const etaText = etaDate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+        const remMins = Math.round(remHours * 60);
+        const eteText = remMins >= 60 ? `${Math.floor(remMins / 60)}h ${remMins % 60}m` : `${remMins}m`;
+        let nextPoiText = null;
+        if (prog.nextPoi && prog.nextPoi.name) {
+          nextPoiText = `${prog.nextPoi.name} (a ${Number(prog.nextPoiDistKm || 0).toFixed(2)} km)`;
+        }
+        followSummary = {
+          hasProgress: true,
+          doneKm,
+          remKm: prog.remainingKm,
+          pct,
+          remAscentM: Number(prog.remainingAscentM || 0),
+          remDescentM: Number(prog.remainingDescentM || 0),
+          etaText,
+          eteText,
+          nextPoiText,
+          offRouteM: Number(prog.offRouteM || 0)
+        };
+      }
+    }
+
+    // Nearby routes (return vs other destinations)
+    const returnRoutes = [];
+    const nearbyRoutes = [];
+    if (currentPos) {
+      const allRoutes = (state.allRoutes || []).filter((r) => !isChronologyRoute(r) && (!activeRoute || r.id !== activeRoute.id));
+      const scored = [];
+      allRoutes.forEach((r) => {
+        const pts = (r.analyzed && r.analyzed.points) || [];
+        if (!pts.length) return;
+        const step = Math.max(1, Math.floor(pts.length / 24));
+        let minDist = Infinity;
+        let minToStart = Infinity;
+        for (let i = 0; i < pts.length; i += step) {
+          const d = hav(currentPos.lat, currentPos.lon, pts[i].lat, pts[i].lon);
+          if (d < minDist) minDist = d;
+          if (startCoord) {
+            const ds = hav(startCoord.lat, startCoord.lon, pts[i].lat, pts[i].lon);
+            if (ds < minToStart) minToStart = ds;
+          }
+        }
+        if (minDist <= 15) {
+          const st = (r.analyzed && r.analyzed.stats) || {};
+          scored.push({
+            id: r.id,
+            name: r.name,
+            distFromMeKm: minDist,
+            distToStartKm: minToStart,
+            distKm: Number(st.distKm || 0),
+            ascent: Number(st.ascent || 0),
+            activity: r.activity || 'senderismo',
+            zone: r.zone || ''
+          });
+        }
+      });
+      scored.sort((a, b) => a.distFromMeKm - b.distFromMeKm);
+      scored.forEach((item) => {
+        if (startCoord && item.distToStartKm <= 1.5 && returnRoutes.length < 8) {
+          returnRoutes.push(item);
+        } else if (nearbyRoutes.length < 12) {
+          nearbyRoutes.push(item);
+        }
+      });
+    }
+
+    // Nearby POIs (< 1.5 km)
+    const nearbyPois = [];
+    if (currentPos) {
+      const seen = new Set();
+      const pushPoi = (p) => {
+        if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
+        const dM = Math.round(hav(currentPos.lat, currentPos.lon, p.lat, p.lon) * 1000);
+        if (dM > 1500) return;
+        const key = `${(p.name || '').toLowerCase()}|${p.lat.toFixed(4)}|${p.lon.toFixed(4)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        nearbyPois.push({
+          name: p.name || 'POI',
+          category: p.category || 'POI',
+          distM: dM,
+          comment: p.comment || ''
+        });
+      };
+      (state.poiLibrary || []).forEach(pushPoi);
+      if (activeRoute && Array.isArray(activeRoute.pois)) activeRoute.pois.forEach(pushPoi);
+      nearbyPois.sort((a, b) => a.distM - b.distM);
+    }
+
+    window.AiRouteAssistant.openAiForLiveGps({
+      currentPos,
+      recordSummary,
+      followSummary,
+      activeRoute,
+      returnRoutes,
+      nearbyRoutes,
+      nearbyPois,
+      settings: {
+        aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/'
+      },
+      onApplyFilter: applyAiLibraryFilter,
+      getNativeBridge,
+      toast
+    });
+  }
+
   function hideMapRouteInfoCard() {
     const card = $('mapRouteInfoCard');
     if (card) {
@@ -11090,6 +11318,7 @@
       cmpLbl.textContent = `${nSel} sel.`;
       if ($('btnCompareSelectedActs')) $('btnCompareSelectedActs').disabled = nSel < 2;
       if ($('btnExportCompareExcel')) $('btnExportCompareExcel').disabled = nSel < 1;
+      if ($('btnCompareSelectedActsAi')) $('btnCompareSelectedActsAi').disabled = nSel < 1;
     }
 
     // Vertical sports list
@@ -15061,7 +15290,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.7';
+  const WEB_APP_VERSION = '1.8.8';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15235,7 +15464,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261223-v1870', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261224-v1880', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -20495,6 +20724,9 @@
     if ($('btnMapRecToggle')) {
       $('btnMapRecToggle').addEventListener('click', () => startRecording(false));
     }
+    if ($('btnMapGpsAi')) {
+      $('btnMapGpsAi').addEventListener('click', () => launchAiForLiveGps());
+    }
     if ($('btnMapLocateGps')) {
       $('btnMapLocateGps').addEventListener('click', () => toggleGpsAutoFollow());
     }
@@ -20623,6 +20855,12 @@
     }
     if ($('btnExportCompareExcel')) {
       $('btnExportCompareExcel').addEventListener('click', () => exportActivitiesToExcel(true));
+    }
+    if ($('btnActivitiesAiAssistant')) {
+      $('btnActivitiesAiAssistant').addEventListener('click', () => launchAiForActivities(false));
+    }
+    if ($('btnCompareSelectedActsAi')) {
+      $('btnCompareSelectedActsAi').addEventListener('click', () => launchAiForActivities(true));
     }
 
     // Biometric User Profile & Author Name inputs (Ajustes)

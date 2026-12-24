@@ -1428,16 +1428,568 @@
     }
   }
 
+  function formatDurationSec(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+  }
+
+  /* ========================================================================
+     Asistente IA de Actividades (Comparativa deportiva, Excel y Salud)
+     ======================================================================== */
+  const ACT_PROMPT_SECTIONS = [
+    {
+      id: 'compare',
+      label: 'Comparativa de rendimiento (ritmo, velocidad, desnivel, potencia W/kg)',
+      text: '1. Comparativa de rendimiento: compara distancia, tiempo, velocidad/ritmo, desnivel+, VAM, potencia estimada (W y W/kg) y eficiencia aeróbica entre las actividades seleccionadas, destacando puntos fuertes y débiles.'
+    },
+    {
+      id: 'health',
+      label: 'Análisis fisiológico y cardiovascular (FC, zonas Z1–Z5, deriva, edad)',
+      text: '2. Análisis fisiológico y cardiovascular: evalúa frecuencia cardíaca media y máxima en relación con la edad, FC reposo y FC máx estimada, distribución de zonas (Z1–Z5), deriva cardíaca y adaptación aeróbica.'
+    },
+    {
+      id: 'load',
+      label: 'Carga de entrenamiento y fatiga (TRIMP, PMC CTL/ATL/TSB/ACWR)',
+      text: '3. Carga de entrenamiento y fatiga: interpreta el TRIMP de cada sesión y los indicadores PMC (CTL Fitness, ATL Fatiga, TSB Forma, ACWR) para valorar riesgo de sobreentrenamiento y necesidad de recuperación.'
+    },
+    {
+      id: 'calories',
+      label: 'Gasto energético, nutrición e hidratación según perfil biométrico',
+      text: '4. Gasto energético y recuperación: analiza las calorías consumidas según peso, altura, edad, sexo y duración, y da pautas concretas de hidratación y reposición.'
+    },
+    {
+      id: 'progression',
+      label: 'Evolución, récords y plan práctico para próximas sesiones',
+      text: '5. Evolución y plan de mejora: identifica tendencias entre las sesiones analizadas y propón 3 recomendaciones concretas para las próximas salidas.'
+    }
+  ];
+
+  function buildActivitiesPrompt(ctx = {}) {
+    const activities = Array.isArray(ctx.activities) ? ctx.activities : [];
+    const profile = ctx.userProfile || {};
+    const pmc = ctx.pmc || null;
+    const selectedIds = Array.isArray(ctx.selectedSectionIds) && ctx.selectedSectionIds.length
+      ? new Set(ctx.selectedSectionIds)
+      : new Set(ACT_PROMPT_SECTIONS.map((s) => s.id));
+    const customQuestion = String(ctx.customQuestion || '').trim();
+    const onlySelected = Boolean(ctx.onlySelected);
+
+    const age = Number(profile.age) || 57;
+    const weightKg = Number(profile.weightKg) || 85;
+    const heightCm = Number(profile.heightCm) || 175;
+    const restHr = Number(profile.restHr) || 60;
+    const gender = profile.gender === 'F' ? 'Mujer' : 'Hombre';
+    const bmi = heightCm > 0 ? (weightKg / ((heightCm / 100) * (heightCm / 100))).toFixed(1) : 'n/d';
+    const maxHrEst = Math.round(208 - 0.7 * age);
+
+    const lines = [
+      'ANÁLISIS COMPARATIVO DE ACTIVIDADES Y SALUD — geoData GPS',
+      '',
+      'Actúa como un entrenador deportivo, fisiólogo del ejercicio y analista de datos deportivos experto.',
+      `Analiza y compara las siguientes ${activities.length} actividades (${onlySelected ? 'seleccionadas por el usuario' : 'filtradas en la pestaña Actividades'}) utilizando los criterios del informe Excel de geoData y el perfil biométrico adjunto.`,
+      '',
+      'PERFIL BIOMÉTRICO Y DE SALUD',
+      `- Edad: ${age} años | Sexo: ${gender} | Peso: ${weightKg} kg | Altura: ${heightCm} cm | IMC: ${bmi}`,
+      `- FC reposo: ${restHr} lpm | FC máxima estimada (Tanaka): ${maxHrEst} lpm`
+    ];
+
+    if (pmc && (Number.isFinite(pmc.ctl) || Number.isFinite(pmc.atl))) {
+      const pmcParts = [];
+      if (Number.isFinite(pmc.ctl)) pmcParts.push(`CTL (Fitness): ${pmc.ctl.toFixed(1)}`);
+      if (Number.isFinite(pmc.atl)) pmcParts.push(`ATL (Fatiga): ${pmc.atl.toFixed(1)}`);
+      if (Number.isFinite(pmc.tsb)) pmcParts.push(`TSB (Forma): ${pmc.tsb.toFixed(1)}`);
+      if (Number.isFinite(pmc.acwr)) pmcParts.push(`ACWR: ${pmc.acwr.toFixed(2)}`);
+      if (pmc.status) pmcParts.push(`Estado: ${pmc.status}`);
+      lines.push(`- PMC (Carga acumulada): ${pmcParts.join(' | ')}`);
+    }
+
+    lines.push('', `ACTIVIDADES A ANALIZAR (${Math.min(activities.length, 40)} de ${activities.length})`);
+    const cap = activities.slice(0, 40);
+    cap.forEach((it, idx) => {
+      const m = it.metrics || {};
+      const dateStr = it.dateMs ? new Date(it.dateMs).toISOString().slice(0, 10) : (m.date ? String(m.date).slice(0, 10) : 's/f');
+      const distKm = Number(m.distKm || 0);
+      const totalSec = Number(m.totalSec || m.durationSec || 0);
+      const movSec = Number(m.movingSec || totalSec);
+      const asc = Math.round(Number(m.ascentM || m.ascent || 0));
+      const desc = Math.round(Number(m.descentM || m.descent || 0));
+      const avgSpd = Number(m.avgSpeedKmh || m.avgSpeed || 0);
+      const maxSpd = Number(m.maxSpeedKmh || m.maxSpeed || 0);
+      const avgHr = Number(m.avgHr || (it.health && it.health.avgHr) || 0);
+      const maxHr = Number(m.maxHr || (it.health && it.health.maxHr) || 0);
+      const kcal = Math.round(Number(m.calories || m.kcal || (it.health && it.health.calories) || 0));
+      const trimp = Number(m.trimp || 0);
+      const powerW = Number(m.avgPowerW || m.powerW || 0);
+      const wKg = powerW > 0 && weightKg > 0 ? (powerW / weightKg).toFixed(2) : null;
+      const drift = Number.isFinite(Number(m.hrDriftPct)) ? Number(m.hrDriftPct).toFixed(1) : null;
+      const ef = Number.isFinite(Number(m.efficiencyFactor)) ? Number(m.efficiencyFactor).toFixed(2) : null;
+      const vam = Number.isFinite(Number(m.vam)) && m.vam > 0 ? Math.round(Number(m.vam)) : null;
+
+      const row = [
+        `${idx + 1}. "${it.name || 'Actividad'}" (${dateStr}, ${it.activity || 'senderismo'}${it.zone ? ', ' + it.zone : ''})`,
+        `Dist:${distKm.toFixed(2)}km`,
+        `Tiempo:${formatDurationSec(totalSec)}${movSec && Math.abs(totalSec - movSec) > 60 ? ' (mov ' + formatDurationSec(movSec) + ')' : ''}`,
+        `D+${asc}m/D-${desc}m`,
+        avgSpd > 0 ? `Vel:${avgSpd.toFixed(1)}km/h${maxSpd > 0 ? ' (máx ' + maxSpd.toFixed(1) + ')' : ''}` : null,
+        avgHr > 0 ? `FC:${Math.round(avgHr)}lpm (${Math.round((avgHr / maxHrEst) * 100)}%FCmáx)${maxHr > 0 ? '/máx ' + Math.round(maxHr) : ''}` : null,
+        kcal > 0 ? `Kcal:${kcal}` : null,
+        trimp > 0 ? `TRIMP:${trimp.toFixed(0)}` : null,
+        powerW > 0 ? `Pot:${Math.round(powerW)}W${wKg ? ' (' + wKg + 'W/kg)' : ''}` : null,
+        vam ? `VAM:${vam}m/h` : null,
+        ef ? `EF:${ef}` : null,
+        drift !== null ? `DerivaFC:${drift}%` : null
+      ].filter(Boolean);
+
+      const zones = m.hrZonesPct || (it.health && it.health.zonesPct);
+      if (Array.isArray(zones) && zones.length >= 5) {
+        row.push(`Zonas(Z1-Z5):${zones.slice(0, 5).map((z) => Math.round(Number(z) || 0) + '%').join('/')}`);
+      }
+      lines.push(row.join(' | '));
+    });
+
+    const chosenSecs = ACT_PROMPT_SECTIONS.filter((s) => selectedIds.has(s.id));
+    if (chosenSecs.length) {
+      lines.push('', 'ANÁLISIS SOLICITADO');
+      chosenSecs.forEach((s) => lines.push(s.text));
+    }
+    if (customQuestion) {
+      lines.push('', 'PREGUNTA CONCRETA DEL USUARIO', customQuestion);
+    }
+    lines.push('', 'Sé práctico, claro y conciso (1–2 pantallas), usando tablas comparativas cuando ayuden.');
+
+    return { prompt: lines.join('\n') };
+  }
+
+  function openAiForActivities(ctx = {}) {
+    const toast = typeof ctx.toast === 'function' ? ctx.toast : () => {};
+    const bridge = typeof ctx.getNativeBridge === 'function' ? ctx.getNativeBridge() : null;
+    const settings = ctx.settings || {};
+    const targetUrl = (settings.aiUrl && /^https?:\/\//i.test(String(settings.aiUrl).trim())) ? String(settings.aiUrl).trim() : DEFAULT_AI_URL;
+    const activities = Array.isArray(ctx.activities) ? ctx.activities : [];
+
+    if (!activities.length) {
+      toast('No hay actividades seleccionadas o visibles para analizar con IA.', 2600);
+      return;
+    }
+
+    const modal = ensureAiPromptModal();
+    const titleEl = modal.querySelector('.modal-title');
+    const body = modal.querySelector('#aiPromptModalBody');
+    if (titleEl) {
+      titleEl.textContent = `🤖 Asistente IA · Actividades (${activities.length})`;
+    }
+
+    const initial = buildActivitiesPrompt(ctx);
+    const secHtml = ACT_PROMPT_SECTIONS.map((s) => `
+      <label class="ai-sec-item">
+        <input type="checkbox" class="ai-act-sec-chk" value="${escHtml(s.id)}" checked />
+        <span>${escHtml(s.label)}</span>
+      </label>
+    `).join('');
+
+    body.innerHTML = `
+      <div class="ai-modal-meta">
+        <div class="ai-meta-line"><strong>Actividades:</strong> ${activities.length} ${ctx.onlySelected ? '(seleccionadas)' : '(filtradas)'} · Incluye perfil biométrico, salud y métricas Excel</div>
+        <div class="ai-meta-line"><strong>Destino IA:</strong> <span class="mono">${escHtml(targetUrl)}</span></div>
+      </div>
+
+      <div class="ai-sec-box">
+        <div class="ai-sec-header">
+          <strong>Qué analizar</strong>
+          <label class="ai-sec-toggle-all">
+            <input type="checkbox" id="aiActToggleAll" checked />
+            <span>Marcar / desmarcar todo</span>
+          </label>
+        </div>
+        <div class="ai-sec-grid">${secHtml}</div>
+      </div>
+
+      <div class="ai-custom-q-box">
+        <label for="aiActCustomQuestion"><strong>Pregunta concreta (opcional)</strong></label>
+        <div class="ai-custom-q-hint">Ej.: «¿Estoy mejorando en subida?», «¿Qué sesión tuvo mejor eficiencia aeróbica?», «¿Debo descansar mañana?»</div>
+        <textarea id="aiActCustomQuestion" class="ai-custom-q-input" rows="2" placeholder="Escribe aquí tu pregunta concreta..."></textarea>
+      </div>
+
+      <div class="ai-modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btnAiActOpenBrowser">🌐 Abrir navegador</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiActCopy">📋 Copiar</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiActShare">📤 Compartir</button>
+      </div>
+
+      <details class="ai-preview-details">
+        <summary>Ver o editar el prompt completo (<span id="aiActCharCount">${initial.prompt.length}</span> caracteres)</summary>
+        <textarea id="aiActPreviewText" class="ai-prompt-textarea" rows="8">${escHtml(initial.prompt)}</textarea>
+      </details>
+    `;
+
+    const chkAll = body.querySelector('#aiActToggleAll');
+    const secChks = Array.from(body.querySelectorAll('.ai-act-sec-chk'));
+    const qInput = body.querySelector('#aiActCustomQuestion');
+    const previewTa = body.querySelector('#aiActPreviewText');
+    const charEl = body.querySelector('#aiActCharCount');
+    let manualEdit = false;
+
+    const getSelectedIds = () => secChks.filter((c) => c.checked).map((c) => c.value);
+    const refresh = () => {
+      manualEdit = false;
+      const { prompt } = buildActivitiesPrompt({
+        ...ctx,
+        selectedSectionIds: getSelectedIds(),
+        customQuestion: qInput ? qInput.value : ''
+      });
+      if (previewTa) previewTa.value = prompt;
+      if (charEl) charEl.textContent = String(prompt.length);
+      if (chkAll) chkAll.checked = secChks.length > 0 && secChks.every((c) => c.checked);
+      return prompt;
+    };
+    const getFinalText = () => (manualEdit && previewTa ? previewTa.value : refresh());
+
+    if (chkAll) {
+      chkAll.addEventListener('change', () => {
+        const v = Boolean(chkAll.checked);
+        secChks.forEach((c) => { c.checked = v; });
+        refresh();
+      });
+    }
+    secChks.forEach((c) => c.addEventListener('change', refresh));
+    if (qInput) qInput.addEventListener('input', refresh);
+    if (previewTa) {
+      previewTa.addEventListener('input', () => {
+        manualEdit = true;
+        if (charEl) charEl.textContent = String(previewTa.value.length);
+      });
+    }
+
+    body.querySelector('#btnAiActOpenBrowser').addEventListener('click', async () => {
+      const txt = getFinalText();
+      const copied = await copyPromptToClipboard(txt, bridge);
+      const opened = launchAiUrl(targetUrl, bridge);
+      toast(
+        copied
+          ? opened
+            ? '✅ Contexto de Actividades copiado. Pégalo en tu IA.'
+            : '✅ Contexto copiado. Abre tu navegador si no se lanzó.'
+          : '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.',
+        3600
+      );
+    });
+    body.querySelector('#btnAiActCopy').addEventListener('click', async () => {
+      const ok = await copyPromptToClipboard(getFinalText(), bridge);
+      toast(ok ? '📋 Prompt de Actividades copiado.' : 'No se pudo copiar.');
+    });
+    body.querySelector('#btnAiActShare').addEventListener('click', async () => {
+      const txt = getFinalText();
+      if (bridge && typeof bridge.shareText === 'function') {
+        try { bridge.shareText(txt, 'Asistente IA · Actividades geoData'); return; } catch (_) {}
+      }
+      if (global.navigator && typeof global.navigator.share === 'function') {
+        try { await global.navigator.share({ title: 'Asistente IA · Actividades geoData', text: txt }); return; } catch (_) {}
+      }
+      const ok = await copyPromptToClipboard(txt, bridge);
+      toast(ok ? '📋 Copiado para compartir manualmente.' : 'Copia el texto desde la vista previa.');
+    });
+
+    modal.classList.add('open');
+  }
+
+  /* ========================================================================
+     Asistente IA en vivo / GPS (Recorrido actual, tramo restante, rutas de
+     vuelta/cercanas, meteorología concisa, vegetación e interés local +
+     filtro GEODATA_FILTER para Biblioteca)
+     ======================================================================== */
+  const GPS_PROMPT_SECTIONS = [
+    {
+      id: 'remaining',
+      label: 'Esfuerzo restante, tiempo de llegada real y tramo que queda',
+      text: '1. Tramo restante y llegada: estima el esfuerzo que queda (distancia, desnivel+, pendientes, dureza) y la hora real de llegada según el ritmo/velocidad que llevo hasta ahora, avisando de puntos críticos.'
+    },
+    {
+      id: 'return_routes',
+      label: 'Otras rutas para volver al inicio',
+      text: '2. Alternativas para volver: sugiere opciones prácticas para regresar al punto de inicio (usando las rutas cercanas listadas y/o caminos alternativos) e indica si acortan tiempo o desnivel.'
+    },
+    {
+      id: 'nearby_routes',
+      label: 'Rutas cercanas que van a otros sitios',
+      text: '3. Rutas cercanas hacia otros destinos: destaca qué rutas de la biblioteca cercana merece la pena enlazar o explorar desde aquí hacia otros lugares.'
+    },
+    {
+      id: 'weather',
+      label: 'Meteorología concisa (próximas horas y puesta de sol)',
+      text: '4. Meteorología concisa: consulta el tiempo actualizado justo para estas coordenadas en las próximas horas (temperatura, viento, probabilidad de lluvia y hora de puesta de sol).'
+    },
+    {
+      id: 'local_spot',
+      label: 'Vegetación, paisaje e interés justo del punto actual',
+      text: '5. Punto actual (vegetación e interés): describe de forma breve y concreta la vegetación típica, paisaje, geología o elementos históricos/naturales interesantes justo donde estoy ahora.'
+    }
+  ];
+
+  function buildLiveGpsPrompt(ctx = {}) {
+    const pos = ctx.currentPos || null;
+    const rec = ctx.recordSummary || null;
+    const follow = ctx.followSummary || null;
+    const activeRoute = ctx.activeRoute || null;
+    const returnRoutes = Array.isArray(ctx.returnRoutes) ? ctx.returnRoutes : [];
+    const nearbyRoutes = Array.isArray(ctx.nearbyRoutes) ? ctx.nearbyRoutes : [];
+    const nearbyPois = Array.isArray(ctx.nearbyPois) ? ctx.nearbyPois : [];
+    const weatherRef = ctx.weatherRef || null;
+    const selectedIds = Array.isArray(ctx.selectedSectionIds) && ctx.selectedSectionIds.length
+      ? new Set(ctx.selectedSectionIds)
+      : new Set(GPS_PROMPT_SECTIONS.map((s) => s.id));
+    const customQuestion = String(ctx.customQuestion || '').trim();
+    const nowStr = new Date().toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+
+    const lines = [
+      'ASISTENTE GPS EN VIVO — geoData GPS',
+      '',
+      'Actúa como un guía de montaña, meteorólogo y experto en navegación y botánica sobre el terreno.',
+      'Estoy actualmente en ruta (o consultando mi posición GPS). Dame respuestas directas, prácticas y concisas para leer rápido en el móvil.',
+      '',
+      `FECHA Y HORA ACTUAL: ${nowStr}`,
+      pos
+        ? `POSICIÓN ACTUAL (${pos.source || 'GPS'}): ${Number(pos.lat).toFixed(5)}, ${Number(pos.lon).toFixed(5)}${Number.isFinite(pos.ele) ? ` | Altitud: ${Math.round(pos.ele)} m` : ''}${Number.isFinite(pos.speedKmh) ? ` | Vel: ${pos.speedKmh.toFixed(1)} km/h` : ''}${Number.isFinite(pos.bearingDeg) ? ` | Rumbo: ${Math.round(pos.bearingDeg)}°` : ''}`
+        : 'POSICIÓN ACTUAL: No disponible (usa la zona de la ruta activa si existe).'
+    ];
+
+    if (rec && rec.active) {
+      lines.push(
+        '',
+        'RECORRIDO REALIZADO HASTA AHORA (GRABACIÓN GPS)',
+        `- Distancia realizada: ${Number(rec.distKm || 0).toFixed(2)} km | Tiempo: ${formatDurationSec(rec.elapsedSec || 0)} | Vel. media real: ${Number(rec.avgSpeedKmh || 0).toFixed(1)} km/h`,
+        `- Desnivel realizado: +${Math.round(rec.ascentM || 0)} m / -${Math.round(rec.descentM || 0)} m${Number.isFinite(rec.avgHr) && rec.avgHr > 0 ? ` | FC media: ${Math.round(rec.avgHr)} lpm` : ''}`,
+        rec.startCoord ? `- Punto de inicio del recorrido: ${Number(rec.startCoord.lat).toFixed(5)}, ${Number(rec.startCoord.lon).toFixed(5)}` : null
+      );
+    }
+
+    if (activeRoute) {
+      const st = (activeRoute.analyzed && activeRoute.analyzed.stats) || {};
+      lines.push('', `RUTA ACTIVA: "${activeRoute.name || 'Ruta'}" (${activeRoute.activity || 'senderismo'}, ${Number(st.distKm || 0).toFixed(2)} km, D+${Math.round(st.ascent || 0)}m)`);
+      if (follow && follow.hasProgress) {
+        lines.push(
+          `- Progreso: ${Number(follow.doneKm || 0).toFixed(2)} km hechos (${Math.round(follow.pct || 0)}%) | Restante: ${Number(follow.remKm || 0).toFixed(2)} km`,
+          `- Esfuerzo restante: D+${Math.round(follow.remAscentM || 0)} m / D-${Math.round(follow.remDescentM || 0)} m${follow.etaText ? ` | Llegada estimada según ritmo real: ${follow.etaText}` : ''}${follow.eteText ? ` (ETE: ${follow.eteText})` : ''}`,
+          follow.nextPoiText ? `- Próximo POI/hito: ${follow.nextPoiText}` : null,
+          follow.offRouteM > 35 ? `- Desvío actual respecto al track: ${Math.round(follow.offRouteM)} m` : null
+        );
+      }
+    }
+
+    if (weatherRef) {
+      lines.push('', `REFERENCIA METEOROLÓGICA EN GEODATA: ${weatherRef}`);
+    }
+
+    if (nearbyPois.length) {
+      lines.push('', `PUNTOS DE INTERÉS / CAPAS CERCA DEL PUNTO ACTUAL (${nearbyPois.length})`);
+      nearbyPois.slice(0, 12).forEach((p) => {
+        lines.push(`- ${p.name} [${p.category || 'POI'}] a ${p.distM}m${p.comment ? ': ' + String(p.comment).slice(0, 90) : ''}`);
+      });
+    }
+
+    if (returnRoutes.length) {
+      lines.push('', `RUTAS CERCANAS PARA VOLVER AL INICIO (${returnRoutes.length})`);
+      returnRoutes.slice(0, 8).forEach((r) => {
+        lines.push(`- [id:${r.id}] "${r.name}" | a ${r.distFromMeKm.toFixed(1)} km | ${r.distKm.toFixed(1)} km, D+${Math.round(r.ascent)}m | ${r.activity || 'senderismo'}${r.zone ? ' | ' + r.zone : ''}`);
+      });
+    }
+
+    if (nearbyRoutes.length) {
+      lines.push('', `OTRAS RUTAS CERCANAS HACIA OTROS SITIOS (${nearbyRoutes.length})`);
+      nearbyRoutes.slice(0, 12).forEach((r) => {
+        lines.push(`- [id:${r.id}] "${r.name}" | a ${r.distFromMeKm.toFixed(1)} km | ${r.distKm.toFixed(1)} km, D+${Math.round(r.ascent)}m | ${r.activity || 'senderismo'}${r.zone ? ' | ' + r.zone : ''}`);
+      });
+    }
+
+    const chosenSecs = GPS_PROMPT_SECTIONS.filter((s) => selectedIds.has(s.id));
+    if (chosenSecs.length) {
+      lines.push('', 'ANÁLISIS SOLICITADO');
+      chosenSecs.forEach((s) => lines.push(s.text));
+    }
+    if (customQuestion) {
+      lines.push('', 'PREGUNTA CONCRETA DEL USUARIO', customQuestion);
+    }
+
+    lines.push(
+      '',
+      'FILTRO PARA BIBLIOTECA (OPCIONAL): Si recomiendas alguna ruta concreta de las listadas arriba (para volver o ir a otro sitio), añade al final este bloque exacto para que pueda pegarlo en geoData y filtrar la Biblioteca:',
+      '```',
+      'GEODATA_FILTER',
+      'ids: id1, id2',
+      'actividad: all|senderismo|running|ciclismo',
+      'texto: palabra clave opcional',
+      '```'
+    );
+
+    return { prompt: lines.filter((l) => l !== null && l !== undefined).join('\n') };
+  }
+
+  function openAiForLiveGps(ctx = {}) {
+    const toast = typeof ctx.toast === 'function' ? ctx.toast : () => {};
+    const bridge = typeof ctx.getNativeBridge === 'function' ? ctx.getNativeBridge() : null;
+    const settings = ctx.settings || {};
+    const targetUrl = (settings.aiUrl && /^https?:\/\//i.test(String(settings.aiUrl).trim())) ? String(settings.aiUrl).trim() : DEFAULT_AI_URL;
+
+    const modal = ensureAiPromptModal();
+    const titleEl = modal.querySelector('.modal-title');
+    const body = modal.querySelector('#aiPromptModalBody');
+    if (titleEl) {
+      titleEl.textContent = '🤖 Asistente IA · GPS en vivo';
+    }
+
+    const pos = ctx.currentPos;
+    const posLabel = pos ? `${Number(pos.lat).toFixed(4)}, ${Number(pos.lon).toFixed(4)} (${pos.source || 'GPS'})` : 'Sin fijación GPS';
+    const initial = buildLiveGpsPrompt(ctx);
+    const secHtml = GPS_PROMPT_SECTIONS.map((s) => `
+      <label class="ai-sec-item">
+        <input type="checkbox" class="ai-gps-sec-chk" value="${escHtml(s.id)}" checked />
+        <span>${escHtml(s.label)}</span>
+      </label>
+    `).join('');
+
+    body.innerHTML = `
+      <div class="ai-modal-meta">
+        <div class="ai-meta-line"><strong>Posición:</strong> <span class="mono">${escHtml(posLabel)}</span></div>
+        <div class="ai-meta-line"><strong>Cercanas:</strong> ${(ctx.returnRoutes || []).length} de vuelta · ${(ctx.nearbyRoutes || []).length} hacia otros sitios</div>
+        <div class="ai-meta-line"><strong>Destino IA:</strong> <span class="mono">${escHtml(targetUrl)}</span></div>
+      </div>
+
+      <div class="ai-sec-box">
+        <div class="ai-sec-header">
+          <strong>Qué consultar en vivo</strong>
+          <label class="ai-sec-toggle-all">
+            <input type="checkbox" id="aiGpsToggleAll" checked />
+            <span>Marcar / desmarcar todo</span>
+          </label>
+        </div>
+        <div class="ai-sec-grid">${secHtml}</div>
+      </div>
+
+      <div class="ai-custom-q-box">
+        <label for="aiGpsCustomQuestion"><strong>Pregunta concreta (opcional)</strong></label>
+        <div class="ai-custom-q-hint">Ej.: «¿Me da tiempo a terminar antes de anochecer?», «¿Qué árbol o planta es típica de esta ladera?», «¿Hay atajo para volver?»</div>
+        <textarea id="aiGpsCustomQuestion" class="ai-custom-q-input" rows="2" placeholder="Escribe aquí tu pregunta concreta..."></textarea>
+      </div>
+
+      <div class="ai-modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btnAiGpsOpenBrowser">🌐 Abrir navegador</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiGpsCopy">📋 Copiar</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiGpsShare">📤 Compartir</button>
+      </div>
+
+      <div class="ai-apply-filter-box" style="margin-top:8px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-soft)">
+        <label for="aiGpsApplyInput" style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px">📥 Pegar filtro de rutas devuelto por la IA (para Biblioteca)</label>
+        <textarea id="aiGpsApplyInput" class="ai-custom-q-input" rows="3" placeholder="Pega aquí el bloque GEODATA_FILTER devuelto por la IA..."></textarea>
+        <div style="display:flex;justify-content:flex-end;margin-top:6px">
+          <button type="button" class="btn btn-primary btn-sm" id="btnAiGpsApplyFilter">⚡ Aplicar filtro en Biblioteca</button>
+        </div>
+      </div>
+
+      <details class="ai-preview-details">
+        <summary>Ver o editar el prompt completo (<span id="aiGpsCharCount">${initial.prompt.length}</span> caracteres)</summary>
+        <textarea id="aiGpsPreviewText" class="ai-prompt-textarea" rows="8">${escHtml(initial.prompt)}</textarea>
+      </details>
+    `;
+
+    const chkAll = body.querySelector('#aiGpsToggleAll');
+    const secChks = Array.from(body.querySelectorAll('.ai-gps-sec-chk'));
+    const qInput = body.querySelector('#aiGpsCustomQuestion');
+    const previewTa = body.querySelector('#aiGpsPreviewText');
+    const charEl = body.querySelector('#aiGpsCharCount');
+    let manualEdit = false;
+
+    const getSelectedIds = () => secChks.filter((c) => c.checked).map((c) => c.value);
+    const refresh = () => {
+      manualEdit = false;
+      const { prompt } = buildLiveGpsPrompt({
+        ...ctx,
+        selectedSectionIds: getSelectedIds(),
+        customQuestion: qInput ? qInput.value : ''
+      });
+      if (previewTa) previewTa.value = prompt;
+      if (charEl) charEl.textContent = String(prompt.length);
+      if (chkAll) chkAll.checked = secChks.length > 0 && secChks.every((c) => c.checked);
+      return prompt;
+    };
+    const getFinalText = () => (manualEdit && previewTa ? previewTa.value : refresh());
+
+    if (chkAll) {
+      chkAll.addEventListener('change', () => {
+        const v = Boolean(chkAll.checked);
+        secChks.forEach((c) => { c.checked = v; });
+        refresh();
+      });
+    }
+    secChks.forEach((c) => c.addEventListener('change', refresh));
+    if (qInput) qInput.addEventListener('input', refresh);
+    if (previewTa) {
+      previewTa.addEventListener('input', () => {
+        manualEdit = true;
+        if (charEl) charEl.textContent = String(previewTa.value.length);
+      });
+    }
+
+    body.querySelector('#btnAiGpsOpenBrowser').addEventListener('click', async () => {
+      const txt = getFinalText();
+      const copied = await copyPromptToClipboard(txt, bridge);
+      const opened = launchAiUrl(targetUrl, bridge);
+      toast(
+        copied
+          ? opened
+            ? '✅ Contexto GPS en vivo copiado. Pégalo en tu IA.'
+            : '✅ Contexto copiado. Abre tu navegador si no se lanzó.'
+          : '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.',
+        3600
+      );
+    });
+    body.querySelector('#btnAiGpsCopy').addEventListener('click', async () => {
+      const ok = await copyPromptToClipboard(getFinalText(), bridge);
+      toast(ok ? '📋 Prompt GPS en vivo copiado.' : 'No se pudo copiar.');
+    });
+    body.querySelector('#btnAiGpsShare').addEventListener('click', async () => {
+      const txt = getFinalText();
+      if (bridge && typeof bridge.shareText === 'function') {
+        try { bridge.shareText(txt, 'Asistente IA · GPS en vivo geoData'); return; } catch (_) {}
+      }
+      if (global.navigator && typeof global.navigator.share === 'function') {
+        try { await global.navigator.share({ title: 'Asistente IA · GPS en vivo geoData', text: txt }); return; } catch (_) {}
+      }
+      const ok = await copyPromptToClipboard(txt, bridge);
+      toast(ok ? '📋 Copiado para compartir manualmente.' : 'Copia el texto desde la vista previa.');
+    });
+    body.querySelector('#btnAiGpsApplyFilter').addEventListener('click', () => {
+      const raw = body.querySelector('#aiGpsApplyInput') ? body.querySelector('#aiGpsApplyInput').value : '';
+      const parsed = parseAiFilterResponse(raw);
+      if (!parsed) {
+        toast('No se encontró ningún filtro válido (GEODATA_FILTER o líneas texto:/actividad:/ids:).', 3400);
+        return;
+      }
+      if (typeof ctx.onApplyFilter === 'function') {
+        ctx.onApplyFilter(parsed);
+      }
+      modal.classList.remove('open');
+    });
+
+    modal.classList.add('open');
+  }
+
   global.AiRouteAssistant = {
     DEFAULT_AI_URL,
     DEFAULT_GIS_RADIUS_M,
     DEFAULT_GIS_MAX_ITEMS,
     PROMPT_SECTION_DEFS,
     LIB_PROMPT_SECTIONS,
+    ACT_PROMPT_SECTIONS,
+    GPS_PROMPT_SECTIONS,
     buildRoutePrompt,
     openAiForRoute,
     buildLibraryPrompt,
     parseAiFilterResponse,
-    openAiForLibrary
+    openAiForLibrary,
+    buildActivitiesPrompt,
+    openAiForActivities,
+    buildLiveGpsPrompt,
+    openAiForLiveGps
   };
 })(window);
