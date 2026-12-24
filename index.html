@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261224-v1900" />
+  <link rel="stylesheet" href="css/styles.css?v=20261224-v1910" />
 </head>
 <body>
   <div class="app-shell">
@@ -941,7 +941,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.10</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.11</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1340,7 +1340,10 @@
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="poiDescInput">Descripción y qué ver aquí</label>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+            <label class="form-label" for="poiDescInput" style="margin:0">Descripción y qué ver aquí</label>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnEnrichPoiDescFromWeb" style="padding:2px 7px;font-size:11px" title="Añade en comentarios información de Google Maps y fuentes de senderismo (OSM/Waymarked Trails) para estas coordenadas">🌐 + Info Maps / Senderos</button>
+          </div>
           <textarea class="textarea" id="poiDescInput" placeholder="Describe qué hace especial a este lugar, mejor hora o consejo..." required maxlength="400"></textarea>
         </div>
         <div class="form-group" id="poiEditRouteModeBox" style="display:none">
@@ -1980,7 +1983,7 @@
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/pdf-export.js?v=20261222-v1720"></script>
   <script src="js/gis-layers.js?v=20261220-gis12"></script>
-  <script src="js/ai-assistant.js?v=20261224-v1900"></script>
-  <script src="js/app.js?v=20261224-v1900"></script>
+  <script src="js/ai-assistant.js?v=20261224-v1910"></script>
+  <script src="js/app.js?v=20261224-v1910"></script>
 </body>
 </html>

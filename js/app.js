@@ -3223,7 +3223,11 @@
         ? `<button type="button" class="btn btn-primary btn-sm btn-block" style="margin-bottom:6px" onclick="event.stopPropagation(); window.__addRoutePoiToEditor('${escapeAttr(route.id)}','${escapeAttr(poi.id)}')">➕ Añadir a ruta</button>`
         : '';
 
-    const shortRouteBtnHtml = `<button type="button" class="btn btn-primary btn-sm btn-block" style="margin-top:5px" onclick="event.stopPropagation(); window.__addRoutePoiToShortRoute && window.__addRoutePoiToShortRoute('${escapeAttr(route.id)}','${escapeAttr(poi.id)}')">🚶 + Ruta corta</button>`;
+    const gmapsBtnHtml = `<button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); window.__openPoiInGoogleMaps(${Number(poi.lat)}, ${Number(poi.lon)}, '${escapeAttr(poi.name || '')}')" title="Abrir punto en Google Maps">🗺 Maps</button>`;
+    const shortRouteBtnHtml = `<div style="display:flex;gap:5px;margin-top:5px">
+      <button type="button" class="btn btn-primary btn-sm" style="flex:1" onclick="event.stopPropagation(); window.__addRoutePoiToShortRoute && window.__addRoutePoiToShortRoute('${escapeAttr(route.id)}','${escapeAttr(poi.id)}')">🚶 + Ruta corta</button>
+      ${gmapsBtnHtml}
+    </div>`;
 
     const actionsHtml = isActiveRoute
       ? `${editorAddBtnHtml}<div style="display:flex;gap:4px">
@@ -9480,6 +9484,18 @@
   }
 
   window.__openPoiComment = (poiId) => openPoiCommentModal(poiId, 'route');
+  window.__openPoiInGoogleMaps = (lat, lon, label = '') => {
+    const nLat = Number(lat);
+    const nLon = Number(lon);
+    if (!Number.isFinite(nLat) || !Number.isFinite(nLon)) return;
+    const q = `${nLat.toFixed(6)},${nLon.toFixed(6)}`;
+    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+    const bridge = typeof getNativeBridge === 'function' ? getNativeBridge() : null;
+    if (bridge && typeof bridge.openExternalUrl === 'function') {
+      try { bridge.openExternalUrl(url); return; } catch (_) {}
+    }
+    window.open(url, '_blank', 'noopener');
+  };
   window.__openPoiEdit = openPoiEditModal;
   window.__openPoiAttachPhoto = (poiId) => openPoiAttachPhotoModal(poiId, 'route');
   window.__removePoiPhoto = removeRoutePoiPhoto;
@@ -15296,7 +15312,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.10';
+  const WEB_APP_VERSION = '1.8.11';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15470,7 +15486,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261224-v1900', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261224-v1910', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -20044,6 +20060,62 @@
       });
       $('poiCameraInput').addEventListener('change', async (e) => {
         await handlePoiPhotoFileSelected(e.target.files[0], true);
+      });
+    }
+
+    if ($('btnEnrichPoiDescFromWeb')) {
+      $('btnEnrichPoiDescFromWeb').addEventListener('click', async () => {
+        const btn = $('btnEnrichPoiDescFromWeb');
+        const lat = Number($('poiLatInput') && $('poiLatInput').value);
+        const lon = Number($('poiLonInput') && $('poiLonInput').value);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+          toast('Coordenadas no válidas.', 2200);
+          return;
+        }
+        const prevTxt = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '⏳ Buscando...';
+        try {
+          const parts = [];
+          // 1. Lugar exacto / calle (Nominatim / geocodificador)
+          if (typeof reverseGeocodeViaNativeOrWeb === 'function') {
+            const place = await Promise.race([
+              reverseGeocodeViaNativeOrWeb(lat, lon),
+              new Promise((r) => setTimeout(() => r(''), 4000))
+            ]);
+            if (place && String(place).trim()) parts.push(`📍 ${String(place).trim()}`);
+          }
+          // 2. Fuente de senderismo / POIs OSM cercanos
+          if (window.GeoServices && typeof window.GeoServices.searchPublicPois === 'function') {
+            const res = await Promise.race([
+              window.GeoServices.searchPublicPois({ lat, lon, radiusM: 180, limit: 2 }),
+              new Promise((r) => setTimeout(() => r([]), 4500))
+            ]);
+            const list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
+            if (list.length) {
+              const names = list.map((x) => x.name || x.title).filter(Boolean).slice(0, 2);
+              if (names.length) parts.push(`🥾 Senderismo/OSM: ${names.join(', ')}`);
+            }
+          }
+          const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`;
+          const hikingUrl = `https://hiking.waymarkedtrails.org/#?map=15!${lat.toFixed(5)}!${lon.toFixed(5)}`;
+          parts.push(`🗺 Maps: ${gmapsUrl}`);
+          parts.push(`🥾 Senderos: ${hikingUrl}`);
+
+          const ta = $('poiDescInput');
+          if (ta) {
+            const cur = ta.value.trim();
+            const addition = parts.join(' | ');
+            ta.value = cur ? `${cur}\n${addition}` : addition;
+            state.poiDescTouched = true;
+          }
+          toast('✅ Info de Google Maps y senderismo añadida.', 2600);
+        } catch (err) {
+          toast('No se pudo consultar la info externa.', 2400);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = prevTxt;
+        }
       });
     }
 
