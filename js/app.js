@@ -15296,7 +15296,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.9';
+  const WEB_APP_VERSION = '1.8.10';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15470,7 +15470,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261224-v1890', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261224-v1900', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -24513,16 +24513,61 @@
     return raw;
   }
 
+  function inferChronoCategoryFromText(text) {
+    const t = String(text || '').toLowerCase();
+    const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+    const pick = (k, fb = 'naturaleza') => (cats[k] ? k : Object.keys(cats)[0] || fb);
+    if (/(restaurante|bar|cafeteria|cafe|mes[oó]n|venta|taberna|comida|supermercado|tienda)/.test(t)) return pick('gastronomia');
+    if (/(hotel|hostal|casa rural|camping|alojamiento|apartamento|posada)/.test(t)) return pick('alojamiento');
+    if (/(iglesia|ermita|castillo|palacio|monumento|museo|ruina|arqueol|torre|puente|estatua)/.test(t)) return pick('monumento');
+    if (/(mirador|observatorio|pico|cerro|alto)/.test(t)) return pick('mirador');
+    if (/(fuente|r[ií]o|arroyo|embalse|laguna|playa|charco|cascada)/.test(t)) return pick('agua');
+    if (/(hospital|centro de salud|farmacia|aparcamiento|parking|estaci[oó]n|gasolinera|ayuntamiento|colegio)/.test(t)) return pick('servicios');
+    return pick('naturaleza');
+  }
+
+  async function resolveChronologyStayPlaceAndCategory(lat, lon) {
+    let placeName = '';
+    let category = inferChronoCategoryFromText('');
+    try {
+      if (window.GeoServices && typeof window.GeoServices.searchPublicPois === 'function' && navigator.onLine !== false) {
+        const res = await Promise.race([
+          window.GeoServices.searchPublicPois({ lat, lon, radiusM: 120, limit: 3 }),
+          new Promise((resolve) => setTimeout(() => resolve([]), 4500))
+        ]);
+        const list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
+        if (list.length > 0 && list[0]) {
+          placeName = String(list[0].name || list[0].title || '').trim();
+          if (list[0].category) category = list[0].category;
+          else if (placeName) category = inferChronoCategoryFromText(placeName);
+        }
+      }
+    } catch (_) {}
+
+    if (!placeName && typeof reverseGeocodeViaNativeOrWeb === 'function') {
+      try {
+        const geoName = await reverseGeocodeViaNativeOrWeb(lat, lon);
+        if (geoName && String(geoName).trim()) {
+          placeName = String(geoName).trim();
+          category = inferChronoCategoryFromText(placeName);
+        }
+      } catch (_) {}
+    }
+
+    if (!placeName) {
+      placeName = `Estancia ${Number(lat).toFixed(4)}, ${Number(lon).toFixed(4)}`;
+    }
+    return { placeName, category };
+  }
+
   async function createOrLinkChronologyStayPoi(stay, rawChronoRoute, durationMin) {
     if (!stay || !rawChronoRoute) return null;
     const fmtHm = (t) => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-    const timeRange = `${fmtHm(stay.firstTs)}–${fmtHm(stay.lastTs)}`;
-    const stayText = `🕒 Estancia ${timeRange} (${durationMin} min · ${stay.count} lecturas)`;
     const dateKey = stay.dateKey || getLocalDateKey(stay.firstTs);
+    const stayKey = `${dateKey}_${stay.firstTs}`;
 
     let lp = stay.poiId ? (state.libraryPois || []).find((x) => x && x.id === stay.poiId) : null;
     if (!lp) {
-      // Only associate an EXISTING Library POI within 100 m — never create a new POI automatically
       let best = null;
       let bestD = Infinity;
       (state.libraryPois || []).forEach((cand) => {
@@ -24533,24 +24578,52 @@
           best = cand;
         }
       });
-      if (!best) return null;
-      lp = best;
-      stay.poiId = lp.id;
+      if (best) {
+        lp = best;
+        stay.poiId = lp.id;
+      } else {
+        const resolved = await resolveChronologyStayPlaceAndCategory(stay.lat, stay.lon);
+        const nowTs = Date.now();
+        lp = {
+          id: 'poi-chrono-' + nowTs.toString(36) + Math.random().toString(36).slice(2, 5),
+          name: resolved.placeName,
+          category: resolved.category || 'naturaleza',
+          lat: Number(Number(stay.lat).toFixed(6)),
+          lon: Number(Number(stay.lon).toFixed(6)),
+          author: getDefaultAuthorName(),
+          source: 'cronologia',
+          createdAt: nowTs,
+          updatedAt: nowTs,
+          _placeLabel: resolved.placeName,
+          comments: [],
+          linkedRouteIds: []
+        };
+        if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
+        state.libraryPois.unshift(lp);
+        stay.poiId = lp.id;
+        if (typeof renderUnifiedPoisList === 'function') {
+          try { renderUnifiedPoisList(); } catch (_) {}
+        }
+      }
     }
 
     if (!Array.isArray(lp.comments)) lp.comments = [];
-    const stayCmt = lp.comments.find((c) => c && c.isChronoStay && c.date === dateKey);
-    const updatedLine = lp._placeLabel ? `${stayText} · 📍 ${lp._placeLabel}` : stayText;
-    if (stayCmt) {
-      stayCmt.text = updatedLine;
-    } else {
-      lp.comments.unshift({
+    let stayCmt = lp.comments.find((c) => c && c.isChronoStay && (c.stayKey === stayKey || (!c.stayKey && c.date === dateKey)));
+    if (!stayCmt) {
+      stayCmt = {
         author: getDefaultAuthorName(),
         date: dateKey,
-        text: updatedLine,
+        stayKey,
+        text: '',
         isChronoStay: true
-      });
+      };
+      lp.comments.unshift(stayCmt);
     }
+    const visitCount = lp.comments.filter((c) => c && c.isChronoStay).length || 1;
+    lp.chronoVisitCount = visitCount;
+    const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${Number(lp.lat).toFixed(6)},${Number(lp.lon).toFixed(6)}`;
+    const stayText = `🕒 Visita #${visitCount} · Llegada ${fmtHm(stay.firstTs)} – Salida ${fmtHm(stay.lastTs)} (${durationMin} min · ${stay.count} lecturas)`;
+    stayCmt.text = `${stayText}${lp._placeLabel ? ` · 📍 ${lp._placeLabel}` : ''} · 🗺 ${gmapsUrl}`;
     lp.updatedAt = Date.now();
 
     if (!Array.isArray(lp.linkedRouteIds)) lp.linkedRouteIds = [];
