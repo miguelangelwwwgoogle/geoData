@@ -15312,7 +15312,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.12';
+  const WEB_APP_VERSION = '1.8.13';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15486,7 +15486,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261224-v1920', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261224-v1930', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -25064,6 +25064,86 @@
     renderChronologyDayOnMap(nextDate, true);
   }
 
+  function collectChronologyVisitedPlaces({ dateFrom = '', dateTo = '', category = 'all' } = {}) {
+    const byId = new Map();
+    const inRange = (d) => {
+      if (!d) return true;
+      if (dateFrom && d < dateFrom) return false;
+      if (dateTo && d > dateTo) return false;
+      return true;
+    };
+
+    (state.libraryPois || []).forEach((lp) => {
+      if (!lp || !Number.isFinite(Number(lp.lat)) || !Number.isFinite(Number(lp.lon))) return;
+      const stayCmts = (lp.comments || []).filter((c) => c && c.isChronoStay);
+      if (!stayCmts.length && lp.source !== 'cronologia') return;
+      if (category && category !== 'all' && (lp.category || 'naturaleza') !== category) return;
+
+      const visits = stayCmts
+        .filter((c) => inRange(c.date || ''))
+        .map((c) => ({
+          date: c.date || '',
+          text: c.text || '',
+          stayKey: c.stayKey || ''
+        }));
+
+      if (!visits.length && (dateFrom || dateTo)) return;
+      if (!visits.length && lp.source === 'cronologia') {
+        const d = lp.createdAt ? getLocalDateKey(lp.createdAt) : '';
+        if (!inRange(d)) return;
+        visits.push({ date: d, text: lp.description || 'Estancia registrada', stayKey: '' });
+      }
+      if (!visits.length) return;
+
+      visits.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      byId.set(lp.id, {
+        poi: lp,
+        visits,
+        visitCount: visits.length,
+        lastDate: visits[0].date || ''
+      });
+    });
+
+    const list = Array.from(byId.values());
+    list.sort((a, b) => String(b.lastDate).localeCompare(String(a.lastDate)) || b.visitCount - a.visitCount);
+    return list;
+  }
+
+  function renderChronologyPlacesOnMap(places, fitBounds = true) {
+    if (!chronologyLayerGroup || !map) return;
+    chronologyLayerGroup.clearLayers();
+    if (!Array.isArray(places) || !places.length) return;
+    const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+    const boundsPts = [];
+    places.forEach((item) => {
+      const p = item.poi;
+      const lat = Number(p.lat);
+      const lon = Number(p.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      boundsPts.push([lat, lon]);
+      const cat = cats[p.category] || { icon: '📍', label: 'Sitio', color: '#0ea5e9' };
+      const icon = L.divIcon({
+        className: 'chrono-place-marker',
+        html: `<div style="display:flex;align-items:center;gap:2px;background:#0f172a;color:#fff;border:2px solid ${cat.color || '#38bdf8'};border-radius:14px;padding:2px 6px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.4);white-space:nowrap">${cat.icon}<span>${item.visitCount}</span></div>`,
+        iconSize: [36, 24],
+        iconAnchor: [18, 12]
+      });
+      const visitsHtml = item.visits.slice(0, 5).map((v) => `<div style="font-size:11px;margin-top:2px">• <strong>${escapeHtml(v.date)}</strong>: ${escapeHtml(v.text)}</div>`).join('');
+      const popupHtml = `
+        <div class="popup-card">
+          <div class="popup-cat">${cat.icon} ${escapeHtml(cat.label)} · ${item.visitCount} ${item.visitCount === 1 ? 'visita' : 'visitas'}</div>
+          <div class="popup-title">${escapeHtml(p.name || 'Sitio visitado')}</div>
+          ${p._placeLabel ? `<div class="popup-desc">📍 ${escapeHtml(p._placeLabel)}</div>` : ''}
+          ${visitsHtml}
+          <div style="margin-top:6px"><button type="button" class="btn btn-secondary btn-sm btn-block" onclick="window.__openPoiInGoogleMaps(${lat}, ${lon}, '${escapeAttr(p.name || '')}')">🗺 Abrir en Google Maps</button></div>
+        </div>`;
+      L.marker([lat, lon], { icon }).bindPopup(popupHtml, { maxWidth: 280 }).addTo(chronologyLayerGroup);
+    });
+    if (fitBounds && boundsPts.length) {
+      try { map.fitBounds(boundsPts, { padding: [36, 36], maxZoom: 15 }); } catch (_) {}
+    }
+  }
+
   function renderChronologyBottomBar() {
     const panel = $('cronoTelemetryPanel');
     if (!panel) return;
@@ -25071,22 +25151,82 @@
       state.chronology = { enabled: false, intervalMin: 15, nightOverrideKey: '', lastSampleAt: 0, selectedDate: getLocalDateKey(), currentStay: null };
     }
     const ch = state.chronology;
+    if (!ch.viewMode) ch.viewMode = 'day';
+    if (!ch.placesCategory) ch.placesCategory = 'all';
+    const isPlacesMode = ch.viewMode === 'places';
     const selectedDate = ch.selectedDate || getLocalDateKey();
     const chronoRoutes = getAllRoutes().filter((r) => r.isChronology && r.chronologyDate);
     const dayRoute = chronoRoutes.find((r) => r.chronologyDate === selectedDate) || null;
-    const summaryText = dayRoute
-      ? `${dayRoute.name} · ${(dayRoute.track || []).length} pts · ${(dayRoute.analyzed && dayRoute.analyzed.stats ? dayRoute.analyzed.stats.distanceKm : 0).toFixed(1)} km · ${(dayRoute.pois || []).length} estancias`
-      : `cronologia_${selectedDate} · Sin registros`;
+    const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+
+    const placesList = isPlacesMode
+      ? collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom || '', dateTo: ch.placesTo || '', category: ch.placesCategory || 'all' })
+      : [];
+
+    const summaryText = isPlacesMode
+      ? `Sitios visitados · ${placesList.length} lugares`
+      : dayRoute
+        ? `${dayRoute.name} · ${(dayRoute.track || []).length} pts · ${(dayRoute.analyzed && dayRoute.analyzed.stats ? dayRoute.analyzed.stats.distanceKm : 0).toFixed(1)} km · ${(dayRoute.pois || []).length} estancias`
+        : `cronologia_${selectedDate} · Sin registros`;
+
+    const catOptionsHtml = `<option value="all">Todas las categorías</option>` +
+      Object.entries(cats).map(([k, v]) => `<option value="${escapeAttr(k)}" ${ch.placesCategory === k ? 'selected' : ''}>${v.icon} ${escapeHtml(v.label)}</option>`).join('');
+
+    let detailHtml = '';
+    if (ch.showDetail) {
+      if (!isPlacesMode) {
+        const dayPois = (dayRoute && Array.isArray(dayRoute.pois) ? dayRoute.pois.slice() : [])
+          .sort((a, b) => (Number(a.stayStartTs) || 0) - (Number(b.stayStartTs) || 0));
+        const fmtHm = (t) => (t ? new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '--:--');
+        detailHtml = dayPois.length
+          ? `<div class="crono-detail-list" style="margin-top:6px;max-height:145px;overflow-y:auto;border-top:1px solid var(--border-subtle);padding-top:5px;display:flex;flex-direction:column;gap:4px">
+              ${dayPois.map((p) => {
+                const lp = p.libraryPoiId ? (state.libraryPois || []).find((x) => x.id === p.libraryPoiId) : null;
+                const cat = cats[p.category] || { icon: '📍' };
+                const timeStr = `${fmtHm(p.stayStartTs)}–${fmtHm(p.stayEndTs)}${p.stayDurationMin ? ` (${p.stayDurationMin} min)` : ''}`;
+                const desc = (lp && (lp._placeLabel || lp.description)) || p.description || '';
+                return `<div class="crono-detail-row" data-lat="${p.lat}" data-lon="${p.lon}" style="padding:5px 7px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border-subtle);font-size:11px;cursor:pointer">
+                  <div style="display:flex;justify-content:space-between;gap:6px"><strong>${cat.icon} ${escapeHtml(p.name || 'Sitio')}</strong><span class="mono" style="color:var(--accent-pine)">${escapeHtml(timeStr)}</span></div>
+                  ${desc ? `<div style="opacity:0.85;margin-top:2px">${escapeHtml(desc)}</div>` : ''}
+                </div>`;
+              }).join('')}
+            </div>`
+          : `<div style="margin-top:6px;font-size:11px;opacity:0.75">No hay estancias registradas este día.</div>`;
+      } else {
+        detailHtml = placesList.length
+          ? `<div class="crono-detail-list" style="margin-top:6px;max-height:145px;overflow-y:auto;border-top:1px solid var(--border-subtle);padding-top:5px;display:flex;flex-direction:column;gap:4px">
+              ${placesList.map((item) => {
+                const p = item.poi;
+                const cat = cats[p.category] || { icon: '📍' };
+                const isExp = ch.expandedPlaceId === p.id;
+                return `<div class="crono-place-row" data-pid="${escapeAttr(p.id)}" data-lat="${p.lat}" data-lon="${p.lon}" style="padding:5px 7px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border-subtle);font-size:11px;cursor:pointer">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                    <strong>${cat.icon} ${escapeHtml(p.name || 'Sitio')}</strong>
+                    <span class="badge" style="font-size:10px">${item.visitCount} ${item.visitCount === 1 ? 'vez' : 'veces'}</span>
+                  </div>
+                  ${p._placeLabel ? `<div style="opacity:0.8;font-size:10.5px">${escapeHtml(p._placeLabel)}</div>` : ''}
+                  ${isExp ? `<div style="margin-top:4px;padding-top:4px;border-top:1px dashed var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+                    ${item.visits.map((v) => `<div style="font-size:10.5px">• <strong>${escapeHtml(v.date)}</strong>: ${escapeHtml(v.text)}</div>`).join('')}
+                  </div>` : ''}
+                </div>`;
+              }).join('')}
+            </div>`
+          : `<div style="margin-top:6px;font-size:11px;opacity:0.75">No hay sitios visitados con estos filtros.</div>`;
+      }
+    }
 
     panel.innerHTML = `
       <div class="crono-bottom-wrap">
         <div class="crono-bottom-head">
           <strong style="font-size:12px;color:var(--ink-primary)">🕒 ${escapeHtml(summaryText)}</strong>
           <div class="crono-bottom-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btnBottomCronoFrame" ${dayRoute ? '' : 'disabled'} style="padding:4px 8px;font-size:11px">🗺 Encuadrar</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnBottomCronoHide" style="padding:4px 8px;font-size:11px">🧹 Ocultar</button>
+            <button type="button" class="btn ${isPlacesMode ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnBottomCronoModeToggle" style="padding:4px 8px;font-size:11px">${isPlacesMode ? '📅 Modo Día' : '📍 Sitios'}</button>
+            <button type="button" class="btn ${ch.showDetail ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnBottomCronoDetail" style="padding:4px 8px;font-size:11px">📋 Detalle</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnBottomCronoFrame" ${(!isPlacesMode && !dayRoute) || (isPlacesMode && !placesList.length) ? 'disabled' : ''} style="padding:4px 8px;font-size:11px">🗺 Encuadrar</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnBottomCronoHide" style="padding:4px 8px;font-size:11px">🧹</button>
           </div>
         </div>
+        ${!isPlacesMode ? `
         <div class="crono-bottom-nav">
           <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoPrevMonth" data-help="Mes anterior">« Mes</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoPrevDay" data-help="Día anterior">‹ Día</button>
@@ -25094,9 +25234,72 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoToday">Hoy</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoNextDay" data-help="Día posterior">Día ›</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoNextMonth" data-help="Mes posterior">Mes »</button>
-        </div>
+        </div>` : `
+        <div class="crono-bottom-nav" style="gap:5px;flex-wrap:wrap">
+          <select class="select" id="cronoPlacesCatFilter" style="flex:1;min-width:120px;font-size:11px">${catOptionsHtml}</select>
+          <input type="date" class="input mono" id="cronoPlacesFrom" value="${escapeAttr(ch.placesFrom || '')}" title="Desde fecha" style="width:118px;font-size:11px" />
+          <input type="date" class="input mono" id="cronoPlacesTo" value="${escapeAttr(ch.placesTo || '')}" title="Hasta fecha" style="width:118px;font-size:11px" />
+        </div>`}
+        ${detailHtml}
       </div>
     `;
+
+    if ($('btnBottomCronoModeToggle')) {
+      $('btnBottomCronoModeToggle').addEventListener('click', () => {
+        ch.viewMode = isPlacesMode ? 'day' : 'places';
+        renderChronologyBottomBar();
+        if (ch.viewMode === 'places') {
+          const pl = collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom || '', dateTo: ch.placesTo || '', category: ch.placesCategory || 'all' });
+          renderChronologyPlacesOnMap(pl, true);
+        } else {
+          renderChronologyDayOnMap(selectedDate, true);
+        }
+      });
+    }
+    if ($('btnBottomCronoDetail')) {
+      $('btnBottomCronoDetail').addEventListener('click', () => {
+        ch.showDetail = !ch.showDetail;
+        renderChronologyBottomBar();
+      });
+    }
+    if ($('cronoPlacesCatFilter')) {
+      $('cronoPlacesCatFilter').addEventListener('change', (e) => {
+        ch.placesCategory = e.target.value || 'all';
+        renderChronologyBottomBar();
+        renderChronologyPlacesOnMap(collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom || '', dateTo: ch.placesTo || '', category: ch.placesCategory }), true);
+      });
+    }
+    if ($('cronoPlacesFrom')) {
+      $('cronoPlacesFrom').addEventListener('change', (e) => {
+        ch.placesFrom = e.target.value || '';
+        renderChronologyBottomBar();
+        renderChronologyPlacesOnMap(collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom, dateTo: ch.placesTo || '', category: ch.placesCategory || 'all' }), true);
+      });
+    }
+    if ($('cronoPlacesTo')) {
+      $('cronoPlacesTo').addEventListener('change', (e) => {
+        ch.placesTo = e.target.value || '';
+        renderChronologyBottomBar();
+        renderChronologyPlacesOnMap(collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom || '', dateTo: ch.placesTo, category: ch.placesCategory || 'all' }), true);
+      });
+    }
+    panel.querySelectorAll('.crono-detail-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const lat = Number(row.dataset.lat);
+        const lon = Number(row.dataset.lon);
+        if (map && Number.isFinite(lat) && Number.isFinite(lon)) map.setView([lat, lon], Math.max(map.getZoom(), 16));
+      });
+    });
+    panel.querySelectorAll('.crono-place-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const pid = row.dataset.pid;
+        ch.expandedPlaceId = ch.expandedPlaceId === pid ? null : pid;
+        const lat = Number(row.dataset.lat);
+        const lon = Number(row.dataset.lon);
+        if (map && Number.isFinite(lat) && Number.isFinite(lon)) map.setView([lat, lon], Math.max(map.getZoom(), 15));
+        renderChronologyBottomBar();
+      });
+    });
 
     if ($('bottomCronoDatePicker')) {
       $('bottomCronoDatePicker').addEventListener('change', (e) => {
@@ -25110,7 +25313,8 @@
     if ($('btnBottomCronoNextMonth')) $('btnBottomCronoNextMonth').addEventListener('click', () => navigateChronologyDate(shiftLocalDateKey(selectedDate, { months: 1 })));
     if ($('btnBottomCronoFrame')) {
       $('btnBottomCronoFrame').addEventListener('click', () => {
-        renderChronologyDayOnMap(selectedDate, true);
+        if (isPlacesMode) renderChronologyPlacesOnMap(placesList, true);
+        else renderChronologyDayOnMap(selectedDate, true);
       });
     }
     if ($('btnBottomCronoHide')) {
