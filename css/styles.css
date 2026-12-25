@@ -2014,20 +2014,27 @@ a:hover {
 
   .map-floating-top {
     top: 8px;
-    right: 8px;
-    gap: 4px;
+    right: 6px;
+    gap: 3px;
+  }
+
+  .map-floating-top .map-ai-top-btn {
+    width: 26px;
+    min-width: 26px;
+    height: 26px;
+    font-size: 13px;
   }
 
   .map-floating-top .layer-select {
-    max-width: 82px;
-    padding: 3px 4px;
-    font-size: 10.5px;
+    max-width: 72px;
+    padding: 3px 3px;
+    font-size: 10px;
   }
 
   .map-floating-top .map-compass-btn {
-    padding: 4px 7px;
-    font-size: 10.5px;
-    gap: 4px;
+    padding: 3px 5px;
+    font-size: 10px;
+    gap: 3px;
   }
 
   .map-floating-top .map-clear-btn {
@@ -2037,17 +2044,17 @@ a:hover {
 
   .map-floating-left {
     top: 8px;
-    left: 8px;
-    gap: 3px;
+    left: 6px;
+    gap: 2px;
     flex-wrap: nowrap;
-    max-width: calc(100% - 146px);
+    max-width: calc(100% - 170px);
   }
 
   .map-floating-left .map-icon-only-btn {
-    width: 28px;
-    min-width: 28px;
-    height: 28px;
-    font-size: 14px;
+    width: 26px;
+    min-width: 26px;
+    height: 26px;
+    font-size: 13px;
   }
 
   .map-zoom-btn {
@@ -5955,9 +5962,64 @@ a:hover {
 
 .filters-drawer-grid {
   display: grid;
-  grid-template-columns: 1fr 122px;
+  grid-template-columns: 1fr auto auto;
   gap: 5px;
   align-items: center;
+}
+
+.poi-route-actions-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-surface-alt);
+}
+
+.poi-route-group-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  padding: 0 2px;
+  white-space: nowrap;
+}
+
+.poi-route-icon-btn {
+  padding: 2px 6px !important;
+  font-size: 11px !important;
+  min-width: 24px;
+  line-height: 1.2;
+}
+
+.poi-date-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  margin-bottom: 5px;
+  width: 100%;
+}
+
+.poi-date-filter-row #poiDateField {
+  flex: 0 0 auto;
+  width: 62px;
+  min-width: 58px;
+  font-size: 10px;
+  padding: 3px 3px;
+}
+
+.poi-date-filter-row input[type="date"] {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 10px;
+  padding: 3px 2px;
+}
+
+.poi-date-filter-row #btnPoiClearDates {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  padding: 3px 5px;
 }
 
 .filters-drawer-cats {

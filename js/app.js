@@ -378,6 +378,7 @@
       showGisTab: true,
       showChronologyTab: true,
       showGalleryBtn: false,
+      lockedActivityMode: 'all',
       showDirPoints: true,
       poiArrivalAlertEnabled: true,
       dirPointAlertEnabled: true,
@@ -813,6 +814,9 @@
           showGisTab: parsed.mapSettings.showGisTab !== undefined ? Boolean(parsed.mapSettings.showGisTab) : true,
           showChronologyTab: parsed.mapSettings.showChronologyTab !== undefined ? Boolean(parsed.mapSettings.showChronologyTab) : true,
           showGalleryBtn: parsed.mapSettings.showGalleryBtn !== undefined ? Boolean(parsed.mapSettings.showGalleryBtn) : false,
+          lockedActivityMode: ['senderismo', 'bici', 'correr'].includes(parsed.mapSettings.lockedActivityMode)
+            ? parsed.mapSettings.lockedActivityMode
+            : 'all',
           showDirPoints: parsed.mapSettings.showDirPoints !== undefined ? Boolean(parsed.mapSettings.showDirPoints) : true,
           poiArrivalAlertEnabled: parsed.mapSettings.poiArrivalAlertEnabled !== undefined ? Boolean(parsed.mapSettings.poiArrivalAlertEnabled) : true,
           dirPointAlertEnabled: parsed.mapSettings.dirPointAlertEnabled !== undefined ? Boolean(parsed.mapSettings.dirPointAlertEnabled) : true,
@@ -5509,7 +5513,7 @@
     const radiusKm = state.proxRadiusKm;
     const minDistKm = state.minDistKm;
     const maxDistKm = state.maxDistKm;
-    const activity = $('publicActSelect') ? $('publicActSelect').value : 'all';
+    const activity = getLockedActivityMode() || ($('publicActSelect') ? $('publicActSelect').value : 'all');
     const box = $('publicRoutesBox');
 
     let matches = [];
@@ -5593,8 +5597,8 @@
     if ($('advFilterValNum')) $('advFilterValNum').value = '';
     if ($('advFilterValDate')) $('advFilterValDate').value = '';
     if ($('catFilterText')) $('catFilterText').value = '';
-    state.routeActivityFilter = 'all';
-    if ($('routeActivityFilter')) $('routeActivityFilter').value = 'all';
+    state.routeActivityFilter = getLockedActivityMode() || 'all';
+    if ($('routeActivityFilter')) $('routeActivityFilter').value = state.routeActivityFilter;
     state.activeCategoryGroup = 'general';
     state.activeFilter = 'Todas';
     state.routesOnlyVisibleMap = false;
@@ -5617,7 +5621,7 @@
     if ($('proxRadiusVal')) $('proxRadiusVal').textContent = '10 km';
     if ($('distMinInput')) $('distMinInput').value = '0';
     if ($('distMaxInput')) $('distMaxInput').value = '50';
-    if ($('publicActSelect')) $('publicActSelect').value = 'all';
+    if ($('publicActSelect')) $('publicActSelect').value = getLockedActivityMode() || 'all';
     if ($('abRoutePref')) $('abRoutePref').value = 'all';
 
     // 3. Clear A & B points and unified search results
@@ -5678,7 +5682,7 @@
     const radiusKm = state.proxRadiusKm;
     const minDistKm = state.minDistKm;
     const maxDistKm = state.maxDistKm;
-    const activity = $('publicActSelect') ? $('publicActSelect').value : 'all';
+    const activity = getLockedActivityMode() || ($('publicActSelect') ? $('publicActSelect').value : 'all');
 
     const box = $('publicRoutesBox');
     let statusEl = document.createElement('div');
@@ -5819,7 +5823,9 @@
           ? pubItem.comments.map((c) => ({ author: c.author || 'OSM', date: c.date || 'OSM', text: c.text }))
           : []
       };
-      if (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
+      if (getLockedActivityMode()) {
+        newRoute.activity = getLockedActivityMode();
+      } else if (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
         newRoute.activity = window.GPXEngine.classifyActivityByMetrics(newRoute.track, { id: newRoute.id, name: newRoute.name });
       }
       state.userRoutes.unshift(newRoute);
@@ -5895,6 +5901,7 @@
       const builtMatches = [];
       for (let i = builtRoutes.length - 1; i >= 0; i--) {
         const r = builtRoutes[i];
+        if (getLockedActivityMode()) r.activity = getLockedActivityMode();
         state.userRoutes.unshift(r);
         ensureUserRouteThumbAndPlace(r);
         state.selectedMapRouteIds.add(r.id);
@@ -6353,6 +6360,7 @@
       });
 
       newRoute.isShortTour = true;
+      if (getLockedActivityMode()) newRoute.activity = getLockedActivityMode();
       newRoute.tourStartPt = { lat: startPt.lat, lon: startPt.lon, name: startPt.name || 'Inicio' };
       state.userRoutes.unshift(newRoute);
       savePersistedState();
@@ -7254,6 +7262,7 @@
     const rawQuery = (state.searchQuery || '').trim();
     const actFilter = state.routeActivityFilter || 'all';
     const isCronoFilter = state.activeFilter === '__cronologia';
+    const effActFilter = isCronoFilter ? 'all' : (getLockedActivityMode() || actFilter);
     const isGroupFilter = typeof state.activeFilter === 'string' && state.activeFilter.startsWith('__group_');
     const groupFilterKey = isGroupFilter ? state.activeFilter.replace('__group_', '') : null;
     const activeCat =
@@ -7290,7 +7299,7 @@
       }
       if (groupFilterKey && !isRouteInRegionGroup(r, groupFilterKey)) return false;
       if (activeCat && !isRouteInCategory(r, activeCat)) return false;
-      if (actFilter !== 'all' && r.activity !== actFilter) return false;
+      if (!r.isChronology && effActFilter !== 'all' && r.activity !== effActFilter) return false;
       if (!ignoreProximity && state.refPoint && proxKm !== null && proxKm > state.proxRadiusKm) {
         return false;
       }
@@ -8819,7 +8828,7 @@
             </div>
             <div class="detail-meta">
               ${
-                isEditing
+                isEditing || getLockedActivityMode()
                   ? `<span>${actMeta.full}</span>`
                   : `<select class="select detail-act-select" id="${isExecView ? 'detailExecActivitySelect' : 'detailRouteActivitySelect'}" aria-label="Tipo de actividad" data-help="Cambia el tipo de actividad (Andar, Correr, Bici u Otros).">
                       <option value="senderismo" ${actMeta.key === 'senderismo' ? 'selected' : ''}>🥾 Andar</option>
@@ -11527,8 +11536,10 @@
 
     // Filter activities
     const qRaw = (ui.search || '').trim();
+    const lockedAct = getLockedActivityMode();
+    const effActType = lockedAct || ui.type;
     const filtered = allItems.filter((it) => {
-      if (ui.type !== 'all' && it.activity !== ui.type) return false;
+      if (effActType !== 'all' && it.activity !== effActType) return false;
       const mins = (it.metrics.totalSec || 0) / 60;
       if (ui.dur === 'lt30' && !(mins < 30)) return false;
       if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
@@ -12581,7 +12592,7 @@
       ed.workingPois = [];
       ed.workingDirPoints = [];
       ed.workingComments = [];
-      ed.workingActivity = 'senderismo';
+      ed.workingActivity = getDefaultActivityMode('senderismo');
       ed.workingDifficulty = 'Media';
       ed.workingDescription = '';
       ed.workingTips = '';
@@ -13473,7 +13484,12 @@
       $('edSaveName').dataset.copyDefault = defaultCopyName;
       $('edSaveName').dataset.origName = ed.sourceName || defaultCopyName;
     }
-    if ($('edSaveActivity')) $('edSaveActivity').value = ed.workingActivity || 'senderismo';
+    if ($('edSaveActivity')) {
+      const lockedAct = getLockedActivityMode();
+      $('edSaveActivity').value = lockedAct || ed.workingActivity || 'senderismo';
+      const actGrp = $('edSaveActivity').closest ? $('edSaveActivity').closest('.form-group') : null;
+      if (actGrp) actGrp.style.display = lockedAct ? 'none' : '';
+    }
     if ($('edSaveDifficulty')) $('edSaveDifficulty').value = ed.workingDifficulty || 'Media';
     if ($('edSaveDesc')) $('edSaveDesc').value = ed.workingDescription || '';
 
@@ -13514,7 +13530,7 @@
 
     const name = ($('edSaveName') ? $('edSaveName').value : '').trim()
       || (ed.mode === 'edit' ? computeRouteCopiaName(ed.sourceName || 'Ruta editada') : computeNextCopyName('Nueva ruta', true));
-    const activity = $('edSaveActivity') ? $('edSaveActivity').value : ed.workingActivity || 'senderismo';
+    const activity = getLockedActivityMode() || ($('edSaveActivity') ? $('edSaveActivity').value : ed.workingActivity || 'senderismo');
     const difficulty = $('edSaveDifficulty') ? $('edSaveDifficulty').value : ed.workingDifficulty || 'Media';
     const description = ($('edSaveDesc') ? $('edSaveDesc').value : '').trim() || (ed.mode === 'create' ? 'Ruta creada manualmente en el mapa.' : ed.workingDescription || '');
     const replaceOriginal =
@@ -15690,7 +15706,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.22';
+  const WEB_APP_VERSION = '1.8.23';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15864,7 +15880,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v2020', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261225-v2030', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -16281,7 +16297,11 @@
                   : ((state.categories || []).find((c) => c.id === state.activeFilter) || {}).name || state.activeFilter;
     if (catLabel && catLabel !== 'Todas') parts.push(`Cat: ${catLabel}`);
     if ((state.searchQuery || '').trim()) parts.push(`Texto: "${state.searchQuery.trim()}"`);
-    if (state.routeActivityFilter && state.routeActivityFilter !== 'all') {
+    const lockedAct = getLockedActivityMode();
+    if (lockedAct) {
+      const m = getActivityMeta(lockedAct);
+      parts.push(`Modo fijo: ${m ? m.label : lockedAct}`);
+    } else if (state.routeActivityFilter && state.routeActivityFilter !== 'all') {
       const m = getActivityMeta(state.routeActivityFilter);
       parts.push(`Tipo: ${m ? m.label : state.routeActivityFilter}`);
     }
@@ -16296,18 +16316,21 @@
       parts.push(`Dist: ${state.minDistKm}–${state.maxDistKm} km`);
     }
     const routeSummaryText = parts.length ? parts.join(' · ') : 'Sin filtros de ruta activos (Todas)';
+    const showChronoOpt = isChronologyModuleVisible();
+    const effSrc = !showChronoOpt && ui.source === 'chronology' ? 'all' : ui.source;
 
     panel.innerHTML = `
       <div class="filters-drawer-grid">
         <input class="input" id="btmPoiSearchInput" type="search" placeholder="Filtrar POI, __ o comentario..." value="${escapeAttr(ui.search || '')}" style="font-size:11px;padding:4px 7px" aria-label="Filtrar POI" />
-        <select class="select" id="btmPoiSourceFilter" style="font-size:11px;padding:4px 5px" aria-label="Origen de POI">
-          <option value="all" ${ui.source === 'all' ? 'selected' : ''}>Origen: Todos</option>
-          <option value="library" ${ui.source === 'library' ? 'selected' : ''}>⭐ Biblioteca</option>
-          <option value="chronology" ${ui.source === 'chronology' ? 'selected' : ''}>🕒 Cronología</option>
-          <option value="routes" ${ui.source === 'routes' ? 'selected' : ''}>🗺 De rutas</option>
-          <option value="public" ${ui.source === 'public' ? 'selected' : ''}>🏛 Públicos</option>
-          <option value="photos" ${ui.source === 'photos' ? 'selected' : ''}>🖼 Fotos</option>
+        <select class="select" id="btmPoiSourceFilter" style="font-size:11px;padding:4px 5px;width:118px" aria-label="Origen de POI">
+          <option value="all" ${effSrc === 'all' ? 'selected' : ''}>Origen: Todos</option>
+          <option value="library" ${effSrc === 'library' ? 'selected' : ''}>⭐ Biblioteca</option>
+          ${showChronoOpt ? `<option value="chronology" ${effSrc === 'chronology' ? 'selected' : ''}>🕒 Cronología</option>` : ''}
+          <option value="routes" ${effSrc === 'routes' ? 'selected' : ''}>🗺 De rutas</option>
+          <option value="public" ${effSrc === 'public' ? 'selected' : ''}>🏛 Públicos</option>
+          <option value="photos" ${effSrc === 'photos' ? 'selected' : ''}>🖼 Fotos</option>
         </select>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetPois" style="padding:3px 7px;font-size:10.5px;border:1px solid var(--border-subtle);flex-shrink:0" title="Reiniciar filtros de POI">↺ POI</button>
       </div>
       <div class="filters-drawer-cats" id="btmPoiCatChks">
         ${catDefs
@@ -16356,6 +16379,11 @@
         });
         renderPoisTab();
         renderBottomFiltersPanel();
+      });
+    }
+    if ($('btnBtmResetPois')) {
+      $('btnBtmResetPois').addEventListener('click', () => {
+        if (typeof window.__resetPoiFilters === 'function') window.__resetPoiFilters();
       });
     }
     panel.querySelectorAll('.btm-poi-cat-chk').forEach((bChk) => {
@@ -18218,8 +18246,9 @@
     if (!draft || !Array.isArray(draft.points) || draft.points.length < 2) return null;
     const pts = draft.points.filter((p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)));
     if (pts.length < 2) return null;
-    const analyzed = window.GPXEngine.analyzeTrack(pts, draft.chosenActivity || 'senderismo');
+    const analyzed = window.GPXEngine.analyzeTrack(pts, getDefaultActivityMode(draft.chosenActivity || 'senderismo'));
     const detectedAct =
+      getLockedActivityMode() ||
       draft.chosenActivity ||
       (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics
         ? window.GPXEngine.classifyActivityByMetrics(pts, { name: '' })
@@ -18858,7 +18887,8 @@
       document.body.appendChild(overlay);
     }
     const kmTxt = distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${Math.round(distM)} m`;
-    const defaultAct = linkedRoute.activity || 'senderismo';
+    const lockedAct = getLockedActivityMode();
+    const defaultAct = lockedAct || linkedRoute.activity || 'senderismo';
     overlay.innerHTML = `<div class="modal" style="max-width:360px;padding:14px">
       <div class="modal-head" style="margin-bottom:8px">
         <h3 class="modal-title" style="font-size:14px">📍 Ruta activa muy lejos</h3>
@@ -18866,16 +18896,20 @@
       </div>
       <p style="font-size:12px;color:var(--ink-secondary);margin:0 0 10px">
         Estás a <strong>${escapeHtml(kmTxt)}</strong> de «<strong>${escapeHtml(linkedRoute.name)}</strong>».<br/>
-        ¿Quieres empezar una <strong>ruta nueva</strong>? Elige el tipo:
+        ¿Quieres empezar una <strong>ruta nueva</strong>?${lockedAct ? '' : ' Elige el tipo:'}
       </p>
-      <div style="margin-bottom:12px">
-        <select id="farRouteActSelect" class="input" style="width:100%;font-size:13px;padding:7px 8px">
-          <option value="senderismo"${defaultAct === 'senderismo' ? ' selected' : ''}>🥾 Andar</option>
-          <option value="correr"${defaultAct === 'correr' ? ' selected' : ''}>🏃 Correr</option>
-          <option value="bici"${defaultAct === 'bici' ? ' selected' : ''}>🚴 Bici</option>
-          <option value="otros"${defaultAct === 'otros' ? ' selected' : ''}>🚗 Otros</option>
-        </select>
-      </div>
+      ${
+        lockedAct
+          ? ''
+          : `<div style="margin-bottom:12px">
+              <select id="farRouteActSelect" class="input" style="width:100%;font-size:13px;padding:7px 8px">
+                <option value="senderismo"${defaultAct === 'senderismo' ? ' selected' : ''}>🥾 Andar</option>
+                <option value="correr"${defaultAct === 'correr' ? ' selected' : ''}>🏃 Correr</option>
+                <option value="bici"${defaultAct === 'bici' ? ' selected' : ''}>🚴 Bici</option>
+                <option value="otros"${defaultAct === 'otros' ? ' selected' : ''}>🚗 Otros</option>
+              </select>
+            </div>`
+      }
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn btn-primary btn-sm" id="farRouteNewBtn" style="flex:1">✨ Empezar ruta nueva</button>
         <button type="button" class="btn btn-secondary btn-sm" id="farRouteKeepBtn" style="flex:1">Seguir con la activa</button>
@@ -18884,7 +18918,7 @@
     overlay.classList.add('open');
     const closeWith = (asNew) => {
       const sel = document.getElementById('farRouteActSelect');
-      const act = sel ? sel.value : 'senderismo';
+      const act = lockedAct || (sel ? sel.value : 'senderismo');
       overlay.classList.remove('open');
       if (onDecision) onDecision({ asNew, activity: act });
     };
@@ -19252,6 +19286,8 @@
       if (!Array.isArray(state.routeExecutionsByRoute[saveAsLinked.id])) {
         state.routeExecutionsByRoute[saveAsLinked.id] = [];
       }
+      const lockedExecAct = getLockedActivityMode();
+      if (lockedExecAct) execRecord.activity = lockedExecAct;
       state.routeExecutionsByRoute[saveAsLinked.id].unshift(execRecord);
       savePersistedState();
       ensureExecutionThumb(execRecord, saveAsLinked.id);
@@ -19267,6 +19303,7 @@
     }
 
     const detectedRecAct =
+      getLockedActivityMode() ||
       chosenActivity ||
       (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics
         ? window.GPXEngine.classifyActivityByMetrics(recordedPts, { name: name.trim() })
@@ -19375,8 +19412,13 @@
         const text = await file.text();
         route = window.GPXEngine.parseGPX(text, file.name);
       }
-      if (route && Array.isArray(route.track) && window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
-        route.activity = window.GPXEngine.classifyActivityByMetrics(route.track, { id: route.id, name: route.name });
+      if (route && !route.isChronology) {
+        const lockedAct = getLockedActivityMode();
+        if (lockedAct) {
+          route.activity = lockedAct;
+        } else if (Array.isArray(route.track) && window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
+          route.activity = window.GPXEngine.classifyActivityByMetrics(route.track, { id: route.id, name: route.name });
+        }
       }
       state.userRoutes.unshift(route);
       if (route.health) {
@@ -21595,8 +21637,8 @@
         if ($('routeSearch')) $('routeSearch').value = '';
         if ($('advFilterValNum')) $('advFilterValNum').value = '';
         if ($('advFilterValDate')) $('advFilterValDate').value = '';
-        state.routeActivityFilter = 'all';
-        if ($('routeActivityFilter')) $('routeActivityFilter').value = 'all';
+        state.routeActivityFilter = getLockedActivityMode() || 'all';
+        if ($('routeActivityFilter')) $('routeActivityFilter').value = state.routeActivityFilter;
         renderAdvFilterChips();
         renderRoutesList();
       });
@@ -22194,6 +22236,26 @@
       });
     });
 
+    if ($('settingsLockedActivityMode')) {
+      $('settingsLockedActivityMode').addEventListener('change', (e) => {
+        const val = String(e.target.value || 'all');
+        state.mapSettings.lockedActivityMode = ['senderismo', 'bici', 'correr'].includes(val) ? val : 'all';
+        savePersistedState();
+        applyLockedActivityMode({ changedByUser: true });
+        renderRoutesList();
+        renderActivitiesTab();
+        renderRouteDetail(getActiveRoute());
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
+        const locked = getLockedActivityMode();
+        toast(
+          locked
+            ? `🔒 Modo fijo activado: ${getActivityMeta(locked).full}`
+            : '🔓 Modo deportivo libre (Todos)',
+          2400
+        );
+      });
+    }
+
     // Sub-tabs inside Ajustes -> Visibilidad (Módulos | Datos en vivo)
     document.querySelectorAll('.vis-subtab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -22344,7 +22406,35 @@
       renderPoisTab();
       if (state.chartMode === 'filters') renderBottomFiltersPanel();
     };
+    window.__resetPoiFilters = function resetPoiFilters() {
+      state.poiPinnedFocusUid = null;
+      state.poiScreenFilterActive = false;
+      if (!state.poiUi) state.poiUi = {};
+      state.poiUi.search = '';
+      state.poiUi.source = 'all';
+      state.poiUi.onlyVisible = false;
+      state.poiUi.dateField = 'createdAt';
+      state.poiUi.dateFrom = '';
+      state.poiUi.dateTo = '';
+      if ($('poiSearchInput')) $('poiSearchInput').value = '';
+      if ($('poiSourceFilter')) $('poiSourceFilter').value = 'all';
+      if ($('poiDateField')) $('poiDateField').value = 'createdAt';
+      if ($('poiDateFrom')) $('poiDateFrom').value = '';
+      if ($('poiDateTo')) $('poiDateTo').value = '';
+      if ($('chkPoiOnlyVisibleMap')) $('chkPoiOnlyVisibleMap').checked = false;
+      if ($('btmPoiSearchInput')) $('btmPoiSearchInput').value = '';
+      if ($('btmPoiSourceFilter')) $('btmPoiSourceFilter').value = 'all';
+      document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
+        chk.disabled = false;
+        chk.checked = true;
+        if (chk.parentElement) chk.parentElement.style.opacity = '1';
+      });
+      renderPoisTab();
+      if (state.chartMode === 'filters') renderBottomFiltersPanel();
+      toast('↺ Filtros de POI reiniciados.', 1800);
+    };
     if ($('btnPoiSearchGo')) $('btnPoiSearchGo').addEventListener('click', runPoiSearch);
+    if ($('btnPoiResetFilters')) $('btnPoiResetFilters').addEventListener('click', () => window.__resetPoiFilters());
     if ($('poiSearchInput')) {
       $('poiSearchInput').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -23267,6 +23357,7 @@
       String(poi.id || '').startsWith('rpoi-chrono-') ||
       (libRef && isChronologyCreatedPoi(libRef))
     );
+    if (!isChronologyModuleVisible() && isChronoPoi) return false;
     if (ui.source === 'chronology' && !isChronoPoi) return false;
     if (ui.source === 'library' && (!poi.libraryPoiId || isChronoPoi)) return false;
     if (ui.source === 'routes' && isChronoPoi) return false;
@@ -23302,11 +23393,14 @@
     const selectedCats = new Set(getSelectedPoiCategories());
     const radiusKm = Number($('tourRadiusRange') ? $('tourRadiusRange').value : 2.5) || 2.5;
     const pinnedUid = state.poiPinnedFocusUid || '';
+    const showChronoMod = isChronologyModuleVisible();
     list = list.filter((it) => {
       const effOrigin = it.origin || it.source;
+      const isChronoItem = Boolean(it.isChronologyPoi || effOrigin === 'chronology');
+      if (!showChronoMod && isChronoItem) return false;
       if (ui.source === 'all' && it.source === 'photos') return false;
       if (ui.source === 'library' && effOrigin !== 'library') return false;
-      if (ui.source === 'chronology' && !it.isChronologyPoi && effOrigin !== 'chronology') return false;
+      if (ui.source === 'chronology' && !isChronoItem) return false;
       if (ui.source === 'routes' && effOrigin !== 'routes') return false;
       if (ui.source === 'public' && it.source !== 'public') return false;
       if (ui.source === 'photos' && it.source !== 'photos') return false;
@@ -25547,6 +25641,9 @@
     if ($('chkVisGis')) $('chkVisGis').checked = state.mapSettings.showGisTab !== false;
     if ($('chkVisChronology')) $('chkVisChronology').checked = state.mapSettings.showChronologyTab !== false;
     if ($('chkVisGallery')) $('chkVisGallery').checked = state.mapSettings.showGalleryBtn !== false;
+    if ($('settingsLockedActivityMode')) {
+      $('settingsLockedActivityMode').value = getLockedActivityMode() || 'all';
+    }
     if ($('setAiUrl')) $('setAiUrl').value = String((state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/');
     if ($('setAiGisRadiusM')) $('setAiGisRadiusM').value = String((state.mapSettings && state.mapSettings.aiGisRadiusM) || 1000);
     if ($('setAiGisMaxItems')) $('setAiGisMaxItems').value = String((state.mapSettings && state.mapSettings.aiGisMaxItems) || 25);
@@ -25556,6 +25653,111 @@
       if (k) chk.checked = lv[k] !== false;
     });
     applyLiveMetricsVisibility();
+    applyLockedActivityMode();
+  }
+
+  function isChronologyModuleVisible() {
+    return !(state.mapSettings && state.mapSettings.showChronologyTab === false);
+  }
+
+  function syncChronologyPoiFilterVisibility() {
+    const showChrono = isChronologyModuleVisible();
+    const sel = $('poiSourceFilter');
+    if (sel) {
+      const existing = sel.querySelector('option[value="chronology"]');
+      if (!showChrono) {
+        if (existing) existing.remove();
+        if (state.poiUi && state.poiUi.source === 'chronology') {
+          state.poiUi.source = 'all';
+          sel.value = 'all';
+        }
+      } else if (!existing) {
+        const opt = document.createElement('option');
+        opt.value = 'chronology';
+        opt.textContent = '🕒 Cronología';
+        const libOpt = sel.querySelector('option[value="library"]');
+        if (libOpt && libOpt.nextSibling) sel.insertBefore(opt, libOpt.nextSibling);
+        else sel.appendChild(opt);
+      }
+    }
+    if (!showChrono && state.poiUi && state.poiUi.source === 'chronology') {
+      state.poiUi.source = 'all';
+    }
+  }
+
+  function getLockedActivityMode() {
+    const v = state.mapSettings && state.mapSettings.lockedActivityMode;
+    return v === 'senderismo' || v === 'bici' || v === 'correr' ? v : '';
+  }
+
+  function getDefaultActivityMode(fallback = 'senderismo') {
+    return getLockedActivityMode() || fallback;
+  }
+
+  function applyLockedActivityMode({ changedByUser = false } = {}) {
+    const locked = getLockedActivityMode();
+    const setElVal = (id, val) => {
+      const el = $(id);
+      if (el) el.value = val;
+    };
+    setElVal('settingsLockedActivityMode', locked || 'all');
+
+    if (locked) {
+      state.routeActivityFilter = locked;
+      if (state.activitiesUi) state.activitiesUi.type = locked;
+      setElVal('routeActivityFilter', locked);
+      setElVal('publicActSelect', locked);
+      setElVal('actFilterType', locked);
+      setElVal('catFilterActivity', locked);
+      setElVal('edSaveActivity', locked);
+    } else if (changedByUser) {
+      state.routeActivityFilter = 'all';
+      if (state.activitiesUi) state.activitiesUi.type = 'all';
+      setElVal('routeActivityFilter', 'all');
+      setElVal('publicActSelect', 'all');
+      setElVal('actFilterType', 'all');
+      setElVal('catFilterActivity', '');
+    }
+
+    ['routeActivityFilter', 'publicActSelect', 'actFilterType'].forEach((id) => {
+      const el = $(id);
+      if (el) el.style.display = locked ? 'none' : '';
+    });
+    ['catFilterActivity', 'edSaveActivity'].forEach((id) => {
+      const el = $(id);
+      const grp = el && el.closest ? el.closest('.form-group') : el;
+      if (grp) grp.style.display = locked ? 'none' : '';
+    });
+
+    const footBtn = $('btnBuildFootRoute');
+    const bikeBtn = $('btnBuildBikeRoute');
+    if (footBtn) footBtn.style.display = locked === 'bici' ? 'none' : '';
+    if (bikeBtn) bikeBtn.style.display = locked === 'senderismo' || locked === 'correr' ? 'none' : '';
+
+    const advField = $('advFilterField');
+    if (advField) {
+      const opt = advField.querySelector('option[value="activity"]');
+      if (opt) {
+        opt.hidden = Boolean(locked);
+        opt.disabled = Boolean(locked);
+      }
+      if (locked && advField.value === 'activity') {
+        advField.value = 'distance';
+        if (typeof syncAdvFilterInputs === 'function') syncAdvFilterInputs();
+      }
+    }
+    const sortSel = $('routeSortBy');
+    if (sortSel) {
+      const opt = sortSel.querySelector('option[value="activity"]');
+      if (opt) {
+        opt.hidden = Boolean(locked);
+        opt.disabled = Boolean(locked);
+      }
+      if (locked && sortSel.value === 'activity') {
+        sortSel.value = 'default';
+        state.sortBy = 'default';
+      }
+    }
   }
 
   function applyLiveMetricsVisibility() {
@@ -25614,7 +25816,8 @@
       syncPoisVisibilityBtn();
     }
 
-    // 3b. Chronology layer & bottom tab cleanup if tab hidden
+    // 3b. Chronology layer, bottom tab & POI origin filter cleanup if tab hidden
+    syncChronologyPoiFilterVisibility();
     const cronoBottomTab = $('tabChartCrono');
     if (cronoBottomTab) cronoBottomTab.style.display = showChrono ? '' : 'none';
     if (!showChrono) {
@@ -25623,6 +25826,12 @@
         setTelemetryMode(showRoutes ? 'elevation' : (showGis && window.GisLayersEngine && window.GisLayersEngine.hasVisibleLayers() ? 'gis' : 'live'), false);
       }
     }
+    if (typeof renderPoisTab === 'function') renderPoisTab();
+    if (typeof renderUnifiedPoisOnMap === 'function') renderUnifiedPoisOnMap();
+    if (state.chartMode === 'filters' && typeof renderBottomFiltersPanel === 'function') renderBottomFiltersPanel();
+
+    // 3c. Locked activity mode sync
+    applyLockedActivityMode();
 
     // 4. Rutas (when hidden: hide Follow & Visualizar buttons, clear active/visible routes, hide alt/vel/hr bottom chart tabs)
     const followBtn = $('btnMapFollowToggle');
@@ -28467,7 +28676,9 @@
         toast('El archivo GPX recibido no contiene un trazado válido.');
         return false;
       }
-      if (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
+      if (getLockedActivityMode()) {
+        route.activity = getLockedActivityMode();
+      } else if (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
         route.activity = window.GPXEngine.classifyActivityByMetrics(route.track, { id: route.id, name: route.name });
       }
       state.userRoutes.unshift(route);

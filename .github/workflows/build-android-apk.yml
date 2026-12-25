@@ -40,11 +40,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.22 (Última versión)
+          name: geoData GPS · Android APK v1.8.23 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.22`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.23`).
 
-            Novedades en `v1.8.22`:
+            Novedades en `v1.8.23`:
+            - **Botón `🤖` IA en la barra superior del mapa**: reubicado entre la visibilidad de POIs (`📍`) y el selector de capa base (`#mapLayerSelect`), con ajuste compacto para evitar solapamientos en pantallas de `360 px`
+            - **Reset rápido de filtros de POI**: nuevo botón `↺` en la pestaña **POI** (`#btnPoiResetFilters`) y `↺ POI` en la pestaña inferior **Visualización** (`#btnBtmResetPois`) que limpia texto, origen, categorías y fechas
+            - **Ocultar Cronología oculta también sus POIs y su opción de origen**: al desmarcar Cronología en **Ajustes → Visibilidad**, se elimina `🕒 Cronología` de los selectores `#poiSourceFilter` y `#btmPoiSourceFilter` y se filtran todos los POIs creados por cronología incluso con el filtro en `Todos`
+            - **Acciones de Ruta agrupadas en la barra de selección POI**: el botón de desmarcar ruta (`✕`) se mueve junto a sustituir (`🔄`) y añadir (`➕`) dentro de un único recuadro **`Ruta`** (`#poiRouteActionsGroup`)
+            - **Filtro de fechas Alta/Modif. en una sola línea**: compactado `#poiDateField`, `#poiDateFrom`, `#poiDateTo` y `#btnPoiClearDates` en `.poi-date-filter-row` sin desbordar ni saltar de fila en móvil
+            - **Modo deportivo fijo en Ajustes (`Andar` / `Bici` / `Correr`)**: nuevo selector `#settingsLockedActivityMode` que oculta los selectores de modalidad en biblioteca, búsqueda, detalle, editor y actividades, filtra rutas y actividades a ese modo (dejando aparte las **Cronologías**), y asigna esa modalidad por defecto al crear, grabar o importar rutas
+
+            Novedades previas en `v1.8.22`:
             - **Navegación de Cronología en una sola fila y por colores**: selector de fecha más compacto (`92–122 px`) y botones `«Mes`, `‹Día`, `Hoy`, `Día›`, `Mes»` alineados en una única fila incluso en pantallas de `360 px`, con colores diferenciados (mes neutro, día en morado y `Hoy` en ámbar)
             - **Gesto deslizable para cambiar de día**: deslizar el dedo hacia la izquierda sobre cualquier punto de la pestaña inferior de Cronología (Modo Día) pasa al día anterior (`‹Día`) y hacia la derecha pasa al día posterior (`Día›`), sin interferir con el colapso vertical ni disparar clics accidentales
             - **Ordenación en detalle de Sitios visitados**: nuevo selector `#cronoPlacesSort` persistido con **🕒 Reciente ↓**, **🔢 Nº veces ↓**, **🔤 A–Z ↑** y **🏷 Tipo ↑**, mostrando categoría y última fecha en cada fila
