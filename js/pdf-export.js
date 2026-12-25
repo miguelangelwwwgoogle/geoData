@@ -697,6 +697,7 @@
     const track = Array.isArray(journalData.track) ? journalData.track : [];
     const analyzed = journalData.analyzed || (global.GPXEngine && track.length >= 2 ? global.GPXEngine.analyzeTrack(track, journalData.activity || 'senderismo') : null);
     const trips = Array.isArray(journalData.trips) ? journalData.trips : [];
+    const stays = Array.isArray(journalData.stays) ? journalData.stays : [];
     const pois = Array.isArray(journalData.pois) ? journalData.pois : [];
     const cats = (global.SanlucarLibrary && global.SanlucarLibrary.POI_CATEGORIES) || {};
     const fmtHm = (t) => (t ? new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '');
@@ -809,6 +810,34 @@
         ctx.fillText(spanTxt, MARGIN + CONTENT_W - 14, cursorY + 11);
         ctx.textAlign = 'left';
         cursorY += 48;
+      });
+      cursorY += 10;
+    }
+
+    if (stays.length > 0) {
+      const orderedStays = stays.slice().sort((a, b) => (Number(a.startTs) || 0) - (Number(b.startTs) || 0));
+      ensureSpace(64);
+      ctx.fillStyle = '#c2410c';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText(`● Estancias (${orderedStays.length})`, MARGIN, cursorY);
+      cursorY += 34;
+      orderedStays.forEach((st) => {
+        ensureSpace(46);
+        const stIcon = st.kind === 'home' ? '🏠' : st.kind === 'work' ? '🏢' : '●';
+        const stBg = st.kind === 'home' ? '#eff6ff' : st.kind === 'work' ? '#fffbeb' : '#fff7ed';
+        const stBorder = st.kind === 'home' ? '#bfdbfe' : st.kind === 'work' ? '#fde68a' : '#fed7aa';
+        const stLabel = st.label || (st.kind === 'home' ? 'Casa' : st.kind === 'work' ? 'Trabajo' : 'Estancia');
+        const spanTxt = `${fmtHm(st.startTs)}–${fmtHm(st.endTs)} (${st.durationMin || 0} min)`;
+        drawRoundedRect(ctx, MARGIN, cursorY, CONTENT_W, 38, 8, stBg, stBorder, 1.2);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.fillText(`${stIcon} ${stLabel}`, MARGIN + 14, cursorY + 10);
+        ctx.textAlign = 'right';
+        ctx.font = '18px sans-serif';
+        ctx.fillStyle = '#475569';
+        ctx.fillText(spanTxt, MARGIN + CONTENT_W - 14, cursorY + 10);
+        ctx.textAlign = 'left';
+        cursorY += 46;
       });
       cursorY += 10;
     }

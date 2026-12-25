@@ -603,7 +603,23 @@
             : 90,
           createMissingPoi: Boolean(parsed.chronology.createMissingPoi),
           importDateFrom: String(parsed.chronology.importDateFrom || ''),
-          importDateTo: String(parsed.chronology.importDateTo || '')
+          importDateTo: String(parsed.chronology.importDateTo || ''),
+          home: parsed.chronology.home && Number.isFinite(Number(parsed.chronology.home.lat)) && Number.isFinite(Number(parsed.chronology.home.lon))
+            ? {
+                lat: Number(parsed.chronology.home.lat),
+                lon: Number(parsed.chronology.home.lon),
+                radiusM: Math.max(50, Math.min(500, Number(parsed.chronology.home.radiusM) || 150)),
+                label: String(parsed.chronology.home.label || 'Casa')
+              }
+            : null,
+          work: parsed.chronology.work && Number.isFinite(Number(parsed.chronology.work.lat)) && Number.isFinite(Number(parsed.chronology.work.lon))
+            ? {
+                lat: Number(parsed.chronology.work.lat),
+                lon: Number(parsed.chronology.work.lon),
+                radiusM: Math.max(50, Math.min(500, Number(parsed.chronology.work.radiusM) || 150)),
+                label: String(parsed.chronology.work.label || 'Trabajo')
+              }
+            : null
         };
       }
       if (parsed.savedBleDevice && typeof parsed.savedBleDevice === 'object' && parsed.savedBleDevice.name) {
@@ -15442,7 +15458,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.15';
+  const WEB_APP_VERSION = '1.8.16';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15616,7 +15632,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v1950', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261225-v1960', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -19259,6 +19275,7 @@
       const analyzed = dayRoute.analyzed || (window.GPXEngine && track.length >= 2 ? window.GPXEngine.analyzeTrack(track, 'senderismo') : null);
       const s = (analyzed && analyzed.stats) || {};
       const trips = Array.isArray(dayRoute.trips) ? dayRoute.trips : [];
+      const stays = Array.isArray(dayRoute.stays) ? dayRoute.stays : [];
       const pois = (dayRoute.pois || []).map((p) => {
         const lp = p && p.libraryPoiId ? (state.libraryPois || []).find((x) => x.id === p.libraryPoiId) : null;
         return lp ? { ...lp, ...p, description: lp.description || p.description, comments: lp.comments || p.comments || [], photo: lp.photo || p.photo } : p;
@@ -19266,11 +19283,12 @@
       const res = await window.RoutePdfEngine.generateJournalPdfBlob({
         title: `Cronología · ${dayRoute.chronologyDate || dayRoute.name}`,
         subtitle: 'INFORME DIARIO DE CRONOLOGÍA · geoData GPS',
-        summaryLine: `${(s.distanceKm || 0).toFixed(1)} km · ${trips.length} trayectos · ${pois.length} estancias`,
+        summaryLine: `${(s.distanceKm || 0).toFixed(1)} km · ${trips.length} trayectos · ${stays.length + pois.length} estancias`,
         description: `Resumen diario generado desde geoData GPS con trazado, trayectos y estancias registradas.`,
         track,
         analyzed,
         trips,
+        stays,
         pois,
         thumbImg: dayRoute.mapThumb || null,
         filename: `informe-cronologia-${dayRoute.chronologyDate || 'dia'}`
@@ -24831,14 +24849,185 @@
   function inferChronoCategoryFromText(text) {
     const t = String(text || '').toLowerCase();
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
-    const pick = (k, fb = 'naturaleza') => (cats[k] ? k : Object.keys(cats)[0] || fb);
-    if (/(restaurante|bar|cafeteria|cafe|mes[oó]n|venta|taberna|comida|supermercado|tienda)/.test(t)) return pick('gastronomia');
-    if (/(hotel|hostal|casa rural|camping|alojamiento|apartamento|posada)/.test(t)) return pick('alojamiento');
-    if (/(iglesia|ermita|castillo|palacio|monumento|museo|ruina|arqueol|torre|puente|estatua)/.test(t)) return pick('monumento');
-    if (/(mirador|observatorio|pico|cerro|alto)/.test(t)) return pick('mirador');
-    if (/(fuente|r[ií]o|arroyo|embalse|laguna|playa|charco|cascada)/.test(t)) return pick('agua');
-    if (/(hospital|centro de salud|farmacia|aparcamiento|parking|estaci[oó]n|gasolinera|ayuntamiento|colegio)/.test(t)) return pick('servicios');
-    return pick('naturaleza');
+    const pick = (k, fb = 'info') => (cats[k] ? k : (cats[fb] ? fb : Object.keys(cats)[0] || fb));
+    if (/(escuela|idiomas|universidad|colegio|instituto|facultad|campus|biblioteca|teatro|museo|cultura|auditorio|cine|school|university|college|language_school|library|museum|arts_centre)/.test(t)) return pick('museos');
+    if (/(castillo|iglesia|ermita|palacio|monumento|ruina|arqueol|torre|puente|catedral|convento|historic|monument)/.test(t)) return pick('historia');
+    if (/(restaurante|bar|cafeteria|cafe|bodega|mes[oó]n|venta|taberna|tapas|supermercado|restaurant|fast_food|pub)/.test(t)) return pick('gastronomia');
+    if (/(playa|costa|cala|puerto|marina|beach)/.test(t)) return pick('playa');
+    if (/(mirador|observatorio|pico|cerro|viewpoint)/.test(t)) return pick('mirador');
+    if (/(ave|bird|marisma|humedal|laguna)/.test(t)) return pick('aves');
+    if (/(hospital|salud|farmacia|parking|aparcamiento|estaci[oó]n|gasolinera|ayuntamiento|fuente|hotel|hostal|camping|tienda|comercial|oficina|banco|pharmacy|fuel|service)/.test(t)) return pick('fuente');
+    if (/(parque|pinar|bosque|sendero|reserva|natural|monte|park|forest|wood)/.test(t)) return pick('naturaleza');
+    return pick('info');
+  }
+
+  function classifyHomeOrWorkStay(lat, lon, semanticType = '') {
+    if (!state.chronology) state.chronology = { enabled: false, intervalMin: 15, nightOverrideKey: '', lastSampleAt: 0, selectedDate: getLocalDateKey(), currentStay: null };
+    const ch = state.chronology;
+    const sem = String(semanticType || '').toUpperCase();
+    const havM = (a, b, c, d) => (window.GPXEngine ? window.GPXEngine.haversineMeters(a, b, c, d) : Infinity);
+
+    if (ch.home && Number.isFinite(ch.home.lat) && Number.isFinite(ch.home.lon)) {
+      if (havM(lat, lon, ch.home.lat, ch.home.lon) <= (Number(ch.home.radiusM) || 150)) return 'home';
+    }
+    if (ch.work && Number.isFinite(ch.work.lat) && Number.isFinite(ch.work.lon)) {
+      if (havM(lat, lon, ch.work.lat, ch.work.lon) <= (Number(ch.work.radiusM) || 150)) return 'work';
+    }
+    if (/HOME/.test(sem)) {
+      if (!ch.home && Number.isFinite(lat) && Number.isFinite(lon)) {
+        ch.home = { lat: Number(Number(lat).toFixed(6)), lon: Number(Number(lon).toFixed(6)), radiusM: 150, label: 'Casa' };
+      }
+      return 'home';
+    }
+    if (/WORK/.test(sem)) {
+      if (!ch.work && Number.isFinite(lat) && Number.isFinite(lon)) {
+        ch.work = { lat: Number(Number(lat).toFixed(6)), lon: Number(Number(lon).toFixed(6)), radiusM: 150, label: 'Trabajo' };
+      }
+      return 'work';
+    }
+    return null;
+  }
+
+  function upsertChronoStayDot(rawRoute, { lat, lon, startTs, endTs, durationMin, kind = 'stay', label = '', googlePlaceId = '', googleMapsUrl = '' }) {
+    if (!rawRoute || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return null;
+    if (!Array.isArray(rawRoute.stays)) rawRoute.stays = [];
+    const sTs = Number(startTs) || Date.now();
+    const eTs = Number(endTs) >= sTs ? Number(endTs) : sTs;
+    const dur = Math.max(0, Number(durationMin) || Math.round((eTs - sTs) / 60000));
+    const finalLabel = label || (kind === 'home' ? 'Casa' : kind === 'work' ? 'Trabajo' : 'Estancia');
+    const existing = rawRoute.stays.find(
+      (st) => st && st.kind === kind && (Math.abs((st.startTs || 0) - sTs) < 120000 || (st.kind === kind && sTs >= (st.startTs || 0) && sTs <= (st.endTs || 0) + 60000))
+    );
+    if (existing) {
+      existing.endTs = Math.max(Number(existing.endTs) || 0, eTs);
+      existing.durationMin = Math.max(Number(existing.durationMin) || 0, dur);
+      if (label && (!existing.label || existing.label === 'Estancia')) existing.label = finalLabel;
+      if (googlePlaceId && !existing.googlePlaceId) existing.googlePlaceId = googlePlaceId;
+      if (googleMapsUrl && !existing.googleMapsUrl) existing.googleMapsUrl = googleMapsUrl;
+      return existing;
+    }
+    const dot = {
+      id: 'stay-' + sTs.toString(36) + Math.random().toString(36).slice(2, 5),
+      lat: Number(Number(lat).toFixed(6)),
+      lon: Number(Number(lon).toFixed(6)),
+      startTs: sTs,
+      endTs: eTs,
+      durationMin: dur,
+      kind,
+      label: finalLabel,
+      googlePlaceId: googlePlaceId || '',
+      googleMapsUrl: googleMapsUrl || ''
+    };
+    rawRoute.stays.push(dot);
+    return dot;
+  }
+
+  function isGenericImportedPoiName(name) {
+    const s = String(name || '').trim();
+    if (!s) return true;
+    return /^(lugar google|estancia\s+\d|inferred_home|inferred_work|unknown|sin nombre)/i.test(s);
+  }
+
+  async function enrichImportedChronologyPois(poiIds, onProgress) {
+    const ids = Array.isArray(poiIds) ? Array.from(new Set(poiIds)).slice(0, 25) : [];
+    if (!ids.length || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
+    let enriched = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const lp = (state.libraryPois || []).find((x) => x && x.id === ids[i]);
+      if (!lp || !isGenericImportedPoiName(lp.name)) continue;
+      if (typeof onProgress === 'function') onProgress(i + 1, ids.length);
+      let realName = '';
+      let descParts = [];
+      let wikiUrl = '';
+      let webUrl = '';
+      let typeHint = '';
+      try {
+        const revUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${Number(lp.lat).toFixed(6)}&lon=${Number(lp.lon).toFixed(6)}&zoom=18&addressdetails=1&extratags=1&namedetails=1`;
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 4500);
+        const resp = await fetch(revUrl, { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) });
+        clearTimeout(timer);
+        if (resp && resp.ok) {
+          const data = await resp.json();
+          if (data) {
+            realName = String(data.name || (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) || '').trim();
+            typeHint = [data.category, data.type, data.addresstype, data.class].filter(Boolean).join(' ');
+            const a = data.address || {};
+            const addrLine = [a.road || a.pedestrian || a.square || '', a.city || a.town || a.village || a.municipality || ''].filter(Boolean).join(', ');
+            if (addrLine) descParts.push(addrLine);
+            if (data.extratags) {
+              if (data.extratags.description) descParts.push(stripPlainUrlsFromText(data.extratags.description));
+              if (data.extratags.website) webUrl = String(data.extratags.website).trim();
+              if (data.extratags.wikipedia) {
+                const wp = String(data.extratags.wikipedia).trim();
+                const wpParts = wp.split(':');
+                if (wpParts.length >= 2) wikiUrl = `https://${wpParts[0]}.wikipedia.org/wiki/${encodeURIComponent(wpParts.slice(1).join(':').replace(/ /g, '_'))}`;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (!realName && window.GeoServices && typeof window.GeoServices.searchPublicPois === 'function') {
+        try {
+          const res = await Promise.race([
+            window.GeoServices.searchPublicPois({ lat: lp.lat, lon: lp.lon, radiusM: 100, limit: 1 }),
+            new Promise((resolve) => setTimeout(() => resolve([]), 4000))
+          ]);
+          const list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
+          if (list.length > 0 && list[0]) {
+            const first = list[0];
+            realName = String(first.name || first.title || '').trim();
+            if (first.category) typeHint += ' ' + first.category;
+            if (first.description) descParts.push(stripPlainUrlsFromText(first.description));
+            if (first.wikiUrl && !wikiUrl) wikiUrl = String(first.wikiUrl).trim();
+            if (first.website && !webUrl) webUrl = String(first.website).trim();
+          }
+        } catch (_) {}
+      }
+
+      if (realName || descParts.length) {
+        if (realName) {
+          lp.name = realName;
+          lp.googlePlaceName = realName;
+          lp.googleMapsUrl = buildGoogleMapsPlaceLink({ placeId: lp.googlePlaceId || '', name: realName }) || lp.googleMapsUrl;
+        }
+        const newCat = inferChronoCategoryFromText(`${lp.name || ''} ${typeHint} ${descParts.join(' ')}`);
+        if (newCat) lp.category = newCat;
+        if (descParts.length) {
+          lp.description = truncateToMaxWords(stripPlainUrlsFromText(descParts.join(' · ')), 200);
+        }
+        if (wikiUrl && !lp.wikiUrl) lp.wikiUrl = wikiUrl;
+        if (webUrl && !lp.website) lp.website = webUrl;
+        lp._placeLabel = lp.name;
+        lp.updatedAt = Date.now();
+
+        // Sync derived entries in userRoutes
+        (state.userRoutes || []).forEach((ur) => {
+          if (!ur || !ur.isChronology || !Array.isArray(ur.pois)) return;
+          ur.pois.forEach((rp) => {
+            if (rp && rp.libraryPoiId === lp.id) {
+              rp.name = lp.name;
+              rp.category = lp.category;
+              rp.description = lp.description;
+              rp.googleMapsUrl = lp.googleMapsUrl;
+              rp.googlePlaceName = lp.googlePlaceName;
+            }
+          });
+        });
+        enriched += 1;
+      }
+      // Small polite delay for Nominatim
+      if (i < ids.length - 1) await new Promise((r) => setTimeout(r, 250));
+    }
+    if (enriched > 0) {
+      if (typeof rebuildAllRoutes === 'function') rebuildAllRoutes();
+      if (typeof renderUnifiedPoisList === 'function') renderUnifiedPoisList();
+      savePersistedState();
+      if (state.activeTab === 'crono') renderChronologyPanel();
+      if (state.chartMode === 'crono') renderChronologyBottomBar();
+    }
+    return enriched;
   }
 
   async function resolveChronologyStayPlaceAndCategory(lat, lon) {
@@ -25033,7 +25222,31 @@
 
     const durationMin = Math.max(0, Math.round((stay.lastTs - stay.firstTs) / 60000));
     if (stay.count > 2 && durationMin >= 30) {
-      await createOrLinkChronologyStayPoi(stay, rawRoute, durationMin);
+      const hwKind = classifyHomeOrWorkStay(stay.lat, stay.lon, '');
+      if (hwKind) {
+        upsertChronoStayDot(rawRoute, {
+          lat: stay.lat,
+          lon: stay.lon,
+          startTs: stay.firstTs,
+          endTs: stay.lastTs,
+          durationMin,
+          kind: hwKind,
+          label: hwKind === 'home' ? 'Casa' : 'Trabajo'
+        });
+      } else {
+        const linkedPoi = await createOrLinkChronologyStayPoi(stay, rawRoute, durationMin);
+        if (!linkedPoi) {
+          upsertChronoStayDot(rawRoute, {
+            lat: stay.lat,
+            lon: stay.lon,
+            startTs: stay.firstTs,
+            endTs: stay.lastTs,
+            durationMin,
+            kind: 'stay',
+            label: 'Estancia'
+          });
+        }
+      }
     }
 
     savePersistedState();
@@ -25251,6 +25464,52 @@
       })
         .bindTooltip(`🕒 ${key} ${hm}`, { direction: 'top' })
         .addTo(chronologyLayerGroup);
+    });
+
+    // Lightweight stay dots (Home 🏠, Work 🏢, and generic orange stay dot ●)
+    const fmtStayHm = (t) => (t ? new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '--:--');
+    (route.stays || []).forEach((st) => {
+      if (!st || !Number.isFinite(Number(st.lat)) || !Number.isFinite(Number(st.lon))) return;
+      const sLat = Number(st.lat);
+      const sLon = Number(st.lon);
+      boundsPts.push([sLat, sLon]);
+      const stIcon = st.kind === 'home' ? '🏠' : st.kind === 'work' ? '🏢' : '●';
+      const stTitle = st.label || (st.kind === 'home' ? 'Casa' : st.kind === 'work' ? 'Trabajo' : 'Estancia');
+      const gmapsBtn = st.googleMapsUrl
+        ? `<div style="margin-top:5px"><button type="button" class="btn btn-secondary btn-sm btn-block" style="font-size:10.5px;padding:3px 6px" onclick="event.stopPropagation(); window.__openExternalUrlSafe('${escapeAttr(encodeURIComponent(st.googleMapsUrl))}')">🗺 Google Maps</button></div>`
+        : '';
+      const popupHtml = `<div class="popup-card" style="min-width:170px">
+        <div class="popup-title" style="font-size:12.5px">${stIcon} ${escapeHtml(stTitle)}</div>
+        <div class="popup-meta mono" style="margin-top:3px">Llegada ${fmtStayHm(st.startTs)} · Salida ${fmtStayHm(st.endTs)}</div>
+        <div class="popup-meta">Duración: <strong>${Number(st.durationMin) || 0} min</strong></div>
+        ${gmapsBtn}
+      </div>`;
+
+      if (st.kind === 'home' || st.kind === 'work') {
+        const bg = st.kind === 'home' ? '#2563eb' : '#d97706';
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="width:28px;height:28px;border-radius:50%;background:${bg};border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 2px 6px rgba(0,0,0,0.35)">${stIcon}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+          popupAnchor: [0, -14]
+        });
+        L.marker([sLat, sLon], { icon, zIndexOffset: 620 })
+          .bindTooltip(`${stIcon} ${stTitle} (${Number(st.durationMin) || 0} min)`, { direction: 'top' })
+          .bindPopup(popupHtml, { maxWidth: 240 })
+          .addTo(chronologyLayerGroup);
+      } else {
+        L.circleMarker([sLat, sLon], {
+          radius: 10,
+          color: '#ffffff',
+          weight: 2.5,
+          fillColor: '#f97316',
+          fillOpacity: 0.95
+        })
+          .bindTooltip(`● ${stTitle} (${fmtStayHm(st.startTs)}–${fmtStayHm(st.endTs)} · ${Number(st.durationMin) || 0} min)`, { direction: 'top' })
+          .bindPopup(popupHtml, { maxWidth: 240 })
+          .addTo(chronologyLayerGroup);
+      }
     });
 
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
@@ -25472,6 +25731,8 @@
     let skippedShortOrWeak = 0;
     let skippedNoNearbyPoi = 0;
     let createdPois = 0;
+    const createdPoiIds = [];
+    let stayDots = 0;
     let reusedPois = 0;
     let totalTrips = 0;
     const fmtHm = (t) => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
@@ -25723,6 +25984,24 @@
         (v.name ? buildGoogleMapsPlaceLink({ name: v.name }) : '');
       const placeLabel = [v.name, v.address].filter(Boolean).join(' · ') || v.placeId || 'Lugar visitado';
 
+      const hwKind = classifyHomeOrWorkStay(v.lat, v.lon, v.semanticType);
+      if (hwKind) {
+        upsertChronoStayDot(rawRoute, {
+          lat: v.lat,
+          lon: v.lon,
+          startTs: v.startTs,
+          endTs: v.endTs,
+          durationMin,
+          kind: hwKind,
+          label: hwKind === 'home' ? 'Casa' : 'Trabajo',
+          googlePlaceId: v.placeId || '',
+          googleMapsUrl: gmapsUrl || ''
+        });
+        stayDots += 1;
+        touchedDays.add(dateKey);
+        return;
+      }
+
       let lp = (state.libraryPois || []).find(
         (cand) => cand && Number.isFinite(Number(cand.lat)) && Number.isFinite(Number(cand.lon)) &&
           window.GPXEngine.haversineMeters(v.lat, v.lon, Number(cand.lat), Number(cand.lon)) <= 100
@@ -25737,7 +26016,20 @@
         reusedPois += 1;
       } else {
         if (!createMissingPoi) {
+          upsertChronoStayDot(rawRoute, {
+            lat: v.lat,
+            lon: v.lon,
+            startTs: v.startTs,
+            endTs: v.endTs,
+            durationMin,
+            kind: 'stay',
+            label: v.name && !isGenericImportedPoiName(v.name) ? v.name : 'Estancia',
+            googlePlaceId: v.placeId || '',
+            googleMapsUrl: gmapsUrl || ''
+          });
+          stayDots += 1;
           skippedNoNearbyPoi += 1;
+          touchedDays.add(dateKey);
           return;
         }
         const nowTs = Date.now();
@@ -25762,6 +26054,7 @@
         };
         if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
         state.libraryPois.unshift(lp);
+        createdPoiIds.push(lp.id);
         createdPois += 1;
       }
 
@@ -25790,7 +26083,7 @@
           stayEndTs: v.endTs,
           stayDurationMin: durationMin,
           name: lp.name,
-          category: lp.category || 'naturaleza',
+          category: lp.category || 'info',
           description: lp.description || v.description || '',
           googlePlaceId: v.placeId || lp.googlePlaceId || '',
           googleMapsUrl: gmapsUrl || lp.googleMapsUrl || '',
@@ -25815,6 +26108,9 @@
       if (Array.isArray(r.trips)) {
         r.trips.sort((a, b) => (Number(a.startTs) || 0) - (Number(b.startTs) || 0));
       }
+      if (Array.isArray(r.stays)) {
+        r.stays.sort((a, b) => (Number(a.startTs) || 0) - (Number(b.startTs) || 0));
+      }
     });
     if (typeof rebuildAllRoutes === 'function') rebuildAllRoutes();
     if (typeof renderCategoryChips === 'function') renderCategoryChips();
@@ -25828,6 +26124,8 @@
       visits: totalVisits,
       reusedPois,
       createdPois,
+      createdPoiIds,
+      stayDots,
       trips: totalTrips,
       skippedLowProb,
       skippedShortOrWeak,
@@ -25902,10 +26200,11 @@
       : [];
 
     const dayTrips = dayRoute && Array.isArray(dayRoute.trips) ? dayRoute.trips : [];
+    const dayStays = dayRoute && Array.isArray(dayRoute.stays) ? dayRoute.stays : [];
     const summaryText = isPlacesMode
       ? `Sitios visitados · ${placesList.length} lugares`
       : dayRoute
-        ? `${dayRoute.name} · ${(dayRoute.track || []).length} pts · ${(dayRoute.analyzed && dayRoute.analyzed.stats ? dayRoute.analyzed.stats.distanceKm : 0).toFixed(1)} km · ${(dayRoute.pois || []).length} estancias${dayTrips.length ? ` · ${dayTrips.length} tray.` : ''}`
+        ? `${dayRoute.name} · ${(dayRoute.track || []).length} pts · ${(dayRoute.analyzed && dayRoute.analyzed.stats ? dayRoute.analyzed.stats.distanceKm : 0).toFixed(1)} km · ${(dayRoute.pois || []).length} POIs${dayStays.length ? ` · ${dayStays.length} est.` : ''}${dayTrips.length ? ` · ${dayTrips.length} tray.` : ''}`
         : `cronologia_${selectedDate} · Sin registros`;
 
     const catOptionsHtml = `<option value="all">Todas las categorías</option>` +
@@ -25920,6 +26219,9 @@
         dayPois.forEach((p) => {
           timelineEntries.push({ kind: 'stay', sortTs: Number(p.stayStartTs) || 0, p });
         });
+        dayStays.forEach((st) => {
+          timelineEntries.push({ kind: 'stayDot', sortTs: Number(st.startTs) || 0, st });
+        });
         dayTrips.forEach((tr) => {
           timelineEntries.push({ kind: 'trip', sortTs: Number(tr.startTs) || 0, tr });
         });
@@ -25933,6 +26235,16 @@
                   const timeStr = `${fmtHm(tr.startTs)}–${fmtHm(tr.endTs)} (${tr.durationMin || 0} min${distTxt})`;
                   return `<div style="padding:4px 7px;border-radius:6px;background:rgba(14,165,233,0.08);border:1px dashed var(--border-subtle);font-size:10.5px">
                     <div style="display:flex;justify-content:space-between;gap:6px"><strong>${tr.vehicleIcon || '➡️'} ${escapeHtml(tr.vehicleLabel || 'Trayecto')}</strong><span class="mono">${escapeHtml(timeStr)}</span></div>
+                  </div>`;
+                }
+                if (entry.kind === 'stayDot') {
+                  const st = entry.st;
+                  const ico = st.kind === 'home' ? '🏠' : st.kind === 'work' ? '🏢' : '●';
+                  const lbl = st.label || (st.kind === 'home' ? 'Casa' : st.kind === 'work' ? 'Trabajo' : 'Estancia');
+                  const dotColor = st.kind === 'home' ? '#2563eb' : st.kind === 'work' ? '#d97706' : '#f97316';
+                  const timeStr = `${fmtHm(st.startTs)}–${fmtHm(st.endTs)}${st.durationMin ? ` (${st.durationMin} min)` : ''}`;
+                  return `<div class="crono-detail-row" data-lat="${st.lat}" data-lon="${st.lon}" style="padding:4px 7px;border-radius:6px;background:rgba(249,115,22,0.08);border:1px solid var(--border-subtle);font-size:10.5px;cursor:pointer">
+                    <div style="display:flex;justify-content:space-between;gap:6px"><strong><span style="color:${dotColor}">${ico}</span> ${escapeHtml(lbl)}</strong><span class="mono" style="color:${dotColor}">${escapeHtml(timeStr)}</span></div>
                   </div>`;
                 }
                 const p = entry.p;
@@ -26152,8 +26464,31 @@
             .join('')
         : `<div style="font-size:11.5px;color:var(--ink-muted);margin-top:4px">Sin estancias largas (&gt; 30 min o &gt; 2 lecturas) todavía en este día.</div>`;
 
+      const dayStays = Array.isArray(dayRoute.stays) ? dayRoute.stays : [];
       const dayTrips = Array.isArray(dayRoute.trips) ? dayRoute.trips : [];
       const fmtHm = (t) => (t ? new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '--:--');
+      const staysDotHtml = dayStays.length
+        ? `<div style="font-size:11.5px;font-weight:700;color:var(--ink-primary);margin-top:8px">● Estancias sin POI / Casa / Trabajo (${dayStays.length})</div>
+           <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+             ${dayStays.map((st) => {
+               const ico = st.kind === 'home' ? '🏠' : st.kind === 'work' ? '🏢' : '●';
+               const lbl = st.label || (st.kind === 'home' ? 'Casa' : st.kind === 'work' ? 'Trabajo' : 'Estancia');
+               const dotColor = st.kind === 'home' ? '#2563eb' : st.kind === 'work' ? '#d97706' : '#f97316';
+               const durTxt = st.durationMin ? ` (${st.durationMin} min)` : '';
+               const extBtn = st.googleMapsUrl
+                 ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px;font-size:10px" onclick="event.stopPropagation(); window.__openExternalUrlSafe('${escapeAttr(encodeURIComponent(st.googleMapsUrl))}')">🗺</button>`
+                 : '';
+               return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 7px;border-radius:6px;background:rgba(249,115,22,0.08);border:1px solid var(--border-subtle);font-size:11px">
+                 <span><strong style="color:${dotColor}">${ico} ${escapeHtml(lbl)}</strong></span>
+                 <span style="display:flex;align-items:center;gap:5px">
+                   <span class="mono" style="color:var(--ink-secondary);font-size:10.5px">${fmtHm(st.startTs)}–${fmtHm(st.endTs)}${durTxt}</span>
+                   <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 5px;font-size:10px" data-crono-focus-poi="${escapeAttr(st.lat)},${escapeAttr(st.lon)}">📍</button>
+                   ${extBtn}
+                 </span>
+               </div>`;
+             }).join('')}
+           </div>`
+        : '';
       const tripsHtml = dayTrips.length
         ? `<div style="font-size:11.5px;font-weight:700;color:var(--ink-primary);margin-top:8px">Trayectos (${dayTrips.length})</div>
            <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
@@ -26182,12 +26517,16 @@
             <button type="button" class="btn btn-primary btn-sm" id="btnCronoExportPdf" style="flex:1">📄 Exportar informe del día</button>
           </div>
           ${tripsHtml}
+          ${staysDotHtml}
           <div style="font-size:11.5px;font-weight:700;color:var(--ink-primary);margin-top:6px">Estancias y POIs (${stayPois.length})</div>
           <div class="crono-stay-list">${stayCardsHtml}</div>
         </div>`;
     }
 
     const importProbVal = Number.isFinite(Number(ch.importProbMin)) ? Math.max(0, Math.min(100, Number(ch.importProbMin))) : 90;
+    const homeCfg = ch.home && Number.isFinite(Number(ch.home.lat)) && Number.isFinite(Number(ch.home.lon)) ? ch.home : null;
+    const workCfg = ch.work && Number.isFinite(Number(ch.work.lat)) && Number.isFinite(Number(ch.work.lon)) ? ch.work : null;
+    const fmtCfgCoords = (cfg) => (cfg ? `${Number(cfg.lat).toFixed(4)}, ${Number(cfg.lon).toFixed(4)}` : 'Sin configurar');
 
     body.innerHTML = `
       <div class="panel-card">
@@ -26201,6 +26540,26 @@
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="btn ${ch.enabled ? 'btn-danger' : 'btn-primary'} btn-sm" id="btnCronoToggle" style="flex:1">${ch.enabled ? '⏹ Desactivar' : '▶ Activar cronología'}</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnCronoCaptureNow" data-help="Registra ahora tu posición actual en la cronología de hoy.">📍 Capturar ahora</button>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-card-title">🏠 Casa y 🏢 Trabajo (excluidos de POIs)</div>
+        <div style="display:flex;flex-direction:column;gap:5px;font-size:11px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>🏠 Casa:</strong> <span class="mono" style="color:var(--ink-muted)">${escapeHtml(fmtCfgCoords(homeCfg))}</span></span>
+            <span style="display:flex;gap:4px;flex-shrink:0">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCronoSetHome" style="padding:2px 6px;font-size:10.5px" title="Usar GPS actual o centro del mapa">📍 Fijar aquí</button>
+              ${homeCfg ? `<button type="button" class="btn btn-ghost btn-sm" id="btnCronoClearHome" style="padding:2px 6px;font-size:10.5px" title="Quitar Casa">✕</button>` : ''}
+            </span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>🏢 Trabajo:</strong> <span class="mono" style="color:var(--ink-muted)">${escapeHtml(fmtCfgCoords(workCfg))}</span></span>
+            <span style="display:flex;gap:4px;flex-shrink:0">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCronoSetWork" style="padding:2px 6px;font-size:10.5px" title="Usar GPS actual o centro del mapa">📍 Fijar aquí</button>
+              ${workCfg ? `<button type="button" class="btn btn-ghost btn-sm" id="btnCronoClearWork" style="padding:2px 6px;font-size:10.5px" title="Quitar Trabajo">✕</button>` : ''}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -26247,6 +26606,44 @@
     `;
 
     const navigateDate = (nextDate) => navigateChronologyDate(nextDate);
+
+    const resolveCfgPoint = () => {
+      if (state.follow && state.follow.lastCoord && Number.isFinite(Number(state.follow.lastCoord.lat))) {
+        return { lat: Number(state.follow.lastCoord.lat), lon: Number(state.follow.lastCoord.lon), src: 'GPS' };
+      }
+      if (state.record && state.record.lastRawCoord && Number.isFinite(Number(state.record.lastRawCoord.lat))) {
+        return { lat: Number(state.record.lastRawCoord.lat), lon: Number(state.record.lastRawCoord.lon), src: 'GPS' };
+      }
+      if (map && typeof map.getCenter === 'function') {
+        const c = map.getCenter();
+        return { lat: Number(c.lat), lon: Number(c.lng), src: 'centro del mapa' };
+      }
+      return null;
+    };
+    const bindPlaceBtn = (setId, clearId, key, label) => {
+      if ($(setId)) {
+        $(setId).addEventListener('click', () => {
+          const pt = resolveCfgPoint();
+          if (!pt) { toast('No hay posición GPS ni mapa disponible.', 2500); return; }
+          ch[key] = { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)), radiusM: 150, label };
+          savePersistedState();
+          toast(`${key === 'home' ? '🏠 Casa' : '🏢 Trabajo'} fijado en ${pt.src}.`, 2400);
+          renderChronologyPanel();
+          renderChronologyDayOnMap(selectedDate, false);
+        });
+      }
+      if ($(clearId)) {
+        $(clearId).addEventListener('click', () => {
+          ch[key] = null;
+          savePersistedState();
+          toast(`${key === 'home' ? '🏠 Casa' : '🏢 Trabajo'} eliminado.`, 2200);
+          renderChronologyPanel();
+          renderChronologyDayOnMap(selectedDate, false);
+        });
+      }
+    };
+    bindPlaceBtn('btnCronoSetHome', 'btnCronoClearHome', 'home', 'Casa');
+    bindPlaceBtn('btnCronoSetWork', 'btnCronoClearWork', 'work', 'Trabajo');
 
     if ($('cronoDeleteFrom')) {
       $('cronoDeleteFrom').addEventListener('change', (e) => { ch.importDateFrom = e.target.value || ''; savePersistedState(); });
@@ -26296,7 +26693,21 @@
         const probPct = $('cronoImportProbMin') ? Number($('cronoImportProbMin').value) : (ch.importProbMin ?? 90);
         const createMissingPoi = $('cronoImportCreateMissingPoi') ? Boolean($('cronoImportCreateMissingPoi').checked) : Boolean(ch.createMissingPoi);
         const res = importGoogleTimelineJson(data, { dateFrom, dateTo, probMin: probPct / 100, createMissingPoi });
-        const okMsg = `✅ Importado (${mbTxt} MB): ${res.days} días, ${res.points} pts, ${res.trips} trayectos, ${res.visits} estancias (${res.reusedPois} reutil., ${res.createdPois} creados).`;
+        const stayDotTxt = res.stayDots ? `, ${res.stayDots} marcas` : '';
+        let okMsg = `✅ Importado (${mbTxt} MB): ${res.days} días, ${res.points} pts, ${res.trips} trayectos, ${res.visits} estancias (${res.reusedPois} reutil., ${res.createdPois} creados${stayDotTxt}).`;
+        setStatus(okMsg, false);
+        if (Array.isArray(res.createdPoiIds) && res.createdPoiIds.length > 0 && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+          try {
+            const enriched = await enrichImportedChronologyPois(res.createdPoiIds, (i, n) => {
+              const em = `⏳ Resolviendo lugares (${i}/${n})...`;
+              importBtn.textContent = em;
+              setStatus(em, false);
+            });
+            if (enriched > 0) {
+              okMsg += ` · ${enriched} enriquecidos.`;
+            }
+          } catch (_) {}
+        }
         setStatus(okMsg, false);
         toast(okMsg, 4800);
         if (res.lastDate) navigateChronologyDate(res.lastDate);

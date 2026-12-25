@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.15 (Última versión)
+          name: geoData GPS · Android APK v1.8.16 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.15`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.16`).
 
-            Novedades en `v1.8.15`:
+            Novedades en `v1.8.16`:
+            - **Categorías, nombres y descripciones corregidos en lugares importados de Google Timeline**: `inferChronoCategoryFromText()` usa ahora las categorías reales de `POI_CATEGORIES` (ej.: escuelas, universidades e idiomas → `museos`/Cultura en lugar de `naturaleza`), y al importar con creación de POIs se enriquecen automáticamente los nombres genéricos (`Lugar Google (...)`) con Nominatim/GeoServices (nombre, categoría, descripción y enlaces ocultos de Wikipedia/web/Maps)
+            - **🏠 Casa y 🏢 Trabajo configurables en Cronología (excluidos de POIs)**: nueva tarjeta en la pestaña Cronología para fijar o borrar Casa y Trabajo desde GPS o centro del mapa; detecta automáticamente `INFERRED_HOME` / `INFERRED_WORK` y proximidad sin saturar la biblioteca de POIs
+            - **Marcas ligeras de estancia (`●`, `🏠`, `🏢`) en mapa, panel, barra inferior y PDF**: las estancias de Casa, Trabajo o sin POI cercano se guardan como marcas ligeras con llegada, salida y duración (azul `🏠`, ámbar `🏢`, círculo naranja grande `●`), con popup escueto y sección dedicada en el informe PDF del día
+
+            Novedades previas en `v1.8.15`:
             - **Contexto enriquecido en el Asistente IA de Biblioteca**: cada ruta incluye ahora métricas completas (distancia, desnivel +/−, cota, duración, velocidad), tramos/perfil resumido y pendiente máxima, inicio, descripción/notas, POIs y comentarios (hasta 150 rutas aprovechando el contexto amplio de la IA)
             - **Arranque limpio en tu GPS**: la app ya no carga por defecto «Corre, corre... Guadiana»; al iniciar solo encuadra si hay una grabación interrumpida o una ruta activa guardada, y si no, arranca con pantalla limpia centrada en el GPS del móvil a zoom normal
             - **Orden «Seleccionadas» en Biblioteca y POI**: nuevo criterio al principio de ambos desplegables que coloca primero las rutas o POIs seleccionados y se activa automáticamente cuando se seleccionan elementos mediante filtros, el botón `👁` o el asistente IA
