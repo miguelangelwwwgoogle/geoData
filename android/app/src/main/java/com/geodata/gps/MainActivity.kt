@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
         if (cbId.isNullOrBlank()) return@registerForActivityResult
         val uri = result.data?.data
         if (result.resultCode != RESULT_OK || uri == null) {
-            dispatchNativeCallback(cbId, """{"ok":false,"cancelled":true}""")
+            deliverNativeCallback(cbId, """{"ok":false,"cancelled":true}""")
             return@registerForActivityResult
         }
         Thread {
@@ -134,13 +134,13 @@ class MainActivity : AppCompatActivity() {
                     put("sizeBytes", totalBytes)
                     put("fileName", fileName)
                 }.toString()
-                dispatchNativeCallback(cbId, payload)
+                deliverNativeCallback(cbId, payload)
             } catch (e: Exception) {
                 val errPayload = org.json.JSONObject().apply {
                     put("ok", false)
                     put("error", e.message ?: "Error leyendo archivo")
                 }.toString()
-                dispatchNativeCallback(cbId, errPayload)
+                deliverNativeCallback(cbId, errPayload)
             }
         }.start()
     }
@@ -1409,7 +1409,7 @@ class MainActivity : AppCompatActivity() {
                     largeJsonPickerLauncher.launch(intent)
                 } catch (e: Exception) {
                     pendingLargeJsonCallbackId = null
-                    dispatchNativeCallback(callbackId, """{"ok":false,"error":"No se pudo abrir el selector"}""")
+                    deliverNativeCallback(callbackId, """{"ok":false,"error":"No se pudo abrir el selector"}""")
                 }
             }
         }
