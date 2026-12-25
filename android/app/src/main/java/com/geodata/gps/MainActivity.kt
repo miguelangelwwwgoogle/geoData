@@ -598,11 +598,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.8.18"
+            val verName = pInfo.versionName ?: "1.8.19"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.8.18", 54L)
+            Pair("1.8.19", 55L)
         }
     }
 
@@ -2108,7 +2108,7 @@ class MainActivity : AppCompatActivity() {
                             val latStr = String.format(Locale.US, "%.6f", lat)
                             val lonStr = String.format(Locale.US, "%.6f", lon)
                             val nomUrl = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$latStr&lon=$lonStr&zoom=18&addressdetails=1&extratags=1&namedetails=1"
-                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.18", acceptLang)
+                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.19", acceptLang)
                             if (!body.isNullOrEmpty()) {
                                 val obj = JSONObject(body)
                                 val named = obj.optJSONObject("namedetails")

@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.18 (Última versión)
+          name: geoData GPS · Android APK v1.8.19 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.18`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.19`).
 
-            Novedades en `v1.8.18`:
+            Novedades en `v1.8.19`:
+            - **Almacenamiento principal ampliado en IndexedDB (100 MB+ / GB)**: migración automática desde el límite fijo de ~5 MB de `localStorage` a `IndexedDB` (`geodata_primary_idb_v1`) para cronologías, fotos de POIs, rutas propias, recorridos, miniaturas, caché DEM y capas GIS (con `navigator.storage.persist()` y liberación del espacio antiguo de `localStorage`)
+            - **Panel «🗄️ Almacenamiento (IndexedDB)» en Ajustes**: muestra el espacio total usado/disponible y el desglose exacto por bloque (**Cronologías**, **Fotos incrustadas en POIs**, **Miniaturas de mapa**, **Rutas propias**, **Actividades/Salud**, **Capas GIS** y **Caché DEM**)
+            - **Botones de optimización**: `🧹 Miniaturas` limpia miniaturas regenerables sin perder rutas, POIs ni fotos; `🗜 Comprimir fotos` re-comprime fotos incrustadas >90 KB a JPEG máx. 960 px para ahorrar espacio
+
+            Novedades previas en `v1.8.18`:
             - **Corrección de borrado y reimportación en Cronología**: `deleteChronologyByDateRange()` invalida ahora la caché por fecha (`invalidateChronologyDateIndex()`), limpia `deletedRouteIds` y resetea `currentStay`; `getOrCreateChronologyRoute()` valida que el registro en caché siga existiendo en `state.userRoutes` para poder reimportar días borrados sin bloqueos
             - **Estancias ligeras (`●` naranja) siempre visibles y para cualquier visita sin POI**: las visitas por debajo del umbral de probabilidad, sin `placeId`/nombre de Google o con creación de POI desactivada se conservan como marcas ligeras de estancia (con llegada, salida y duración), se muestran con un marcador naranja de alto contraste sobre la línea morada y se incluyen aunque el día no tenga track
             - **Regla estricta Google-only vs cronología interna**: las importaciones de Google Timeline solo crean/enriquecen POIs desde Google (`googleOnly: true`, sin inventar lugares desde OSM/Nominatim), y la cronología interna en vivo solo crea POI si encuentra un lugar real con nombre (`requireNamedPoi: true`, sin convertir calles en POIs); en caso contrario registra una estancia ligera

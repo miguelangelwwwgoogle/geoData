@@ -472,14 +472,168 @@
   const $ = (id) => document.getElementById(id);
 
   /* ========================================================================
-     Persistence (localStorage)
+     Persistence (IndexedDB primary storage — 100 MB+ / GB capacity,
+     with automatic migration from legacy ~5 MB localStorage)
      ======================================================================== */
 
-  function loadPersistedState() {
+  const PRIMARY_IDB_NAME = 'geodata_primary_idb_v1';
+  const PRIMARY_IDB_STORE = 'kv';
+  const PRIMARY_IDB_KEYS = ['meta', 'core', 'userRoutes', 'libraryPois', 'userPoiPhotos', 'routeExecutionsByRoute', 'userExtras'];
+  let primaryIdbPromise = null;
+  let idbSaveTimer = null;
+  let idbPendingPayload = null;
+  let idbWriteChain = Promise.resolve(false);
+  let idbUnavailable = false;
+  let idbLifecycleBound = false;
+
+  function openPrimaryStateIdb() {
+    if (idbUnavailable || typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (primaryIdbPromise) return primaryIdbPromise;
+    primaryIdbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(PRIMARY_IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(PRIMARY_IDB_STORE)) {
+            db.createObjectStore(PRIMARY_IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => {
+          primaryIdbPromise = null;
+          resolve(null);
+        };
+      } catch (_) {
+        primaryIdbPromise = null;
+        idbUnavailable = true;
+        resolve(null);
+      }
+    });
+    return primaryIdbPromise;
+  }
+
+  async function idbReadSingleKey(key) {
+    const db = await openPrimaryStateIdb();
+    if (!db) return undefined;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(PRIMARY_IDB_STORE, 'readonly');
+        const req = tx.objectStore(PRIMARY_IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(undefined);
+      } catch (_) {
+        resolve(undefined);
+      }
+    });
+  }
+
+  async function idbReadAllStateKeys() {
+    const db = await openPrimaryStateIdb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const out = {};
+        const tx = db.transaction(PRIMARY_IDB_STORE, 'readonly');
+        const store = tx.objectStore(PRIMARY_IDB_STORE);
+        let pending = PRIMARY_IDB_KEYS.length;
+        PRIMARY_IDB_KEYS.forEach((k) => {
+          const req = store.get(k);
+          req.onsuccess = () => {
+            if (req.result !== undefined) out[k] = req.result;
+            pending -= 1;
+            if (pending === 0) resolve(out);
+          };
+          req.onerror = () => {
+            pending -= 1;
+            if (pending === 0) resolve(out);
+          };
+        });
+        tx.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function idbWriteStatePayload(payload) {
+    const db = await openPrimaryStateIdb();
+    if (!db) return false;
+    const {
+      userRoutes,
+      libraryPois,
+      userPoiPhotos,
+      routeExecutionsByRoute,
+      userPoisByRoute,
+      userDirPointsByRoute,
+      userCommentsByRoute,
+      userPoiComments,
+      userPoiEdits,
+      deletedPoiIds,
+      userRouteHealth,
+      routeDemCache,
+      routeThumbOverrides,
+      ...core
+    } = payload;
+    const userExtras = {
+      userPoisByRoute,
+      userDirPointsByRoute,
+      userCommentsByRoute,
+      userPoiComments,
+      userPoiEdits,
+      deletedPoiIds,
+      userRouteHealth,
+      routeDemCache,
+      routeThumbOverrides
+    };
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(PRIMARY_IDB_STORE, 'readwrite');
+        const store = tx.objectStore(PRIMARY_IDB_STORE);
+        store.put(core, 'core');
+        store.put(userRoutes || [], 'userRoutes');
+        store.put(libraryPois || [], 'libraryPois');
+        store.put(userPoiPhotos || {}, 'userPoiPhotos');
+        store.put(routeExecutionsByRoute || {}, 'routeExecutionsByRoute');
+        store.put(userExtras, 'userExtras');
+        store.put({ schemaVersion: 1, updatedAt: Date.now() }, 'meta');
+        tx.oncomplete = () => {
+          // Free legacy ~5 MB localStorage slot once safely persisted in IndexedDB
+          try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+          resolve(true);
+        };
+        tx.onerror = () => reject(tx.error || new Error('Error en transacción IndexedDB'));
+        tx.onabort = () => reject(tx.error || new Error('Transacción IndexedDB abortada'));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function loadPersistedState() {
+    let needsMigrationToIdb = false;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
+      if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+        navigator.storage.persist().catch(() => {});
+      }
+      let parsed = null;
+      const idbData = await idbReadAllStateKeys();
+      if (idbData && idbData.meta && (idbData.core || Array.isArray(idbData.userRoutes) || Array.isArray(idbData.libraryPois))) {
+        parsed = {
+          ...(idbData.core || {}),
+          ...(idbData.userExtras || {}),
+          userRoutes: Array.isArray(idbData.userRoutes) ? idbData.userRoutes : [],
+          libraryPois: Array.isArray(idbData.libraryPois) ? idbData.libraryPois : [],
+          userPoiPhotos: idbData.userPoiPhotos || {},
+          routeExecutionsByRoute: idbData.routeExecutionsByRoute || {}
+        };
+      } else {
+        let raw = null;
+        try { raw = localStorage.getItem(STORAGE_KEY); } catch (_) {}
+        if (!raw) return;
+        parsed = JSON.parse(raw);
+        needsMigrationToIdb = true;
+      }
+      if (!parsed || typeof parsed !== 'object') return;
       if (Array.isArray(parsed.userRoutes)) state.userRoutes = parsed.userRoutes;
       if (parsed.userPoisByRoute) state.userPoisByRoute = parsed.userPoisByRoute;
       if (parsed.userDirPointsByRoute && typeof parsed.userDirPointsByRoute === 'object') {
@@ -705,6 +859,9 @@
         document.documentElement.setAttribute('data-theme', 'dark');
       }
       stampMissingSystemTimestamps();
+      if (needsMigrationToIdb) {
+        try { await flushPersistedStateToIdb(); } catch (_) {}
+      }
     } catch (err) {
       console.warn('Error cargando estado local:', err);
     }
@@ -856,49 +1013,102 @@
     }
   }
 
+  function buildPersistPayload() {
+    stampMissingSystemTimestamps();
+    return {
+      catalogVersion: CURRENT_CATALOG_VERSION,
+      activityReclassifiedV2: true,
+      profileDefaultV2: true,
+      userRoutes: state.userRoutes,
+      userPoisByRoute: state.userPoisByRoute,
+      userDirPointsByRoute: state.userDirPointsByRoute || {},
+      userCommentsByRoute: state.userCommentsByRoute,
+      userPoiComments: state.userPoiComments,
+      userPoiPhotos: state.userPoiPhotos,
+      userPoiEdits: state.userPoiEdits,
+      deletedPoiIds: state.deletedPoiIds,
+      libraryPois: state.libraryPois,
+      activeRouteId: state.activeRouteId || null,
+      recentRouteIds: (state.recentRouteIds || []).slice(0, 10),
+      routeExecutionsByRoute: state.routeExecutionsByRoute,
+      userRouteHealth: state.userRouteHealth,
+      routeColorsByRoute: state.routeColorsByRoute,
+      routeActivityOverrides: state.routeActivityOverrides,
+      routePlaceOverrides: state.routePlaceOverrides,
+      routeThumbOverrides: state.routeThumbOverrides,
+      routeNameOverrides: state.routeNameOverrides,
+      permReversedRoutes: state.permReversedRoutes || {},
+      routeMetaDates: state.routeMetaDates || {},
+      savedBleDevice: state.bleHr.savedDevice || null,
+      mapSettings: state.mapSettings,
+      chronology: state.chronology,
+      routeDemCache: state.routeDemCache,
+      userProfile: state.userProfile,
+      categories: state.categories,
+      deletedRouteIds: state.deletedRouteIds,
+      googleApiKey: state.googleApiKey || '',
+      gpsSettings: state.gpsSettings,
+      offlineSettings: state.offlineSettings,
+      theme: document.documentElement.getAttribute('data-theme') || 'dark'
+    };
+  }
+
+  function flushPersistedStateToIdb() {
+    if (idbSaveTimer) {
+      clearTimeout(idbSaveTimer);
+      idbSaveTimer = null;
+    }
+    const payload = idbPendingPayload || buildPersistPayload();
+    idbPendingPayload = null;
+    idbWriteChain = idbWriteChain
+      .catch(() => false)
+      .then(async () => {
+        try {
+          const ok = await idbWriteStatePayload(payload);
+          if (ok) return true;
+        } catch (err) {
+          console.warn('No se pudo guardar en IndexedDB:', err);
+          toast('Aviso: error guardando en IndexedDB. Exporta un backup JSON desde Ajustes.');
+          return false;
+        }
+        // Only reached when IndexedDB is unavailable in the environment
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+          return true;
+        } catch (err) {
+          console.warn('No se pudo guardar en localStorage:', err);
+          toast('Aviso: espacio local lleno (las fotos ocupan memoria). Exporta KMZ o JSON.');
+          return false;
+        }
+      });
+    return idbWriteChain;
+  }
+  window.__flushPersistedState = flushPersistedStateToIdb;
+
+  function ensureIdbLifecycleFlush() {
+    if (idbLifecycleBound) return;
+    idbLifecycleBound = true;
+    const onLeave = () => {
+      if (idbSaveTimer || idbPendingPayload) flushPersistedStateToIdb();
+    };
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('beforeunload', onLeave);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) onLeave();
+    });
+  }
+
   function savePersistedState() {
+    ensureIdbLifecycleFlush();
     try {
-      stampMissingSystemTimestamps();
-      const payload = {
-        catalogVersion: CURRENT_CATALOG_VERSION,
-        activityReclassifiedV2: true,
-        profileDefaultV2: true,
-        userRoutes: state.userRoutes,
-        userPoisByRoute: state.userPoisByRoute,
-        userDirPointsByRoute: state.userDirPointsByRoute || {},
-        userCommentsByRoute: state.userCommentsByRoute,
-        userPoiComments: state.userPoiComments,
-        userPoiPhotos: state.userPoiPhotos,
-        userPoiEdits: state.userPoiEdits,
-        deletedPoiIds: state.deletedPoiIds,
-        libraryPois: state.libraryPois,
-        activeRouteId: state.activeRouteId || null,
-        recentRouteIds: (state.recentRouteIds || []).slice(0, 10),
-        routeExecutionsByRoute: state.routeExecutionsByRoute,
-        userRouteHealth: state.userRouteHealth,
-        routeColorsByRoute: state.routeColorsByRoute,
-        routeActivityOverrides: state.routeActivityOverrides,
-        routePlaceOverrides: state.routePlaceOverrides,
-        routeThumbOverrides: state.routeThumbOverrides,
-        routeNameOverrides: state.routeNameOverrides,
-        permReversedRoutes: state.permReversedRoutes || {},
-        routeMetaDates: state.routeMetaDates || {},
-        savedBleDevice: state.bleHr.savedDevice || null,
-        mapSettings: state.mapSettings,
-        chronology: state.chronology,
-        routeDemCache: state.routeDemCache,
-        userProfile: state.userProfile,
-        categories: state.categories,
-        deletedRouteIds: state.deletedRouteIds,
-        googleApiKey: state.googleApiKey || '',
-        gpsSettings: state.gpsSettings,
-        offlineSettings: state.offlineSettings,
-        theme: document.documentElement.getAttribute('data-theme') || 'dark'
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      idbPendingPayload = buildPersistPayload();
+      if (idbSaveTimer) clearTimeout(idbSaveTimer);
+      idbSaveTimer = setTimeout(() => {
+        idbSaveTimer = null;
+        flushPersistedStateToIdb();
+      }, 80);
     } catch (err) {
-      console.warn('No se pudo guardar en localStorage:', err);
-      toast('Aviso: espacio local lleno (las fotos ocupan memoria). Exporta KMZ o JSON.');
+      console.warn('No se pudo preparar guardado:', err);
     }
   }
 
@@ -15458,7 +15668,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.18';
+  const WEB_APP_VERSION = '1.8.19';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15632,7 +15842,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v1980', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261225-v1990', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -19608,6 +19818,266 @@
     }
   }
 
+  function fmtStorageSize(bytes) {
+    const b = Math.max(0, Number(bytes) || 0);
+    if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    if (b >= 1024) return `${(b / 1024).toFixed(0)} KB`;
+    return `${b} B`;
+  }
+
+  function approxJsonBytes(val) {
+    try {
+      const s = JSON.stringify(val === undefined ? null : val);
+      return s ? s.length : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  async function renderStorageUsagePanel() {
+    const el = $('storageUsageSummary');
+    if (!el) return;
+    el.innerHTML = 'Calculando espacio usado...';
+
+    let chronoBytes = 0;
+    let chronoDays = 0;
+    let normalRoutesBytes = 0;
+    let normalRoutesCount = 0;
+    let thumbsBytes = 0;
+    let thumbsCount = 0;
+
+    (state.userRoutes || []).forEach((r) => {
+      if (!r) return;
+      if (r.mapThumb) {
+        thumbsBytes += String(r.mapThumb).length;
+        thumbsCount += 1;
+      }
+      const rawSz = approxJsonBytes({ ...r, mapThumb: undefined });
+      if (r.isChronology) {
+        chronoBytes += rawSz;
+        chronoDays += 1;
+      } else {
+        normalRoutesBytes += rawSz;
+        normalRoutesCount += 1;
+      }
+    });
+
+    if (state.routeThumbOverrides && typeof state.routeThumbOverrides === 'object') {
+      Object.values(state.routeThumbOverrides).forEach((v) => {
+        if (typeof v === 'string' && v) {
+          thumbsBytes += v.length;
+          thumbsCount += 1;
+        }
+      });
+    }
+
+    let actsBytes = 0;
+    Object.values(state.routeExecutionsByRoute || {}).forEach((arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((ex) => {
+        if (!ex) return;
+        if (ex.mapThumb) {
+          thumbsBytes += String(ex.mapThumb).length;
+          thumbsCount += 1;
+        }
+        actsBytes += approxJsonBytes({ ...ex, mapThumb: undefined });
+      });
+    });
+    actsBytes += approxJsonBytes(state.userRouteHealth || {});
+
+    let poiPhotosBytes = 0;
+    let poiPhotosCount = 0;
+    Object.values(state.userPoiPhotos || {}).forEach((v) => {
+      if (v && typeof v.photo === 'string' && v.photo.length > 0) {
+        poiPhotosBytes += v.photo.length;
+        poiPhotosCount += 1;
+      }
+    });
+    const scanPoisForPhotos = (arr) => {
+      (arr || []).forEach((p) => {
+        if (!p) return;
+        if (typeof p.photo === 'string' && p.photo.length > 0) {
+          poiPhotosBytes += p.photo.length;
+          poiPhotosCount += 1;
+        }
+        if (Array.isArray(p.photos)) {
+          p.photos.forEach((ph) => {
+            if (typeof ph === 'string' && ph.length > 0) {
+              poiPhotosBytes += ph.length;
+              poiPhotosCount += 1;
+            }
+          });
+        }
+      });
+    };
+    scanPoisForPhotos(state.libraryPois);
+    Object.values(state.userPoisByRoute || {}).forEach(scanPoisForPhotos);
+
+    const demBytes = approxJsonBytes(state.routeDemCache || {});
+    let gisBytes = 0;
+    try {
+      if (window.GisLayersEngine && typeof window.GisLayersEngine.getLayersSnapshot === 'function') {
+        gisBytes = approxJsonBytes(window.GisLayersEngine.getLayersSnapshot());
+      } else {
+        const gisRaw = await idbReadSingleKey('gisLayers');
+        gisBytes = approxJsonBytes(gisRaw || []);
+      }
+    } catch (_) {}
+
+    const stateTotal = chronoBytes + normalRoutesBytes + actsBytes + poiPhotosBytes + thumbsBytes + demBytes + gisBytes;
+
+    let quotaLine = 'Motor activo: <strong>IndexedDB</strong> (sin límite de 5 MB)';
+    try {
+      if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.estimate === 'function') {
+        const est = await navigator.storage.estimate();
+        if (est && Number.isFinite(est.quota) && est.quota > 0) {
+          const avail = Math.max(0, est.quota - (est.usage || 0));
+          quotaLine = `IndexedDB activo · <strong>${fmtStorageSize(est.usage || stateTotal)}</strong> en uso (app + teselas/galería) · ~<strong>${fmtStorageSize(avail)}</strong> disponibles`;
+        }
+      }
+    } catch (_) {}
+
+    el.innerHTML = `
+      <div style="margin-bottom:5px;color:var(--ink-primary)">${quotaLine}</div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:10.5px">
+        <span>🕒 Cronologías (${chronoDays} días)</span><span class="mono">${fmtStorageSize(chronoBytes)}</span>
+        <span>📷 Fotos incrustadas en POIs (${poiPhotosCount})</span><span class="mono">${fmtStorageSize(poiPhotosBytes)}</span>
+        <span>🗺 Miniaturas de mapa (${thumbsCount})</span><span class="mono">${fmtStorageSize(thumbsBytes)}</span>
+        <span>🧭 Rutas propias (${normalRoutesCount})</span><span class="mono">${fmtStorageSize(normalRoutesBytes)}</span>
+        <span>🏃 Actividades / Salud</span><span class="mono">${fmtStorageSize(actsBytes)}</span>
+        <span>🌿 Capas GIS</span><span class="mono">${fmtStorageSize(gisBytes)}</span>
+        <span>⛰ Caché elevación DEM</span><span class="mono">${fmtStorageSize(demBytes)}</span>
+        <span style="border-top:1px solid var(--border-subtle);padding-top:2px;font-weight:700">Total datos principales</span><span class="mono" style="border-top:1px solid var(--border-subtle);padding-top:2px;font-weight:700">${fmtStorageSize(stateTotal)}</span>
+      </div>
+    `;
+  }
+
+  function cleanRegenerableMapThumbs() {
+    let count = 0;
+    let freed = 0;
+    (state.userRoutes || []).forEach((r) => {
+      if (r && r.mapThumb) {
+        freed += String(r.mapThumb).length;
+        delete r.mapThumb;
+        count += 1;
+      }
+    });
+    Object.values(state.routeExecutionsByRoute || {}).forEach((arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((ex) => {
+        if (ex && ex.mapThumb) {
+          freed += String(ex.mapThumb).length;
+          delete ex.mapThumb;
+          count += 1;
+        }
+      });
+    });
+    if (state.routeThumbOverrides && typeof state.routeThumbOverrides === 'object') {
+      Object.values(state.routeThumbOverrides).forEach((v) => {
+        if (typeof v === 'string' && v) {
+          freed += v.length;
+          count += 1;
+        }
+      });
+    }
+    if (!count) {
+      toast('No hay miniaturas de mapa para limpiar.', 2400);
+      return;
+    }
+    if (!window.confirm(`¿Borrar ${count} miniaturas de mapa (~${fmtStorageSize(freed)})?\n\nNo se perderá ninguna ruta, POI ni foto; las miniaturas se pueden regenerar automáticamente.`)) {
+      return;
+    }
+    (state.userRoutes || []).forEach((r) => { if (r && r.mapThumb) delete r.mapThumb; });
+    Object.values(state.routeExecutionsByRoute || {}).forEach((arr) => {
+      if (Array.isArray(arr)) arr.forEach((ex) => { if (ex && ex.mapThumb) delete ex.mapThumb; });
+    });
+    state.routeThumbOverrides = {};
+    savePersistedState();
+    renderStorageUsagePanel();
+    if (typeof renderRoutesList === 'function') renderRoutesList();
+    toast(`🧹 Liberados ~${fmtStorageSize(freed)} (${count} miniaturas).`, 3200);
+  }
+
+  function recompressDataUrl(dataUrl, maxDim = 960, quality = 0.72) {
+    return new Promise((resolve) => {
+      if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return resolve(dataUrl);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (!w || !h) return resolve(dataUrl);
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const next = canvas.toDataURL('image/jpeg', quality);
+          resolve(next && next.length < dataUrl.length ? next : dataUrl);
+        } catch (_) {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  async function compressEmbeddedPoiPhotos() {
+    const MIN_BYTES = 90000;
+    const refs = [];
+    Object.entries(state.userPoiPhotos || {}).forEach(([k, v]) => {
+      if (v && typeof v.photo === 'string' && v.photo.length > MIN_BYTES && v.photo.startsWith('data:image/')) {
+        refs.push({ get: () => v.photo, set: (val) => { v.photo = val; } });
+      }
+    });
+    const collectPois = (arr) => {
+      (arr || []).forEach((p) => {
+        if (!p) return;
+        if (typeof p.photo === 'string' && p.photo.length > MIN_BYTES && p.photo.startsWith('data:image/')) {
+          refs.push({ get: () => p.photo, set: (val) => { p.photo = val; } });
+        }
+        if (Array.isArray(p.photos)) {
+          p.photos.forEach((ph, idx) => {
+            if (typeof ph === 'string' && ph.length > MIN_BYTES && ph.startsWith('data:image/')) {
+              refs.push({ get: () => p.photos[idx], set: (val) => { p.photos[idx] = val; } });
+            }
+          });
+        }
+      });
+    };
+    collectPois(state.libraryPois);
+    Object.values(state.userPoisByRoute || {}).forEach(collectPois);
+    if (!refs.length) {
+      toast('No hay fotos incrustadas mayores de 90 KB para recomprimir.', 2600);
+      return;
+    }
+    if (!window.confirm(`¿Optimizar ${refs.length} fotos grandes (>90 KB) a JPEG máx. 960 px?`)) return;
+    let freed = 0;
+    let changed = 0;
+    for (let i = 0; i < refs.length; i++) {
+      const before = refs[i].get();
+      const after = await recompressDataUrl(before, 960, 0.72);
+      if (after && after.length < before.length) {
+        freed += before.length - after.length;
+        refs[i].set(after);
+        changed += 1;
+      }
+    }
+    if (changed > 0) {
+      savePersistedState();
+      if (typeof renderUnifiedPoisList === 'function') renderUnifiedPoisList();
+    }
+    renderStorageUsagePanel();
+    toast(changed > 0 ? `🗜 ${changed} fotos optimizadas · ~${fmtStorageSize(freed)} liberados.` : 'Las fotos ya estaban optimizadas.', 3200);
+  }
+
   function restoreOriginCatalog() {
     const hiddenCount = (state.deletedRouteIds || []).length;
     if (!confirm(`¿Restaurar las rutas originales${hiddenCount > 0 ? ` (${hiddenCount} ocultas)` : ''} y las categorías iniciales?\n\nTus rutas propias se conservarán intactas.`)) {
@@ -19715,6 +20185,7 @@
       refreshBleDevicesList();
       updateHiddenOriginInfo();
       refreshPhotoGalleryDbCount();
+      renderStorageUsagePanel();
     } else if (tabName === 'activities') {
       renderActivitiesTab();
     } else if (tabName === 'pois') {
@@ -21303,6 +21774,9 @@
         updatePoiDescWordCounter();
       });
     }
+    if ($('btnRefreshStorageUsage')) $('btnRefreshStorageUsage').addEventListener('click', renderStorageUsagePanel);
+    if ($('btnCleanMapThumbs')) $('btnCleanMapThumbs').addEventListener('click', cleanRegenerableMapThumbs);
+    if ($('btnCompressPoiPhotos')) $('btnCompressPoiPhotos').addEventListener('click', compressEmbeddedPoiPhotos);
     $('btnExportJson').addEventListener('click', exportJsonBackup);
     $('btnImportJson').addEventListener('click', () => $('jsonFileInput').click());
     $('btnRestoreOriginRoutes').addEventListener('click', restoreOriginCatalog);
@@ -27242,7 +27716,7 @@
      ======================================================================== */
 
   async function init() {
-    loadPersistedState();
+    await loadPersistedState();
     initMap();
 
     chart = new window.TelemetryChart($('telemetryChart'), $('chartTooltip'), {

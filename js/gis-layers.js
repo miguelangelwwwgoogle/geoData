@@ -280,12 +280,121 @@
     measureLayerGroup: null
   };
 
+  const GIS_IDB_NAME = 'geodata_primary_idb_v1';
+  const GIS_IDB_STORE = 'kv';
+  const GIS_IDB_KEY = 'gisLayers';
+  let gisIdbPromise = null;
+
+  function openGisIdb() {
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (gisIdbPromise) return gisIdbPromise;
+    gisIdbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(GIS_IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(GIS_IDB_STORE)) {
+            db.createObjectStore(GIS_IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => {
+          gisIdbPromise = null;
+          resolve(null);
+        };
+      } catch (_) {
+        gisIdbPromise = null;
+        resolve(null);
+      }
+    });
+    return gisIdbPromise;
+  }
+
+  async function idbSaveGisLayers(toPersist) {
+    const db = await openGisIdb();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(GIS_IDB_STORE, 'readwrite');
+        tx.objectStore(GIS_IDB_STORE).put(toPersist, GIS_IDB_KEY);
+        tx.oncomplete = () => {
+          try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+          resolve(true);
+        };
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function idbLoadGisLayers() {
+    const db = await openGisIdb();
+    if (!db) return undefined;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(GIS_IDB_STORE, 'readonly');
+        const req = tx.objectStore(GIS_IDB_STORE).get(GIS_IDB_KEY);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(undefined);
+      } catch (_) {
+        resolve(undefined);
+      }
+    });
+  }
+
+  function hydrateGisLayersArray(arr) {
+    gis.layers = arr.map((l, idx) => ({
+      id: l.id || 'gis-layer-' + Date.now().toString(36) + '-' + idx,
+      name: l.name || `Capa ${idx + 1}`,
+      visible: l.visible !== false,
+      opacity: Number.isFinite(Number(l.opacity)) ? Math.max(0.1, Math.min(1, Number(l.opacity))) : 0.78,
+      zOrder: Number.isFinite(Number(l.zOrder)) ? Number(l.zOrder) : idx,
+      strokeColor: l.strokeColor || '#15803d',
+      fillColor: l.fillColor || '#22c55e',
+      fillPattern: l.fillPattern || 'solid',
+      strokeWeight: Number(l.strokeWeight) || 4,
+      features: Array.isArray(l.features) ? l.features : []
+    }));
+    if (gis.layers.length > 0 && !gis.activeLayerId) {
+      gis.activeLayerId = gis.layers[0].id;
+    }
+  }
+
   function saveLayers() {
+    const toPersist = (gis.layers || []).filter((l) => !l.isTemporaryWeather);
+    if (typeof indexedDB !== 'undefined') {
+      idbSaveGisLayers(toPersist).then((ok) => {
+        if (!ok) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(toPersist));
+          } catch (err) {
+            gis.toast('Aviso guardando capas GIS: ' + err.message);
+          }
+        }
+      });
+      return;
+    }
     try {
-      const toPersist = (gis.layers || []).filter((l) => !l.isTemporaryWeather);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(toPersist));
     } catch (err) {
       gis.toast('Aviso guardando capas GIS: ' + err.message);
+    }
+  }
+
+  async function loadLayersFromIdb() {
+    const idbLayers = await idbLoadGisLayers();
+    if (Array.isArray(idbLayers)) {
+      hydrateGisLayersArray(idbLayers);
+      renderAllGisLayers();
+      renderGisPanel();
+      renderGisTelemetryTab();
+      notifyVisibility();
+      return;
+    }
+    // Migrate legacy localStorage GIS layers into IndexedDB
+    if (gis.layers.length > 0) {
+      await idbSaveGisLayers(gis.layers.filter((l) => !l.isTemporaryWeather));
     }
   }
 
@@ -3142,6 +3251,7 @@
     syncToolbarObjectButtons();
     renderGisConfigSettings();
     bindGisConfigSettings();
+    loadLayersFromIdb().catch(() => {});
 
     // Prevent map clicks from firing through GIS toolbar
     const barEl = document.getElementById('gisEditorToolbar');
