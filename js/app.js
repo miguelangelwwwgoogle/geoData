@@ -15312,7 +15312,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.11';
+  const WEB_APP_VERSION = '1.8.12';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15486,7 +15486,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261224-v1910', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261224-v1920', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -24604,7 +24604,7 @@
     try {
       if (window.GeoServices && typeof window.GeoServices.searchPublicPois === 'function' && navigator.onLine !== false) {
         const res = await Promise.race([
-          window.GeoServices.searchPublicPois({ lat, lon, radiusM: 120, limit: 3 }),
+          window.GeoServices.searchPublicPois({ lat, lon, radiusM: 80, limit: 3 }),
           new Promise((resolve) => setTimeout(() => resolve([]), 4500))
         ]);
         const list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
@@ -24626,9 +24626,7 @@
       } catch (_) {}
     }
 
-    if (!placeName) {
-      placeName = `Estancia ${Number(lat).toFixed(4)}, ${Number(lon).toFixed(4)}`;
-    }
+    if (!placeName) return null;
     return { placeName, category };
   }
 
@@ -24655,6 +24653,7 @@
         stay.poiId = lp.id;
       } else {
         const resolved = await resolveChronologyStayPlaceAndCategory(stay.lat, stay.lon);
+        if (!resolved || !resolved.placeName) return null;
         const nowTs = Date.now();
         lp = {
           id: 'poi-chrono-' + nowTs.toString(36) + Math.random().toString(36).slice(2, 5),
@@ -24790,7 +24789,7 @@
     }
 
     const durationMin = Math.max(0, Math.round((stay.lastTs - stay.firstTs) / 60000));
-    if (stay.count > 2 || durationMin >= 30) {
+    if (stay.count > 2 && durationMin >= 30) {
       await createOrLinkChronologyStayPoi(stay, rawRoute, durationMin);
     }
 

@@ -40,11 +40,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.11 (Última versión)
+          name: geoData GPS · Android APK v1.8.12 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.11`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.12`).
 
-            Novedades en `v1.8.11`:
+            Novedades en `v1.8.12`:
             - **Contexto enriquecido en el Asistente IA de Biblioteca**: cada ruta incluye ahora métricas completas (distancia, desnivel +/−, cota, duración, velocidad), tramos/perfil resumido y pendiente máxima, inicio, descripción/notas, POIs y comentarios (hasta 150 rutas aprovechando el contexto amplio de la IA)
             - **Arranque limpio en tu GPS**: la app ya no carga por defecto «Corre, corre... Guadiana»; al iniciar solo encuadra si hay una grabación interrumpida o una ruta activa guardada, y si no, arranca con pantalla limpia centrada en el GPS del móvil a zoom normal
             - **Orden «Seleccionadas» en Biblioteca y POI**: nuevo criterio al principio de ambos desplegables que coloca primero las rutas o POIs seleccionados y se activa automáticamente cuando se seleccionan elementos mediante filtros, el botón `👁` o el asistente IA
