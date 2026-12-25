@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.20 (Última versión)
+          name: geoData GPS · Android APK v1.8.21 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.20`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.21`).
 
-            Novedades en `v1.8.20`:
+            Novedades en `v1.8.21`:
+            - **Panel unificado de POI (pantalla + detalle) y paridad en Cronología**: pulsar un marcador POI en mapa (Biblioteca, Rutas, **Cronología Modo Día** o **Cronología Modo Sitios**) abre directamente el mismo panel unificado (`#poiContextOverlay`) sin popup intermedio ni botón redundante `🔎 Detalle`, con secciones separadas de **🕒 Cronologías** y **🗺 Rutas asociadas** clicables (al pulsar una cronología salta directamente a ese día en Modo Día) y botón **`📋 Ver`** para localizar y resaltar el POI en la lista (incluso si está fuera del radio actual)
+            - **Nuevo filtro de origen `🕒 Cronología`**: añadido tanto en la pestaña **POI** (`#poiSourceFilter`) como en la pestaña inferior **Visualización** (`#btmPoiSourceFilter`), sincronizados entre sí y excluyendo los POIs creados por cronología de `⭐ Biblioteca` y `🗺 De rutas` (mostrando badge `🕒 Crono.`)
+            - **Fechas clicables en barra inferior de Cronología (Modo Sitios)**: cada visita desplegada permite saltar en un toque al día correspondiente
+
+            Novedades previas en `v1.8.20`:
             - **Resolución multifuente de nombres en Cronología (conservando enlace Google Maps)**: si Google Maps no devuelve nombre para un `placeId` (`Lugar Google (ChIJ...)`), ahora recurre automáticamente a Overpass OSM (65 m), Nominatim, Photon y Android `Geocoder` (y dirección legible como último recurso) **sin perder nunca `googlePlaceId` ni el enlace `query_place_id=...` a Google Maps**
             - **Mayor tasa de importación desde Google Timeline**: eliminado el descarte fijo de estancias `< 30 min` (nuevo campo editable `Dur. mín. (m):`, por defecto `10 min`), se calcula `Math.max` entre la probabilidad de `visit` y `topCandidate` (y los campos de confianza de Takeout) para no perder visitas válidas en zonas densas, y se muestra el desglose de estancias filtradas (`< min`, `prob. < %`, `GPS débil`)
             - **Enriquecimiento ampliado y cancelable**: límite subido de `120` a `300` POIs, botón `🔍 Completar nombres (N)` convertible en `⏹ Detener (i/N)` con guardado cada `5` lugares, y cabecera EU `SOCS` + respaldo HTML (`og:title` / `itemprop="name"`) en Android
