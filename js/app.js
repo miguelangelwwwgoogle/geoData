@@ -15458,7 +15458,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.16';
+  const WEB_APP_VERSION = '1.8.17';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15632,7 +15632,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v1960', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261225-v1970', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -20317,21 +20317,20 @@
               parts.push(`📍 ${foundName}`);
             }
           }
-          // 2. Fuente de senderismo / POIs OSM cercanos
-          if (window.GeoServices && typeof window.GeoServices.searchPublicPois === 'function') {
-            const res = await Promise.race([
-              window.GeoServices.searchPublicPois({ lat, lon, radiusM: 180, limit: 2 }),
-              new Promise((r) => setTimeout(() => r([]), 4500))
+          // 2. Búsqueda de lugar en Google Maps / Nominatim / Photon / OSM
+          if (typeof resolvePlaceDetailsFromGoogleOrWeb === 'function') {
+            const det = await Promise.race([
+              resolvePlaceDetailsFromGoogleOrWeb({ lat, lon }),
+              new Promise((r) => setTimeout(() => r(null), 9000))
             ]);
-            const list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
-            if (list.length) {
-              const first = list[0];
-              if (!foundName && first.name) foundName = String(first.name).trim();
-              const names = list.map((x) => x.name || x.title).filter(Boolean).slice(0, 2);
-              if (names.length) parts.push(`🥾 ${names.join(', ')}`);
-              if (first.description) parts.push(stripPlainUrlsFromText(first.description));
-              if (first.wikiUrl) foundWiki = String(first.wikiUrl).trim();
-              if (first.website) foundWeb = String(first.website).trim();
+            if (det) {
+              if (det.name) {
+                foundName = String(det.name).trim();
+                if (!parts.some((p) => p.includes(foundName))) parts.push(`📍 ${foundName}`);
+              }
+              if (det.description) parts.push(stripPlainUrlsFromText(det.description));
+              if (det.wikiUrl) foundWiki = String(det.wikiUrl).trim();
+              if (det.website) foundWeb = String(det.website).trim();
             }
           }
           // Store URLs hidden in pendingPoiLinks (never as plain text in description!)
@@ -24850,13 +24849,13 @@
     const t = String(text || '').toLowerCase();
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
     const pick = (k, fb = 'info') => (cats[k] ? k : (cats[fb] ? fb : Object.keys(cats)[0] || fb));
-    if (/(escuela|idiomas|universidad|colegio|instituto|facultad|campus|biblioteca|teatro|museo|cultura|auditorio|cine|school|university|college|language_school|library|museum|arts_centre)/.test(t)) return pick('museos');
+    if (/(escuela|idiomas|universidad|colegio|instituto|facultad|campus|biblioteca|teatro|museo|cultura|auditorio|cine|academia|centro educativo|formaci[oó]n|ense[ñn]anza|galer[ií]a|[oó]pera|centro art[ií]stico|atracci[oó]n tur[ií]stica|sala de conciertos|school|university|college|language_school|library|museum|arts_centre|music|education)/.test(t)) return pick('museos');
     if (/(castillo|iglesia|ermita|palacio|monumento|ruina|arqueol|torre|puente|catedral|convento|historic|monument)/.test(t)) return pick('historia');
-    if (/(restaurante|bar|cafeteria|cafe|bodega|mes[oó]n|venta|taberna|tapas|supermercado|restaurant|fast_food|pub)/.test(t)) return pick('gastronomia');
+    if (/(restaurante|bar|cafeter[ií]a|cafe|bodega|mes[oó]n|venta|taberna|tapas|supermercado|panader[ií]a|helader[ií]a|pizzer[ií]a|hamburgueser[ií]a|cervecer[ií]a|marisquer[ií]a|chiringuito|asador|restaurant|fast_food|pub|bakery)/.test(t)) return pick('gastronomia');
     if (/(playa|costa|cala|puerto|marina|beach)/.test(t)) return pick('playa');
     if (/(mirador|observatorio|pico|cerro|viewpoint)/.test(t)) return pick('mirador');
     if (/(ave|bird|marisma|humedal|laguna)/.test(t)) return pick('aves');
-    if (/(hospital|salud|farmacia|parking|aparcamiento|estaci[oó]n|gasolinera|ayuntamiento|fuente|hotel|hostal|camping|tienda|comercial|oficina|banco|pharmacy|fuel|service)/.test(t)) return pick('fuente');
+    if (/(hospital|salud|farmacia|parking|aparcamiento|estaci[oó]n|gasolinera|ayuntamiento|fuente|hotel|hostal|camping|tienda|comercial|oficina|oficinas|empresa|banco|cl[ií]nica|centro de salud|m[eé]dico|dentista|hipermercado|centro comercial|gimnasio|polideportivo|piscina|taller|estanco|correos|notar[ií]a|pharmacy|fuel|service|office|store|shop|gym)/.test(t)) return pick('fuente');
     if (/(parque|pinar|bosque|sendero|reserva|natural|monte|park|forest|wood)/.test(t)) return pick('naturaleza');
     return pick('info');
   }
@@ -24928,79 +24927,289 @@
     return /^(lugar google|estancia\s+\d|inferred_home|inferred_work|unknown|sin nombre)/i.test(s);
   }
 
-  async function enrichImportedChronologyPois(poiIds, onProgress) {
-    const ids = Array.isArray(poiIds) ? Array.from(new Set(poiIds)).slice(0, 25) : [];
-    if (!ids.length || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
-    let enriched = 0;
-    for (let i = 0; i < ids.length; i++) {
-      const lp = (state.libraryPois || []).find((x) => x && x.id === ids[i]);
-      if (!lp || !isGenericImportedPoiName(lp.name)) continue;
-      if (typeof onProgress === 'function') onProgress(i + 1, ids.length);
-      let realName = '';
-      let descParts = [];
-      let wikiUrl = '';
-      let webUrl = '';
-      let typeHint = '';
+  function buildCleanPlaceDescription({ summary = '', types = '', rating = null, reviewCount = 0, address = '' } = {}) {
+    const parts = [];
+    const cleanSummary = stripPlainUrlsFromText(String(summary || '').trim());
+    if (cleanSummary) parts.push(cleanSummary);
+    const typeItems = String(types || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s && !/^(point_of_interest|establishment|null)$/i.test(s))
+      .slice(0, 2);
+    if (typeItems.length) parts.push(typeItems.join(' · '));
+    const rNum = Number(rating);
+    if (Number.isFinite(rNum) && rNum > 0) {
+      const cntTxt = Number(reviewCount) > 0 ? ` (${Number(reviewCount)} reseñas en Google Maps)` : ' (Google Maps)';
+      parts.push(`⭐ ${rNum.toFixed(1)}/5${cntTxt}`);
+    }
+    const cleanAddr = stripPlainUrlsFromText(String(address || '').trim());
+    if (cleanAddr) parts.push(cleanAddr);
+    return truncateToMaxWords(stripPlainUrlsFromText(parts.join(' · ')), 200);
+  }
+
+  async function resolvePlaceDetailsFromGoogleOrWeb({ placeId = '', lat = null, lon = null } = {}) {
+    const pid = String(placeId || '').trim();
+    const nLat = Number(lat);
+    const nLon = Number(lon);
+    const hasCoords = Number.isFinite(nLat) && Number.isFinite(nLon) && (nLat !== 0 || nLon !== 0);
+    if (!pid && !hasCoords) return null;
+
+    if (!state._placeResolveCache) state._placeResolveCache = new Map();
+    const cacheKey = pid ? `pid:${pid}` : `ll:${nLat.toFixed(5)},${nLon.toFixed(5)}`;
+    if (state._placeResolveCache.has(cacheKey)) return state._placeResolveCache.get(cacheKey);
+
+    let out = null;
+
+    // Priority 1: Official Google Places API (New) if user configured googleApiKey
+    const gKey = String(state.googleApiKey || '').trim();
+    if (gKey && pid && typeof navigator !== 'undefined' && navigator.onLine !== false) {
       try {
-        const revUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${Number(lp.lat).toFixed(6)}&lon=${Number(lp.lon).toFixed(6)}&zoom=18&addressdetails=1&extratags=1&namedetails=1`;
+        const apiUrl = `https://places.googleapis.com/v1/places/${encodeURIComponent(pid)}?languageCode=es`;
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 4500);
+        const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 6000);
+        const resp = await fetch(apiUrl, {
+          headers: {
+            'X-Goog-Api-Key': gKey,
+            'X-Goog-FieldMask': 'displayName,primaryType,primaryTypeDisplayName,types,formattedAddress,editorialSummary,rating,userRatingCount,websiteUri,googleMapsUri'
+          },
+          ...(ctrl ? { signal: ctrl.signal } : {})
+        });
+        clearTimeout(timer);
+        if (resp && resp.ok) {
+          const d = await resp.json();
+          const name = String((d.displayName && d.displayName.text) || '').trim();
+          if (name) {
+            const types = [
+              d.primaryTypeDisplayName && d.primaryTypeDisplayName.text,
+              d.primaryType,
+              ...(Array.isArray(d.types) ? d.types.slice(0, 3) : [])
+            ].filter(Boolean).join(', ');
+            const summary = String((d.editorialSummary && d.editorialSummary.text) || '').trim();
+            const address = String(d.formattedAddress || '').trim();
+            const rating = Number.isFinite(Number(d.rating)) ? Number(d.rating) : null;
+            const reviewCount = Number(d.userRatingCount) || 0;
+            const website = String(d.websiteUri || '').trim();
+            const googleMapsUrl = String(d.googleMapsUri || '').trim() || buildGoogleMapsPlaceLink({ placeId: pid, name, address });
+            out = {
+              name,
+              types,
+              address,
+              summary,
+              description: buildCleanPlaceDescription({ summary, types, rating, reviewCount, address }),
+              rating,
+              reviewCount,
+              website,
+              wikiUrl: '',
+              googleMapsUrl,
+              source: 'google_places_api'
+            };
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Priority 2: Native Android Google Maps preview JSON bridge (no API key) + Nominatim fallback
+    if (!out && typeof getNativeBridge === 'function' && typeof callNativeAsync === 'function') {
+      const bridge = getNativeBridge();
+      if (bridge && typeof bridge.resolveGooglePlace === 'function') {
+        try {
+          const nat = await callNativeAsync(
+            (cbId) => bridge.resolveGooglePlace(pid, hasCoords ? nLat : 0, hasCoords ? nLon : 0, cbId),
+            15000
+          );
+          if (nat && nat.ok && (nat.name || nat.address)) {
+            const name = String(nat.name || '').trim();
+            const types = String(nat.types || '').trim();
+            const address = String(nat.address || '').trim();
+            const summary = String(nat.summary || '').trim();
+            const rating = Number.isFinite(Number(nat.rating)) ? Number(nat.rating) : null;
+            const reviewCount = Number(nat.reviewCount) || 0;
+            const website = String(nat.website || '').trim();
+            const wikiUrl = String(nat.wikiUrl || '').trim();
+            const googleMapsUrl = buildGoogleMapsPlaceLink({ placeId: pid, name, address }) || '';
+            out = {
+              name,
+              types,
+              address,
+              summary,
+              description: buildCleanPlaceDescription({ summary, types, rating, reviewCount, address }),
+              rating,
+              reviewCount,
+              website,
+              wikiUrl,
+              googleMapsUrl,
+              source: String(nat.source || 'google_maps')
+            };
+          }
+        } catch (_) {}
+      }
+    }
+
+    // Priority 3: Web fallback (Nominatim -> Photon -> GeoServices.discoverNearbySightseeingPois)
+    if (!out && hasCoords && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      let name = '';
+      let types = '';
+      let address = '';
+      let summary = '';
+      let website = '';
+      let wikiUrl = '';
+      let source = 'nominatim';
+      try {
+        const revUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${nLat.toFixed(6)}&lon=${nLon.toFixed(6)}&zoom=18&addressdetails=1&extratags=1&namedetails=1&accept-language=es`;
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 5000);
         const resp = await fetch(revUrl, { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) });
         clearTimeout(timer);
         if (resp && resp.ok) {
           const data = await resp.json();
           if (data) {
-            realName = String(data.name || (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) || '').trim();
-            typeHint = [data.category, data.type, data.addresstype, data.class].filter(Boolean).join(' ');
+            name = String(data.name || (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) || '').trim();
+            types = [data.category, data.type, data.addresstype, data.class].filter(Boolean).join(', ');
             const a = data.address || {};
-            const addrLine = [a.road || a.pedestrian || a.square || '', a.city || a.town || a.village || a.municipality || ''].filter(Boolean).join(', ');
-            if (addrLine) descParts.push(addrLine);
+            const roadPart = [a.road || a.pedestrian || a.square || '', a.house_number || ''].filter(Boolean).join(' ').trim();
+            const cityPart = a.city || a.town || a.village || a.municipality || '';
+            address = [roadPart, cityPart].filter(Boolean).join(', ');
             if (data.extratags) {
-              if (data.extratags.description) descParts.push(stripPlainUrlsFromText(data.extratags.description));
-              if (data.extratags.website) webUrl = String(data.extratags.website).trim();
+              if (data.extratags.description) summary = String(data.extratags.description).trim();
+              if (data.extratags.website) website = String(data.extratags.website).trim();
               if (data.extratags.wikipedia) {
                 const wp = String(data.extratags.wikipedia).trim();
                 const wpParts = wp.split(':');
-                if (wpParts.length >= 2) wikiUrl = `https://${wpParts[0]}.wikipedia.org/wiki/${encodeURIComponent(wpParts.slice(1).join(':').replace(/ /g, '_'))}`;
+                if (wpParts.length >= 2) {
+                  wikiUrl = `https://${wpParts[0]}.wikipedia.org/wiki/${encodeURIComponent(wpParts.slice(1).join(':').replace(/ /g, '_'))}`;
+                }
               }
             }
           }
         }
       } catch (_) {}
 
-      if (!realName && window.GeoServices && typeof window.GeoServices.searchPublicPois === 'function') {
+      if (!name) {
         try {
-          const res = await Promise.race([
-            window.GeoServices.searchPublicPois({ lat: lp.lat, lon: lp.lon, radiusM: 100, limit: 1 }),
-            new Promise((resolve) => setTimeout(() => resolve([]), 4000))
-          ]);
-          const list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
-          if (list.length > 0 && list[0]) {
-            const first = list[0];
-            realName = String(first.name || first.title || '').trim();
-            if (first.category) typeHint += ' ' + first.category;
-            if (first.description) descParts.push(stripPlainUrlsFromText(first.description));
-            if (first.wikiUrl && !wikiUrl) wikiUrl = String(first.wikiUrl).trim();
-            if (first.website && !webUrl) webUrl = String(first.website).trim();
+          const phUrl = `https://photon.komoot.io/reverse?lat=${nLat.toFixed(6)}&lon=${nLon.toFixed(6)}&limit=3`;
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 4500);
+          const resp = await fetch(phUrl, { ...(ctrl ? { signal: ctrl.signal } : {}) });
+          clearTimeout(timer);
+          if (resp && resp.ok) {
+            const pdata = await resp.json();
+            const feats = Array.isArray(pdata && pdata.features) ? pdata.features : [];
+            const namedFeat = feats.find((f) => f && f.properties && f.properties.name && !f.properties.street);
+            const bestFeat = namedFeat || feats[0];
+            if (bestFeat && bestFeat.properties) {
+              const p = bestFeat.properties;
+              if (p.name) name = String(p.name).trim();
+              types = [p.osm_key, p.osm_value].filter(Boolean).join(', ');
+              const addrLine = [p.street, p.housenumber, p.city || p.town || p.village].filter(Boolean).join(', ');
+              if (addrLine && !address) address = addrLine;
+              source = 'photon';
+            }
           }
         } catch (_) {}
       }
 
-      if (realName || descParts.length) {
-        if (realName) {
-          lp.name = realName;
-          lp.googlePlaceName = realName;
-          lp.googleMapsUrl = buildGoogleMapsPlaceLink({ placeId: lp.googlePlaceId || '', name: realName }) || lp.googleMapsUrl;
+      if (!name && window.GeoServices && typeof window.GeoServices.discoverNearbySightseeingPois === 'function') {
+        try {
+          const res = await Promise.race([
+            window.GeoServices.discoverNearbySightseeingPois({
+              lat: nLat,
+              lon: nLon,
+              radiusKm: 0.3,
+              maxResults: 3,
+              googleApiKey: gKey
+            }),
+            new Promise((resolve) => setTimeout(() => resolve([]), 7000))
+          ]);
+          const list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
+          let closest = null;
+          let bestD = Infinity;
+          list.forEach((cand) => {
+            if (!cand || !Number.isFinite(Number(cand.lat)) || !Number.isFinite(Number(cand.lon))) return;
+            const d = window.GPXEngine ? window.GPXEngine.haversineMeters(nLat, nLon, Number(cand.lat), Number(cand.lon)) : Infinity;
+            if (d <= 120 && d < bestD) { bestD = d; closest = cand; }
+          });
+          if (closest) {
+            name = String(closest.name || closest.title || '').trim();
+            if (closest.subType || closest.category) types = [closest.subType, closest.category].filter(Boolean).join(', ');
+            if (closest.description && !summary) summary = String(closest.description).trim();
+            if (closest.wikiUrl && !wikiUrl) wikiUrl = String(closest.wikiUrl).trim();
+            if (closest.website && !website) website = String(closest.website).trim();
+            source = 'overpass';
+          }
+        } catch (_) {}
+      }
+
+      if (name || address || summary) {
+        out = {
+          name,
+          types,
+          address,
+          summary,
+          description: buildCleanPlaceDescription({ summary, types, address }),
+          rating: null,
+          reviewCount: 0,
+          website,
+          wikiUrl,
+          googleMapsUrl: buildGoogleMapsPlaceLink({ placeId: pid, name, address }) || '',
+          source
+        };
+      }
+    }
+
+    if (out) state._placeResolveCache.set(cacheKey, out);
+    return out;
+  }
+
+  async function enrichImportedChronologyPois(poiIds, onProgress) {
+    const ids = Array.isArray(poiIds) ? Array.from(new Set(poiIds)).slice(0, 120) : [];
+    if (!ids.length || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
+    let enriched = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const lp = (state.libraryPois || []).find((x) => x && x.id === ids[i]);
+      if (!lp) continue;
+      const needsName = isGenericImportedPoiName(lp.name);
+      const needsGoogleMeta = Boolean(lp.googlePlaceId && (!lp.description || !lp.googlePlaceName));
+      if (!needsName && !needsGoogleMeta) continue;
+      if (typeof onProgress === 'function') onProgress(i + 1, ids.length);
+
+      const resolved = await resolvePlaceDetailsFromGoogleOrWeb({
+        placeId: lp.googlePlaceId || '',
+        lat: lp.lat,
+        lon: lp.lon
+      });
+
+      if (resolved && (resolved.name || resolved.description)) {
+        if (resolved.name && (needsName || !lp.googlePlaceName)) {
+          lp.name = resolved.name;
+          lp.googlePlaceName = resolved.name;
         }
-        const newCat = inferChronoCategoryFromText(`${lp.name || ''} ${typeHint} ${descParts.join(' ')}`);
+        if (resolved.summary && !lp.googlePlaceDesc) lp.googlePlaceDesc = resolved.summary;
+        lp.googleMapsUrl = buildGoogleMapsPlaceLink({
+          placeId: lp.googlePlaceId || '',
+          name: lp.name || resolved.name || '',
+          address: resolved.address || ''
+        }) || resolved.googleMapsUrl || lp.googleMapsUrl;
+
+        const newCat = inferChronoCategoryFromText(`${lp.name || ''} ${resolved.types || ''} ${resolved.summary || ''} ${resolved.address || ''}`);
         if (newCat) lp.category = newCat;
-        if (descParts.length) {
-          lp.description = truncateToMaxWords(stripPlainUrlsFromText(descParts.join(' · ')), 200);
+
+        const curDescWords = countWords(lp.description || '');
+        if (resolved.description && (curDescWords < 4 || !lp.description)) {
+          lp.description = truncateToMaxWords(stripPlainUrlsFromText(resolved.description), 200);
         }
-        if (wikiUrl && !lp.wikiUrl) lp.wikiUrl = wikiUrl;
-        if (webUrl && !lp.website) lp.website = webUrl;
+        if (resolved.wikiUrl && !lp.wikiUrl) lp.wikiUrl = resolved.wikiUrl;
+        if (resolved.website && !lp.website) lp.website = resolved.website;
         lp._placeLabel = lp.name;
         lp.updatedAt = Date.now();
+
+        // Update placeholder stay comment references ("📍 Lugar Google (...)" or "📍 ChIJ...")
+        if (Array.isArray(lp.comments) && lp.name && !isGenericImportedPoiName(lp.name)) {
+          lp.comments.forEach((c) => {
+            if (c && c.isChronoStay && typeof c.text === 'string') {
+              c.text = c.text.replace(/📍\s*(Lugar Google\s*\([^)]*\)|ChIJ[A-Za-z0-9_-]+)/g, `📍 ${lp.name}`);
+            }
+          });
+        }
 
         // Sync derived entries in userRoutes
         (state.userRoutes || []).forEach((ur) => {
@@ -25015,10 +25224,14 @@
             }
           });
         });
+
         enriched += 1;
+        if (enriched % 10 === 0) savePersistedState();
       }
-      // Small polite delay for Nominatim
-      if (i < ids.length - 1) await new Promise((r) => setTimeout(r, 250));
+      if (i < ids.length - 1) {
+        const delayMs = resolved && (resolved.source === 'google_maps' || resolved.source === 'google_places_api') ? 150 : 300;
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
     }
     if (enriched > 0) {
       if (typeof rebuildAllRoutes === 'function') rebuildAllRoutes();
@@ -25033,18 +25246,20 @@
   async function resolveChronologyStayPlaceAndCategory(lat, lon) {
     let placeName = '';
     let category = inferChronoCategoryFromText('');
+    let description = '';
+    let website = '';
+    let wikiUrl = '';
+    let googleMapsUrl = '';
+
     try {
-      if (window.GeoServices && typeof window.GeoServices.searchPublicPois === 'function' && navigator.onLine !== false) {
-        const res = await Promise.race([
-          window.GeoServices.searchPublicPois({ lat, lon, radiusM: 80, limit: 3 }),
-          new Promise((resolve) => setTimeout(() => resolve([]), 4500))
-        ]);
-        const list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
-        if (list.length > 0 && list[0]) {
-          placeName = String(list[0].name || list[0].title || '').trim();
-          if (list[0].category) category = list[0].category;
-          else if (placeName) category = inferChronoCategoryFromText(placeName);
-        }
+      const det = await resolvePlaceDetailsFromGoogleOrWeb({ lat, lon });
+      if (det) {
+        placeName = String(det.name || '').trim();
+        category = inferChronoCategoryFromText(`${det.name || ''} ${det.types || ''} ${det.summary || ''} ${det.address || ''}`);
+        description = det.description || '';
+        website = det.website || '';
+        wikiUrl = det.wikiUrl || '';
+        googleMapsUrl = det.googleMapsUrl || '';
       }
     } catch (_) {}
 
@@ -25059,7 +25274,7 @@
     }
 
     if (!placeName) return null;
-    return { placeName, category };
+    return { placeName, category, description, website, wikiUrl, googleMapsUrl };
   }
 
   async function createOrLinkChronologyStayPoi(stay, rawChronoRoute, durationMin) {
@@ -25090,7 +25305,12 @@
         lp = {
           id: 'poi-chrono-' + nowTs.toString(36) + Math.random().toString(36).slice(2, 5),
           name: resolved.placeName,
-          category: resolved.category || 'naturaleza',
+          category: resolved.category || 'info',
+          description: resolved.description || '',
+          website: resolved.website || '',
+          wikiUrl: resolved.wikiUrl || '',
+          googlePlaceName: resolved.placeName,
+          googleMapsUrl: resolved.googleMapsUrl || buildGoogleMapsPlaceLink({ name: resolved.placeName }),
           lat: Number(Number(stay.lat).toFixed(6)),
           lon: Number(Number(stay.lon).toFixed(6)),
           author: getDefaultAuthorName(),
@@ -25124,9 +25344,11 @@
     }
     const visitCount = lp.comments.filter((c) => c && c.isChronoStay).length || 1;
     lp.chronoVisitCount = visitCount;
-    const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${Number(lp.lat).toFixed(6)},${Number(lp.lon).toFixed(6)}`;
+    const gmapsUrl = lp.googleMapsUrl || buildGoogleMapsPlaceLink({ placeId: lp.googlePlaceId || '', name: lp.name || '' }) || `https://www.google.com/maps/search/?api=1&query=${Number(lp.lat).toFixed(6)},${Number(lp.lon).toFixed(6)}`;
+    lp.googleMapsUrl = gmapsUrl;
     const stayText = `🕒 Visita #${visitCount} · Llegada ${fmtHm(stay.firstTs)} – Salida ${fmtHm(stay.lastTs)} (${durationMin} min · ${stay.count} lecturas)`;
-    stayCmt.text = `${stayText}${lp._placeLabel ? ` · 📍 ${lp._placeLabel}` : ''} · 🗺 ${gmapsUrl}`;
+    stayCmt.text = `${stayText}${lp._placeLabel ? ` · 📍 ${lp._placeLabel}` : ''}`;
+    stayCmt.googleMapsUrl = gmapsUrl;
     lp.updatedAt = Date.now();
 
     if (!Array.isArray(lp.linkedRouteIds)) lp.linkedRouteIds = [];
@@ -25137,6 +25359,8 @@
       existingRoutePoi.stayEndTs = stay.lastTs;
       existingRoutePoi.stayDurationMin = durationMin;
       existingRoutePoi.isChronoStay = true;
+      existingRoutePoi.googleMapsUrl = gmapsUrl;
+      if (lp.description && !existingRoutePoi.description) existingRoutePoi.description = lp.description;
     } else {
       rawChronoRoute.pois.push({
         id: 'rpoi-chrono-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
@@ -25147,7 +25371,9 @@
         stayEndTs: stay.lastTs,
         stayDurationMin: durationMin,
         name: lp.name,
-        category: lp.category || 'naturaleza',
+        category: lp.category || 'info',
+        description: lp.description || '',
+        googleMapsUrl: gmapsUrl,
         lat: lp.lat,
         lon: lp.lon
       });
@@ -25732,6 +25958,7 @@
     let skippedNoNearbyPoi = 0;
     let createdPois = 0;
     const createdPoiIds = [];
+    const needsEnrichIds = [];
     let stayDots = 0;
     let reusedPois = 0;
     let totalTrips = 0;
@@ -26013,6 +26240,9 @@
         if (gmapsUrl) lp.googleMapsUrl = gmapsUrl;
         if (v.name && !lp.googlePlaceName) lp.googlePlaceName = v.name;
         if (v.description && !lp.googlePlaceDesc) lp.googlePlaceDesc = v.description;
+        if (isGenericImportedPoiName(lp.name) || (lp.googlePlaceId && (!lp.description || !lp.googlePlaceName))) {
+          needsEnrichIds.push(lp.id);
+        }
         reusedPois += 1;
       } else {
         if (!createMissingPoi) {
@@ -26055,6 +26285,7 @@
         if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
         state.libraryPois.unshift(lp);
         createdPoiIds.push(lp.id);
+        needsEnrichIds.push(lp.id);
         createdPois += 1;
       }
 
@@ -26125,6 +26356,7 @@
       reusedPois,
       createdPois,
       createdPoiIds,
+      needsEnrichIds,
       stayDots,
       trips: totalTrips,
       skippedLowProb,
@@ -26524,6 +26756,7 @@
     }
 
     const importProbVal = Number.isFinite(Number(ch.importProbMin)) ? Math.max(0, Math.min(100, Number(ch.importProbMin))) : 90;
+    const pendingGooglePois = (state.libraryPois || []).filter((p) => p && (isGenericImportedPoiName(p.name) || (p.googlePlaceId && (!p.description || !p.googlePlaceName))));
     const homeCfg = ch.home && Number.isFinite(Number(ch.home.lat)) && Number.isFinite(Number(ch.home.lon)) ? ch.home : null;
     const workCfg = ch.work && Number.isFinite(Number(ch.work.lat)) && Number.isFinite(Number(ch.work.lon)) ? ch.work : null;
     const fmtCfgCoords = (cfg) => (cfg ? `${Number(cfg.lat).toFixed(4)}, ${Number(cfg.lon).toFixed(4)}` : 'Sin configurar');
@@ -26601,6 +26834,9 @@
           <input type="file" id="cronoGoogleJsonInput" accept=".json,application/json" style="display:none" />
           <button type="button" class="btn btn-secondary btn-sm" id="btnCronoImportGoogleJson" style="flex:1">📥 Importar Google Maps (.json)</button>
         </div>
+        ${pendingGooglePois.length > 0 ? `<div style="display:flex;gap:6px;margin-bottom:4px">
+          <button type="button" class="btn btn-primary btn-sm" id="btnCronoEnrichGooglePois" style="flex:1">🔍 Completar nombres Google (${pendingGooglePois.length})</button>
+        </div>` : ''}
         <div id="cronoImportStatus" style="font-size:11px;min-height:14px;color:var(--ink-secondary)"></div>
       </div>
     `;
@@ -26664,6 +26900,50 @@
       });
     }
 
+    if ($('btnCronoEnrichGooglePois')) {
+      const enrichBtn = $('btnCronoEnrichGooglePois');
+      enrichBtn.addEventListener('click', async () => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          toast('Necesitas conexión a Internet para consultar Google Maps.', 2800);
+          return;
+        }
+        const idsToEnrich = (state.libraryPois || [])
+          .filter((p) => p && (isGenericImportedPoiName(p.name) || (p.googlePlaceId && (!p.description || !p.googlePlaceName))))
+          .map((p) => p.id);
+        if (!idsToEnrich.length) {
+          toast('No hay lugares pendientes de completar.', 2400);
+          return;
+        }
+        const prevTxt = enrichBtn.textContent;
+        enrichBtn.disabled = true;
+        const setEnrichStatus = (m, isErr = false) => {
+          const el = $('cronoImportStatus');
+          if (el) { el.textContent = m || ''; el.style.color = isErr ? '#dc2626' : 'var(--ink-secondary)'; }
+        };
+        try {
+          const enriched = await enrichImportedChronologyPois(idsToEnrich, (i, n) => {
+            const msg = `⏳ Consultando Google Maps (${i}/${n})...`;
+            enrichBtn.textContent = msg;
+            setEnrichStatus(msg, false);
+          });
+          const doneMsg = enriched > 0
+            ? `✅ ${enriched} lugar(es) completados desde Google Maps.`
+            : 'Sin nuevos datos encontrados para los lugares pendientes.';
+          toast(doneMsg, 3800);
+          renderChronologyPanel();
+          renderChronologyDayOnMap(selectedDate, false);
+          const postEl = $('cronoImportStatus');
+          if (postEl) { postEl.textContent = doneMsg; postEl.style.color = enriched > 0 ? 'var(--accent-pine)' : 'var(--ink-secondary)'; }
+        } catch (err) {
+          const em = `Error consultando Google Maps: ${err && err.message ? err.message : 'desconocido'}`;
+          setEnrichStatus(em, true);
+          toast(em, 3500);
+          enrichBtn.disabled = false;
+          enrichBtn.textContent = prevTxt;
+        }
+      });
+    }
+
     if ($('btnCronoImportGoogleJson') && $('cronoGoogleJsonInput')) {
       const importBtn = $('btnCronoImportGoogleJson');
       const statusEl = $('cronoImportStatus');
@@ -26696,10 +26976,11 @@
         const stayDotTxt = res.stayDots ? `, ${res.stayDots} marcas` : '';
         let okMsg = `✅ Importado (${mbTxt} MB): ${res.days} días, ${res.points} pts, ${res.trips} trayectos, ${res.visits} estancias (${res.reusedPois} reutil., ${res.createdPois} creados${stayDotTxt}).`;
         setStatus(okMsg, false);
-        if (Array.isArray(res.createdPoiIds) && res.createdPoiIds.length > 0 && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+        const enrichIds = Array.isArray(res.needsEnrichIds) && res.needsEnrichIds.length > 0 ? res.needsEnrichIds : (res.createdPoiIds || []);
+        if (enrichIds.length > 0 && typeof navigator !== 'undefined' && navigator.onLine !== false) {
           try {
-            const enriched = await enrichImportedChronologyPois(res.createdPoiIds, (i, n) => {
-              const em = `⏳ Resolviendo lugares (${i}/${n})...`;
+            const enriched = await enrichImportedChronologyPois(enrichIds, (i, n) => {
+              const em = `⏳ Consultando Google Maps (${i}/${n})...`;
               importBtn.textContent = em;
               setStatus(em, false);
             });

@@ -30,6 +30,7 @@ import android.util.Base64
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -597,11 +598,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.8.16"
+            val verName = pInfo.versionName ?: "1.8.17"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.8.16", 52L)
+            Pair("1.8.17", 53L)
         }
     }
 
@@ -1986,6 +1987,187 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
                     }
+                } catch (_: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
+                }
+            }
+        }
+
+        private fun httpGetTextWithHeaders(urlStr: String, ua: String, acceptLang: String, cookie: String = ""): String? {
+            var current = urlStr
+            var redirects = 0
+            while (redirects < 5) {
+                val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    setRequestProperty("User-Agent", ua)
+                    setRequestProperty("Accept-Language", acceptLang)
+                    if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code in 300..308) {
+                        val loc = conn.getHeaderField("Location") ?: return null
+                        conn.disconnect()
+                        current = URL(URL(current), loc).toString()
+                        redirects++
+                        continue
+                    }
+                    if (code !in 200..299) return null
+                    val ct = (conn.contentType ?: "").lowercase(Locale.US)
+                    if (ct.contains("octet-stream")) return null
+                    return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } finally {
+                    try { conn.disconnect() } catch (_: Exception) {}
+                }
+            }
+            return null
+        }
+
+        @JavascriptInterface
+        fun resolveGooglePlace(placeId: String, lat: Double, lon: Double, callbackId: String) {
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val pid = placeId.trim()
+                    val chromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                    val acceptLang = "es-ES,es;q=0.9"
+                    val consentCookie = "CONSENT=YES+cb.20210720-07-p0.es+FX+410"
+
+                    // Tier A: Google Maps Place ID lookup (no API key needed)
+                    if (pid.isNotEmpty()) {
+                        try {
+                            val pageUrl = "https://www.google.com/maps/place/?q=place_id:${URLEncoder.encode(pid, "UTF-8")}&hl=es"
+                            val html = httpGetTextWithHeaders(pageUrl, chromeUa, acceptLang, consentCookie)
+                            if (!html.isNullOrEmpty()) {
+                                val prefMatch = Regex("/maps/preview/place\\?[^\"'<>\\\\]*pb=[^\"'<>\\\\]+").find(html)
+                                if (prefMatch != null) {
+                                    // Strip &sig= so Google returns JSON instead of binary octet-stream
+                                    val previewPath = prefMatch.value
+                                        .replace("&amp;", "&")
+                                        .replace(Regex("&sig=[^&]+"), "")
+                                    val previewUrl = "https://www.google.com$previewPath"
+                                    val pdata = httpGetTextWithHeaders(previewUrl, chromeUa, acceptLang, consentCookie)
+                                    if (!pdata.isNullOrEmpty()) {
+                                        val clean = pdata.replaceFirst(Regex("^\\)\\]\\}'\\s*"), "")
+                                        val root = JSONArray(clean)
+                                        val s6 = root.optJSONArray(6)
+                                        if (s6 != null) {
+                                            val name = s6.optString(11, "").trim().let { if (it == "null") "" else it }
+                                            if (name.isNotEmpty()) {
+                                                val typesArr = s6.optJSONArray(13)
+                                                val typesList = mutableListOf<String>()
+                                                if (typesArr != null) {
+                                                    for (i in 0 until typesArr.length()) {
+                                                        val t = typesArr.optString(i, "").trim()
+                                                        if (t.isNotEmpty() && t != "null") typesList.add(t)
+                                                    }
+                                                }
+                                                val addr = s6.optString(39, "").trim().let { if (it == "null") "" else it }
+                                                    .ifEmpty { s6.optString(18, "").trim().let { if (it == "null") "" else it } }
+                                                val s4 = s6.optJSONArray(4)
+                                                val ratingVal = s4?.optDouble(7, Double.NaN) ?: Double.NaN
+                                                val reviewCount = s4?.optInt(8, 0) ?: 0
+                                                val website = s6.optJSONArray(7)?.optString(0, "")?.trim()?.let { if (it == "null") "" else it } ?: ""
+                                                val s32 = s6.optJSONArray(32)
+                                                var summary = ""
+                                                if (s32 != null) {
+                                                    val c1 = s32.optJSONArray(1)?.optString(1, "")?.trim() ?: ""
+                                                    val c0 = s32.optJSONArray(0)?.optString(1, "")?.trim() ?: ""
+                                                    summary = when {
+                                                        c1.isNotEmpty() && c1 != "null" -> c1
+                                                        c0.isNotEmpty() && c0 != "null" -> c0
+                                                        else -> ""
+                                                    }
+                                                }
+                                                deliverNativeCallback(callbackId, JSONObject().apply {
+                                                    put("ok", true)
+                                                    put("source", "google_maps")
+                                                    put("name", name)
+                                                    put("types", typesList.joinToString(", "))
+                                                    put("address", addr)
+                                                    put("summary", summary)
+                                                    if (ratingVal.isFinite() && ratingVal > 0.0) put("rating", ratingVal)
+                                                    if (reviewCount > 0) put("reviewCount", reviewCount)
+                                                    put("website", website)
+                                                }.toString())
+                                                return@launch
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {
+                            // Fallback to Tier B
+                        }
+                    }
+
+                    // Tier B: Nominatim reverse geocode with explicit User-Agent
+                    if (lat.isFinite() && lon.isFinite() && (lat != 0.0 || lon != 0.0)) {
+                        try {
+                            val latStr = String.format(Locale.US, "%.6f", lat)
+                            val lonStr = String.format(Locale.US, "%.6f", lon)
+                            val nomUrl = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$latStr&lon=$lonStr&zoom=18&addressdetails=1&extratags=1&namedetails=1"
+                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.17", acceptLang)
+                            if (!body.isNullOrEmpty()) {
+                                val obj = JSONObject(body)
+                                val named = obj.optJSONObject("namedetails")
+                                val name = obj.optString("name", "").trim()
+                                    .ifEmpty { named?.optString("name:es", "")?.trim() ?: "" }
+                                    .ifEmpty { named?.optString("name", "")?.trim() ?: "" }
+                                    .let { if (it == "null") "" else it }
+                                val types = listOf(
+                                    obj.optString("category", ""),
+                                    obj.optString("type", ""),
+                                    obj.optString("addresstype", ""),
+                                    obj.optString("class", "")
+                                ).map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(", ")
+                                val a = obj.optJSONObject("address")
+                                val road = listOf(
+                                    a?.optString("road", "")?.trim() ?: "",
+                                    a?.optString("pedestrian", "")?.trim() ?: "",
+                                    a?.optString("square", "")?.trim() ?: ""
+                                ).firstOrNull { it.isNotEmpty() && it != "null" } ?: ""
+                                val house = a?.optString("house_number", "")?.trim()?.let { if (it == "null") "" else it } ?: ""
+                                val roadPart = listOf(road, house).filter { it.isNotEmpty() }.joinToString(" ")
+                                val cityPart = listOf(
+                                    a?.optString("city", "")?.trim() ?: "",
+                                    a?.optString("town", "")?.trim() ?: "",
+                                    a?.optString("village", "")?.trim() ?: "",
+                                    a?.optString("municipality", "")?.trim() ?: ""
+                                ).firstOrNull { it.isNotEmpty() && it != "null" } ?: ""
+                                val addr = listOf(roadPart, cityPart).filter { it.isNotEmpty() }.joinToString(", ")
+                                val extra = obj.optJSONObject("extratags")
+                                val summary = extra?.optString("description", "")?.trim()?.let { if (it == "null") "" else it } ?: ""
+                                val website = extra?.optString("website", "")?.trim()?.let { if (it == "null") "" else it } ?: ""
+                                val wpRaw = extra?.optString("wikipedia", "")?.trim()?.let { if (it == "null") "" else it } ?: ""
+                                var wikiUrl = ""
+                                val wpIdx = wpRaw.indexOf(':')
+                                if (wpIdx > 0) {
+                                    val lang = wpRaw.substring(0, wpIdx).trim()
+                                    val title = wpRaw.substring(wpIdx + 1).trim().replace(' ', '_')
+                                    if (lang.isNotEmpty() && title.isNotEmpty()) {
+                                        wikiUrl = "https://$lang.wikipedia.org/wiki/${URLEncoder.encode(title, "UTF-8")}"
+                                    }
+                                }
+                                if (name.isNotEmpty() || addr.isNotEmpty()) {
+                                    deliverNativeCallback(callbackId, JSONObject().apply {
+                                        put("ok", true)
+                                        put("source", "nominatim")
+                                        put("name", name)
+                                        put("types", types)
+                                        put("address", addr)
+                                        put("summary", summary)
+                                        put("website", website)
+                                        put("wikiUrl", wikiUrl)
+                                    }.toString())
+                                    return@launch
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
                 } catch (_: Exception) {
                     deliverNativeCallback(callbackId, JSONObject().apply { put("ok", false) }.toString())
                 }

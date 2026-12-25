@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.16 (Última versión)
+          name: geoData GPS · Android APK v1.8.17 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.16`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.17`).
 
-            Novedades en `v1.8.16`:
+            Novedades en `v1.8.17`:
+            - **Resolución real de lugares desde Google Maps (sin API key)**: nuevo puente nativo `resolveGooglePlace()` en Android que consulta la ficha de Google Maps a partir del `placeId` (`ChIJ...`) y extrae nombre real, tipos/categoría en español, resumen editorial de Google, valoración/reseñas, dirección y web (con respaldo en Google Places API si hay clave y Nominatim/Photon/Overpass en web)
+            - **Botón `🔍 Completar nombres Google (N)` en Cronología**: permite enriquecer en un toque los POIs ya importados que quedaron como `Lugar Google (ChIJ...)` o sin descripción, actualizando nombre, categoría, descripción, comentarios de visita y enlaces ocultos
+            - **Corrección de llamadas rotas a `searchPublicPois`**: el registro en vivo de estancias de cronología y el botón `+ Info Maps / Senderos` del modal manual de POI usan ahora el nuevo resolutor unificado de Google Maps / web
+
+            Novedades previas en `v1.8.16`:
             - **Categorías, nombres y descripciones corregidos en lugares importados de Google Timeline**: `inferChronoCategoryFromText()` usa ahora las categorías reales de `POI_CATEGORIES` (ej.: escuelas, universidades e idiomas → `museos`/Cultura en lugar de `naturaleza`), y al importar con creación de POIs se enriquecen automáticamente los nombres genéricos (`Lugar Google (...)`) con Nominatim/GeoServices (nombre, categoría, descripción y enlaces ocultos de Wikipedia/web/Maps)
             - **🏠 Casa y 🏢 Trabajo configurables en Cronología (excluidos de POIs)**: nueva tarjeta en la pestaña Cronología para fijar o borrar Casa y Trabajo desde GPS o centro del mapa; detecta automáticamente `INFERRED_HOME` / `INFERRED_WORK` y proximidad sin saturar la biblioteca de POIs
             - **Marcas ligeras de estancia (`●`, `🏠`, `🏢`) en mapa, panel, barra inferior y PDF**: las estancias de Casa, Trabajo o sin POI cercano se guardan como marcas ligeras con llegada, salida y duración (azul `🏠`, ámbar `🏢`, círculo naranja grande `●`), con popup escueto y sección dedicada en el informe PDF del día
