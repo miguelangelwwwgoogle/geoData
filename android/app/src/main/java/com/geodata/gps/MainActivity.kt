@@ -598,11 +598,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.8.19"
+            val verName = pInfo.versionName ?: "1.8.20"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.8.19", 55L)
+            Pair("1.8.20", 56L)
         }
     }
 
@@ -2032,7 +2032,7 @@ class MainActivity : AppCompatActivity() {
                     val pid = placeId.trim()
                     val chromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
                     val acceptLang = "es-ES,es;q=0.9"
-                    val consentCookie = "CONSENT=YES+cb.20210720-07-p0.es+FX+410"
+                    val consentCookie = "SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVzIAEaBgiAo_CmBg; CONSENT=YES+cb.20210720-07-p0.es+FX+410"
 
                     // Tier A: Google Maps Place ID lookup (no API key needed)
                     if (pid.isNotEmpty()) {
@@ -2096,19 +2096,122 @@ class MainActivity : AppCompatActivity() {
                                         }
                                     }
                                 }
+                                // Tier A2: og:title / itemprop="name" fallback inside Google Maps HTML
+                                val ogTitle = Regex("""<meta[^>]+content="([^"]+)"[^>]+property="og:title"""").find(html)?.groupValues?.getOrNull(1)
+                                    ?: Regex("""<meta[^>]+content="([^"]+)"[^>]+itemprop="name"""").find(html)?.groupValues?.getOrNull(1)
+                                    ?: ""
+                                val cleanOgTitle = ogTitle.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"").trim()
+                                if (cleanOgTitle.isNotEmpty() && !cleanOgTitle.equals("Google Maps", ignoreCase = true)) {
+                                    val ogDesc = Regex("""<meta[^>]+content="([^"]+)"[^>]+property="og:description"""").find(html)?.groupValues?.getOrNull(1) ?: ""
+                                    val parts = cleanOgTitle.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+                                    val gName = parts.firstOrNull() ?: cleanOgTitle
+                                    val gAddr = if (parts.size > 1) parts.drop(1).joinToString(" · ") else ""
+                                    val cleanDesc = ogDesc.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"").trim()
+                                    val gSummary = if (cleanDesc.contains("negocios locales", ignoreCase = true) || cleanDesc.contains("local businesses", ignoreCase = true)) "" else cleanDesc
+                                    deliverNativeCallback(callbackId, JSONObject().apply {
+                                        put("ok", true)
+                                        put("source", "google_maps")
+                                        put("name", gName)
+                                        put("types", "")
+                                        put("address", gAddr)
+                                        put("summary", gSummary)
+                                    }.toString())
+                                    return@launch
+                                }
                             }
                         } catch (_: Exception) {
                             // Fallback to Tier B
                         }
                     }
 
-                    // Tier B: Nominatim reverse geocode with explicit User-Agent
-                    if (lat.isFinite() && lon.isFinite() && (lat != 0.0 || lon != 0.0)) {
+                    val hasCoords = lat.isFinite() && lon.isFinite() && (lat != 0.0 || lon != 0.0)
+                    val latStr = if (hasCoords) String.format(Locale.US, "%.6f", lat) else ""
+                    val lonStr = if (hasCoords) String.format(Locale.US, "%.6f", lon) else ""
+
+                    // Tier B: Overpass OSM nearby named POI within 65 m
+                    if (hasCoords) {
+                        val ql = """[out:json][timeout:6];(node(around:65,$latStr,$lonStr)["name"][~"^(amenity|shop|tourism|historic|leisure|office|healthcare|craft|sport|building|public_transport)$"~"."];way(around:65,$latStr,$lonStr)["name"][~"^(amenity|shop|tourism|historic|leisure|office|healthcare|craft|sport|building)$"~"."];);out center tags 8;"""
+                        val endpoints = listOf(
+                            "https://overpass-api.de/api/interpreter?data=",
+                            "https://overpass.private.coffee/api/interpreter?data="
+                        )
+                        for (ep in endpoints) {
+                            try {
+                                val ovUrl = ep + URLEncoder.encode(ql, "UTF-8")
+                                val ovBody = httpGetTextWithHeaders(ovUrl, "geoData-GPS/1.8.20", acceptLang)
+                                if (ovBody.isNullOrEmpty()) continue
+                                val ovObj = JSONObject(ovBody)
+                                val elems = ovObj.optJSONArray("elements") ?: continue
+                                var bestTags: JSONObject? = null
+                                var bestScore = Double.MAX_VALUE
+                                for (i in 0 until elems.length()) {
+                                    val el = elems.optJSONObject(i) ?: continue
+                                    val tags = el.optJSONObject("tags") ?: continue
+                                    val n = tags.optString("name:es", "").trim().ifEmpty { tags.optString("name", "").trim() }
+                                    if (n.isEmpty() || n == "null") continue
+                                    val eLat = el.optDouble("lat", el.optJSONObject("center")?.optDouble("lat", Double.NaN) ?: Double.NaN)
+                                    val eLon = el.optDouble("lon", el.optJSONObject("center")?.optDouble("lon", Double.NaN) ?: Double.NaN)
+                                    var distM = 50.0
+                                    if (eLat.isFinite() && eLon.isFinite()) {
+                                        val dLat = Math.toRadians(eLat - lat)
+                                        val dLon = Math.toRadians(eLon - lon)
+                                        val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                                            Math.cos(Math.toRadians(lat)) * Math.cos(Math.toRadians(eLat)) *
+                                            Math.sin(dLon / 2) * Math.sin(dLon / 2)
+                                        distM = 6371000.0 * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a))
+                                    }
+                                    val isRichPoi = listOf("amenity", "shop", "tourism", "historic", "office", "healthcare", "leisure", "craft", "sport")
+                                        .any { tags.optString(it, "").isNotEmpty() }
+                                    val score = distM + if (isRichPoi) 0.0 else 45.0
+                                    if (score < bestScore) {
+                                        bestScore = score
+                                        bestTags = tags
+                                    }
+                                }
+                                if (bestTags != null) {
+                                    val name = bestTags.optString("name:es", "").trim().ifEmpty { bestTags.optString("name", "").trim() }
+                                    val types = listOf("amenity", "shop", "tourism", "historic", "office", "healthcare", "leisure", "craft", "sport", "building")
+                                        .mapNotNull { k -> bestTags.optString(k, "").trim().takeIf { it.isNotEmpty() && it != "null" && it != "yes" }?.let { "$k, $it" } }
+                                        .joinToString(", ")
+                                    val st = listOf(bestTags.optString("addr:street", "").trim(), bestTags.optString("addr:housenumber", "").trim())
+                                        .filter { it.isNotEmpty() && it != "null" }.joinToString(" ")
+                                    val ct = bestTags.optString("addr:city", "").trim().let { if (it == "null") "" else it }
+                                    val addr = listOf(st, ct).filter { it.isNotEmpty() }.joinToString(", ")
+                                    val summary = bestTags.optString("description", "").trim().let { if (it == "null") "" else it }
+                                    val website = bestTags.optString("website", "").trim().let { if (it == "null") "" else it }
+                                    val wpRaw = bestTags.optString("wikipedia", "").trim().let { if (it == "null") "" else it }
+                                    var wikiUrl = ""
+                                    val wpIdx = wpRaw.indexOf(':')
+                                    if (wpIdx > 0) {
+                                        val lang = wpRaw.substring(0, wpIdx).trim()
+                                        val title = wpRaw.substring(wpIdx + 1).trim().replace(' ', '_')
+                                        if (lang.isNotEmpty() && title.isNotEmpty()) {
+                                            wikiUrl = "https://$lang.wikipedia.org/wiki/${URLEncoder.encode(title, "UTF-8")}"
+                                        }
+                                    }
+                                    deliverNativeCallback(callbackId, JSONObject().apply {
+                                        put("ok", true)
+                                        put("source", "overpass")
+                                        put("name", name)
+                                        put("types", types)
+                                        put("address", addr)
+                                        put("summary", summary)
+                                        put("website", website)
+                                        put("wikiUrl", wikiUrl)
+                                    }.toString())
+                                    return@launch
+                                }
+                                break
+                            } catch (_: Exception) {}
+                        }
+                    }
+
+                    // Tier C: Nominatim reverse geocode with explicit User-Agent
+                    var nomFallback: JSONObject? = null
+                    if (hasCoords) {
                         try {
-                            val latStr = String.format(Locale.US, "%.6f", lat)
-                            val lonStr = String.format(Locale.US, "%.6f", lon)
                             val nomUrl = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$latStr&lon=$lonStr&zoom=18&addressdetails=1&extratags=1&namedetails=1"
-                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.19", acceptLang)
+                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.20", acceptLang)
                             if (!body.isNullOrEmpty()) {
                                 val obj = JSONObject(body)
                                 val named = obj.optJSONObject("namedetails")
@@ -2150,7 +2253,7 @@ class MainActivity : AppCompatActivity() {
                                         wikiUrl = "https://$lang.wikipedia.org/wiki/${URLEncoder.encode(title, "UTF-8")}"
                                     }
                                 }
-                                if (name.isNotEmpty() || addr.isNotEmpty()) {
+                                if (name.isNotEmpty()) {
                                     deliverNativeCallback(callbackId, JSONObject().apply {
                                         put("ok", true)
                                         put("source", "nominatim")
@@ -2160,6 +2263,91 @@ class MainActivity : AppCompatActivity() {
                                         put("summary", summary)
                                         put("website", website)
                                         put("wikiUrl", wikiUrl)
+                                    }.toString())
+                                    return@launch
+                                } else if (addr.isNotEmpty()) {
+                                    nomFallback = JSONObject().apply {
+                                        put("ok", true)
+                                        put("source", "nominatim")
+                                        put("name", "")
+                                        put("types", types)
+                                        put("address", addr)
+                                        put("summary", summary)
+                                        put("website", website)
+                                        put("wikiUrl", wikiUrl)
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    // Tier D1: Photon reverse geocode (often catches named shops/buildings)
+                    if (hasCoords) {
+                        try {
+                            val phUrl = "https://photon.komoot.io/reverse?lat=$latStr&lon=$lonStr&limit=4"
+                            val phBody = httpGetTextWithHeaders(phUrl, "geoData-GPS/1.8.20", acceptLang)
+                            if (!phBody.isNullOrEmpty()) {
+                                val feats = JSONObject(phBody).optJSONArray("features")
+                                if (feats != null) {
+                                    for (i in 0 until feats.length()) {
+                                        val props = feats.optJSONObject(i)?.optJSONObject("properties") ?: continue
+                                        val pName = props.optString("name", "").trim()
+                                        val osmKey = props.optString("osm_key", "").trim()
+                                        if (pName.isNotEmpty() && pName != "null" && osmKey != "highway") {
+                                            val pVal = props.optString("osm_value", "").trim()
+                                            val pAddr = listOf(
+                                                props.optString("street", "").trim(),
+                                                props.optString("housenumber", "").trim(),
+                                                props.optString("city", "").trim().ifEmpty { props.optString("town", "").trim() }
+                                            ).filter { it.isNotEmpty() && it != "null" }.joinToString(", ")
+                                            deliverNativeCallback(callbackId, JSONObject().apply {
+                                                put("ok", true)
+                                                put("source", "photon")
+                                                put("name", pName)
+                                                put("types", listOf(osmKey, pVal).filter { it.isNotEmpty() && it != "null" }.joinToString(", "))
+                                                put("address", pAddr)
+                                            }.toString())
+                                            return@launch
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    if (nomFallback != null) {
+                        deliverNativeCallback(callbackId, nomFallback.toString())
+                        return@launch
+                    }
+
+                    // Tier D2: Android Geocoder fallback
+                    if (hasCoords && Geocoder.isPresent()) {
+                        try {
+                            val geocoder = Geocoder(this@MainActivity, Locale("es", "ES"))
+                            var addrObj: android.location.Address? = null
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                val latch = CountDownLatch(1)
+                                geocoder.getFromLocation(lat, lon, 1) { list ->
+                                    addrObj = list.firstOrNull()
+                                    latch.countDown()
+                                }
+                                latch.await(4, TimeUnit.SECONDS)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                addrObj = geocoder.getFromLocation(lat, lon, 1)?.firstOrNull()
+                            }
+                            if (addrObj != null) {
+                                val street = listOfNotNull(addrObj!!.thoroughfare, addrObj!!.subThoroughfare).joinToString(" ").trim()
+                                val city = (addrObj!!.locality ?: addrObj!!.subAdminArea ?: addrObj!!.adminArea ?: "").trim()
+                                val feat = (addrObj!!.featureName ?: "").trim()
+                                val addrLabel = listOf(street, city).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { feat }
+                                if (addrLabel.isNotEmpty()) {
+                                    deliverNativeCallback(callbackId, JSONObject().apply {
+                                        put("ok", true)
+                                        put("source", "geocoder")
+                                        put("name", "")
+                                        put("types", "")
+                                        put("address", addrLabel)
                                     }.toString())
                                     return@launch
                                 }

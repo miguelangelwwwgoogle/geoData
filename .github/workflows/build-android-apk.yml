@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.19 (Última versión)
+          name: geoData GPS · Android APK v1.8.20 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.19`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.20`).
 
-            Novedades en `v1.8.19`:
+            Novedades en `v1.8.20`:
+            - **Resolución multifuente de nombres en Cronología (conservando enlace Google Maps)**: si Google Maps no devuelve nombre para un `placeId` (`Lugar Google (ChIJ...)`), ahora recurre automáticamente a Overpass OSM (65 m), Nominatim, Photon y Android `Geocoder` (y dirección legible como último recurso) **sin perder nunca `googlePlaceId` ni el enlace `query_place_id=...` a Google Maps**
+            - **Mayor tasa de importación desde Google Timeline**: eliminado el descarte fijo de estancias `< 30 min` (nuevo campo editable `Dur. mín. (m):`, por defecto `10 min`), se calcula `Math.max` entre la probabilidad de `visit` y `topCandidate` (y los campos de confianza de Takeout) para no perder visitas válidas en zonas densas, y se muestra el desglose de estancias filtradas (`< min`, `prob. < %`, `GPS débil`)
+            - **Enriquecimiento ampliado y cancelable**: límite subido de `120` a `300` POIs, botón `🔍 Completar nombres (N)` convertible en `⏹ Detener (i/N)` con guardado cada `5` lugares, y cabecera EU `SOCS` + respaldo HTML (`og:title` / `itemprop="name"`) en Android
+
+            Novedades previas en `v1.8.19`:
             - **Almacenamiento principal ampliado en IndexedDB (100 MB+ / GB)**: migración automática desde el límite fijo de ~5 MB de `localStorage` a `IndexedDB` (`geodata_primary_idb_v1`) para cronologías, fotos de POIs, rutas propias, recorridos, miniaturas, caché DEM y capas GIS (con `navigator.storage.persist()` y liberación del espacio antiguo de `localStorage`)
             - **Panel «🗄️ Almacenamiento (IndexedDB)» en Ajustes**: muestra el espacio total usado/disponible y el desglose exacto por bloque (**Cronologías**, **Fotos incrustadas en POIs**, **Miniaturas de mapa**, **Rutas propias**, **Actividades/Salud**, **Capas GIS** y **Caché DEM**)
             - **Botones de optimización**: `🧹 Miniaturas` limpia miniaturas regenerables sin perder rutas, POIs ni fotos; `🗜 Comprimir fotos` re-comprime fotos incrustadas >90 KB a JPEG máx. 960 px para ahorrar espacio

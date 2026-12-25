@@ -755,6 +755,9 @@
           importProbMin: Number.isFinite(Number(parsed.chronology.importProbMin))
             ? Math.max(0, Math.min(100, Number(parsed.chronology.importProbMin)))
             : 90,
+          importMinDuration: Number.isFinite(Number(parsed.chronology.importMinDuration))
+            ? Math.max(0, Math.min(180, Math.round(Number(parsed.chronology.importMinDuration))))
+            : 10,
           createMissingPoi: Boolean(parsed.chronology.createMissingPoi),
           importDateFrom: String(parsed.chronology.importDateFrom || ''),
           importDateTo: String(parsed.chronology.importDateTo || ''),
@@ -15668,7 +15671,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.19';
+  const WEB_APP_VERSION = '1.8.20';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15842,7 +15845,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v1990', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261225-v2000', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -25600,8 +25603,8 @@
       }
     }
 
-    // Priority 3: Web fallback (Nominatim -> Photon -> GeoServices.discoverNearbySightseeingPois)
-    // Strictly skipped when googleOnly=true so imported Google Timeline POIs never invent OSM/Nominatim places.
+    // Priority 3: Web fallback (Overpass 65m -> Nominatim -> Photon -> GeoServices.discoverNearbySightseeingPois)
+    // Strictly skipped when googleOnly=true so imported Google Timeline POIs only use Google when requested.
     if (!out && !googleOnly && hasCoords && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       let name = '';
       let types = '';
@@ -25609,46 +25612,97 @@
       let summary = '';
       let website = '';
       let wikiUrl = '';
-      let source = 'nominatim';
+      let source = 'overpass';
+      // 3A: Fast Overpass nearby named POI (65 m)
       try {
-        const revUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${nLat.toFixed(6)}&lon=${nLon.toFixed(6)}&zoom=18&addressdetails=1&extratags=1&namedetails=1&accept-language=es`;
+        const ql = `[out:json][timeout:5];(node(around:65,${nLat.toFixed(6)},${nLon.toFixed(6)})["name"][~"^(amenity|shop|tourism|historic|leisure|office|healthcare|craft|sport|building|public_transport)$"~"."];way(around:65,${nLat.toFixed(6)},${nLon.toFixed(6)})["name"][~"^(amenity|shop|tourism|historic|leisure|office|healthcare|craft|sport|building)$"~"."];);out center tags 8;`;
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 5000);
-        const resp = await fetch(revUrl, { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) });
+        const resp = await fetch(`https://overpass-api.de/api/interpreter?data=${encodeURIComponent(ql)}`, { ...(ctrl ? { signal: ctrl.signal } : {}) });
         clearTimeout(timer);
         if (resp && resp.ok) {
-          const data = await resp.json();
-          if (data) {
-            const rawNomName = String(data.name || (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) || '').trim();
-            const isStreetOrPlace =
-              data.class === 'highway' ||
-              data.class === 'place' ||
-              data.category === 'highway' ||
-              data.type === 'house' ||
-              data.type === 'residential' ||
-              data.type === 'yes';
-            if (!requireNamedPoi || (rawNomName && !isStreetOrPlace)) {
-              name = rawNomName;
-            }
-            types = [data.category, data.type, data.addresstype, data.class].filter(Boolean).join(', ');
-            const a = data.address || {};
-            const roadPart = [a.road || a.pedestrian || a.square || '', a.house_number || ''].filter(Boolean).join(' ').trim();
-            const cityPart = a.city || a.town || a.village || a.municipality || '';
-            address = [roadPart, cityPart].filter(Boolean).join(', ');
-            if (data.extratags) {
-              if (data.extratags.description) summary = String(data.extratags.description).trim();
-              if (data.extratags.website) website = String(data.extratags.website).trim();
-              if (data.extratags.wikipedia) {
-                const wp = String(data.extratags.wikipedia).trim();
-                const wpParts = wp.split(':');
-                if (wpParts.length >= 2) {
-                  wikiUrl = `https://${wpParts[0]}.wikipedia.org/wiki/${encodeURIComponent(wpParts.slice(1).join(':').replace(/ /g, '_'))}`;
-                }
+          const ovData = await resp.json();
+          const elems = Array.isArray(ovData && ovData.elements) ? ovData.elements : [];
+          let bestTags = null;
+          let bestScore = Infinity;
+          elems.forEach((el) => {
+            const tags = el && el.tags;
+            if (!tags) return;
+            const n = String(tags['name:es'] || tags.name || '').trim();
+            if (!n) return;
+            const eLat = Number.isFinite(Number(el.lat)) ? Number(el.lat) : (el.center && Number(el.center.lat));
+            const eLon = Number.isFinite(Number(el.lon)) ? Number(el.lon) : (el.center && Number(el.center.lon));
+            const distM = (Number.isFinite(eLat) && Number.isFinite(eLon) && window.GPXEngine)
+              ? window.GPXEngine.haversineMeters(nLat, nLon, eLat, eLon)
+              : 50;
+            const isRichPoi = Boolean(tags.amenity || tags.shop || tags.tourism || tags.historic || tags.office || tags.healthcare || tags.leisure || tags.craft || tags.sport);
+            const score = distM + (isRichPoi ? 0 : 45);
+            if (score < bestScore) { bestScore = score; bestTags = tags; }
+          });
+          if (bestTags) {
+            name = String(bestTags['name:es'] || bestTags.name || '').trim();
+            types = ['amenity', 'shop', 'tourism', 'historic', 'office', 'healthcare', 'leisure', 'craft', 'sport', 'building']
+              .filter((k) => bestTags[k] && bestTags[k] !== 'yes')
+              .map((k) => `${k}, ${bestTags[k]}`)
+              .join(', ');
+            const st = [bestTags['addr:street'] || '', bestTags['addr:housenumber'] || ''].filter(Boolean).join(' ').trim();
+            address = [st, bestTags['addr:city'] || ''].filter(Boolean).join(', ');
+            if (bestTags.description) summary = String(bestTags.description).trim();
+            if (bestTags.website) website = String(bestTags.website).trim();
+            if (bestTags.wikipedia) {
+              const wp = String(bestTags.wikipedia).trim();
+              const wpParts = wp.split(':');
+              if (wpParts.length >= 2) {
+                wikiUrl = `https://${wpParts[0]}.wikipedia.org/wiki/${encodeURIComponent(wpParts.slice(1).join(':').replace(/ /g, '_'))}`;
               }
             }
           }
         }
       } catch (_) {}
+
+      // 3B: Nominatim reverse
+      if (!name) {
+        source = 'nominatim';
+        try {
+          const revUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${nLat.toFixed(6)}&lon=${nLon.toFixed(6)}&zoom=18&addressdetails=1&extratags=1&namedetails=1&accept-language=es`;
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 5000);
+          const resp = await fetch(revUrl, { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) });
+          clearTimeout(timer);
+          if (resp && resp.ok) {
+            const data = await resp.json();
+            if (data) {
+              const rawNomName = String(data.name || (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) || '').trim();
+              const isStreetOrPlace =
+                data.class === 'highway' ||
+                data.class === 'place' ||
+                data.category === 'highway' ||
+                data.type === 'house' ||
+                data.type === 'residential' ||
+                data.type === 'yes';
+              if (!requireNamedPoi || (rawNomName && !isStreetOrPlace)) {
+                name = rawNomName;
+              }
+              types = [data.category, data.type, data.addresstype, data.class].filter(Boolean).join(', ');
+              const a = data.address || {};
+              const roadPart = [a.road || a.pedestrian || a.square || '', a.house_number || ''].filter(Boolean).join(' ').trim();
+              const cityPart = a.city || a.town || a.village || a.municipality || '';
+              address = [roadPart, cityPart].filter(Boolean).join(', ');
+              if (data.extratags) {
+                if (data.extratags.description) summary = String(data.extratags.description).trim();
+                if (data.extratags.website) website = String(data.extratags.website).trim();
+                if (data.extratags.wikipedia) {
+                  const wp = String(data.extratags.wikipedia).trim();
+                  const wpParts = wp.split(':');
+                  if (wpParts.length >= 2) {
+                    wikiUrl = `https://${wpParts[0]}.wikipedia.org/wiki/${encodeURIComponent(wpParts.slice(1).join(':').replace(/ /g, '_'))}`;
+                  }
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
 
       if (!name) {
         try {
@@ -25727,11 +25781,12 @@
     return out;
   }
 
-  async function enrichImportedChronologyPois(poiIds, onProgress) {
-    const ids = Array.isArray(poiIds) ? Array.from(new Set(poiIds)).slice(0, 120) : [];
+  async function enrichImportedChronologyPois(poiIds, onProgress, shouldAbort) {
+    const ids = Array.isArray(poiIds) ? Array.from(new Set(poiIds)).slice(0, 300) : [];
     if (!ids.length || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
     let enriched = 0;
     for (let i = 0; i < ids.length; i++) {
+      if (typeof shouldAbort === 'function' && shouldAbort()) break;
       const lp = (state.libraryPois || []).find((x) => x && x.id === ids[i]);
       if (!lp) continue;
       const needsName = isGenericImportedPoiName(lp.name);
@@ -25739,22 +25794,27 @@
       if (!needsName && !needsGoogleMeta) continue;
       if (typeof onProgress === 'function') onProgress(i + 1, ids.length);
 
+      // googleOnly: false so that if Google Maps doesn't return a name, we fall back to
+      // Overpass OSM -> Nominatim -> Photon -> Android Geocoder while ALWAYS keeping googlePlaceId & Maps link!
       const resolved = await resolvePlaceDetailsFromGoogleOrWeb({
         placeId: lp.googlePlaceId || '',
         lat: lp.lat,
         lon: lp.lon,
-        googleOnly: Boolean(lp.googlePlaceId)
+        googleOnly: false
       });
 
-      if (resolved && (resolved.name || resolved.description)) {
-        if (resolved.name && (needsName || !lp.googlePlaceName)) {
-          lp.name = resolved.name;
-          lp.googlePlaceName = resolved.name;
+      if (resolved && (resolved.name || resolved.address || resolved.description)) {
+        const bestLabel = String(resolved.name || (needsName ? resolved.address : '') || '').trim();
+        if (bestLabel && (needsName || !lp.googlePlaceName)) {
+          lp.name = bestLabel;
+          if (resolved.name) lp.googlePlaceName = resolved.name;
+          else if (!lp.googlePlaceName) lp.googlePlaceName = bestLabel;
         }
         if (resolved.summary && !lp.googlePlaceDesc) lp.googlePlaceDesc = resolved.summary;
+        // ALWAYS preserve googlePlaceId -> query_place_id=... link to Google Maps
         lp.googleMapsUrl = buildGoogleMapsPlaceLink({
           placeId: lp.googlePlaceId || '',
-          name: lp.name || resolved.name || '',
+          name: resolved.name || lp.name || '',
           address: resolved.address || ''
         }) || resolved.googleMapsUrl || lp.googleMapsUrl;
 
@@ -25775,6 +25835,7 @@
           lp.comments.forEach((c) => {
             if (c && c.isChronoStay && typeof c.text === 'string') {
               c.text = c.text.replace(/📍\s*(Lugar Google\s*\([^)]*\)|ChIJ[A-Za-z0-9_-]+)/g, `📍 ${lp.name}`);
+              if (lp.googleMapsUrl) c.googleMapsUrl = lp.googleMapsUrl;
             }
           });
         }
@@ -25794,10 +25855,10 @@
         });
 
         enriched += 1;
-        if (enriched % 10 === 0) savePersistedState();
+        if (enriched % 5 === 0) savePersistedState();
       }
       if (i < ids.length - 1) {
-        const delayMs = resolved && (resolved.source === 'google_maps' || resolved.source === 'google_places_api') ? 150 : 300;
+        const delayMs = resolved && (resolved.source === 'google_maps' || resolved.source === 'google_places_api') ? 140 : 280;
         await new Promise((r) => setTimeout(r, delayMs));
       }
     }
@@ -26502,6 +26563,9 @@
     const dateTo = String(opts.dateTo || '').trim();
     const probMinRaw = Number.isFinite(Number(opts.probMin)) ? Number(opts.probMin) : 0.9;
     const probMin = probMinRaw > 1 ? probMinRaw / 100 : Math.max(0, Math.min(1, probMinRaw));
+    const minDurationMin = Number.isFinite(Number(opts.minDurationMin))
+      ? Math.max(0, Math.min(180, Math.round(Number(opts.minDurationMin))))
+      : 10;
     const createMissingPoi = Boolean(opts.createMissingPoi);
 
     const inDateRange = (dateKey) => {
@@ -26515,6 +26579,8 @@
     let totalPoints = 0;
     let totalVisits = 0;
     let skippedLowProb = 0;
+    let skippedShortDuration = 0;
+    let skippedWeakGps = 0;
     let skippedShortOrWeak = 0;
     let skippedNoNearbyPoi = 0;
     let createdPois = 0;
@@ -26582,9 +26648,10 @@
 
     const pendingVisits = [];
 
-    // 1) New mobile format: semanticSegments
-    if (Array.isArray(data.semanticSegments)) {
-      data.semanticSegments.forEach((seg) => {
+    // 1) New mobile format: semanticSegments (or top-level array)
+    const segList = Array.isArray(data.semanticSegments) ? data.semanticSegments : (Array.isArray(data) ? data : null);
+    if (segList) {
+      segList.forEach((seg) => {
         if (!seg || typeof seg !== 'object') return;
         const sTs = Date.parse(seg.startTime);
         const eTs = Date.parse(seg.endTime);
@@ -26601,13 +26668,15 @@
         if (seg.visit && seg.visit.topCandidate) {
           if (!inDateRange(segDate)) return;
           const tc = seg.visit.topCandidate;
-          const prob = normalizeGoogleProb(
-            tc.probability !== undefined ? tc.probability : seg.visit.probability,
-            1
-          );
+          const probCands = [];
+          if (seg.visit.probability !== undefined && seg.visit.probability !== null) probCands.push(normalizeGoogleProb(seg.visit.probability, 1));
+          if (tc.probability !== undefined && tc.probability !== null) probCands.push(normalizeGoogleProb(tc.probability, 1));
+          const prob = probCands.length ? Math.max(...probCands) : 1;
           const belowProbThreshold = prob < probMin;
           if (belowProbThreshold) skippedLowProb += 1;
-          const c = parseGoogleTimelineLatLng(tc.placeLocation && (tc.placeLocation.latLng || tc.placeLocation));
+          const c = parseGoogleTimelineLatLng(
+            (tc.placeLocation && (tc.placeLocation.latLng || tc.placeLocation)) || tc.latLng || seg.visit.location
+          );
           if (c && Number.isFinite(sTs)) {
             const wifiInfo = seg.visit.wifiNetwork || seg.visit.wifiScan || seg.visit.locationSource === 'WIFI' ? 'WIFI' : '';
             addTrackPt(c.lat, c.lon, sTs, { wifi: wifiInfo, source: seg.visit.locationSource || '' });
@@ -26662,14 +26731,11 @@
           const sTs = Date.parse(dur.startTimestamp || dur.startTimestampMs);
           const eTs = Date.parse(dur.endTimestamp || dur.endTimestampMs);
           if (!Number.isFinite(sTs) || !inDateRange(getLocalDateKey(sTs))) return;
-          const prob = normalizeGoogleProb(
-            loc.locationConfidence !== undefined
-              ? loc.locationConfidence
-              : pv.placeConfidence !== undefined
-                ? pv.placeConfidence
-                : pv.visitConfidence,
-            1
-          );
+          const probCands = [];
+          if (loc.locationConfidence !== undefined && loc.locationConfidence !== null) probCands.push(normalizeGoogleProb(loc.locationConfidence, 1));
+          if (pv.placeConfidence !== undefined && pv.placeConfidence !== null) probCands.push(normalizeGoogleProb(pv.placeConfidence, 1));
+          if (pv.visitConfidence !== undefined && pv.visitConfidence !== null) probCands.push(normalizeGoogleProb(pv.visitConfidence, 1));
+          const prob = probCands.length ? Math.max(...probCands) : 1;
           const belowProbThreshold = prob < probMin;
           if (belowProbThreshold) skippedLowProb += 1;
           const c = parseGoogleTimelineLatLng(loc);
@@ -26734,10 +26800,11 @@
       });
     }
 
-    // Now evaluate every candidate visit against the 30-min + (2 GPS or Wi-Fi) rule and cross with libraryPois
+    // Now evaluate every candidate visit against the configurable minDurationMin + (2 GPS or Wi-Fi) rule and cross with libraryPois
     pendingVisits.forEach((v) => {
       const durationMin = Math.max(0, Math.round((v.endTs - v.startTs) / 60000));
-      if (durationMin < 30) {
+      if (durationMin < minDurationMin) {
+        skippedShortDuration += 1;
         skippedShortOrWeak += 1;
         return;
       }
@@ -26763,6 +26830,7 @@
       }
       const sameWifiOk = v.hasWifiHint || wifiHits >= 1 || wifiSet.size >= 1;
       if (nearGpsCount < 2 && !sameWifiOk) {
+        skippedWeakGps += 1;
         skippedShortOrWeak += 1;
         return;
       }
@@ -26926,8 +26994,12 @@
       stayDots,
       trips: totalTrips,
       skippedLowProb,
+      skippedShortDuration,
+      skippedWeakGps,
       skippedShortOrWeak,
       skippedNoNearbyPoi,
+      minDurationMin,
+      probMinPct: Math.round(probMin * 100),
       lastDate: sortedDays[sortedDays.length - 1]
     };
   }
@@ -27331,6 +27403,7 @@
     }
 
     const importProbVal = Number.isFinite(Number(ch.importProbMin)) ? Math.max(0, Math.min(100, Number(ch.importProbMin))) : 90;
+    const importMinDurVal = Number.isFinite(Number(ch.importMinDuration)) ? Math.max(0, Math.min(180, Math.round(Number(ch.importMinDuration)))) : 10;
     const pendingGooglePois = (state.libraryPois || []).filter((p) => p && (isGenericImportedPoiName(p.name) || (p.googlePlaceId && (!p.description || !p.googlePlaceName))));
     const homeCfg = ch.home && Number.isFinite(Number(ch.home.lat)) && Number.isFinite(Number(ch.home.lon)) ? ch.home : null;
     const workCfg = ch.work && Number.isFinite(Number(ch.work.lat)) && Number.isFinite(Number(ch.work.lon)) ? ch.work : null;
@@ -27396,9 +27469,13 @@
           <button type="button" class="btn btn-danger btn-sm" id="btnCronoDeleteRange" style="padding:4px 8px;font-size:11px">🗑 Borrar</button>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;font-size:11px">
-          <label style="display:flex;align-items:center;gap:5px">
-            <span>Prob. mín. Google (%):</span>
-            <input type="number" class="input mono" id="cronoImportProbMin" min="0" max="100" step="1" value="${importProbVal}" style="width:54px;font-size:11px;padding:3px 5px" />
+          <label style="display:flex;align-items:center;gap:4px">
+            <span>Prob. mín. (%):</span>
+            <input type="number" class="input mono" id="cronoImportProbMin" min="0" max="100" step="1" value="${importProbVal}" style="width:50px;font-size:11px;padding:3px 5px" />
+          </label>
+          <label style="display:flex;align-items:center;gap:4px">
+            <span>Dur. mín. (m):</span>
+            <input type="number" class="input mono" id="cronoImportMinDuration" min="0" max="180" step="1" value="${importMinDurVal}" style="width:50px;font-size:11px;padding:3px 5px" />
           </label>
           <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
             <input type="checkbox" id="cronoImportCreateMissingPoi" ${ch.createMissingPoi ? 'checked' : ''} />
@@ -27410,7 +27487,7 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btnCronoImportGoogleJson" style="flex:1">📥 Importar Google Maps (.json)</button>
         </div>
         ${pendingGooglePois.length > 0 ? `<div style="display:flex;gap:6px;margin-bottom:4px">
-          <button type="button" class="btn btn-primary btn-sm" id="btnCronoEnrichGooglePois" style="flex:1">🔍 Completar nombres Google (${pendingGooglePois.length})</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnCronoEnrichGooglePois" style="flex:1">🔍 Completar nombres (${pendingGooglePois.length})</button>
         </div>` : ''}
         <div id="cronoImportStatus" style="font-size:11px;min-height:14px;color:var(--ink-secondary)"></div>
       </div>
@@ -27468,6 +27545,12 @@
         savePersistedState();
       });
     }
+    if ($('cronoImportMinDuration')) {
+      $('cronoImportMinDuration').addEventListener('change', (e) => {
+        ch.importMinDuration = Math.max(0, Math.min(180, Math.round(Number(e.target.value) || 0)));
+        savePersistedState();
+      });
+    }
     if ($('cronoImportCreateMissingPoi')) {
       $('cronoImportCreateMissingPoi').addEventListener('change', (e) => {
         ch.createMissingPoi = Boolean(e.target.checked);
@@ -27477,9 +27560,16 @@
 
     if ($('btnCronoEnrichGooglePois')) {
       const enrichBtn = $('btnCronoEnrichGooglePois');
+      let enrichRunning = false;
+      let enrichAbort = false;
       enrichBtn.addEventListener('click', async () => {
+        if (enrichRunning) {
+          enrichAbort = true;
+          enrichBtn.textContent = '⏳ Deteniendo...';
+          return;
+        }
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          toast('Necesitas conexión a Internet para consultar Google Maps.', 2800);
+          toast('Necesitas conexión a Internet para consultar lugares.', 2800);
           return;
         }
         const idsToEnrich = (state.libraryPois || [])
@@ -27489,32 +27579,39 @@
           toast('No hay lugares pendientes de completar.', 2400);
           return;
         }
-        const prevTxt = enrichBtn.textContent;
-        enrichBtn.disabled = true;
+        enrichRunning = true;
+        enrichAbort = false;
         const setEnrichStatus = (m, isErr = false) => {
           const el = $('cronoImportStatus');
           if (el) { el.textContent = m || ''; el.style.color = isErr ? '#dc2626' : 'var(--ink-secondary)'; }
         };
         try {
-          const enriched = await enrichImportedChronologyPois(idsToEnrich, (i, n) => {
-            const msg = `⏳ Consultando Google Maps (${i}/${n})...`;
-            enrichBtn.textContent = msg;
-            setEnrichStatus(msg, false);
-          });
-          const doneMsg = enriched > 0
-            ? `✅ ${enriched} lugar(es) completados desde Google Maps.`
-            : 'Sin nuevos datos encontrados para los lugares pendientes.';
+          const enriched = await enrichImportedChronologyPois(
+            idsToEnrich,
+            (i, n) => {
+              const msg = `⏹ Detener (${i}/${n}) · Buscando nombres...`;
+              enrichBtn.textContent = msg;
+              setEnrichStatus(`⏳ Consultando Google Maps / OSM (${i}/${n})...`, false);
+            },
+            () => enrichAbort
+          );
+          const doneMsg = enrichAbort
+            ? `⏹ Detenido: ${enriched} lugar(es) completados y guardados.`
+            : (enriched > 0
+              ? `✅ ${enriched} lugar(es) completados desde Google Maps / OSM.`
+              : 'Sin nuevos datos encontrados para los lugares pendientes.');
           toast(doneMsg, 3800);
           renderChronologyPanel();
           renderChronologyDayOnMap(selectedDate, false);
           const postEl = $('cronoImportStatus');
           if (postEl) { postEl.textContent = doneMsg; postEl.style.color = enriched > 0 ? 'var(--accent-pine)' : 'var(--ink-secondary)'; }
         } catch (err) {
-          const em = `Error consultando Google Maps: ${err && err.message ? err.message : 'desconocido'}`;
+          const em = `Error consultando lugares: ${err && err.message ? err.message : 'desconocido'}`;
           setEnrichStatus(em, true);
           toast(em, 3500);
-          enrichBtn.disabled = false;
-          enrichBtn.textContent = prevTxt;
+        } finally {
+          enrichRunning = false;
+          enrichAbort = false;
         }
       });
     }
@@ -27546,10 +27643,16 @@
         const dateFrom = $('cronoDeleteFrom') ? $('cronoDeleteFrom').value : (ch.importDateFrom || '');
         const dateTo = $('cronoDeleteTo') ? $('cronoDeleteTo').value : (ch.importDateTo || '');
         const probPct = $('cronoImportProbMin') ? Number($('cronoImportProbMin').value) : (ch.importProbMin ?? 90);
+        const minDurationMin = $('cronoImportMinDuration') ? Number($('cronoImportMinDuration').value) : (ch.importMinDuration ?? 10);
         const createMissingPoi = $('cronoImportCreateMissingPoi') ? Boolean($('cronoImportCreateMissingPoi').checked) : Boolean(ch.createMissingPoi);
-        const res = importGoogleTimelineJson(data, { dateFrom, dateTo, probMin: probPct / 100, createMissingPoi });
+        const res = importGoogleTimelineJson(data, { dateFrom, dateTo, probMin: probPct / 100, minDurationMin, createMissingPoi });
         const stayDotTxt = res.stayDots ? `, ${res.stayDots} marcas` : '';
-        let okMsg = `✅ Importado (${mbTxt} MB): ${res.days} días, ${res.points} pts, ${res.trips} trayectos, ${res.visits} estancias (${res.reusedPois} reutil., ${res.createdPois} creados${stayDotTxt}).`;
+        const filterParts = [];
+        if (res.skippedShortDuration > 0) filterParts.push(`${res.skippedShortDuration} < ${res.minDurationMin} min`);
+        if (res.skippedLowProb > 0) filterParts.push(`${res.skippedLowProb} prob. < ${res.probMinPct}%`);
+        if (res.skippedWeakGps > 0) filterParts.push(`${res.skippedWeakGps} GPS débil`);
+        const filterTxt = filterParts.length ? ` (filtradas: ${filterParts.join(' · ')})` : '';
+        let okMsg = `✅ Importado (${mbTxt} MB): ${res.days} días, ${res.points} pts, ${res.trips} trayectos, ${res.visits} estancias (${res.reusedPois} reutil., ${res.createdPois} creados${stayDotTxt})${filterTxt}.`;
         setStatus(okMsg, false);
         const enrichIds = Array.isArray(res.needsEnrichIds) && res.needsEnrichIds.length > 0 ? res.needsEnrichIds : (res.createdPoiIds || []);
         if (enrichIds.length > 0 && typeof navigator !== 'undefined' && navigator.onLine !== false) {
