@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.17 (Última versión)
+          name: geoData GPS · Android APK v1.8.18 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.17`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.18`).
 
-            Novedades en `v1.8.17`:
+            Novedades en `v1.8.18`:
+            - **Corrección de borrado y reimportación en Cronología**: `deleteChronologyByDateRange()` invalida ahora la caché por fecha (`invalidateChronologyDateIndex()`), limpia `deletedRouteIds` y resetea `currentStay`; `getOrCreateChronologyRoute()` valida que el registro en caché siga existiendo en `state.userRoutes` para poder reimportar días borrados sin bloqueos
+            - **Estancias ligeras (`●` naranja) siempre visibles y para cualquier visita sin POI**: las visitas por debajo del umbral de probabilidad, sin `placeId`/nombre de Google o con creación de POI desactivada se conservan como marcas ligeras de estancia (con llegada, salida y duración), se muestran con un marcador naranja de alto contraste sobre la línea morada y se incluyen aunque el día no tenga track
+            - **Regla estricta Google-only vs cronología interna**: las importaciones de Google Timeline solo crean/enriquecen POIs desde Google (`googleOnly: true`, sin inventar lugares desde OSM/Nominatim), y la cronología interna en vivo solo crea POI si encuentra un lugar real con nombre (`requireNamedPoi: true`, sin convertir calles en POIs); en caso contrario registra una estancia ligera
+
+            Novedades previas en `v1.8.17`:
             - **Resolución real de lugares desde Google Maps (sin API key)**: nuevo puente nativo `resolveGooglePlace()` en Android que consulta la ficha de Google Maps a partir del `placeId` (`ChIJ...`) y extrae nombre real, tipos/categoría en español, resumen editorial de Google, valoración/reseñas, dirección y web (con respaldo en Google Places API si hay clave y Nominatim/Photon/Overpass en web)
             - **Botón `🔍 Completar nombres Google (N)` en Cronología**: permite enriquecer en un toque los POIs ya importados que quedaron como `Lugar Google (ChIJ...)` o sin descripción, actualizando nombre, categoría, descripción, comentarios de visita y enlaces ocultos
             - **Corrección de llamadas rotas a `searchPublicPois`**: el registro en vivo de estancias de cronología y el botón `+ Info Maps / Senderos` del modal manual de POI usan ahora el nuevo resolutor unificado de Google Maps / web

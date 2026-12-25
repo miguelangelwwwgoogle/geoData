@@ -15458,7 +15458,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.17';
+  const WEB_APP_VERSION = '1.8.18';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15632,7 +15632,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v1970', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261225-v1980', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -24816,7 +24816,17 @@
 
   function getOrCreateChronologyRoute(dateKey) {
     const routeId = `cronologia-${dateKey}`;
-    let raw = getChronologyRouteByDateFast(dateKey) || (state.userRoutes || []).find((r) => r && r.id === routeId);
+    if (Array.isArray(state.deletedRouteIds) && state.deletedRouteIds.includes(routeId)) {
+      state.deletedRouteIds = state.deletedRouteIds.filter((id) => id !== routeId);
+    }
+    let raw = getChronologyRouteByDateFast(dateKey);
+    if (raw && !(state.userRoutes || []).includes(raw)) {
+      invalidateChronologyDateIndex();
+      raw = null;
+    }
+    if (!raw) {
+      raw = (state.userRoutes || []).find((r) => r && r.id === routeId);
+    }
     if (!raw) {
       raw = {
         id: routeId,
@@ -24834,6 +24844,7 @@
         chronologyDate: dateKey,
         createdAt: Date.now(),
         track: [],
+        stays: [],
         pois: [],
         comments: []
       };
@@ -24842,6 +24853,7 @@
     }
     raw.isChronology = true;
     raw.chronologyDate = raw.chronologyDate || dateKey;
+    if (!Array.isArray(raw.stays)) raw.stays = [];
     return raw;
   }
 
@@ -24947,7 +24959,7 @@
     return truncateToMaxWords(stripPlainUrlsFromText(parts.join(' · ')), 200);
   }
 
-  async function resolvePlaceDetailsFromGoogleOrWeb({ placeId = '', lat = null, lon = null } = {}) {
+  async function resolvePlaceDetailsFromGoogleOrWeb({ placeId = '', lat = null, lon = null, googleOnly = false, requireNamedPoi = false } = {}) {
     const pid = String(placeId || '').trim();
     const nLat = Number(lat);
     const nLon = Number(lon);
@@ -24955,98 +24967,168 @@
     if (!pid && !hasCoords) return null;
 
     if (!state._placeResolveCache) state._placeResolveCache = new Map();
-    const cacheKey = pid ? `pid:${pid}` : `ll:${nLat.toFixed(5)},${nLon.toFixed(5)}`;
+    const cacheKey = `${pid ? `pid:${pid}` : `ll:${nLat.toFixed(5)},${nLon.toFixed(5)}`}:${googleOnly ? 'g' : 'a'}:${requireNamedPoi ? 'p' : 'r'}`;
     if (state._placeResolveCache.has(cacheKey)) return state._placeResolveCache.get(cacheKey);
 
     let out = null;
 
     // Priority 1: Official Google Places API (New) if user configured googleApiKey
     const gKey = String(state.googleApiKey || '').trim();
-    if (gKey && pid && typeof navigator !== 'undefined' && navigator.onLine !== false) {
-      try {
-        const apiUrl = `https://places.googleapis.com/v1/places/${encodeURIComponent(pid)}?languageCode=es`;
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 6000);
-        const resp = await fetch(apiUrl, {
-          headers: {
-            'X-Goog-Api-Key': gKey,
-            'X-Goog-FieldMask': 'displayName,primaryType,primaryTypeDisplayName,types,formattedAddress,editorialSummary,rating,userRatingCount,websiteUri,googleMapsUri'
-          },
-          ...(ctrl ? { signal: ctrl.signal } : {})
-        });
-        clearTimeout(timer);
-        if (resp && resp.ok) {
-          const d = await resp.json();
-          const name = String((d.displayName && d.displayName.text) || '').trim();
-          if (name) {
-            const types = [
-              d.primaryTypeDisplayName && d.primaryTypeDisplayName.text,
-              d.primaryType,
-              ...(Array.isArray(d.types) ? d.types.slice(0, 3) : [])
-            ].filter(Boolean).join(', ');
-            const summary = String((d.editorialSummary && d.editorialSummary.text) || '').trim();
-            const address = String(d.formattedAddress || '').trim();
-            const rating = Number.isFinite(Number(d.rating)) ? Number(d.rating) : null;
-            const reviewCount = Number(d.userRatingCount) || 0;
-            const website = String(d.websiteUri || '').trim();
-            const googleMapsUrl = String(d.googleMapsUri || '').trim() || buildGoogleMapsPlaceLink({ placeId: pid, name, address });
-            out = {
-              name,
-              types,
-              address,
-              summary,
-              description: buildCleanPlaceDescription({ summary, types, rating, reviewCount, address }),
-              rating,
-              reviewCount,
-              website,
-              wikiUrl: '',
-              googleMapsUrl,
-              source: 'google_places_api'
-            };
+    if (gKey && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      if (pid) {
+        try {
+          const apiUrl = `https://places.googleapis.com/v1/places/${encodeURIComponent(pid)}?languageCode=es`;
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 6000);
+          const resp = await fetch(apiUrl, {
+            headers: {
+              'X-Goog-Api-Key': gKey,
+              'X-Goog-FieldMask': 'displayName,primaryType,primaryTypeDisplayName,types,formattedAddress,editorialSummary,rating,userRatingCount,websiteUri,googleMapsUri'
+            },
+            ...(ctrl ? { signal: ctrl.signal } : {})
+          });
+          clearTimeout(timer);
+          if (resp && resp.ok) {
+            const d = await resp.json();
+            const name = String((d.displayName && d.displayName.text) || '').trim();
+            if (name) {
+              const types = [
+                d.primaryTypeDisplayName && d.primaryTypeDisplayName.text,
+                d.primaryType,
+                ...(Array.isArray(d.types) ? d.types.slice(0, 3) : [])
+              ].filter(Boolean).join(', ');
+              const summary = String((d.editorialSummary && d.editorialSummary.text) || '').trim();
+              const address = String(d.formattedAddress || '').trim();
+              const rating = Number.isFinite(Number(d.rating)) ? Number(d.rating) : null;
+              const reviewCount = Number(d.userRatingCount) || 0;
+              const website = String(d.websiteUri || '').trim();
+              const googleMapsUrl = String(d.googleMapsUri || '').trim() || buildGoogleMapsPlaceLink({ placeId: pid, name, address });
+              out = {
+                name,
+                types,
+                address,
+                summary,
+                description: buildCleanPlaceDescription({ summary, types, rating, reviewCount, address }),
+                rating,
+                reviewCount,
+                website,
+                wikiUrl: '',
+                googleMapsUrl,
+                source: 'google_places_api'
+              };
+            }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      } else if (hasCoords) {
+        try {
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, 6000);
+          const resp = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': gKey,
+              'X-Goog-FieldMask': 'places.id,places.displayName,places.primaryType,places.primaryTypeDisplayName,places.types,places.formattedAddress,places.editorialSummary,places.rating,places.userRatingCount,places.websiteUri,places.googleMapsUri,places.location'
+            },
+            body: JSON.stringify({
+              maxResultCount: 3,
+              languageCode: 'es',
+              locationRestriction: {
+                circle: {
+                  center: { latitude: nLat, longitude: nLon },
+                  radius: 80
+                }
+              }
+            }),
+            ...(ctrl ? { signal: ctrl.signal } : {})
+          });
+          clearTimeout(timer);
+          if (resp && resp.ok) {
+            const data = await resp.json();
+            const pl = Array.isArray(data && data.places) ? data.places[0] : null;
+            const name = String((pl && pl.displayName && pl.displayName.text) || '').trim();
+            if (name) {
+              const foundPid = String(pl.id || '').trim();
+              const types = [
+                pl.primaryTypeDisplayName && pl.primaryTypeDisplayName.text,
+                pl.primaryType,
+                ...(Array.isArray(pl.types) ? pl.types.slice(0, 3) : [])
+              ].filter(Boolean).join(', ');
+              const summary = String((pl.editorialSummary && pl.editorialSummary.text) || '').trim();
+              const address = String(pl.formattedAddress || '').trim();
+              const rating = Number.isFinite(Number(pl.rating)) ? Number(pl.rating) : null;
+              const reviewCount = Number(pl.userRatingCount) || 0;
+              const website = String(pl.websiteUri || '').trim();
+              const googleMapsUrl = String(pl.googleMapsUri || '').trim() || buildGoogleMapsPlaceLink({ placeId: foundPid, name, address });
+              out = {
+                name,
+                types,
+                address,
+                summary,
+                description: buildCleanPlaceDescription({ summary, types, rating, reviewCount, address }),
+                rating,
+                reviewCount,
+                website,
+                wikiUrl: '',
+                googleMapsUrl,
+                source: 'google_places_api'
+              };
+            }
+          }
+        } catch (_) {}
+      }
     }
 
-    // Priority 2: Native Android Google Maps preview JSON bridge (no API key) + Nominatim fallback
+    // Priority 2: Native Android Google Maps preview JSON bridge (no API key) + optional Nominatim fallback
     if (!out && typeof getNativeBridge === 'function' && typeof callNativeAsync === 'function') {
       const bridge = getNativeBridge();
       if (bridge && typeof bridge.resolveGooglePlace === 'function') {
         try {
-          const nat = await callNativeAsync(
-            (cbId) => bridge.resolveGooglePlace(pid, hasCoords ? nLat : 0, hasCoords ? nLon : 0, cbId),
-            15000
-          );
-          if (nat && nat.ok && (nat.name || nat.address)) {
-            const name = String(nat.name || '').trim();
-            const types = String(nat.types || '').trim();
-            const address = String(nat.address || '').trim();
-            const summary = String(nat.summary || '').trim();
-            const rating = Number.isFinite(Number(nat.rating)) ? Number(nat.rating) : null;
-            const reviewCount = Number(nat.reviewCount) || 0;
-            const website = String(nat.website || '').trim();
-            const wikiUrl = String(nat.wikiUrl || '').trim();
-            const googleMapsUrl = buildGoogleMapsPlaceLink({ placeId: pid, name, address }) || '';
-            out = {
-              name,
-              types,
-              address,
-              summary,
-              description: buildCleanPlaceDescription({ summary, types, rating, reviewCount, address }),
-              rating,
-              reviewCount,
-              website,
-              wikiUrl,
-              googleMapsUrl,
-              source: String(nat.source || 'google_maps')
-            };
+          // Passing 0, 0 when googleOnly=true & pid is set skips Tier B (Nominatim) in MainActivity.kt
+          const argLat = (googleOnly && pid) ? 0 : (hasCoords ? nLat : 0);
+          const argLon = (googleOnly && pid) ? 0 : (hasCoords ? nLon : 0);
+          if (pid || argLat !== 0 || argLon !== 0) {
+            const nat = await callNativeAsync(
+              (cbId) => bridge.resolveGooglePlace(pid, argLat, argLon, cbId),
+              15000
+            );
+            if (nat && nat.ok && (nat.name || (!requireNamedPoi && nat.address))) {
+              const name = String(nat.name || '').trim();
+              const types = String(nat.types || '').trim();
+              const natSource = String(nat.source || 'google_maps');
+              const isGenericOsmStreet = natSource === 'nominatim' && /\b(highway|road|residential|footway|path|track|street|motorway|pedestrian|house|building|suburb|city|town|village)\b/i.test(types);
+              const acceptNat = (!googleOnly || natSource === 'google_maps') && (!requireNamedPoi || (name && !isGenericOsmStreet));
+              if (acceptNat) {
+                const address = String(nat.address || '').trim();
+                const summary = String(nat.summary || '').trim();
+                const rating = Number.isFinite(Number(nat.rating)) ? Number(nat.rating) : null;
+                const reviewCount = Number(nat.reviewCount) || 0;
+                const website = String(nat.website || '').trim();
+                const wikiUrl = String(nat.wikiUrl || '').trim();
+                const googleMapsUrl = buildGoogleMapsPlaceLink({ placeId: pid, name, address }) || '';
+                out = {
+                  name,
+                  types,
+                  address,
+                  summary,
+                  description: buildCleanPlaceDescription({ summary, types, rating, reviewCount, address }),
+                  rating,
+                  reviewCount,
+                  website,
+                  wikiUrl,
+                  googleMapsUrl,
+                  source: natSource
+                };
+              }
+            }
           }
         } catch (_) {}
       }
     }
 
     // Priority 3: Web fallback (Nominatim -> Photon -> GeoServices.discoverNearbySightseeingPois)
-    if (!out && hasCoords && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    // Strictly skipped when googleOnly=true so imported Google Timeline POIs never invent OSM/Nominatim places.
+    if (!out && !googleOnly && hasCoords && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       let name = '';
       let types = '';
       let address = '';
@@ -25063,7 +25145,17 @@
         if (resp && resp.ok) {
           const data = await resp.json();
           if (data) {
-            name = String(data.name || (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) || '').trim();
+            const rawNomName = String(data.name || (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) || '').trim();
+            const isStreetOrPlace =
+              data.class === 'highway' ||
+              data.class === 'place' ||
+              data.category === 'highway' ||
+              data.type === 'house' ||
+              data.type === 'residential' ||
+              data.type === 'yes';
+            if (!requireNamedPoi || (rawNomName && !isStreetOrPlace)) {
+              name = rawNomName;
+            }
             types = [data.category, data.type, data.addresstype, data.class].filter(Boolean).join(', ');
             const a = data.address || {};
             const roadPart = [a.road || a.pedestrian || a.square || '', a.house_number || ''].filter(Boolean).join(' ').trim();
@@ -25094,10 +25186,11 @@
           if (resp && resp.ok) {
             const pdata = await resp.json();
             const feats = Array.isArray(pdata && pdata.features) ? pdata.features : [];
-            const namedFeat = feats.find((f) => f && f.properties && f.properties.name && !f.properties.street);
-            const bestFeat = namedFeat || feats[0];
-            if (bestFeat && bestFeat.properties) {
-              const p = bestFeat.properties;
+            const validFeat = requireNamedPoi
+              ? feats.find((f) => f && f.properties && f.properties.name && f.properties.osm_key !== 'highway' && f.properties.osm_key !== 'place' && !f.properties.street)
+              : (feats.find((f) => f && f.properties && f.properties.name && !f.properties.street) || feats[0]);
+            if (validFeat && validFeat.properties) {
+              const p = validFeat.properties;
               if (p.name) name = String(p.name).trim();
               types = [p.osm_key, p.osm_value].filter(Boolean).join(', ');
               const addrLine = [p.street, p.housenumber, p.city || p.town || p.village].filter(Boolean).join(', ');
@@ -25126,7 +25219,7 @@
           list.forEach((cand) => {
             if (!cand || !Number.isFinite(Number(cand.lat)) || !Number.isFinite(Number(cand.lon))) return;
             const d = window.GPXEngine ? window.GPXEngine.haversineMeters(nLat, nLon, Number(cand.lat), Number(cand.lon)) : Infinity;
-            if (d <= 120 && d < bestD) { bestD = d; closest = cand; }
+            if (d <= 100 && d < bestD) { bestD = d; closest = cand; }
           });
           if (closest) {
             name = String(closest.name || closest.title || '').trim();
@@ -25139,7 +25232,7 @@
         } catch (_) {}
       }
 
-      if (name || address || summary) {
+      if ((!requireNamedPoi && (name || address || summary)) || (requireNamedPoi && name)) {
         out = {
           name,
           types,
@@ -25175,7 +25268,8 @@
       const resolved = await resolvePlaceDetailsFromGoogleOrWeb({
         placeId: lp.googlePlaceId || '',
         lat: lp.lat,
-        lon: lp.lon
+        lon: lp.lon,
+        googleOnly: Boolean(lp.googlePlaceId)
       });
 
       if (resolved && (resolved.name || resolved.description)) {
@@ -25244,37 +25338,29 @@
   }
 
   async function resolveChronologyStayPlaceAndCategory(lat, lon) {
-    let placeName = '';
-    let category = inferChronoCategoryFromText('');
-    let description = '';
-    let website = '';
-    let wikiUrl = '';
-    let googleMapsUrl = '';
-
     try {
-      const det = await resolvePlaceDetailsFromGoogleOrWeb({ lat, lon });
-      if (det) {
-        placeName = String(det.name || '').trim();
-        category = inferChronoCategoryFromText(`${det.name || ''} ${det.types || ''} ${det.summary || ''} ${det.address || ''}`);
-        description = det.description || '';
-        website = det.website || '';
-        wikiUrl = det.wikiUrl || '';
-        googleMapsUrl = det.googleMapsUrl || '';
+      const det = await resolvePlaceDetailsFromGoogleOrWeb({
+        lat,
+        lon,
+        googleOnly: false,
+        requireNamedPoi: true
+      });
+      if (det && det.name) {
+        const placeName = String(det.name).trim();
+        const category = inferChronoCategoryFromText(`${det.name || ''} ${det.types || ''} ${det.summary || ''} ${det.address || ''}`);
+        return {
+          placeName,
+          category,
+          description: det.description || '',
+          website: det.website || '',
+          wikiUrl: det.wikiUrl || '',
+          googleMapsUrl: det.googleMapsUrl || ''
+        };
       }
     } catch (_) {}
-
-    if (!placeName && typeof reverseGeocodeViaNativeOrWeb === 'function') {
-      try {
-        const geoName = await reverseGeocodeViaNativeOrWeb(lat, lon);
-        if (geoName && String(geoName).trim()) {
-          placeName = String(geoName).trim();
-          category = inferChronoCategoryFromText(placeName);
-        }
-      } catch (_) {}
-    }
-
-    if (!placeName) return null;
-    return { placeName, category, description, website, wikiUrl, googleMapsUrl };
+    // Do NOT fall back to plain street addresses (reverseGeocodeViaNativeOrWeb);
+    // return null so processChronologySampleImpl records a lightweight stay dot instead.
+    return null;
   }
 
   async function createOrLinkChronologyStayPoi(stay, rawChronoRoute, durationMin) {
@@ -25666,7 +25752,7 @@
     if (state.mapSettings && state.mapSettings.showChronologyTab === false) return;
     const key = dateKey || (state.chronology && state.chronology.selectedDate) || getLocalDateKey();
     const route = getRouteById(`cronologia-${key}`);
-    if (!route || !Array.isArray(route.track) || route.track.length === 0) return;
+    if (!route || (!(route.track && route.track.length) && !(route.stays && route.stays.length) && !(route.pois && route.pois.length))) return;
 
     const boundsPts = [];
     if (route.track.length >= 2) {
@@ -25725,13 +25811,14 @@
           .bindPopup(popupHtml, { maxWidth: 240 })
           .addTo(chronologyLayerGroup);
       } else {
-        L.circleMarker([sLat, sLon], {
-          radius: 10,
-          color: '#ffffff',
-          weight: 2.5,
-          fillColor: '#f97316',
-          fillOpacity: 0.95
-        })
+        const dotIcon = L.divIcon({
+          className: 'crono-stay-dot-marker',
+          html: `<div style="width:22px;height:22px;border-radius:50%;background:#f97316;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.42)"></div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
+          popupAnchor: [0, -11]
+        });
+        L.marker([sLat, sLon], { icon: dotIcon, zIndexOffset: 615 })
           .bindTooltip(`● ${stTitle} (${fmtStayHm(st.startTs)}–${fmtStayHm(st.endTs)} · ${Number(st.durationMin) || 0} min)`, { direction: 'top' })
           .bindPopup(popupHtml, { maxWidth: 240 })
           .addTo(chronologyLayerGroup);
@@ -26044,10 +26131,8 @@
             tc.probability !== undefined ? tc.probability : seg.visit.probability,
             1
           );
-          if (prob < probMin) {
-            skippedLowProb += 1;
-            return;
-          }
+          const belowProbThreshold = prob < probMin;
+          if (belowProbThreshold) skippedLowProb += 1;
           const c = parseGoogleTimelineLatLng(tc.placeLocation && (tc.placeLocation.latLng || tc.placeLocation));
           if (c && Number.isFinite(sTs)) {
             const wifiInfo = seg.visit.wifiNetwork || seg.visit.wifiScan || seg.visit.locationSource === 'WIFI' ? 'WIFI' : '';
@@ -26068,6 +26153,7 @@
               description: desc,
               semanticType: semantic,
               probability: prob,
+              belowProbThreshold,
               hasWifiHint: Boolean(wifiInfo || seg.visit.isWifi || (tc.source && /WIFI/i.test(tc.source)))
             });
           }
@@ -26110,10 +26196,8 @@
                 : pv.visitConfidence,
             1
           );
-          if (prob < probMin) {
-            skippedLowProb += 1;
-            return;
-          }
+          const belowProbThreshold = prob < probMin;
+          if (belowProbThreshold) skippedLowProb += 1;
           const c = parseGoogleTimelineLatLng(loc);
           if (c) {
             const isWifi = loc.sourceInfo && /WIFI/i.test(String(loc.sourceInfo.deviceTag || loc.sourceInfo.source || ''));
@@ -26130,6 +26214,7 @@
               description: String(loc.description || loc.address || '').trim(),
               semanticType: String(loc.semanticType || '').trim(),
               probability: prob,
+              belowProbThreshold,
               hasWifiHint: Boolean(isWifi || (pv.wifiScans && pv.wifiScans.length > 0))
             });
           }
@@ -26183,7 +26268,10 @@
         return;
       }
       const dateKey = getLocalDateKey(v.startTs);
-      const dayPts = allPointsByDay.get(dateKey) || [];
+      const endDateKey = getLocalDateKey(v.endTs);
+      const dayPts = endDateKey && endDateKey !== dateKey
+        ? [...(allPointsByDay.get(dateKey) || []), ...(allPointsByDay.get(endDateKey) || [])]
+        : (allPointsByDay.get(dateKey) || []);
       let nearGpsCount = 0;
       const wifiSet = new Set();
       let wifiHits = 0;
@@ -26235,17 +26323,20 @@
       );
 
       if (lp) {
-        // Reuse existing POI and store hidden Google Maps identity if probability qualifies
-        if (v.placeId && !lp.googlePlaceId) lp.googlePlaceId = v.placeId;
-        if (gmapsUrl) lp.googleMapsUrl = gmapsUrl;
-        if (v.name && !lp.googlePlaceName) lp.googlePlaceName = v.name;
-        if (v.description && !lp.googlePlaceDesc) lp.googlePlaceDesc = v.description;
-        if (isGenericImportedPoiName(lp.name) || (lp.googlePlaceId && (!lp.description || !lp.googlePlaceName))) {
-          needsEnrichIds.push(lp.id);
+        // Reuse existing internal POI; only attach hidden Google identity if probability qualifies
+        if (!v.belowProbThreshold) {
+          if (v.placeId && !lp.googlePlaceId) lp.googlePlaceId = v.placeId;
+          if (gmapsUrl) lp.googleMapsUrl = gmapsUrl;
+          if (v.name && !lp.googlePlaceName) lp.googlePlaceName = v.name;
+          if (v.description && !lp.googlePlaceDesc) lp.googlePlaceDesc = v.description;
+          if (isGenericImportedPoiName(lp.name) || (lp.googlePlaceId && (!lp.description || !lp.googlePlaceName))) {
+            needsEnrichIds.push(lp.id);
+          }
         }
         reusedPois += 1;
       } else {
-        if (!createMissingPoi) {
+        const hasGooglePoi = Boolean(v.placeId) || (Boolean(v.name) && !isGenericImportedPoiName(v.name));
+        if (!createMissingPoi || v.belowProbThreshold || !hasGooglePoi) {
           upsertChronoStayDot(rawRoute, {
             lat: v.lat,
             lon: v.lon,
@@ -26253,9 +26344,9 @@
             endTs: v.endTs,
             durationMin,
             kind: 'stay',
-            label: v.name && !isGenericImportedPoiName(v.name) ? v.name : 'Estancia',
-            googlePlaceId: v.placeId || '',
-            googleMapsUrl: gmapsUrl || ''
+            label: (!v.belowProbThreshold && v.name && !isGenericImportedPoiName(v.name)) ? v.name : 'Estancia',
+            googlePlaceId: !v.belowProbThreshold ? (v.placeId || '') : '',
+            googleMapsUrl: !v.belowProbThreshold ? (gmapsUrl || '') : ''
           });
           stayDots += 1;
           skippedNoNearbyPoi += 1;
@@ -26272,6 +26363,7 @@
           description: v.description || '',
           author: getDefaultAuthorName(),
           source: 'cronologia',
+          fromGoogleTimeline: true,
           createdAt: v.startTs,
           updatedAt: nowTs,
           _placeLabel: placeLabel,
@@ -26388,6 +26480,13 @@
 
     const delIds = new Set(targetRoutes.map((r) => r.id));
     state.userRoutes = (state.userRoutes || []).filter((r) => !delIds.has(r.id));
+    if (Array.isArray(state.deletedRouteIds)) {
+      state.deletedRouteIds = state.deletedRouteIds.filter((id) => !delIds.has(id));
+    }
+    invalidateChronologyDateIndex();
+    if (state.chronology && state.chronology.currentStay && inRange(state.chronology.currentStay.dateKey)) {
+      state.chronology.currentStay = null;
+    }
 
     state.libraryPois = (state.libraryPois || []).filter((lp) => {
       if (!lp) return false;
@@ -26409,6 +26508,8 @@
     if (chronologyLayerGroup) chronologyLayerGroup.clearLayers();
     savePersistedState();
     renderChronologyPanel();
+    if (state.chartMode === 'crono') renderChronologyBottomBar();
+    if (state.activeFilter === '__cronologia') renderRoutesList();
     toast(`🗑 Borrados ${targetRoutes.length} días de cronología.`, 3000);
   }
 
