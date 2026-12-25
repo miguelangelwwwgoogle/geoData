@@ -655,7 +655,251 @@
     };
   }
 
+  function stripPlainUrls(text) {
+    if (!text) return '';
+    return String(text)
+      .replace(/\|\s*(?:🗺\s*Maps|🥾\s*Senderos|🌐\s*Web|Wikipedia)\s*:\s*https?:\/\/\S+/gi, '')
+      .replace(/(?:🗺\s*Maps|🥾\s*Senderos|🌐\s*Web|Wikipedia)\s*:\s*https?:\/\/\S+/gi, '')
+      .replace(/·\s*🗺\s*https?:\/\/\S+/gi, '')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+  }
+
+  async function resizeImageForPdf(src, maxW = 640, maxH = 480, quality = 0.78) {
+    if (!src) return null;
+    try {
+      const img = await loadImageFromSrc(src, 3000);
+      if (!img || !img.width || !img.height) return null;
+      const ratio = Math.min(1, maxW / img.width, maxH / img.height);
+      const w = Math.max(1, Math.round(img.width * ratio));
+      const h = Math.max(1, Math.round(img.height * ratio));
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const cctx = c.getContext('2d');
+      cctx.fillStyle = '#ffffff';
+      cctx.fillRect(0, 0, w, h);
+      cctx.drawImage(img, 0, 0, w, h);
+      // Guard against CORS-tainted canvas
+      const safeDataUrl = c.toDataURL('image/jpeg', quality);
+      return await loadImageFromSrc(safeDataUrl, 1500);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function generateJournalPdfBlob(journalData = {}, options = {}) {
+    const title = String(journalData.title || 'Diario geoData').trim();
+    const subtitle = String(journalData.subtitle || '').trim();
+    const summaryLine = String(journalData.summaryLine || '').trim();
+    const description = stripPlainUrls(journalData.description || '');
+    const track = Array.isArray(journalData.track) ? journalData.track : [];
+    const analyzed = journalData.analyzed || (global.GPXEngine && track.length >= 2 ? global.GPXEngine.analyzeTrack(track, journalData.activity || 'senderismo') : null);
+    const trips = Array.isArray(journalData.trips) ? journalData.trips : [];
+    const pois = Array.isArray(journalData.pois) ? journalData.pois : [];
+    const cats = (global.SanlucarLibrary && global.SanlucarLibrary.POI_CATEGORIES) || {};
+    const fmtHm = (t) => (t ? new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '');
+
+    // Resize images safely before embedding (avoids CORS taint & mobile OOM)
+    const safeThumb = await resizeImageForPdf(options.thumbImg || journalData.thumbImg || null, 1100, 520, 0.78);
+    const resizedPoiImgs = await Promise.all(
+      pois.map((p) => {
+        const src = p ? (p.photo || (Array.isArray(p.photos) && p.photos[0]) || p.thumb || null) : null;
+        return src ? resizeImageForPdf(src, 480, 360, 0.76) : Promise.resolve(null);
+      })
+    );
+
+    const pages = [];
+    let canvas, ctx, cursorY, pageNum = 0;
+
+    const startPage = (isFirst) => {
+      pageNum++;
+      canvas = document.createElement('canvas');
+      canvas.width = PAGE_W;
+      canvas.height = PAGE_H;
+      ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '18px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`geoData GPS · Diario · Página ${pageNum}`, PAGE_W - MARGIN, PAGE_H - 26);
+      ctx.textAlign = 'left';
+      ctx.fillText(title.slice(0, 64), MARGIN, PAGE_H - 26);
+
+      cursorY = MARGIN;
+      if (!isFirst) {
+        ctx.fillStyle = '#1b5e4b';
+        ctx.fillRect(MARGIN, cursorY, CONTENT_W, 4);
+        cursorY += 20;
+      }
+    };
+
+    const finishPage = () => {
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+      pages.push(dataUrlToUint8(dataUrl));
+    };
+
+    const ensureSpace = (neededH) => {
+      if (cursorY + neededH > PAGE_H - 68) {
+        finishPage();
+        startPage(false);
+      }
+    };
+
+    // 1. Header
+    startPage(true);
+    drawRoundedRect(ctx, MARGIN, cursorY, CONTENT_W, 128, 16, '#0f2f26', '#1b5e4b', 2);
+    ctx.fillStyle = '#a7f3d0';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(subtitle || 'INFORME DE DIARIO · geoData GPS', MARGIN + 26, cursorY + 20, CONTENT_W - 52);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(title, MARGIN + 26, cursorY + 48, CONTENT_W - 52);
+    if (summaryLine) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '20px sans-serif';
+      ctx.fillText(summaryLine, MARGIN + 26, cursorY + 92, CONTENT_W - 52);
+    }
+    cursorY += 148;
+
+    // 2. Static map preview (offline-safe vector + optional safe thumb)
+    const mapH = 380;
+    ensureSpace(mapH + 20);
+    drawTrackMapCard(ctx, MARGIN, cursorY, CONTENT_W, mapH, { track, name: title }, analyzed, safeThumb, pois);
+    cursorY += mapH + 24;
+
+    // 3. Description and/or Trips
+    if (description) {
+      ctx.font = '19px sans-serif';
+      const dLines = wrapLines(ctx, description, CONTENT_W - 36);
+      const boxH = dLines.length * 26 + 52;
+      ensureSpace(boxH + 14);
+      drawRoundedRect(ctx, MARGIN, cursorY, CONTENT_W, boxH, 12, '#f8fafc', '#cbd5e1', 1.5);
+      ctx.fillStyle = '#1b5e4b';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText('📝 Resumen / Descripción', MARGIN + 18, cursorY + 14);
+      ctx.fillStyle = '#334155';
+      ctx.font = '19px sans-serif';
+      dLines.forEach((ln, i) => ctx.fillText(ln, MARGIN + 18, cursorY + 42 + i * 26));
+      cursorY += boxH + 18;
+    }
+
+    if (trips.length > 0) {
+      ensureSpace(64);
+      ctx.fillStyle = '#0369a1';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText(`🚗 Trayectos (${trips.length})`, MARGIN, cursorY);
+      cursorY += 34;
+      trips.forEach((tr) => {
+        ensureSpace(48);
+        drawRoundedRect(ctx, MARGIN, cursorY, CONTENT_W, 40, 8, '#f0f9ff', '#bae6fd', 1.2);
+        ctx.fillStyle = '#0c4a6e';
+        ctx.font = 'bold 18px sans-serif';
+        const distTxt = tr.distanceM > 0 ? ` · ${(tr.distanceM / 1000).toFixed(1)} km` : '';
+        const spanTxt = tr.startTs ? `${fmtHm(tr.startTs)}–${fmtHm(tr.endTs)} (${tr.durationMin || 0} min${distTxt})` : `${tr.durationMin || 0} min${distTxt}`;
+        ctx.fillText(`${tr.vehicleIcon || '➡️'} ${tr.vehicleLabel || 'Trayecto'}`, MARGIN + 14, cursorY + 11);
+        ctx.textAlign = 'right';
+        ctx.font = '18px sans-serif';
+        ctx.fillText(spanTxt, MARGIN + CONTENT_W - 14, cursorY + 11);
+        ctx.textAlign = 'left';
+        cursorY += 48;
+      });
+      cursorY += 10;
+    }
+
+    // 4. Chronological POIs with times, descriptions, user comments, and resized photos
+    const orderedPois = pois.slice().sort((a, b) => (Number(a.stayStartTs) || 0) - (Number(b.stayStartTs) || 0));
+    ensureSpace(60);
+    ctx.fillStyle = '#1b5e4b';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(`📍 Lugares y puntos visitados (${orderedPois.length})`, MARGIN, cursorY);
+    cursorY += 36;
+
+    if (!orderedPois.length) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '19px sans-serif';
+      ctx.fillText('No hay puntos de interés ni estancias registradas.', MARGIN + 8, cursorY);
+      cursorY += 34;
+    } else {
+      orderedPois.forEach((poi, idx) => {
+        const origIdx = pois.indexOf(poi);
+        const img = origIdx >= 0 ? resizedPoiImgs[origIdx] : null;
+        const hasPhoto = Boolean(img && img.width > 0 && img.height > 0);
+        const cat = cats[poi.category] || { icon: '📍', label: 'POI', color: '#1b5e4b' };
+        const photoW = 200;
+        const photoH = 150;
+        const textW = hasPhoto ? CONTENT_W - photoW - 44 : CONTENT_W - 36;
+
+        const bodyParts = [];
+        const cleanDesc = stripPlainUrls(poi.description || '');
+        if (cleanDesc) bodyParts.push(cleanDesc);
+        if (Array.isArray(poi.comments) && poi.comments.length) {
+          poi.comments.slice(0, 4).forEach((cm) => {
+            const cTxt = stripPlainUrls(cm && cm.text ? cm.text : '');
+            if (cTxt) bodyParts.push(`💬 ${cm.author || 'Nota'}: ${cTxt}`);
+          });
+        }
+        ctx.font = '18px sans-serif';
+        const lines = wrapLines(ctx, bodyParts.join('\n'), textW);
+        const cardH = Math.max(hasPhoto ? photoH + 28 : 88, lines.length * 24 + 74);
+        ensureSpace(cardH + 14);
+
+        drawRoundedRect(ctx, MARGIN, cursorY, CONTENT_W, cardH, 12, '#ffffff', '#cbd5e1', 1.5);
+        ctx.fillStyle = cat.color || '#1b5e4b';
+        ctx.font = 'bold 16px sans-serif';
+        const timePart = poi.stayStartTs
+          ? `${fmtHm(poi.stayStartTs)}${poi.stayEndTs ? '–' + fmtHm(poi.stayEndTs) : ''}${poi.stayDurationMin ? ` (${poi.stayDurationMin} min)` : ''}`
+          : '';
+        ctx.fillText(`#${idx + 1} ${cat.icon || '📍'} ${cat.label || ''}${timePart ? ' · ' + timePart : ''}`, MARGIN + 18, cursorY + 14, textW);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 21px sans-serif';
+        ctx.fillText(String(poi.name || `Punto ${idx + 1}`), MARGIN + 18, cursorY + 38, textW);
+
+        ctx.fillStyle = '#334155';
+        ctx.font = '18px sans-serif';
+        lines.forEach((ln, li) => {
+          ctx.fillText(ln, MARGIN + 18, cursorY + 68 + li * 24);
+        });
+
+        if (hasPhoto) {
+          const px = MARGIN + CONTENT_W - photoW - 14;
+          const py = cursorY + 14;
+          const ratio = Math.min(photoW / img.width, photoH / img.height);
+          const dw = img.width * ratio;
+          const dh = img.height * ratio;
+          drawRoundedRect(ctx, px, py, photoW, photoH, 8, '#f1f5f9', '#e2e8f0', 1);
+          ctx.drawImage(img, px + (photoW - dw) / 2, py + (photoH - dh) / 2, dw, dh);
+        }
+
+        cursorY += cardH + 12;
+      });
+    }
+
+    finishPage();
+    const pdfBlob = packJpegPagesIntoPdf(pages);
+    const slug = (journalData.filename || title || 'diario-geodata')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    return {
+      blob: pdfBlob,
+      filename: `${slug || 'diario-geodata'}.pdf`,
+      pageCount: pages.length
+    };
+  }
+
   global.RoutePdfEngine = {
-    generateRoutePdfBlob
+    generateRoutePdfBlob,
+    generateJournalPdfBlob,
+    resizeImageForPdf
   };
 })(window);

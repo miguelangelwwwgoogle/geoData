@@ -82,9 +82,68 @@ class MainActivity : AppCompatActivity() {
     private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingCameraPhotoUri: Uri? = null
     private var pendingHealthPermCallbackId: String? = null
+    private var pendingLargeJsonCallbackId: String? = null
     private var pendingIncomingGpxJson: String? = null
     private var webPageFinished: Boolean = false
     private var lastBackPressAt: Long = 0L
+
+    private val largeJsonPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cbId = pendingLargeJsonCallbackId
+        pendingLargeJsonCallbackId = null
+        if (cbId.isNullOrBlank()) return@registerForActivityResult
+        val uri = result.data?.data
+        if (result.resultCode != RESULT_OK || uri == null) {
+            dispatchNativeCallback(cbId, """{"ok":false,"cancelled":true}""")
+            return@registerForActivityResult
+        }
+        Thread {
+            try {
+                val outFile = java.io.File(cacheDir, "geodata_import.json")
+                if (outFile.exists()) outFile.delete()
+                var fileName = "cronologia.json"
+                try {
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) {
+                                val nm = c.getString(idx)
+                                if (!nm.isNullOrBlank()) fileName = nm
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+                var totalBytes = 0L
+                contentResolver.openInputStream(uri)?.use { input ->
+                    java.io.FileOutputStream(outFile).use { output ->
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            totalBytes += n
+                        }
+                        output.flush()
+                    }
+                } ?: throw IllegalStateException("No se pudo abrir el stream del archivo.")
+                if (totalBytes <= 0L) throw IllegalStateException("El archivo seleccionado está vacío (0 bytes).")
+                val payload = org.json.JSONObject().apply {
+                    put("ok", true)
+                    put("url", "https://appassets.androidplatform.net/geodata-temp/geodata_import.json?t=${System.currentTimeMillis()}")
+                    put("sizeBytes", totalBytes)
+                    put("fileName", fileName)
+                }.toString()
+                dispatchNativeCallback(cbId, payload)
+            } catch (e: Exception) {
+                val errPayload = org.json.JSONObject().apply {
+                    put("ok", false)
+                    put("error", e.message ?: "Error leyendo archivo")
+                }.toString()
+                dispatchNativeCallback(cbId, errPayload)
+            }
+        }.start()
+    }
 
     private val locationPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -174,6 +233,21 @@ class MainActivity : AppCompatActivity() {
                     view: WebView,
                     request: WebResourceRequest
                 ): WebResourceResponse? {
+                    val path = request.url.path ?: ""
+                    if (path.startsWith("/geodata-temp/")) {
+                        val safeName = path.removePrefix("/geodata-temp/").substringBefore("?").replace("..", "")
+                        val f = java.io.File(cacheDir, safeName)
+                        if (f.exists() && f.isFile) {
+                            return WebResourceResponse(
+                                "application/json",
+                                "UTF-8",
+                                200,
+                                "OK",
+                                mapOf("Cache-Control" to "no-store"),
+                                java.io.FileInputStream(f)
+                            )
+                        }
+                    }
                     return assetLoader.shouldInterceptRequest(request.url)
                 }
 
@@ -523,11 +597,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.8.14"
+            val verName = pInfo.versionName ?: "1.8.15"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.8.14", 50L)
+            Pair("1.8.15", 51L)
         }
     }
 
@@ -1318,6 +1392,25 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 }
                 false
+            }
+        }
+
+        @JavascriptInterface
+        fun pickAndReadLargeJson(callbackId: String) {
+            runOnUiThread {
+                try {
+                    pendingLargeJsonCallbackId = callbackId
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "application/octet-stream", "*/*"))
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    largeJsonPickerLauncher.launch(intent)
+                } catch (e: Exception) {
+                    pendingLargeJsonCallbackId = null
+                    dispatchNativeCallback(callbackId, """{"ok":false,"error":"No se pudo abrir el selector"}""")
+                }
             }
         }
 
