@@ -378,6 +378,8 @@
       showGisTab: true,
       showChronologyTab: true,
       showGalleryBtn: false,
+      uiMode: 'expert',
+      expertModuleVisibility: null,
       lockedActivityMode: 'all',
       showDirPoints: true,
       poiArrivalAlertEnabled: true,
@@ -814,6 +816,11 @@
           showGisTab: parsed.mapSettings.showGisTab !== undefined ? Boolean(parsed.mapSettings.showGisTab) : true,
           showChronologyTab: parsed.mapSettings.showChronologyTab !== undefined ? Boolean(parsed.mapSettings.showChronologyTab) : true,
           showGalleryBtn: parsed.mapSettings.showGalleryBtn !== undefined ? Boolean(parsed.mapSettings.showGalleryBtn) : false,
+          uiMode: parsed.mapSettings.uiMode === 'simple' ? 'simple' : 'expert',
+          expertModuleVisibility:
+            parsed.mapSettings.expertModuleVisibility && typeof parsed.mapSettings.expertModuleVisibility === 'object'
+              ? { ...parsed.mapSettings.expertModuleVisibility }
+              : null,
           lockedActivityMode: ['senderismo', 'bici', 'correr'].includes(parsed.mapSettings.lockedActivityMode)
             ? parsed.mapSettings.lockedActivityMode
             : 'all',
@@ -2041,6 +2048,7 @@
     });
     map.on('dragend', () => { isUserDraggingMap = false; lastUserMapDragAt = Date.now(); });
     map.on('popupopen', () => { syncUprightPopups(); });
+    let simpleMapMoveTimer = null;
     map.on('zoomend moveend', () => {
       updateCompassHeadingLine();
       syncUprightPopups();
@@ -2048,6 +2056,19 @@
       if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
       if (state.activeTab === 'pois' && state.poiUi && state.poiUi.onlyVisible) renderPoisTab();
       if (state.activeTab === 'library' && state.routesOnlyVisibleMap) renderRoutesList();
+      if (
+        isSimpleUiMode() &&
+        state.mapSettings.showRoutesTab !== false &&
+        !(state.follow && state.follow.active) &&
+        !(state.record && state.record.active) &&
+        !(state.editor && state.editor.active)
+      ) {
+        if (simpleMapMoveTimer) clearTimeout(simpleMapMoveTimer);
+        simpleMapMoveTimer = setTimeout(() => {
+          simpleMapMoveTimer = null;
+          if (isSimpleUiMode() && state.mapSettings.showRoutesTab !== false) renderRoutesList();
+        }, 150);
+      }
     });
     if (L.Popup && L.Popup.prototype && !L.Popup.prototype._geodataUprightPatched) {
       const origPopupUpdate = L.Popup.prototype._updatePosition;
@@ -4098,7 +4119,7 @@
 
     state.selectedMapRouteIds = new Set(matches.map((r) => r.id));
     matches.forEach((r) => getMultiRouteColor(r.id));
-    if (matches.length > 0) {
+    if (matches.length > 0 && !isSimpleUiMode()) {
       state.sortBy = 'selected';
       state.sortDir = 'asc';
       if ($('routeSortBy')) $('routeSortBy').value = 'selected';
@@ -7015,6 +7036,14 @@
   }
 
   function sortFilteredRoutes(items) {
+    if (isSimpleUiMode()) {
+      items.sort((a, b) => {
+        const cmp = getRouteRecordedDateMs(b.route) - getRouteRecordedDateMs(a.route);
+        if (cmp !== 0) return cmp;
+        return normText(a.route.name).localeCompare(normText(b.route.name), 'es');
+      });
+      return items;
+    }
     const sortBy = state.sortBy || 'default';
     const dir = state.sortDir === 'desc' ? -1 : 1;
 
@@ -7315,7 +7344,7 @@
       if (!matchesAdvFilters(r)) {
         return false;
       }
-      if (state.routesOnlyVisibleMap && map && typeof routeIntersectsBounds === 'function') {
+      if ((state.routesOnlyVisibleMap || isSimpleUiMode()) && map && typeof routeIntersectsBounds === 'function') {
         if (!routeIntersectsBounds(r, map.getBounds())) return false;
       }
       return true;
@@ -7328,8 +7357,11 @@
     } else {
       sortFilteredRoutes(filtered);
     }
+
     return filtered;
   }
+
+  let lastSimpleSelectedRoutesKey = '';
 
   function renderRoutesList() {
     const container = $('routesList');
@@ -7339,6 +7371,17 @@
     const filtered = getFilteredRoutes({ ignoreProximity: false });
 
     state.lastFilteredRouteIds = filtered.map((x) => x.route.id);
+    if (isSimpleUiMode() && state.mapSettings.showRoutesTab !== false) {
+      state.selectedMapRouteIds = new Set(state.lastFilteredRouteIds);
+      filtered.forEach((x) => getMultiRouteColor(x.route.id));
+      const key = state.lastFilteredRouteIds.join('|');
+      if (key !== lastSimpleSelectedRoutesKey) {
+        lastSimpleSelectedRoutesKey = key;
+        if (typeof renderMultiRoutesOnMap === 'function') renderMultiRoutesOnMap();
+      }
+    } else {
+      lastSimpleSelectedRoutesKey = '';
+    }
     syncSelectAllCategoryCheckbox();
     if (state.chartMode === 'filters') renderBottomFiltersPanel();
 
@@ -8128,7 +8171,7 @@
     const globalHelp = 'Busca en la fuente de fotos (galería o directorio) y encuentra por fecha o por datos de geolocalización si hay rutas o recorridos para asignarlos como POI de observación. Si la fecha/hora coincide, al recorrido o ruta que corresponda; en caso de solo tener datos por GPS coincidente se asocia a la ruta que coincida si hay, y si no, busca si hay recorrido.';
     const localHelp = `Selecciona fotos del dispositivo o de la galería para situarlas por metadatos GPS o por hora en ${isExecView ? 'este recorrido' : 'la ruta'}, crear POIs y descargar JPEG con GPS EXIF.`;
     return `
-        <details class="detail-geotag-box" id="detailGeotagDetails" ${isOpen ? 'open' : ''}>
+        <details class="detail-geotag-box expert-only" id="detailGeotagDetails" ${isOpen ? 'open' : ''}>
           <summary data-help="${isGlobalMode ? globalHelp : localHelp}">
             <span>📷 GeoTag fotos (<span id="detailGeotagCount">${state.photoBatch.length}</span>)</span>
             <span>▾</span>
@@ -8471,7 +8514,7 @@
     const isEditing = Boolean(state.editor && state.editor.active);
     if (!route) {
       const createCardHtml = `
-        <div class="panel-card" style="border-color:var(--accent-pine)">
+        <div class="panel-card expert-only" style="border-color:var(--accent-pine)">
           <div class="panel-card-title" data-help="Dibuja una ruta nueva desde cero tocando puntos o deslizando el dedo en el mapa.">✏️ Crear ruta</div>
           <button class="btn btn-primary btn-sm btn-block" id="btnStartCreateRoute" type="button">✏️ Crear en mapa</button>
         </div>`;
@@ -8497,7 +8540,7 @@
       }
       el.innerHTML = `
         ${createCardHtml}
-        <div class="panel-card" style="padding:8px 9px">
+        <div class="panel-card expert-only" style="padding:8px 9px">
           ${buildDetailGeotagHtml(false, true)}
         </div>
         <div class="panel-card" style="text-align:center;color:var(--ink-muted);font-size:12px">Elige una ruta en Biblioteca o pulsa <strong>● GPS</strong> en el mapa.</div>`;
@@ -8622,7 +8665,7 @@
 
     const routeCats = getCategoriesForRoute(route);
     const detailCatsHtml = `
-      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:6px 0 8px">
+      <div class="expert-only" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:6px 0 8px">
         ${routeCats
           .map(
             (c) =>
@@ -8751,7 +8794,7 @@
     const demBoxHtml = isEditing
       ? ''
       : `
-        <div class="offline-route-box" id="detailDemBox" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div class="offline-route-box expert-only" id="detailDemBox" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
           <strong style="font-size:11.5px" data-help="Perfil de altitudes DEM (Modelo Digital de Elevación) para ${isExecView ? 'este recorrido' : 'esta ruta'}."><span id="detailDemStatus">${demStatusTxt}</span></strong>
           <button type="button" class="btn btn-secondary btn-sm" id="btnDetailFetchDem" style="padding:4px 9px;font-size:11px" data-help="Descarga o actualiza el perfil de altitudes DEM para ${isExecView ? 'este recorrido' : 'esta ruta'}.">↻ Actualizar DEM</button>
         </div>`;
@@ -8824,7 +8867,7 @@
           <div class="detail-header-main-col">
             <div style="display:flex;align-items:center;gap:6px">
               <h2 class="detail-title" style="margin:0;flex:1" ${!isExecView && routeDetailHelp ? `data-help="${escapeAttr(routeDetailHelp)}"` : ''}>${escapeHtml(isExecView ? activeExec.name || 'Recorrido seguido' : route.name)}</h2>
-              ${!isExecView && !isEditing ? '<button type="button" class="btn btn-ghost btn-sm" id="btnRenameActiveRoute" style="padding:3px 7px;font-size:13px;flex-shrink:0" title="Renombrar ruta" data-help="Cambia el nombre de esta ruta.">✏️</button>' : ''}
+              ${!isExecView && !isEditing ? '<button type="button" class="btn btn-ghost btn-sm expert-only" id="btnRenameActiveRoute" style="padding:3px 7px;font-size:13px;flex-shrink:0" title="Renombrar ruta" data-help="Cambia el nombre de esta ruta.">✏️</button>' : ''}
             </div>
             <div class="detail-meta">
               ${
@@ -8909,17 +8952,17 @@
           <button type="button" class="btn btn-primary btn-sm" id="btnDetailOpenStats" data-help="Abre el panel completo de estadísticas de este recorrido.">📋 Ficha</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnExecExitToBase" data-help="Vuelve a la vista de la ruta base.">↩ Ruta base</button>
         </div>
-        <div class="detail-actions" style="margin-top:6px">
+        <div class="detail-actions expert-only" style="margin-top:6px">
           ${targetGmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(targetGmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir este recorrido en Google Maps.">🗺 Maps ↗</a>` : '<span></span>'}
           <button type="button" class="btn btn-secondary btn-sm" id="btnExecDownloadGpx" data-help="Descarga el archivo GPX de este recorrido con sus puntos.">⬇ GPX</button>
           <button type="button" class="btn btn-primary btn-sm" id="btnDetailExportJournalPdf" style="grid-column:span 2" data-help="Genera un informe PDF tipo diario con mapa, trayectos, POIs, comentarios y fotos.">📄 Exportar diario de la ruta</button>
         </div>
-        <div class="detail-actions" style="margin-top:6px">
+        <div class="detail-actions expert-only" style="margin-top:6px">
           <button type="button" class="btn btn-ghost btn-sm" id="btnExecDeleteCurrent" style="color:var(--accent-danger);grid-column:span 2" data-help="Elimina este recorrido (podrás conservar sus puntos en Biblioteca o en la ruta).">🗑 Eliminar recorrido</button>
         </div>
         ${geotagDetailsHtml}
-        <div class="offline-route-box" id="detailOfflineBox"></div>
-        <div class="health-route-card" id="detailHealthBox"></div>
+        <div class="offline-route-box expert-only" id="detailOfflineBox"></div>
+        <div class="health-route-card expert-only" id="detailHealthBox"></div>
         ${demBoxHtml}`
               : `
         <div class="detail-actions" style="grid-template-columns:1fr auto 1fr">
@@ -8927,7 +8970,7 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btnDetailOpenAi" data-help="Prepara el contexto de esta ruta para analizarla con IA.">🤖 IA</button>
           <button type="button" class="btn btn-danger btn-sm" id="btnDetailDeactivate" style="background:#dc2626;color:#fff;font-weight:700" data-help="Desactiva esta ruta para explorar o grabar sin ruta activa.">⏹ Desactivar</button>
         </div>
-        <div class="detail-actions" style="margin-top:6px">
+        <div class="detail-actions expert-only" style="margin-top:6px">
           <button type="button" class="btn btn-primary btn-sm" id="btnStartEditRoute" data-help="Edita tramos, sentido, puntos y comentarios sobre una copia de esta ruta.">✏️ Editar</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnStartCreateRoute" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕ Nueva</button>
         </div>
@@ -8935,16 +8978,16 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btnReverseActiveRoute" data-help="Invierte el sentido de la ruta de forma temporal (durante el seguimiento) o definitiva.">⇄ Sentido</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnBacktrackRoute" data-help="Convierte el recorrido hecho en ruta circular de vuelta atrás con sus POIs.">↩ Volver atrás</button>
         </div>
-        <div class="detail-actions" style="margin-top:6px">
+        <div class="detail-actions expert-only" style="margin-top:6px">
           <button type="button" class="btn btn-primary btn-sm" id="btnDetailExportJournalPdf" style="grid-column:span 2" data-help="Genera un informe PDF tipo diario con mapa, POIs, comentarios y fotos redimensionadas.">📄 Exportar diario de la ruta</button>
         </div>
-        <div class="detail-actions" style="margin-top:6px">
+        <div class="detail-actions expert-only" style="margin-top:6px">
           ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" id="btnDetailGoogleMaps" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener" style="text-align:center" data-help="Abrir el recorrido en Google Maps.">🗺 Maps ↗</a>` : '<span></span>'}
           <button class="btn btn-ghost btn-sm" id="btnDeleteUserRoute" style="color:var(--accent-danger)" data-help="${route.isUserRoute ? 'Borra definitivamente esta ruta propia.' : 'Oculta esta ruta original (puedes restaurarla en Ajustes).'}">
             ${route.isUserRoute ? '🗑 Eliminar' : '🗑 Ocultar'}
           </button>
         </div>
-        <div class="offline-route-box" id="detailWeatherBox" style="margin-top:6px">
+        <div class="offline-route-box expert-only" id="detailWeatherBox" style="margin-top:6px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:5px">
             <button type="button" class="btn btn-secondary btn-sm" id="btnDetailCheckWeather" data-help="Consulta previsión de lluvia y viento cada 30 min a lo largo de la ruta restante.">🌦 Predicción meteo</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btnDetailSaveWeatherNormal" style="font-size:11px;padding:3px 7px" data-help="Guarda la capa meteorológica temporal como una capa GIS normal permanente.">💾 Guardar capa</button>
@@ -8955,7 +8998,7 @@
           </div>
           <div id="detailWeatherSummary" class="mono" style="font-size:10.5px;color:var(--ink-secondary)">${buildRouteWeatherSummaryHtml(route)}</div>
         </div>
-        <div class="offline-route-box" style="margin-top:6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div class="offline-route-box expert-only" style="margin-top:6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <label class="check-row" style="margin:0;font-size:11px" data-help="Muestra u oculta las indicaciones de dirección de la ruta en el mapa (solo editables en ✏️ Editar).">
             <input type="checkbox" id="chkDetailShowDirPoints" ${state.mapSettings.showDirPoints !== false ? 'checked' : ''} />
             <span>🪧 Ver giros (${(route.dirPoints || []).length})</span>
@@ -8970,8 +9013,8 @@
           </label>
         </div>
         ${geotagDetailsHtml}
-        <div class="offline-route-box" id="detailOfflineBox"></div>
-        <div class="health-route-card" id="detailHealthBox"></div>
+        <div class="offline-route-box expert-only" id="detailOfflineBox"></div>
+        <div class="health-route-card expert-only" id="detailHealthBox"></div>
         ${demBoxHtml}`
         }
       </div>
@@ -8983,7 +9026,7 @@
       <div class="section-head">
         <span class="section-title" data-help="Recorridos seguidos con GPS o importados (GPX/TCX) sobre esta ruta.">🏃 Recorridos (${executions.length})</span>
         <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
-          ${executions.length >= 2 ? `<button type="button" class="btn btn-ochre btn-sm" id="btnDetailOpenAnalytics" data-help="Abre el dashboard de análisis deportivo comparativo entre los recorridos de esta ruta.">📊 Análisis</button>` : ''}
+          ${executions.length >= 2 ? `<button type="button" class="btn btn-ochre btn-sm expert-only" id="btnDetailOpenAnalytics" data-help="Abre el dashboard de análisis deportivo comparativo entre los recorridos de esta ruta.">📊 Análisis</button>` : ''}
           <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" data-help="Importa un archivo GPX rico o TCX (Mi Fitness, Garmin, Strava) como recorrido seguido.">⬆ GPX / TCX</button>
         </div>
         <input type="file" id="routeExecFileInput" accept=".gpx,.tcx,.xml" hidden />
@@ -15706,7 +15749,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.23';
+  const WEB_APP_VERSION = '1.8.24';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15880,7 +15923,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v2030', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261225-v2040', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -16317,12 +16360,18 @@
     }
     const routeSummaryText = parts.length ? parts.join(' · ') : 'Sin filtros de ruta activos (Todas)';
     const showChronoOpt = isChronologyModuleVisible();
-    const effSrc = !showChronoOpt && ui.source === 'chronology' ? 'all' : ui.source;
+    const isSimple = isSimpleUiMode();
+    if (isSimple) {
+      ui.source = 'all';
+      if (state.poiUi) state.poiUi.source = 'all';
+      if ($('poiSourceFilter') && $('poiSourceFilter').value !== 'all') $('poiSourceFilter').value = 'all';
+    }
+    const effSrc = isSimple ? 'all' : (!showChronoOpt && ui.source === 'chronology' ? 'all' : ui.source);
 
     panel.innerHTML = `
       <div class="filters-drawer-grid">
         <input class="input" id="btmPoiSearchInput" type="search" placeholder="Filtrar POI, __ o comentario..." value="${escapeAttr(ui.search || '')}" style="font-size:11px;padding:4px 7px" aria-label="Filtrar POI" />
-        <select class="select" id="btmPoiSourceFilter" style="font-size:11px;padding:4px 5px;width:118px" aria-label="Origen de POI">
+        <select class="select expert-only" id="btmPoiSourceFilter" style="font-size:11px;padding:4px 5px;width:118px" aria-label="Origen de POI">
           <option value="all" ${effSrc === 'all' ? 'selected' : ''}>Origen: Todos</option>
           <option value="library" ${effSrc === 'library' ? 'selected' : ''}>⭐ Biblioteca</option>
           ${showChronoOpt ? `<option value="chronology" ${effSrc === 'chronology' ? 'selected' : ''}>🕒 Cronología</option>` : ''}
@@ -16342,7 +16391,7 @@
           )
           .join('')}
       </div>
-      <div class="filters-drawer-route-bar">
+      <div class="filters-drawer-route-bar expert-only">
         <div style="min-width:0;flex:1;line-height:1.3"><strong>Rutas:</strong> ${escapeHtml(routeSummaryText)}</div>
         <div style="display:flex;gap:4px;flex-shrink:0">
           <button type="button" class="btn btn-secondary btn-sm" id="btnBtmGoLibrary" style="padding:3px 7px;font-size:10.5px">📚 Biblioteca</button>
@@ -22256,6 +22305,24 @@
       });
     }
 
+    if ($('settingsUiMode')) {
+      $('settingsUiMode').addEventListener('change', (e) => {
+        const nextMode = e.target.value === 'simple' ? 'simple' : 'expert';
+        const prevMode = isSimpleUiMode() ? 'simple' : 'expert';
+        if (nextMode === prevMode) return;
+        state.mapSettings.uiMode = nextMode;
+        applyUiMode({ changedByUser: true });
+        savePersistedState();
+        syncMapSettingsUI();
+        applyWorkspaceVisibility();
+        renderCategoryChips();
+        renderRoutesList();
+        renderRouteDetail(getActiveRoute());
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
+        toast(nextMode === 'simple' ? '✨ Modo interfaz Simple activado' : '🔧 Modo interfaz Experto activado', 2200);
+      });
+    }
+
     // Sub-tabs inside Ajustes -> Visibilidad (Módulos | Datos en vivo)
     document.querySelectorAll('.vis-subtab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -25644,6 +25711,9 @@
     if ($('settingsLockedActivityMode')) {
       $('settingsLockedActivityMode').value = getLockedActivityMode() || 'all';
     }
+    if ($('settingsUiMode')) {
+      $('settingsUiMode').value = isSimpleUiMode() ? 'simple' : 'expert';
+    }
     if ($('setAiUrl')) $('setAiUrl').value = String((state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/');
     if ($('setAiGisRadiusM')) $('setAiGisRadiusM').value = String((state.mapSettings && state.mapSettings.aiGisRadiusM) || 1000);
     if ($('setAiGisMaxItems')) $('setAiGisMaxItems').value = String((state.mapSettings && state.mapSettings.aiGisMaxItems) || 25);
@@ -25654,6 +25724,72 @@
     });
     applyLiveMetricsVisibility();
     applyLockedActivityMode();
+    applyUiMode({ changedByUser: false });
+  }
+
+  function isSimpleUiMode() {
+    return Boolean(state.mapSettings && state.mapSettings.uiMode === 'simple');
+  }
+
+  function applyUiMode({ changedByUser = false } = {}) {
+    const ms = state.mapSettings || (state.mapSettings = {});
+    const simple = isSimpleUiMode();
+    if ($('settingsUiMode')) $('settingsUiMode').value = simple ? 'simple' : 'expert';
+    document.body.classList.toggle('ui-mode-simple', simple);
+
+    if (changedByUser) {
+      if (simple) {
+        ms.expertModuleVisibility = {
+          showRoutesTab: ms.showRoutesTab !== false,
+          showPoiTab: ms.showPoiTab !== false,
+          showActivitiesTab: ms.showActivitiesTab !== false,
+          showGisTab: ms.showGisTab !== false,
+          showChronologyTab: ms.showChronologyTab !== false,
+          showGalleryBtn: ms.showGalleryBtn !== false
+        };
+        ms.showRoutesTab = true;
+        ms.showPoiTab = false;
+        ms.showActivitiesTab = false;
+        ms.showChronologyTab = false;
+        ms.showGisTab = false;
+        ms.showGalleryBtn = false;
+      } else {
+        const saved = ms.expertModuleVisibility;
+        if (saved && typeof saved === 'object') {
+          ms.showRoutesTab = saved.showRoutesTab !== false;
+          ms.showPoiTab = saved.showPoiTab !== false;
+          ms.showActivitiesTab = saved.showActivitiesTab !== false;
+          ms.showGisTab = saved.showGisTab !== false;
+          ms.showChronologyTab = saved.showChronologyTab !== false;
+          ms.showGalleryBtn = saved.showGalleryBtn !== false;
+        } else {
+          ms.showRoutesTab = true;
+          ms.showPoiTab = true;
+          ms.showActivitiesTab = true;
+          ms.showGisTab = true;
+          ms.showChronologyTab = true;
+        }
+      }
+      if ($('chkVisRoutes')) $('chkVisRoutes').checked = ms.showRoutesTab !== false;
+      if ($('chkVisPoi')) $('chkVisPoi').checked = ms.showPoiTab !== false;
+      if ($('chkVisActivities')) $('chkVisActivities').checked = ms.showActivitiesTab !== false;
+      if ($('chkVisGis')) $('chkVisGis').checked = ms.showGisTab !== false;
+      if ($('chkVisChronology')) $('chkVisChronology').checked = ms.showChronologyTab !== false;
+      if ($('chkVisGallery')) $('chkVisGallery').checked = ms.showGalleryBtn !== false;
+    }
+
+    if (simple) {
+      if (state.poiUi && state.poiUi.source !== 'all') {
+        state.poiUi.source = 'all';
+        if ($('poiSourceFilter')) $('poiSourceFilter').value = 'all';
+      }
+      document.querySelectorAll('.vis-subtab-btn').forEach((b) => {
+        const isMod = (b.dataset.visSubtab || 'modules') === 'modules';
+        b.classList.toggle('active', isMod);
+        b.classList.toggle('btn-primary', isMod);
+        b.classList.toggle('btn-ghost', !isMod);
+      });
+    }
   }
 
   function isChronologyModuleVisible() {
@@ -25830,8 +25966,9 @@
     if (typeof renderUnifiedPoisOnMap === 'function') renderUnifiedPoisOnMap();
     if (state.chartMode === 'filters' && typeof renderBottomFiltersPanel === 'function') renderBottomFiltersPanel();
 
-    // 3c. Locked activity mode sync
+    // 3c. Locked activity mode & Simple/Expert UI mode sync
     applyLockedActivityMode();
+    applyUiMode({ changedByUser: false });
 
     // 4. Rutas (when hidden: hide Follow & Visualizar buttons, clear active/visible routes, hide alt/vel/hr bottom chart tabs)
     const followBtn = $('btnMapFollowToggle');

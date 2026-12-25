@@ -40,11 +40,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.23 (Última versión)
+          name: geoData GPS · Android APK v1.8.24 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.23`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.24`).
 
-            Novedades en `v1.8.23`:
+            Novedades en `v1.8.24`:
+            - **Nuevo modo interfaz `Simple / Experto`** en **Ajustes** (`#settingsUiMode`): cambia solo la visibilidad de módulos al alternar (guardando y restaurando la configuración de módulos de Experto) sin tocar el resto de ajustes
+            - **Biblioteca en modo Simple**: muestra únicamente categorías, botón `🤖 IA` y la lista de rutas del área visible en pantalla, todas seleccionadas en el mapa y ordenadas por fecha descendente sin checkboxes, barra de selección ni selector de orden
+            - **Importar / Exportar / Análisis IA al principio de Ruta Activa (en todos los modos)**: `#detailImportExportCard` pasa a ser la primera tarjeta de `#panel-detail`; en modo Simple muestra solo **Importar GPX** y **Análisis IA**
+            - **Ruta Activa esencial en modo Simple**: mantiene **Ficha**, **IA**, **Desactivar**, **Cambiar sentido**, **Volver atrás**, **Comentarios**, **Recorridos** y **Puntos**, ocultando edición, meteo, GeoTag, offline, salud y DEM
+            - **Visualización POI simplificada**: en modo Simple oculta el selector de origen (fijándolo en `Todos`), los filtros de biblioteca y el botón de reset de rutas
+            - **Ajustes esenciales en modo Simple**: conserva únicamente **Modo interfaz**, **Visibilidad de módulos** (pudiendo reactivar POI, Actividades, Capas o Cronología), **Accesos** (Ayuda, Tema claro/oscuro) y **Actualizar App**
+
+            Novedades previas en `v1.8.23`:
             - **Botón `🤖` IA en la barra superior del mapa**: reubicado entre la visibilidad de POIs (`📍`) y el selector de capa base (`#mapLayerSelect`), con ajuste compacto para evitar solapamientos en pantallas de `360 px`
             - **Reset rápido de filtros de POI**: nuevo botón `↺` en la pestaña **POI** (`#btnPoiResetFilters`) y `↺ POI` en la pestaña inferior **Visualización** (`#btnBtmResetPois`) que limpia texto, origen, categorías y fechas
             - **Ocultar Cronología oculta también sus POIs y su opción de origen**: al desmarcar Cronología en **Ajustes → Visibilidad**, se elimina `🕒 Cronología` de los selectores `#poiSourceFilter` y `#btmPoiSourceFilter` y se filtran todos los POIs creados por cronología incluso con el filtro en `Todos`

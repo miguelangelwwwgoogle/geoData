@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261225-v2030" />
+  <link rel="stylesheet" href="css/styles.css?v=20261225-v2040" />
 </head>
 <body>
   <div class="app-shell">
@@ -73,7 +73,7 @@
                ============================================================ -->
           <section class="tab-panel active" id="panel-library">
             <!-- Unified Place Search + Nearby / A↔B + Route Builder (always open, no section titles) -->
-            <div class="panel-card" id="libUnifiedSearchCard" style="margin-bottom:8px;padding:8px 9px">
+            <div class="panel-card expert-only" id="libUnifiedSearchCard" style="margin-bottom:8px;padding:8px 9px">
               <form id="placeSearchForm" class="search-row" style="gap:4px;margin-bottom:5px">
                 <input class="input" id="placeSearchInput" type="search" placeholder="Lugar o enlace Maps" aria-label="Buscar lugar" data-help="Escribe un nombre de lugar, monumento o pega un enlace de Google Maps." style="min-width:0" />
                 <button class="btn btn-primary btn-sm" type="submit" id="btnPlaceSearch" style="padding:5px 8px;flex-shrink:0">Ir</button>
@@ -146,7 +146,7 @@
             </div>
 
             <!-- Local Library Search + Explicit Search Button + Advanced Rule Filter Toggle -->
-            <div class="search-row" style="gap:4px;margin-bottom:6px">
+            <div class="search-row expert-only" style="gap:4px;margin-bottom:6px">
               <input class="input" id="routeSearch" type="search" placeholder="Buscar rutas o &quot;frase&quot;..." aria-label="Filtrar rutas" data-help="Busca en título, zona, descripción, puntos, descripción de puntos y comentarios. Usa &quot;comillas&quot; para frase íntegra y pulsa 🔍 o Enter." />
               <button type="button" class="btn btn-primary btn-sm" id="btnRouteSearchGo" style="padding:5px 9px;flex-shrink:0" data-help="Ejecutar la búsqueda textual en la biblioteca." aria-label="Buscar">🔍</button>
               <button type="button" class="btn btn-secondary btn-sm" id="btnToggleAdvFilters" style="flex-shrink:0" data-help="Abre el panel de filtros por características (distancia mayor/menor, circular sí/no, desnivel, POIs, tracks, pulso, dificultad).">
@@ -155,7 +155,7 @@
             </div>
 
             <!-- Collapsible Rule-Based Library Filter Panel -->
-            <div class="adv-filter-panel" id="advFilterPanel" style="display:none">
+            <div class="adv-filter-panel expert-only" id="advFilterPanel" style="display:none">
               <div class="adv-filter-builder">
                 <select class="select" id="advFilterField" aria-label="Característica" data-help="Elige la característica de la ruta a filtrar.">
                   <option value="distance">Distancia (km)</option>
@@ -192,15 +192,15 @@
               <span style="font-size:10.5px;font-weight:800;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.03em" data-help="Categorías multietiqueta. Las rutas con recorridos aparecen automáticamente en la categoría Tracks.">Categorías</span>
               <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
                 <button type="button" class="btn btn-primary btn-sm" id="btnLibraryAiAssistant" style="padding:3px 7px;font-size:11px" data-help="Asistente IA de Biblioteca: compara rutas filtradas, aconseja filtros o aplica el filtro devuelto por la IA.">🤖 IA</button>
-                <button type="button" class="btn btn-reset-lib btn-sm" id="btnLibraryResetFilters" data-help="Reinicia todos los filtros, búsquedas y rutas seleccionadas en el mapa. Mantiene la ruta activa.">↺ Resetear</button>
-                <button type="button" class="btn btn-clear-map-lib btn-sm" id="btnLibraryClearMap" data-help="Quita todas las rutas y trazados visibles del mapa.">🧹 Limpiar</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnFindDuplicateRoutes" style="padding:3px 7px;font-size:11px" data-help="Busca rutas con trazado igual en al menos un 97% y permite convertirlas en recorrido de otra.">👯 Duplicadas</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnBulkDeleteFilteredRoutes" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)" data-help="Borra masivamente las rutas que cumplen el filtro actual (pregunta antes con el total y opciones de POIs).">🗑 Borrar</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnNewCategory" style="padding:3px 7px;font-size:11px" data-help="Crea una nueva categoría personalizada.">+ Cat.</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnMoveCatLeft" style="padding:3px 5px;font-size:11px;display:none" data-help="Mover categoría a la izquierda.">◀</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnMoveCatRight" style="padding:3px 5px;font-size:11px;display:none" data-help="Mover categoría a la derecha.">▶</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" data-help="Renombrar o editar categoría seleccionada.">✎</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" data-help="Eliminar categoría seleccionada sin borrar sus rutas.">🗑</button>
+                <button type="button" class="btn btn-reset-lib btn-sm expert-only" id="btnLibraryResetFilters" data-help="Reinicia todos los filtros, búsquedas y rutas seleccionadas en el mapa. Mantiene la ruta activa.">↺ Resetear</button>
+                <button type="button" class="btn btn-clear-map-lib btn-sm expert-only" id="btnLibraryClearMap" data-help="Quita todas las rutas y trazados visibles del mapa.">🧹 Limpiar</button>
+                <button type="button" class="btn btn-secondary btn-sm expert-only" id="btnFindDuplicateRoutes" style="padding:3px 7px;font-size:11px" data-help="Busca rutas con trazado igual en al menos un 97% y permite convertirlas en recorrido de otra.">👯 Duplicadas</button>
+                <button type="button" class="btn btn-ghost btn-sm expert-only" id="btnBulkDeleteFilteredRoutes" style="padding:3px 7px;font-size:11px;color:var(--accent-danger)" data-help="Borra masivamente las rutas que cumplen el filtro actual (pregunta antes con el total y opciones de POIs).">🗑 Borrar</button>
+                <button type="button" class="btn btn-secondary btn-sm expert-only" id="btnNewCategory" style="padding:3px 7px;font-size:11px" data-help="Crea una nueva categoría personalizada.">+ Cat.</button>
+                <button type="button" class="btn btn-ghost btn-sm expert-only" id="btnMoveCatLeft" style="padding:3px 5px;font-size:11px;display:none" data-help="Mover categoría a la izquierda.">◀</button>
+                <button type="button" class="btn btn-ghost btn-sm expert-only" id="btnMoveCatRight" style="padding:3px 5px;font-size:11px;display:none" data-help="Mover categoría a la derecha.">▶</button>
+                <button type="button" class="btn btn-ghost btn-sm expert-only" id="btnEditActiveCat" style="padding:3px 6px;font-size:11px;display:none" data-help="Renombrar o editar categoría seleccionada.">✎</button>
+                <button type="button" class="btn btn-ghost btn-sm expert-only" id="btnDeleteActiveCat" style="padding:3px 6px;font-size:11px;color:var(--accent-danger);display:none" data-help="Eliminar categoría seleccionada sin borrar sus rutas.">🗑</button>
               </div>
             </div>
 
@@ -214,11 +214,11 @@
 
             <div class="filter-chips" id="categoryChipsBar" role="group" aria-label="Categorías"></div>
 
-            <div id="proxAssignBar" style="display:none;margin-bottom:6px"></div>
-            <div id="mapSelectionBar" style="display:none;margin-bottom:6px"></div>
+            <div id="proxAssignBar" class="expert-only" style="display:none;margin-bottom:6px"></div>
+            <div id="mapSelectionBar" class="expert-only" style="display:none;margin-bottom:6px"></div>
 
             <!-- Select All / Type Filter / Sort -->
-            <div class="cat-list-toolbar" id="categoryListToolbar">
+            <div class="cat-list-toolbar expert-only" id="categoryListToolbar">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <label class="cat-select-all" data-help="Marca o desmarca todas las rutas filtradas para visualizarlas juntas en el mapa.">
                   <input type="checkbox" id="chkSelectAllCategory" />
@@ -253,7 +253,7 @@
               </div>
             </div>
 
-            <div id="duplicateRoutesBanner" style="display:none;margin-bottom:6px"></div>
+            <div id="duplicateRoutesBanner" class="expert-only" style="display:none;margin-bottom:6px"></div>
             <div class="routes-list" id="routesList"></div>
           </section>
 
@@ -261,9 +261,38 @@
                TAB 2: Ruta activa (con GeoTag desplegable compacto integrado)
                ============================================================ -->
           <section class="tab-panel" id="panel-detail">
+            <!-- Import / Export / IA (al principio para todos los modos) -->
+            <div class="panel-card" id="detailImportExportCard" style="margin-bottom:8px">
+              <div class="panel-card-title" data-help="Importa archivos GPX (con pulso), TCX (Mi Fitness/Garmin/Strava), KMZ (con fotos) o KML, o exporta y analiza la ruta activa."><span class="expert-only-inline">📂 Importar / Exportar / IA</span><span class="simple-only-inline">📂 Importar GPX y Análisis IA</span></div>
+              <button class="btn btn-primary btn-sm btn-block" id="gpxDropzone" type="button" style="margin-bottom:6px" data-help="Abre el selector de archivos para cargar una ruta .GPX, .TCX, .KMZ o .KML.">
+                📂 Elegir archivo GPX / TCX / KMZ / KML
+              </button>
+              <input type="file" id="gpxFileInput" accept=".gpx,.tcx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
+              <div class="expert-only" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px">
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir miniaturas de fotos al exportar KMZ.">
+                  <input type="checkbox" id="chkKmzPhotos" checked />
+                  <span>Fotos KMZ</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir comentarios y metadatos EXIF al exportar KMZ.">
+                  <input type="checkbox" id="chkKmzComments" checked />
+                  <span>Notas KMZ</span>
+                </label>
+              </div>
+              <div class="expert-only" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:5px">
+                <button class="btn btn-secondary btn-sm" id="btnExportCurrentKmz" data-help="Descarga la ruta activa empaquetada en KMZ.">⬇ KMZ</button>
+                <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx" data-help="Descarga la ruta activa en formato GPX.">⬇ GPX</button>
+                <button class="btn btn-secondary btn-sm" id="btnExportCurrentPdf" data-help="Genera y descarga un informe PDF con la ruta, mapa, estadísticas, comentarios y fotos.">⬇ PDF</button>
+              </div>
+              <div class="expert-only" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:5px">
+                <button class="btn btn-primary btn-sm" id="btnShareCurrentKmz" data-help="Comparte el KMZ con fotos en miniatura usando WhatsApp, gestor de ficheros, Dropbox u otra app.">📤 KMZ</button>
+                <button class="btn btn-primary btn-sm" id="btnShareCurrentGpx" data-help="Comparte el GPX usando WhatsApp, gestor de ficheros, Dropbox u otra app.">📤 GPX</button>
+                <button class="btn btn-primary btn-sm" id="btnShareCurrentPdf" data-help="Comparte el informe PDF (ruta, estadísticas, fotos y comentarios) mediante WhatsApp, Dropbox, correo o gestor de ficheros.">📤 PDF</button>
+              </div>
+              <button class="btn btn-secondary btn-sm btn-block" id="btnShareCurrentAi" type="button" data-help="Copia al portapapeles un contexto estructurado de esta ruta (sin datos personales) y abre tu IA configurada en Ajustes.">🤖 Analizar ruta con IA</button>
+            </div>
             <div id="detailContent"></div>
             <!-- Previsión meteorológica y análisis solar/viento DEM -->
-            <div class="panel-card" id="detailWeatherForecastCard" style="margin-top:8px">
+            <div class="panel-card expert-only" id="detailWeatherForecastCard" style="margin-top:8px">
               <div class="panel-card-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
                 <span>🌤 Previsión del recorrido</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnToggleDetailForecast" style="padding:2px 8px;font-size:10.5px">Ver</button>
@@ -278,35 +307,6 @@
                   Elige fecha y hora de salida para calcular temperatura, sensación térmica, viento/rachas, lluvia, sol/sombra (DEM y bosque) y puesta de sol.
                 </div>
               </div>
-            </div>
-            <!-- Import / Export (Ruta) -->
-            <div class="panel-card" id="detailImportExportCard" style="margin-top:8px">
-              <div class="panel-card-title" data-help="Importa archivos GPX (con pulso), TCX (Mi Fitness/Garmin/Strava), KMZ (con fotos) o KML, o exporta la ruta activa.">📂 Importar / Exportar ruta</div>
-              <button class="btn btn-primary btn-sm btn-block" id="gpxDropzone" type="button" style="margin-bottom:7px" data-help="Abre el selector de archivos para cargar una ruta .GPX, .TCX, .KMZ o .KML.">
-                📂 Elegir archivo GPX / TCX / KMZ / KML
-              </button>
-              <input type="file" id="gpxFileInput" accept=".gpx,.tcx,.kmz,.kml,application/gpx+xml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,text/xml" hidden />
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px">
-                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir miniaturas de fotos al exportar KMZ.">
-                  <input type="checkbox" id="chkKmzPhotos" checked />
-                  <span>Fotos KMZ</span>
-                </label>
-                <label class="check-row" style="margin:0;font-size:11px" data-help="Incluir comentarios y metadatos EXIF al exportar KMZ.">
-                  <input type="checkbox" id="chkKmzComments" checked />
-                  <span>Notas KMZ</span>
-                </label>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:5px">
-                <button class="btn btn-secondary btn-sm" id="btnExportCurrentKmz" data-help="Descarga la ruta activa empaquetada en KMZ.">⬇ KMZ</button>
-                <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx" data-help="Descarga la ruta activa en formato GPX.">⬇ GPX</button>
-                <button class="btn btn-secondary btn-sm" id="btnExportCurrentPdf" data-help="Genera y descarga un informe PDF con la ruta, mapa, estadísticas, comentarios y fotos.">⬇ PDF</button>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:5px">
-                <button class="btn btn-primary btn-sm" id="btnShareCurrentKmz" data-help="Comparte el KMZ con fotos en miniatura usando WhatsApp, gestor de ficheros, Dropbox u otra app.">📤 KMZ</button>
-                <button class="btn btn-primary btn-sm" id="btnShareCurrentGpx" data-help="Comparte el GPX usando WhatsApp, gestor de ficheros, Dropbox u otra app.">📤 GPX</button>
-                <button class="btn btn-primary btn-sm" id="btnShareCurrentPdf" data-help="Comparte el informe PDF (ruta, estadísticas, fotos y comentarios) mediante WhatsApp, Dropbox, correo o gestor de ficheros.">📤 PDF</button>
-              </div>
-              <button class="btn btn-secondary btn-sm btn-block" id="btnShareCurrentAi" type="button" data-help="Copia al portapapeles un contexto estructurado de esta ruta (sin datos personales) y abre tu IA configurada en Ajustes.">🤖 Analizar ruta con IA</button>
             </div>
           </section>
 
@@ -528,8 +528,19 @@
                TAB 4: Ajustes (Perfil biométrico, GPS/BLE, Mapas, Import/Export)
                ============================================================ -->
           <section class="tab-panel" id="panel-share">
+            <!-- UI Mode (Simple / Experto) -->
+            <div class="panel-card" id="settingsUiModeCard" data-simple-keep="1">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <div class="panel-card-title" style="margin:0" data-help="Simple muestra solo categorías, ruta activa esencial, accesos, visibilidad de módulos y actualización. Experto muestra todas las herramientas.">🎛 Modo interfaz</div>
+                <select class="select" id="settingsUiMode" style="font-size:12px;padding:4px 8px;width:auto;min-width:128px" aria-label="Modo de interfaz">
+                  <option value="expert">🔧 Experto</option>
+                  <option value="simple">✨ Simple</option>
+                </select>
+              </div>
+            </div>
+
             <!-- Quick Access -->
-            <div class="panel-card">
+            <div class="panel-card" id="settingsQuickAccessCard" data-simple-keep="1">
               <div class="panel-card-title" data-help="Acceso rápido a guía de ayuda y tema visual.">⚡ Accesos</div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
                 <a class="btn btn-secondary btn-sm" href="ayuda.html" target="_blank" rel="noopener" id="btnSettingsHelp" style="justify-content:center" data-help="Abre la guía ilustrada de uso.">
@@ -545,10 +556,10 @@
             </div>
 
             <!-- Workspace Tabs, Buttons & Live Metrics Visibility -->
-            <div class="panel-card">
+            <div class="panel-card" id="settingsVisibilityCard" data-simple-keep="1">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
                 <div class="panel-card-title" style="margin:0" data-help="Activa o desactiva las pestañas, botones y datos en vivo visibles. Ajustes siempre permanece visible.">👁 Visibilidad</div>
-                <div class="btn-group" role="tablist" style="display:flex;gap:3px">
+                <div class="btn-group expert-only" role="tablist" style="display:flex;gap:3px">
                   <button type="button" class="btn btn-primary btn-sm vis-subtab-btn active" data-vis-subtab="modules" style="padding:2px 7px;font-size:10.5px">Módulos</button>
                   <button type="button" class="btn btn-ghost btn-sm vis-subtab-btn" data-vis-subtab="live" style="padding:2px 7px;font-size:10.5px">Datos en vivo</button>
                 </div>
@@ -579,7 +590,7 @@
                   <span>🖼 Botón Galería</span>
                 </label>
               </div>
-              <div id="visLivePanel" style="display:none;grid-template-columns:1fr 1fr;gap:4px 8px">
+              <div id="visLivePanel" class="expert-only" style="display:none;grid-template-columns:1fr 1fr;gap:4px 8px">
                 <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="hudEte" checked /><span>⏱ Barra: ETE</span></label>
                 <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="hudDtw" checked /><span>📏 Barra: DTW</span></label>
                 <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="hudPoi" checked /><span>📍 Barra: POI</span></label>
@@ -595,7 +606,7 @@
                 <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsAscRem" checked /><span>🏔 GPS: D+ Res</span></label>
                 <label class="check-row" style="margin:0;font-size:11px"><input type="checkbox" data-live-vis="gpsExtra" checked /><span>🏁 GPS: ETE Fin</span></label>
               </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:7px;border-top:1px solid var(--border-subtle)" data-help="Si eliges Andar, Bici o Correr, se ocultan los selectores de modalidad en rutas y actividades, solo se muestran rutas de ese tipo (las cronologías van aparte) y las nuevas se crean en ese modo.">
+              <div class="expert-only" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:7px;border-top:1px solid var(--border-subtle)" data-help="Si eliges Andar, Bici o Correr, se ocultan los selectores de modalidad en rutas y actividades, solo se muestran rutas de ese tipo (las cronologías van aparte) y las nuevas se crean en ese modo.">
                 <label class="form-label" for="settingsLockedActivityMode" style="margin:0;font-size:11.5px;white-space:nowrap">Modo deportivo fijo:</label>
                 <select class="select" id="settingsLockedActivityMode" style="font-size:11.5px;padding:4px 6px;width:auto;min-width:130px">
                   <option value="all">Todos (normal)</option>
@@ -954,19 +965,19 @@
             </div>
 
             <!-- Backup & App Update -->
-            <div class="panel-card">
-              <div class="panel-card-title" data-help="Gestiona copias de seguridad JSON, restauración y actualización de la aplicación.">💾 Copia de seguridad y app</div>
-              <div class="form-row" style="margin-bottom:5px">
+            <div class="panel-card" id="settingsBackupUpdateCard" data-simple-keep="1">
+              <div class="panel-card-title" data-help="Gestiona copias de seguridad JSON, restauración y actualización de la aplicación."><span class="expert-only-inline">💾 Copia de seguridad y app</span><span class="simple-only-inline">📲 Actualizar App</span></div>
+              <div class="form-row expert-only" style="margin-bottom:5px">
                 <button class="btn btn-secondary btn-sm" id="btnExportJson" data-help="Exporta todas tus rutas propias, recorridos, POIs, fotos y categorías a un archivo JSON.">⬇ Backup</button>
                 <button class="btn btn-secondary btn-sm" id="btnImportJson" data-help="Restaura una copia de seguridad JSON.">⬆ Restaurar</button>
               </div>
-              <div class="form-row" style="margin-bottom:5px">
+              <div class="form-row expert-only" style="margin-bottom:5px">
                 <button class="btn btn-ghost btn-sm" id="btnRestoreOriginRoutes" type="button" data-help="Recupera rutas originales ocultas sin borrar tus rutas propias.">↺ Originales</button>
                 <button class="btn btn-secondary btn-sm" id="btnForceRefreshCache" type="button" data-help="Borra la caché local del navegador y recarga la última versión HD.">🔄 Caché HD</button>
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.23</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.24</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2007,9 +2018,9 @@
   <script src="js/charts.js?v=20261222-v1800"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261225-v2030"></script>
-  <script src="js/gis-layers.js?v=20261225-v2030"></script>
-  <script src="js/ai-assistant.js?v=20261225-v2030"></script>
-  <script src="js/app.js?v=20261225-v2030"></script>
+  <script src="js/pdf-export.js?v=20261225-v2040"></script>
+  <script src="js/gis-layers.js?v=20261225-v2040"></script>
+  <script src="js/ai-assistant.js?v=20261225-v2040"></script>
+  <script src="js/app.js?v=20261225-v2040"></script>
 </body>
 </html>

@@ -6066,3 +6066,34 @@ a:hover {
   line-height: 1.35;
   color: var(--ink-secondary);
 }
+
+/* Simple vs Expert UI Mode */
+.simple-only-inline {
+  display: none;
+}
+body.ui-mode-simple .simple-only-inline {
+  display: inline;
+}
+body.ui-mode-simple .expert-only,
+body.ui-mode-simple .expert-only-inline {
+  display: none !important;
+}
+body.ui-mode-simple #panel-share > .panel-card:not([data-simple-keep="1"]) {
+  display: none !important;
+}
+body.ui-mode-simple #visModulesPanel {
+  display: grid !important;
+}
+body.ui-mode-simple #visLivePanel {
+  display: none !important;
+}
+body.ui-mode-simple #routesList .route-vis-wrap {
+  display: none !important;
+}
+body.ui-mode-simple .filters-drawer-grid {
+  grid-template-columns: 1fr auto;
+}
+body.ui-mode-simple #btmPoiSourceFilter,
+body.ui-mode-simple .filters-drawer-route-bar {
+  display: none !important;
+}
