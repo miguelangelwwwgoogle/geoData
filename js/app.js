@@ -759,6 +759,9 @@
             ? Math.max(0, Math.min(180, Math.round(Number(parsed.chronology.importMinDuration))))
             : 10,
           createMissingPoi: Boolean(parsed.chronology.createMissingPoi),
+          placesSort: ['recent', 'visits', 'alpha', 'type'].includes(parsed.chronology.placesSort)
+            ? parsed.chronology.placesSort
+            : 'recent',
           importDateFrom: String(parsed.chronology.importDateFrom || ''),
           importDateTo: String(parsed.chronology.importDateTo || ''),
           home: parsed.chronology.home && Number.isFinite(Number(parsed.chronology.home.lat)) && Number.isFinite(Number(parsed.chronology.home.lon))
@@ -15687,7 +15690,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.21';
+  const WEB_APP_VERSION = '1.8.22';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15861,7 +15864,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v2010', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261225-v2020', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -26840,8 +26843,9 @@
     renderChronologyDayOnMap(nextDate, true);
   }
 
-  function collectChronologyVisitedPlaces({ dateFrom = '', dateTo = '', category = 'all' } = {}) {
+  function collectChronologyVisitedPlaces({ dateFrom = '', dateTo = '', category = 'all', sortBy = 'recent' } = {}) {
     const byId = new Map();
+    const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
     const inRange = (d) => {
       if (!d) return true;
       if (dateFrom && d < dateFrom) return false;
@@ -26880,8 +26884,34 @@
       });
     });
 
+    const catLabelOf = (item) => {
+      const k = (item && item.poi && item.poi.category) || 'naturaleza';
+      return (cats[k] && cats[k].label) || k;
+    };
     const list = Array.from(byId.values());
-    list.sort((a, b) => String(b.lastDate).localeCompare(String(a.lastDate)) || b.visitCount - a.visitCount);
+    if (sortBy === 'visits') {
+      list.sort((a, b) =>
+        (b.visitCount - a.visitCount) ||
+        String(b.lastDate).localeCompare(String(a.lastDate)) ||
+        normText(a.poi.name || '').localeCompare(normText(b.poi.name || ''), 'es')
+      );
+    } else if (sortBy === 'alpha') {
+      list.sort((a, b) =>
+        normText(a.poi.name || '').localeCompare(normText(b.poi.name || ''), 'es') ||
+        (b.visitCount - a.visitCount)
+      );
+    } else if (sortBy === 'type') {
+      list.sort((a, b) =>
+        normText(catLabelOf(a)).localeCompare(normText(catLabelOf(b)), 'es') ||
+        normText(a.poi.name || '').localeCompare(normText(b.poi.name || ''), 'es')
+      );
+    } else {
+      list.sort((a, b) =>
+        String(b.lastDate).localeCompare(String(a.lastDate)) ||
+        (b.visitCount - a.visitCount) ||
+        normText(a.poi.name || '').localeCompare(normText(b.poi.name || ''), 'es')
+      );
+    }
     return list;
   }
 
@@ -27493,6 +27523,7 @@
     const ch = state.chronology;
     if (!ch.viewMode) ch.viewMode = 'day';
     if (!ch.placesCategory) ch.placesCategory = 'all';
+    if (!['recent', 'visits', 'alpha', 'type'].includes(ch.placesSort)) ch.placesSort = 'recent';
     const isPlacesMode = ch.viewMode === 'places';
     const selectedDate = ch.selectedDate || getLocalDateKey();
     const chronoRoutes = getAllRoutes().filter((r) => r.isChronology && r.chronologyDate);
@@ -27500,7 +27531,12 @@
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
 
     const placesList = isPlacesMode
-      ? collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom || '', dateTo: ch.placesTo || '', category: ch.placesCategory || 'all' })
+      ? collectChronologyVisitedPlaces({
+          dateFrom: ch.placesFrom || '',
+          dateTo: ch.placesTo || '',
+          category: ch.placesCategory || 'all',
+          sortBy: ch.placesSort || 'recent'
+        })
       : [];
 
     const dayTrips = dayRoute && Array.isArray(dayRoute.trips) ? dayRoute.trips : [];
@@ -27569,13 +27605,15 @@
           ? `<div class="crono-detail-list" style="margin-top:6px;max-height:145px;overflow-y:auto;border-top:1px solid var(--border-subtle);padding-top:5px;display:flex;flex-direction:column;gap:4px">
               ${placesList.map((item) => {
                 const p = item.poi;
-                const cat = cats[p.category] || { icon: '📍' };
+                const cat = cats[p.category] || { icon: '📍', label: p.category || 'Otro' };
                 const isExp = ch.expandedPlaceId === p.id;
+                const metaParts = [cat.label, item.lastDate].filter(Boolean).join(' · ');
                 return `<div class="crono-place-row" data-pid="${escapeAttr(p.id)}" data-lat="${p.lat}" data-lon="${p.lon}" style="padding:5px 7px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border-subtle);font-size:11px;cursor:pointer">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
                     <strong>${cat.icon} ${escapeHtml(p.name || 'Sitio')}</strong>
                     <span class="badge" style="font-size:10px">${item.visitCount} ${item.visitCount === 1 ? 'vez' : 'veces'}</span>
                   </div>
+                  ${metaParts ? `<div class="mono" style="opacity:0.7;font-size:10px;margin-top:1px">${escapeHtml(metaParts)}</div>` : ''}
                   ${p._placeLabel ? `<div style="opacity:0.8;font-size:10.5px">${escapeHtml(stripPlainUrlsFromText(p._placeLabel))}</div>` : ''}
                   ${isExp ? `<div style="margin-top:4px;padding-top:4px;border-top:1px dashed var(--border-subtle);display:flex;flex-direction:column;gap:2px">
                     ${item.visits.map((v) => `<div style="font-size:10.5px;display:flex;align-items:flex-start;gap:4px;flex-wrap:wrap">• <button type="button" class="poi-route-chip" style="padding:1px 5px;font-size:10px" onclick="event.stopPropagation(); window.__openRouteFromPoi('cronologia-${escapeAttr(v.date)}')">🕒 ${escapeHtml(v.date)}</button> <span>${escapeHtml(stripPlainUrlsFromText(v.text))}</span></div>`).join('')}
@@ -27600,16 +27638,22 @@
           </div>
         </div>
         ${!isPlacesMode ? `
-        <div class="crono-bottom-nav">
-          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoPrevMonth" data-help="Mes anterior">« Mes</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoPrevDay" data-help="Día anterior">‹ Día</button>
+        <div class="crono-bottom-nav is-day-nav">
+          <button type="button" class="btn btn-sm crono-nav-month" id="btnBottomCronoPrevMonth" data-help="Mes anterior">«Mes</button>
+          <button type="button" class="btn btn-sm crono-nav-day" id="btnBottomCronoPrevDay" data-help="Día anterior">‹Día</button>
           <input type="date" class="input mono" id="bottomCronoDatePicker" value="${escapeAttr(selectedDate)}" aria-label="Fecha cronología" />
-          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoToday">Hoy</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoNextDay" data-help="Día posterior">Día ›</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomCronoNextMonth" data-help="Mes posterior">Mes »</button>
+          <button type="button" class="btn btn-sm crono-nav-today" id="btnBottomCronoToday">Hoy</button>
+          <button type="button" class="btn btn-sm crono-nav-day" id="btnBottomCronoNextDay" data-help="Día posterior">Día›</button>
+          <button type="button" class="btn btn-sm crono-nav-month" id="btnBottomCronoNextMonth" data-help="Mes posterior">Mes»</button>
         </div>` : `
         <div class="crono-bottom-nav" style="gap:5px;flex-wrap:wrap">
-          <select class="select" id="cronoPlacesCatFilter" style="flex:1;min-width:120px;font-size:11px">${catOptionsHtml}</select>
+          <select class="select" id="cronoPlacesCatFilter" style="flex:1;min-width:115px;font-size:11px">${catOptionsHtml}</select>
+          <select class="select" id="cronoPlacesSort" aria-label="Ordenar sitios" style="flex:1;min-width:110px;font-size:11px">
+            <option value="recent" ${ch.placesSort === 'recent' ? 'selected' : ''}>🕒 Reciente ↓</option>
+            <option value="visits" ${ch.placesSort === 'visits' ? 'selected' : ''}>🔢 Nº veces ↓</option>
+            <option value="alpha" ${ch.placesSort === 'alpha' ? 'selected' : ''}>🔤 A–Z ↑</option>
+            <option value="type" ${ch.placesSort === 'type' ? 'selected' : ''}>🏷 Tipo ↑</option>
+          </select>
           <input type="date" class="input mono" id="cronoPlacesFrom" value="${escapeAttr(ch.placesFrom || '')}" title="Desde fecha" style="width:118px;font-size:11px" />
           <input type="date" class="input mono" id="cronoPlacesTo" value="${escapeAttr(ch.placesTo || '')}" title="Hasta fecha" style="width:118px;font-size:11px" />
         </div>`}
@@ -27617,12 +27661,59 @@
       </div>
     `;
 
+    // Bind horizontal swipe left/right once on #cronoTelemetryPanel to switch days in Day mode
+    if (!panel._cronoSwipeBound) {
+      panel._cronoSwipeBound = true;
+      let swStartX = null;
+      let swStartY = null;
+      let swStartTs = 0;
+      panel.addEventListener('touchstart', (ev) => {
+        if (!ev.touches || ev.touches.length !== 1) {
+          swStartX = null;
+          return;
+        }
+        if (state.chronology && state.chronology.viewMode === 'places') {
+          swStartX = null;
+          return;
+        }
+        const t = ev.touches[0];
+        swStartX = t.clientX;
+        swStartY = t.clientY;
+        swStartTs = Date.now();
+      }, { passive: true });
+      panel.addEventListener('touchcancel', () => {
+        swStartX = null;
+      }, { passive: true });
+      panel.addEventListener('touchend', (ev) => {
+        if (swStartX === null || !ev.changedTouches || ev.changedTouches.length !== 1) {
+          swStartX = null;
+          return;
+        }
+        const t = ev.changedTouches[0];
+        const dx = t.clientX - swStartX;
+        const dy = t.clientY - swStartY;
+        const dt = Date.now() - swStartTs;
+        swStartX = null;
+        if (state.chronology && state.chronology.viewMode === 'places') return;
+        if (dt <= 1000 && Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+          panel._lastHorizontalSwipeAt = Date.now();
+          const curDate = (state.chronology && state.chronology.selectedDate) || getLocalDateKey();
+          navigateChronologyDate(shiftLocalDateKey(curDate, { days: dx < 0 ? -1 : 1 }));
+        }
+      }, { passive: true });
+    }
+
     if ($('btnBottomCronoModeToggle')) {
       $('btnBottomCronoModeToggle').addEventListener('click', () => {
         ch.viewMode = isPlacesMode ? 'day' : 'places';
         renderChronologyBottomBar();
         if (ch.viewMode === 'places') {
-          const pl = collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom || '', dateTo: ch.placesTo || '', category: ch.placesCategory || 'all' });
+          const pl = collectChronologyVisitedPlaces({
+            dateFrom: ch.placesFrom || '',
+            dateTo: ch.placesTo || '',
+            category: ch.placesCategory || 'all',
+            sortBy: ch.placesSort || 'recent'
+          });
           renderChronologyPlacesOnMap(pl, true);
         } else {
           renderChronologyDayOnMap(selectedDate, true);
@@ -27639,25 +27730,58 @@
       $('cronoPlacesCatFilter').addEventListener('change', (e) => {
         ch.placesCategory = e.target.value || 'all';
         renderChronologyBottomBar();
-        renderChronologyPlacesOnMap(collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom || '', dateTo: ch.placesTo || '', category: ch.placesCategory }), true);
+        renderChronologyPlacesOnMap(
+          collectChronologyVisitedPlaces({
+            dateFrom: ch.placesFrom || '',
+            dateTo: ch.placesTo || '',
+            category: ch.placesCategory,
+            sortBy: ch.placesSort || 'recent'
+          }),
+          true
+        );
+      });
+    }
+    if ($('cronoPlacesSort')) {
+      $('cronoPlacesSort').addEventListener('change', (e) => {
+        const val = String(e.target.value || 'recent');
+        ch.placesSort = ['recent', 'visits', 'alpha', 'type'].includes(val) ? val : 'recent';
+        savePersistedState();
+        renderChronologyBottomBar();
       });
     }
     if ($('cronoPlacesFrom')) {
       $('cronoPlacesFrom').addEventListener('change', (e) => {
         ch.placesFrom = e.target.value || '';
         renderChronologyBottomBar();
-        renderChronologyPlacesOnMap(collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom, dateTo: ch.placesTo || '', category: ch.placesCategory || 'all' }), true);
+        renderChronologyPlacesOnMap(
+          collectChronologyVisitedPlaces({
+            dateFrom: ch.placesFrom,
+            dateTo: ch.placesTo || '',
+            category: ch.placesCategory || 'all',
+            sortBy: ch.placesSort || 'recent'
+          }),
+          true
+        );
       });
     }
     if ($('cronoPlacesTo')) {
       $('cronoPlacesTo').addEventListener('change', (e) => {
         ch.placesTo = e.target.value || '';
         renderChronologyBottomBar();
-        renderChronologyPlacesOnMap(collectChronologyVisitedPlaces({ dateFrom: ch.placesFrom || '', dateTo: ch.placesTo, category: ch.placesCategory || 'all' }), true);
+        renderChronologyPlacesOnMap(
+          collectChronologyVisitedPlaces({
+            dateFrom: ch.placesFrom || '',
+            dateTo: ch.placesTo,
+            category: ch.placesCategory || 'all',
+            sortBy: ch.placesSort || 'recent'
+          }),
+          true
+        );
       });
     }
     panel.querySelectorAll('.crono-detail-row').forEach((row) => {
       row.addEventListener('click', () => {
+        if (panel._lastHorizontalSwipeAt && Date.now() - panel._lastHorizontalSwipeAt < 320) return;
         const lat = Number(row.dataset.lat);
         const lon = Number(row.dataset.lon);
         if (map && Number.isFinite(lat) && Number.isFinite(lon)) map.setView([lat, lon], Math.max(map.getZoom(), 16));
@@ -27665,6 +27789,7 @@
     });
     panel.querySelectorAll('.crono-place-row').forEach((row) => {
       row.addEventListener('click', () => {
+        if (panel._lastHorizontalSwipeAt && Date.now() - panel._lastHorizontalSwipeAt < 320) return;
         const pid = row.dataset.pid;
         ch.expandedPlaceId = ch.expandedPlaceId === pid ? null : pid;
         const lat = Number(row.dataset.lat);

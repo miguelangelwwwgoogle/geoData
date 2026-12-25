@@ -5243,6 +5243,45 @@ a:hover {
   padding: 4px 6px;
 }
 
+.crono-bottom-nav.is-day-nav {
+  flex-wrap: nowrap;
+  gap: 3px;
+  width: 100%;
+}
+
+.crono-bottom-nav.is-day-nav .btn {
+  padding: 4px 5px;
+  font-size: 10.5px;
+  flex-shrink: 0;
+  line-height: 1.15;
+}
+
+.crono-bottom-nav.is-day-nav input[type="date"] {
+  flex: 1 1 92px;
+  min-width: 92px;
+  max-width: 122px;
+  font-size: 10.5px;
+  padding: 3px 4px;
+}
+
+.crono-bottom-nav.is-day-nav .btn.crono-nav-month {
+  background: var(--bg-surface-alt);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-subtle);
+}
+
+.crono-bottom-nav.is-day-nav .btn.crono-nav-day {
+  background: #7c3aed;
+  color: #ffffff;
+  border: 1px solid #6d28d9;
+}
+
+.crono-bottom-nav.is-day-nav .btn.crono-nav-today {
+  background: #d97706;
+  color: #ffffff;
+  border: 1px solid #b45309;
+}
+
 .crono-bottom-actions {
   display: flex;
   align-items: center;

@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.21 (Última versión)
+          name: geoData GPS · Android APK v1.8.22 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.21`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.22`).
 
-            Novedades en `v1.8.21`:
+            Novedades en `v1.8.22`:
+            - **Navegación de Cronología en una sola fila y por colores**: selector de fecha más compacto (`92–122 px`) y botones `«Mes`, `‹Día`, `Hoy`, `Día›`, `Mes»` alineados en una única fila incluso en pantallas de `360 px`, con colores diferenciados (mes neutro, día en morado y `Hoy` en ámbar)
+            - **Gesto deslizable para cambiar de día**: deslizar el dedo hacia la izquierda sobre cualquier punto de la pestaña inferior de Cronología (Modo Día) pasa al día anterior (`‹Día`) y hacia la derecha pasa al día posterior (`Día›`), sin interferir con el colapso vertical ni disparar clics accidentales
+            - **Ordenación en detalle de Sitios visitados**: nuevo selector `#cronoPlacesSort` persistido con **🕒 Reciente ↓**, **🔢 Nº veces ↓**, **🔤 A–Z ↑** y **🏷 Tipo ↑**, mostrando categoría y última fecha en cada fila
+
+            Novedades previas en `v1.8.21`:
             - **Panel unificado de POI (pantalla + detalle) y paridad en Cronología**: pulsar un marcador POI en mapa (Biblioteca, Rutas, **Cronología Modo Día** o **Cronología Modo Sitios**) abre directamente el mismo panel unificado (`#poiContextOverlay`) sin popup intermedio ni botón redundante `🔎 Detalle`, con secciones separadas de **🕒 Cronologías** y **🗺 Rutas asociadas** clicables (al pulsar una cronología salta directamente a ese día en Modo Día) y botón **`📋 Ver`** para localizar y resaltar el POI en la lista (incluso si está fuera del radio actual)
             - **Nuevo filtro de origen `🕒 Cronología`**: añadido tanto en la pestaña **POI** (`#poiSourceFilter`) como en la pestaña inferior **Visualización** (`#btmPoiSourceFilter`), sincronizados entre sí y excluyendo los POIs creados por cronología de `⭐ Biblioteca` y `🗺 De rutas` (mostrando badge `🕒 Crono.`)
             - **Fechas clicables en barra inferior de Cronología (Modo Sitios)**: cada visita desplegada permite saltar en un toque al día correspondiente
