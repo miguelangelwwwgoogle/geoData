@@ -15312,7 +15312,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.13';
+  const WEB_APP_VERSION = '1.8.14';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15486,7 +15486,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261224-v1930', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261224-v1940', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -25144,6 +25144,251 @@
     }
   }
 
+  function parseGoogleTimelineLatLng(val) {
+    if (!val) return null;
+    if (typeof val === 'string') {
+      const m = val.match(/(-?\d+(?:\.\d+)?)\s*°?\s*,\s*(-?\d+(?:\.\d+)?)/);
+      if (m) {
+        const lat = Number(m[1]);
+        const lon = Number(m[2]);
+        if (Number.isFinite(lat) && Number.isFinite(lon)) return { lat, lon };
+      }
+    } else if (typeof val === 'object') {
+      const lat = Number.isFinite(Number(val.latitudeE7)) ? Number(val.latitudeE7) / 1e7 : Number(val.lat ?? val.latitude);
+      const lon = Number.isFinite(Number(val.longitudeE7)) ? Number(val.longitudeE7) / 1e7 : Number(val.lon ?? val.lng ?? val.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) return { lat, lon };
+    }
+    return null;
+  }
+
+  function importGoogleTimelineJson(data) {
+    if (!data || typeof data !== 'object') throw new Error('JSON vacío o inválido');
+    const touchedDays = new Set();
+    let totalPoints = 0;
+    let totalVisits = 0;
+    const fmtHm = (t) => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+
+    const addTrackPt = (lat, lon, ts) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(ts)) return;
+      const dateKey = getLocalDateKey(ts);
+      const rawRoute = getOrCreateChronologyRoute(dateKey);
+      if (!Array.isArray(rawRoute.track)) rawRoute.track = [];
+      rawRoute.track.push({
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+        ele: 5,
+        time: new Date(ts).toISOString()
+      });
+      touchedDays.add(dateKey);
+      totalPoints += 1;
+    };
+
+    const addVisitPoi = ({ lat, lon, startTs, endTs, name, address, semanticType }) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(startTs)) return;
+      const eTs = Number.isFinite(endTs) && endTs >= startTs ? endTs : startTs;
+      const dateKey = getLocalDateKey(startTs);
+      const rawRoute = getOrCreateChronologyRoute(dateKey);
+      const durationMin = Math.max(1, Math.round((eTs - startTs) / 60000));
+      const stayKey = `${dateKey}_${startTs}`;
+      const placeLabel = [name, address].filter(Boolean).join(' · ') || `Sitio Google ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+
+      let lp = (state.libraryPois || []).find(
+        (cand) => cand && Number.isFinite(Number(cand.lat)) && Number.isFinite(Number(cand.lon)) &&
+          window.GPXEngine.haversineMeters(lat, lon, Number(cand.lat), Number(cand.lon)) <= 100
+      );
+      if (!lp) {
+        const nowTs = Date.now();
+        lp = {
+          id: 'poi-chrono-' + nowTs.toString(36) + Math.random().toString(36).slice(2, 5),
+          name: name || address || `Sitio ${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+          category: inferChronoCategoryFromText(`${name || ''} ${semanticType || ''} ${address || ''}`),
+          lat: Number(lat.toFixed(6)),
+          lon: Number(lon.toFixed(6)),
+          author: getDefaultAuthorName(),
+          source: 'cronologia',
+          createdAt: startTs,
+          updatedAt: nowTs,
+          _placeLabel: placeLabel,
+          comments: [],
+          linkedRouteIds: []
+        };
+        if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
+        state.libraryPois.unshift(lp);
+      }
+      if (!Array.isArray(lp.comments)) lp.comments = [];
+      let stayCmt = lp.comments.find((c) => c && c.isChronoStay && c.stayKey === stayKey);
+      if (!stayCmt) {
+        stayCmt = { author: getDefaultAuthorName(), date: dateKey, stayKey, text: '', isChronoStay: true };
+        lp.comments.unshift(stayCmt);
+      }
+      const visitCount = lp.comments.filter((c) => c && c.isChronoStay).length || 1;
+      lp.chronoVisitCount = visitCount;
+      const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${Number(lp.lat).toFixed(6)},${Number(lp.lon).toFixed(6)}`;
+      stayCmt.text = `🕒 Visita #${visitCount} · Llegada ${fmtHm(startTs)} – Salida ${fmtHm(eTs)} (${durationMin} min · Google) · 📍 ${placeLabel} · 🗺 ${gmapsUrl}`;
+      if (!Array.isArray(lp.linkedRouteIds)) lp.linkedRouteIds = [];
+      if (!lp.linkedRouteIds.includes(rawRoute.id)) lp.linkedRouteIds.push(rawRoute.id);
+
+      if (!Array.isArray(rawRoute.pois)) rawRoute.pois = [];
+      if (!rawRoute.pois.some((p) => p && p.libraryPoiId === lp.id && p.stayStartTs === startTs)) {
+        rawRoute.pois.push({
+          id: 'rpoi-chrono-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+          libraryPoiId: lp.id,
+          isLibRef: true,
+          isChronoStay: true,
+          stayStartTs: startTs,
+          stayEndTs: eTs,
+          stayDurationMin: durationMin,
+          name: lp.name,
+          category: lp.category || 'naturaleza',
+          lat: lp.lat,
+          lon: lp.lon
+        });
+      }
+      touchedDays.add(dateKey);
+      totalVisits += 1;
+    };
+
+    // 1) New mobile format: semanticSegments
+    if (Array.isArray(data.semanticSegments)) {
+      data.semanticSegments.forEach((seg) => {
+        if (!seg || typeof seg !== 'object') return;
+        const sTs = Date.parse(seg.startTime);
+        const eTs = Date.parse(seg.endTime);
+        if (Array.isArray(seg.timelinePath)) {
+          seg.timelinePath.forEach((tp) => {
+            const c = parseGoogleTimelineLatLng(tp && tp.point);
+            const t = Date.parse(tp && tp.time);
+            if (c && Number.isFinite(t)) addTrackPt(c.lat, c.lon, t);
+          });
+        }
+        if (seg.visit && seg.visit.topCandidate) {
+          const tc = seg.visit.topCandidate;
+          const c = parseGoogleTimelineLatLng(tc.placeLocation && (tc.placeLocation.latLng || tc.placeLocation));
+          if (c && Number.isFinite(sTs)) {
+            addTrackPt(c.lat, c.lon, sTs);
+            addVisitPoi({ lat: c.lat, lon: c.lon, startTs: sTs, endTs: eTs, name: tc.placeId || tc.semanticType || '', address: '', semanticType: tc.semanticType || '' });
+          }
+        }
+        if (seg.activity) {
+          const cs = parseGoogleTimelineLatLng(seg.activity.start && (seg.activity.start.latLng || seg.activity.start));
+          const ce = parseGoogleTimelineLatLng(seg.activity.end && (seg.activity.end.latLng || seg.activity.end));
+          if (cs && Number.isFinite(sTs)) addTrackPt(cs.lat, cs.lon, sTs);
+          if (ce && Number.isFinite(eTs)) addTrackPt(ce.lat, ce.lon, eTs);
+        }
+      });
+    }
+
+    // 2) Classic Takeout Semantic Location History: timelineObjects
+    if (Array.isArray(data.timelineObjects)) {
+      data.timelineObjects.forEach((obj) => {
+        if (!obj || typeof obj !== 'object') return;
+        if (obj.placeVisit && obj.placeVisit.location) {
+          const loc = obj.placeVisit.location;
+          const c = parseGoogleTimelineLatLng(loc);
+          const dur = obj.placeVisit.duration || {};
+          const sTs = Date.parse(dur.startTimestamp || dur.startTimestampMs);
+          const eTs = Date.parse(dur.endTimestamp || dur.endTimestampMs);
+          if (c && Number.isFinite(sTs)) {
+            addTrackPt(c.lat, c.lon, sTs);
+            addVisitPoi({ lat: c.lat, lon: c.lon, startTs: sTs, endTs: eTs, name: loc.name || '', address: loc.address || '', semanticType: loc.semanticType || '' });
+          }
+        }
+        if (obj.activitySegment) {
+          const as = obj.activitySegment;
+          const dur = as.duration || {};
+          const sTs = Date.parse(dur.startTimestamp || dur.startTimestampMs);
+          const eTs = Date.parse(dur.endTimestamp || dur.endTimestampMs);
+          const cs = parseGoogleTimelineLatLng(as.startLocation);
+          const ce = parseGoogleTimelineLatLng(as.endLocation);
+          if (cs && Number.isFinite(sTs)) addTrackPt(cs.lat, cs.lon, sTs);
+          if (as.waypointPath && Array.isArray(as.waypointPath.waypoints) && Number.isFinite(sTs) && Number.isFinite(eTs)) {
+            const wps = as.waypointPath.waypoints;
+            wps.forEach((w, idx) => {
+              const cw = parseGoogleTimelineLatLng(w);
+              const wt = sTs + Math.round(((idx + 1) / (wps.length + 1)) * (eTs - sTs));
+              if (cw) addTrackPt(cw.lat, cw.lon, wt);
+            });
+          }
+          if (ce && Number.isFinite(eTs)) addTrackPt(ce.lat, ce.lon, eTs);
+        }
+      });
+    }
+
+    // 3) Raw Records.json: locations
+    if (Array.isArray(data.locations)) {
+      data.locations.slice(-6000).forEach((loc) => {
+        const c = parseGoogleTimelineLatLng(loc);
+        const ts = loc.timestamp ? Date.parse(loc.timestamp) : Number(loc.timestampMs);
+        if (c && Number.isFinite(ts)) addTrackPt(c.lat, c.lon, ts);
+      });
+    }
+
+    if (!touchedDays.size) {
+      throw new Error('No se encontraron registros compatibles de cronología de Google Maps.');
+    }
+
+    // Sort tracks chronologically and refresh caches
+    touchedDays.forEach((dk) => {
+      const r = getOrCreateChronologyRoute(dk);
+      if (Array.isArray(r.track)) {
+        r.track.sort((a, b) => Date.parse(a.time || 0) - Date.parse(b.time || 0));
+      }
+    });
+    if (typeof rebuildAllRoutes === 'function') rebuildAllRoutes();
+    if (typeof renderCategoryChips === 'function') renderCategoryChips();
+    if (typeof renderUnifiedPoisList === 'function') renderUnifiedPoisList();
+    savePersistedState();
+
+    const sortedDays = Array.from(touchedDays).sort();
+    return { days: sortedDays.length, points: totalPoints, visits: totalVisits, lastDate: sortedDays[sortedDays.length - 1] };
+  }
+
+  function deleteChronologyByDateRange(dateFrom, dateTo) {
+    const inRange = (d) => {
+      if (!d) return false;
+      if (dateFrom && d < dateFrom) return false;
+      if (dateTo && d > dateTo) return false;
+      return true;
+    };
+    const targetRoutes = (state.userRoutes || []).filter((r) => r && r.isChronology && inRange(r.chronologyDate));
+    let affectedPois = 0;
+    (state.libraryPois || []).forEach((lp) => {
+      if (!lp || !Array.isArray(lp.comments)) return;
+      if (lp.comments.some((c) => c && c.isChronoStay && inRange(c.date))) affectedPois += 1;
+    });
+    if (!targetRoutes.length && !affectedPois) {
+      toast('No hay datos de cronología en ese rango de fechas.', 2600);
+      return;
+    }
+    const ok = window.confirm(`¿Borrar ${targetRoutes.length} días de cronología y ${affectedPois} registros de estancias entre ${dateFrom || 'inicio'} y ${dateTo || 'hoy'}?`);
+    if (!ok) return;
+
+    const delIds = new Set(targetRoutes.map((r) => r.id));
+    state.userRoutes = (state.userRoutes || []).filter((r) => !delIds.has(r.id));
+
+    state.libraryPois = (state.libraryPois || []).filter((lp) => {
+      if (!lp) return false;
+      if (Array.isArray(lp.comments)) {
+        lp.comments = lp.comments.filter((c) => !(c && c.isChronoStay && inRange(c.date)));
+      }
+      if (Array.isArray(lp.linkedRouteIds)) {
+        lp.linkedRouteIds = lp.linkedRouteIds.filter((id) => !delIds.has(id));
+      }
+      const remainingStays = (lp.comments || []).filter((c) => c && c.isChronoStay).length;
+      lp.chronoVisitCount = remainingStays;
+      if (lp.source === 'cronologia' && remainingStays === 0) return false;
+      return true;
+    });
+
+    if (typeof rebuildAllRoutes === 'function') rebuildAllRoutes();
+    if (typeof renderCategoryChips === 'function') renderCategoryChips();
+    if (typeof renderUnifiedPoisList === 'function') renderUnifiedPoisList();
+    if (chronologyLayerGroup) chronologyLayerGroup.clearLayers();
+    savePersistedState();
+    renderChronologyPanel();
+    toast(`🗑 Borrados ${targetRoutes.length} días de cronología.`, 3000);
+  }
+
   function renderChronologyBottomBar() {
     const panel = $('cronoTelemetryPanel');
     if (!panel) return;
@@ -25437,9 +25682,53 @@
       </div>
 
       ${dayHtml}
+
+      <div class="panel-card">
+        <div class="panel-card-title">📥 Importar Google Maps y 🗑 Borrar por fechas</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <input type="file" id="cronoGoogleJsonInput" accept=".json,application/json" style="display:none" />
+          <button type="button" class="btn btn-secondary btn-sm" id="btnCronoImportGoogleJson" style="flex:1">📥 Importar Google Maps (.json)</button>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+          <input type="date" class="input mono" id="cronoDeleteFrom" title="Borrar desde" style="flex:1;min-width:110px;font-size:11px;padding:4px 6px" />
+          <input type="date" class="input mono" id="cronoDeleteTo" title="Borrar hasta" style="flex:1;min-width:110px;font-size:11px;padding:4px 6px" />
+          <button type="button" class="btn btn-danger btn-sm" id="btnCronoDeleteRange" style="padding:4px 8px;font-size:11px">🗑 Borrar</button>
+        </div>
+      </div>
     `;
 
     const navigateDate = (nextDate) => navigateChronologyDate(nextDate);
+
+    if ($('btnCronoImportGoogleJson') && $('cronoGoogleJsonInput')) {
+      $('btnCronoImportGoogleJson').addEventListener('click', () => $('cronoGoogleJsonInput').click());
+      $('cronoGoogleJsonInput').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          const res = importGoogleTimelineJson(data);
+          toast(`✅ Importado: ${res.days} días, ${res.points} pts y ${res.visits} estancias/POIs.`, 3800);
+          if (res.lastDate) navigateChronologyDate(res.lastDate);
+          else renderChronologyPanel();
+        } catch (err) {
+          toast(`Error importando JSON: ${err && err.message ? err.message : 'formato no válido'}`, 3500);
+        } finally {
+          e.target.value = '';
+        }
+      });
+    }
+    if ($('btnCronoDeleteRange')) {
+      $('btnCronoDeleteRange').addEventListener('click', () => {
+        const dFrom = $('cronoDeleteFrom') ? $('cronoDeleteFrom').value : '';
+        const dTo = $('cronoDeleteTo') ? $('cronoDeleteTo').value : '';
+        if (!dFrom && !dTo) {
+          toast('Indica al menos una fecha (Desde o Hasta) para borrar.', 2600);
+          return;
+        }
+        deleteChronologyByDateRange(dFrom, dTo);
+      });
+    }
 
     if ($('btnCronoToggle')) {
       $('btnCronoToggle').addEventListener('click', () => setChronologyEnabled(!ch.enabled, { manual: true }));
