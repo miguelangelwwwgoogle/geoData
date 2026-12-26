@@ -14,14 +14,16 @@
 
   const STORAGE_KEY = 'geodata_sanlucar_state_v1';
   const REC_DRAFT_KEY = 'geodata_active_rec_draft_v1';
-  const CURRENT_CATALOG_VERSION = 3;
+  const CURRENT_CATALOG_VERSION = 4;
 
   const DEFAULT_CATEGORIES = [
     {
       id: 'cat-sanlucar-donana',
       name: 'Sanlúcar y Doñana',
       group: 'cadiz',
-      keywords: ['sanlucar de barrameda', 'algaida', 'tarelo', 'bonanza', 'bajo de guia', 'guadalquivir', 'chipiona', 'rota', 'costa noroeste', 'trebujena', 'miraflores', 'martin miguel', 'barrio alto', 'playa de la jara', 'montijo', 'parque nacional de donana', 'espacio natural de donana', 'la rocina', 'acebron', 'el acebuche', 'cuesta maneli', 'matalascanas', 'laguna del jaral'],
+      zoneMatch: ['la algaida', 'via verde y vinedos', 'marismas y salinas', 'costa y rio', 'costa noroeste'],
+      bbox: [36.60, -6.52, 36.96, -6.12],
+      keywords: ['sanlucar de barrameda', 'algaida', 'tarelo', 'bonanza', 'bajo de guia', 'chipiona', 'corrales de rota', 'costa noroeste', 'trebujena', 'miraflores', 'martin miguel', 'barrio alto', 'playa de la jara', 'montijo'],
       routeIds: [],
       excludedRouteIds: []
     },
@@ -29,7 +31,9 @@
       id: 'cat-grazalema',
       name: 'Sierra de Grazalema',
       group: 'cadiz',
-      keywords: ['grazalema', 'pinsapar', 'majaceite', 'benamahoma', 'ubrique', 'zahara de la sierra', 'garganta verde', 'torreon', 'salto del cabrero', 'benaocaz', 'villaluenga', 'republicano', 'algodonales', 'lijar', 'simancon', 'reloj', 'el gastor', 'boyar', 'palomas', 'bosque - benamahoma', 'en el bosque'],
+      zoneMatch: ['sierra de grazalema'],
+      bbox: [36.62, -5.72, 36.95, -5.25],
+      keywords: ['grazalema', 'pinsapar', 'majaceite', 'benamahoma', 'ubrique', 'zahara de la sierra', 'garganta verde', 'pico el torreon', 'salto del cabrero', 'benaocaz', 'villaluenga', 'republicano', 'algodonales', 'lijar', 'simancon', 'pico del reloj', 'el gastor', 'boyar', 'puerto de las palomas', 'el bosque'],
       routeIds: [],
       excludedRouteIds: []
     },
@@ -37,7 +41,9 @@
       id: 'cat-alcornocales',
       name: 'Los Alcornocales',
       group: 'cadiz',
-      keywords: ['los alcornocales', 'picacho', 'aljibe', 'alcala de los gazules', 'jimena', 'castellar', 'hozgarganta', 'valdeinfierno', 'rio de la miel', 'garganta del capitan', 'los barrios', 'algeciras', 'ojen', 'sauceda', 'hurones', 'bosque de niebla', 'san roque', 'montera'],
+      zoneMatch: ['los alcornocales'],
+      bbox: [36.04, -5.92, 36.70, -5.28],
+      keywords: ['los alcornocales', 'picacho', 'pico el aljibe', 'alcala de los gazules', 'jimena', 'castellar', 'hozgarganta', 'valdeinfierno', 'rio de la miel', 'garganta del capitan', 'ojen', 'sauceda', 'hurones', 'bosque de niebla', 'san roque', 'montera'],
       routeIds: [],
       excludedRouteIds: []
     },
@@ -45,6 +51,8 @@
       id: 'cat-aracena',
       name: 'Sierra de Aracena',
       group: 'huelva',
+      zoneMatch: ['sierra de aracena'],
+      bbox: [37.78, -7.02, 38.12, -6.28],
       keywords: ['aracena', 'alajar', 'castano del robledo', 'fuenteheridos', 'galaroza', 'jabugo', 'linares de la sierra', 'los marines', 'valdelarco', 'cortegana', 'almonaster', 'santa ana la real', 'cortelazor', 'higuera de la sierra', 'valdeflores', 'pena de arias montano', 'castanar', 'picos de aroche', 'la nava', 'navahermosa'],
       routeIds: [],
       excludedRouteIds: []
@@ -53,7 +61,9 @@
       id: 'cat-sierra-norte-minas',
       name: 'Sierra Norte y Minas',
       group: 'huelva',
-      keywords: ['sierra norte', 'zufre', 'santa olalla del cala', 'arroyomolinos de leon', 'minas de cala', 'cumbres mayores', 'cumbres de san bartolome', 'encinasola', 'aroche', 'rosal de la frontera', 'riotinto', 'rio tinto', 'cuenca minera', 'nerva', 'zalamea', 'berrocal', 'murtigas', 'rivera de huelva', 'sierra del viento', 'hinojales', 'canaveral de leon'],
+      zoneMatch: ['sierra norte'],
+      bbox: [37.55, -7.05, 38.12, -6.18],
+      keywords: ['sierra norte', 'zufre', 'santa olalla del cala', 'arroyomolinos de leon', 'minas de cala', 'cumbres mayores', 'cumbres de san bartolome', 'encinasola', 'rosal de la frontera', 'riotinto', 'rio tinto', 'cuenca minera', 'nerva', 'zalamea', 'berrocal', 'murtigas', 'rivera de huelva', 'sierra del viento', 'hinojales', 'canaveral de leon'],
       routeIds: [],
       excludedRouteIds: []
     },
@@ -61,7 +71,9 @@
       id: 'cat-andevalo',
       name: 'El Andévalo',
       group: 'huelva',
-      keywords: ['andevalo', 'tharsis', 'valverde del camino', 'puebla de guzman', 'el almendro', 'sanlucar de guadiana', 'el granado', 'san bartolome de la torre', 'paymogo', 'santa barbara de casa', 'cabezas rubias', 'calanas', 'alosno', 'cerro de andevalo', 'villanueva de los castillejos', 'chanza', 'sotiel coronada', 'puerto de la laja', 'via verde del guadiana', 'bajo guadiana', 'valdecerros', 'san silvestre'],
+      zoneMatch: ['el andevalo'],
+      bbox: [37.28, -7.52, 37.80, -6.60],
+      keywords: ['andevalo', 'tharsis', 'valverde del camino', 'puebla de guzman', 'el almendro', 'sanlucar de guadiana', 'el granado', 'san bartolome de la torre', 'paymogo', 'santa barbara de casa', 'cabezas rubias', 'calanas', 'alosno', 'cerro de andevalo', 'villanueva de los castillejos', 'chanza', 'sotiel coronada', 'puerto de la laja', 'via verde del guadiana', 'valdecerros', 'san silvestre'],
       routeIds: [],
       excludedRouteIds: []
     },
@@ -69,6 +81,8 @@
       id: 'cat-costa-huelva',
       name: 'Costa de Huelva y Doñana',
       group: 'huelva',
+      zoneMatch: ['costa de huelva y donana'],
+      bbox: [36.96, -7.42, 37.34, -6.15],
       keywords: ['costa de huelva', 'costa oeste de huelva', 'aldea del rocio', 'la rocina', 'matalascanas', 'mazagon', 'asperillo', 'cuesta maneli', 'el acebuche', 'acebron', 'palos de la frontera', 'rabida', 'marismas del odiel', 'punta umbria', 'enebrales', 'el portil', 'rompido', 'flecha del rompido', 'cartaya', 'el terron', 'lepe', 'islantilla', 'isla cristina', 'isla canela', 'ayamonte', 'punta del moral', 'moguer', 'almonte', 'donana huelva', 'via verde del litoral'],
       routeIds: [],
       excludedRouteIds: []
@@ -77,6 +91,8 @@
       id: 'cat-portugal-algarve',
       name: 'Portugal · Tavira y Algarve',
       group: 'portugal',
+      zoneMatch: ['portugal · algarve y tavira'],
+      bbox: [37.05, -7.85, 37.40, -7.38],
       keywords: ['algarve', 'tavira', 'vila real de santo antonio', 'castro marim', 'monte gordo', 'praia da altura', 'manta rota', 'cacela', 'cabanas', 'santa luzia', 'ilha de tavira', 'ria formosa', 'odeleite', 'beliche', 'pedras del rei', 'barrocal', 'pego do inferno', 'santo estevao', 'conceicao de tavira', 'ecovia do litoral', 'sapal', 'alcaria do cume', 'pr1vrs', 'pr2vrs', 'pr3vrs', 'ctm', 'tvr'],
       routeIds: [],
       excludedRouteIds: []
@@ -85,6 +101,8 @@
       id: 'cat-portugal-guadiana',
       name: 'Portugal · Guadiana y Alentejo',
       group: 'portugal',
+      zoneMatch: ['portugal · guadiana y alentejo'],
+      bbox: [37.34, -7.85, 38.25, -6.95],
       keywords: ['alentejo', 'alcoutim', 'guerreiros do rio', 'mertola', 'pulo do lobo', 'sao domingos', 'pomarao', 'serpa', 'barrancos', 'noudar', 'pereiro', 'vau', 'azambujal', 'gr15', 'grande rota do guadiana', 'portugal · guadiana', 'baixo alentejo', 'mina de sao domingos', 'vascao', 'martim longo', 'alcaria ruiva', 'pr1act', 'pr2act', 'pr4act', 'pr7act', 'pr8act', 'pr1mtl', 'pr5mtl', 'pontal'],
       routeIds: [],
       excludedRouteIds: []
@@ -135,6 +153,8 @@
     return DEFAULT_CATEGORIES.map((c) => ({
       ...c,
       group: c.group || 'general',
+      zoneMatch: Array.isArray(c.zoneMatch) ? [...c.zoneMatch] : null,
+      bbox: Array.isArray(c.bbox) ? [...c.bbox] : null,
       keywords: [...c.keywords],
       routeIds: [...c.routeIds],
       excludedRouteIds: [...c.excludedRouteIds]
@@ -661,19 +681,23 @@
             id: c.id || 'cat-' + Date.now().toString(36),
             name: String(c.name || 'Categoría'),
             group: c.group || (def ? def.group : 'general'),
+            zoneMatch: Array.isArray(c.zoneMatch) ? c.zoneMatch : (def && Array.isArray(def.zoneMatch) ? [...def.zoneMatch] : null),
+            bbox: Array.isArray(c.bbox) && c.bbox.length === 4 ? c.bbox : (def && Array.isArray(def.bbox) ? [...def.bbox] : null),
             keywords: Array.isArray(c.keywords) ? c.keywords : [],
             routeIds: Array.isArray(c.routeIds) ? c.routeIds : [],
             excludedRouteIds: Array.isArray(c.excludedRouteIds) ? c.excludedRouteIds : []
           };
         });
 
-        // Non-destructive migration to catalogVersion 3 (adds Huelva & Portugal categories & assigns 4 group tabs)
+        // Non-destructive migration to catalogVersion 4 (strict zoneMatch + bbox + clean keywords on defaults)
         const savedCatalogVer = Number(parsed.catalogVersion || 1);
         if (savedCatalogVer < CURRENT_CATALOG_VERSION) {
           const existingIds = new Set(state.categories.map((c) => c.id));
           const newDefaults = DEFAULT_CATEGORIES.filter((d) => !existingIds.has(d.id)).map((c) => ({
             ...c,
             group: c.group || 'general',
+            zoneMatch: Array.isArray(c.zoneMatch) ? [...c.zoneMatch] : null,
+            bbox: Array.isArray(c.bbox) ? [...c.bbox] : null,
             keywords: [...c.keywords],
             routeIds: [...c.routeIds],
             excludedRouteIds: [...c.excludedRouteIds]
@@ -681,12 +705,6 @@
           if (newDefaults.length > 0) {
             state.categories.push(...newDefaults);
           }
-          // Refine old v1/v2 default keywords cleanly and ensure default group assignment
-          const v1StaleByCat = {
-            'cat-sanlucar-donana': ['sanlucar', 'donana'],
-            'cat-grazalema': ['el bosque'],
-            'cat-alcornocales': ['alcornocales']
-          };
           state.categories.forEach((cat) => {
             const def = defaultByIdInit.get(cat.id);
             if (!def) {
@@ -694,17 +712,9 @@
               return;
             }
             cat.group = def.group || 'general';
-            const stale = v1StaleByCat[cat.id];
-            if (stale) {
-              cat.keywords = cat.keywords.filter((k) => !stale.includes(normText(k)));
-            }
-            const kwSet = new Set(cat.keywords.map((k) => normText(k)));
-            def.keywords.forEach((dk) => {
-              if (!kwSet.has(normText(dk))) {
-                cat.keywords.push(dk);
-                kwSet.add(normText(dk));
-              }
-            });
+            cat.zoneMatch = Array.isArray(def.zoneMatch) ? [...def.zoneMatch] : null;
+            cat.bbox = Array.isArray(def.bbox) ? [...def.bbox] : null;
+            cat.keywords = [...def.keywords];
           });
         }
       }
@@ -1271,9 +1281,44 @@
     return terms.every((t) => hay.includes(t.value));
   }
 
-  function routeMatchesKeywords(route, keywords) {
+  function getRouteCentroid(route) {
+    const pts =
+      (route && Array.isArray(route.track) && route.track.length > 0 && route.track) ||
+      (route && route.analyzed && Array.isArray(route.analyzed.points) && route.analyzed.points.length > 0 && route.analyzed.points) ||
+      null;
+    if (!pts) return null;
+    let sLat = 0;
+    let sLon = 0;
+    let cnt = 0;
+    const step = pts.length > 120 ? Math.ceil(pts.length / 120) : 1;
+    for (let i = 0; i < pts.length; i += step) {
+      const p = pts[i];
+      if (p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))) {
+        sLat += Number(p.lat);
+        sLon += Number(p.lon);
+        cnt++;
+      }
+    }
+    if (cnt === 0) return null;
+    return { lat: sLat / cnt, lon: sLon / cnt };
+  }
+
+  function getRouteCategoryHaystack(route, includeDesc = true) {
+    if (!route) return '';
+    const actWord =
+      route.activity === 'bici'
+        ? 'bici bicicleta ciclista btt mtb ciclismo'
+        : route.activity === 'correr'
+          ? 'correr running trail carrera'
+          : 'andar senderismo caminata peatonal';
+    const parts = [route.name, route.zone, route.placeInfo, actWord];
+    if (includeDesc && route.description) parts.push(route.description);
+    return parts.map((s) => normSearchText(s)).filter(Boolean).join(' | ');
+  }
+
+  function routeMatchesKeywords(route, keywords, haystackOverride = null) {
     if (!Array.isArray(keywords) || keywords.length === 0) return false;
-    const hay = getRouteSearchHaystack(route);
+    const hay = haystackOverride !== null ? haystackOverride : getRouteSearchHaystack(route);
     return keywords.some((kw) => {
       const k = normText(kw).trim();
       if (k.length < 2) return false;
@@ -1289,7 +1334,115 @@
     if (!route || !cat) return false;
     if (Array.isArray(cat.excludedRouteIds) && cat.excludedRouteIds.includes(route.id)) return false;
     if (Array.isArray(cat.routeIds) && cat.routeIds.includes(route.id)) return true;
-    return routeMatchesKeywords(route, cat.keywords);
+
+    if (Array.isArray(cat.zoneMatch) && cat.zoneMatch.length > 0) {
+      const rZone = normText(route.zone || '');
+      if (rZone && cat.zoneMatch.some((zm) => normText(zm) === rZone)) return true;
+      if (!route.isUserRoute) return false;
+    }
+    if (Array.isArray(cat.bbox) && cat.bbox.length === 4) {
+      const c = getRouteCentroid(route);
+      if (c) {
+        const [minLat, minLon, maxLat, maxLon] = cat.bbox;
+        if (c.lat < minLat || c.lat > maxLat || c.lon < minLon || c.lon > maxLon) return false;
+      }
+    }
+    const isGeneral = (cat.group || 'general') === 'general';
+    const hay = getRouteCategoryHaystack(route, isGeneral);
+    return routeMatchesKeywords(route, cat.keywords, hay);
+  }
+
+  function getCommentPhotos(c) {
+    if (!c || typeof c !== 'object') return [];
+    const seen = new Set();
+    const out = [];
+    const push = (u) => {
+      const s = typeof u === 'string' ? u.trim() : '';
+      if (!s || seen.has(s)) return;
+      seen.add(s);
+      out.push(s);
+    };
+    if (Array.isArray(c.photos)) c.photos.forEach(push);
+    if (c.photo) push(c.photo);
+    return out;
+  }
+
+  function getRouteDecorativePhotos(route) {
+    if (!route) return [];
+    const seen = new Set();
+    const out = [];
+    const comments = Array.isArray(route.comments) ? route.comments : [];
+    const pushFrom = (c, fallbackCap) => {
+      getCommentPhotos(c).forEach((src) => {
+        if (seen.has(src)) return;
+        seen.add(src);
+        out.push({
+          src,
+          caption: (c && (c.text || c.author)) || fallbackCap || route.name || 'Foto de ruta',
+          exif: (c && c.exif) || null,
+          isCatalog: Boolean(c && c.isDecorative && !c.isUserComment && !c.isAiComment)
+        });
+      });
+    };
+    // User & AI multimedia photos first, then catalog reference photos
+    comments.filter((c) => c && (c.isUserComment || c.isAiComment)).forEach((c) => pushFrom(c, 'Foto en comentario'));
+    comments.filter((c) => c && !(c.isUserComment || c.isAiComment)).forEach((c) => pushFrom(c, 'Foto de referencia'));
+    return out;
+  }
+
+  function compressDecorativePhotoFile(file, maxW = 480, quality = 0.62) {
+    return new Promise((resolve, reject) => {
+      if (!file) { reject(new Error('Archivo no válido')); return; }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Formato de imagen no soportado'));
+        img.onload = () => {
+          const w = img.naturalWidth || img.width || 1;
+          const h = img.naturalHeight || img.height || 1;
+          const scale = Math.min(1, maxW / Math.max(w, h));
+          const tw = Math.max(1, Math.round(w * scale));
+          const th = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = tw;
+          canvas.height = th;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, tw, th);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function parseLinksText(rawText) {
+    const out = [];
+    const seen = new Set();
+    const lines = String(rawText || '').split(/\r?\n/);
+    lines.forEach((raw) => {
+      const line = raw.trim();
+      if (!line) return;
+      let label = '';
+      let url = '';
+      const md = line.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i);
+      const pipe = !md ? line.match(/^([^|]+?)\s*\|\s*(https?:\/\/\S+)$/i) : null;
+      if (md) {
+        label = md[1].trim();
+        url = md[2].trim();
+      } else if (pipe) {
+        label = pipe[1].trim();
+        url = pipe[2].trim();
+      } else if (/^https?:\/\/\S+$/i.test(line)) {
+        url = line;
+        try { label = new URL(url).hostname.replace(/^www\./, ''); } catch (_) { label = 'Enlace'; }
+      }
+      if (!url || !/^https?:\/\//i.test(url) || seen.has(url)) return;
+      seen.add(url);
+      out.push({ label: label || 'Enlace', url });
+    });
+    return out;
   }
 
   function getCategoriesForRoute(route) {
@@ -1425,6 +1578,23 @@
       state.routeNameOverrides && typeof state.routeNameOverrides[raw.id] === 'string' && state.routeNameOverrides[raw.id].trim()
         ? state.routeNameOverrides[raw.id].trim()
         : raw.name;
+    const metaPhotos = Array.isArray(rMeta.photos) ? rMeta.photos.filter(Boolean) : [];
+    const finalComments = metaPhotos.length > 0
+      ? [
+          ...mergedComments,
+          {
+            id: `meta-photo-${raw.id}`,
+            author: 'Fotos de referencia · Wikimedia Commons',
+            tag: 'Fotos representativas',
+            text: rMeta.photoCaption || 'Imágenes representativas de la zona.',
+            photo: metaPhotos[0],
+            photos: [...metaPhotos],
+            links: Array.isArray(rMeta.photoLinks) ? rMeta.photoLinks : [],
+            isDecorative: true,
+            date: 'Catálogo'
+          }
+        ]
+      : mergedComments;
 
     return {
       ...raw,
@@ -1434,6 +1604,7 @@
       backtrackPivotIdx,
       placeInfo: resolvedPlace,
       mapThumb: resolvedThumb,
+      decorativePhotos: metaPhotos,
       isChronology: Boolean(raw.isChronology),
       chronologyDate: raw.chronologyDate || '',
       isShortTour: Boolean(raw.isShortTour),
@@ -1443,7 +1614,7 @@
       track: trackToAnalyze,
       pois: effectivePois,
       dirPoints: effectiveDirPoints,
-      comments: mergedComments,
+      comments: finalComments,
       health: mergedHealth,
       analyzed
     };
@@ -3110,8 +3281,70 @@
       cachedForecast,
       settings: getAiAssistantSettings(),
       getNativeBridge,
+      compressPhotoFile: (file) => compressDecorativePhotoFile(file, 480, 0.62),
+      onSaveMultimediaComment: (payload) => saveAiMultimediaCommentToRoute(route.id, payload),
       toast
     });
+  }
+
+  function saveAiMultimediaCommentToRoute(routeId, payload = {}) {
+    if (!routeId) return false;
+    const rawPhotos = Array.isArray(payload.photos) ? payload.photos : [];
+    const photos = rawPhotos
+      .map((u) => (typeof u === 'string' ? u.trim() : ''))
+      .filter((u) => u && (/^data:image\//i.test(u) || /^https?:\/\//i.test(u) || u.startsWith('thumbs/')))
+      .slice(0, 8);
+    const links = Array.isArray(payload.links)
+      ? payload.links
+          .filter((l) => l && typeof l.url === 'string' && /^https?:\/\//i.test(l.url.trim()))
+          .map((l) => ({ label: String(l.label || 'Enlace').trim().slice(0, 80), url: l.url.trim() }))
+          .slice(0, 12)
+      : [];
+    const text = String(payload.text || '').trim() || (photos.length ? '📷 Fotos y enlaces guardados desde la IA.' : links.length ? '🔗 Enlaces guardados desde la IA.' : '');
+    if (!text && photos.length === 0 && links.length === 0) {
+      toast('Añade texto, fotos o enlaces antes de guardar.');
+      return false;
+    }
+    const newCmt = {
+      id: 'ai-cmt-' + Date.now().toString(36),
+      author: String(payload.author || `Asistente IA · ${getDefaultAuthorName()}`).trim().slice(0, 60),
+      tag: String(payload.tag || 'Análisis IA').trim().slice(0, 30),
+      text: text.slice(0, 4000),
+      photo: photos[0] || null,
+      photos,
+      links,
+      isAiComment: true,
+      isUserComment: true,
+      isDecorative: true,
+      date: new Date().toLocaleDateString('es-ES')
+    };
+
+    const activeExec = getActiveExecution();
+    if (activeExec && state.activeRouteId === routeId) {
+      if (!Array.isArray(activeExec.comments)) activeExec.comments = [];
+      activeExec.comments.unshift(newCmt);
+      savePersistedState();
+      toast('💬 Comentario multimedia de IA guardado en el recorrido.');
+      renderRouteDetail(getActiveRoute());
+      if (state.activeTab === 'activities') renderActivitiesTab();
+      return true;
+    }
+    if (!state.userCommentsByRoute[routeId]) state.userCommentsByRoute[routeId] = [];
+    state.userCommentsByRoute[routeId].unshift(newCmt);
+    markRouteModified(routeId);
+    savePersistedState();
+    const updated = getRouteById(routeId);
+    renderRoutesList();
+    if (state.activeRouteId === routeId && updated) {
+      renderRouteDetail(updated);
+      updateSharePreview(updated);
+    }
+    const infoCard = $('mapRouteInfoCard');
+    if (infoCard && infoCard.style.display !== 'none' && infoCard.dataset.routeId === routeId && updated) {
+      showMapRouteInfoCard(updated, getActiveRouteColor(updated), state.activeRouteId === routeId);
+    }
+    toast(`💬 Comentario IA guardado (${photos.length} foto${photos.length === 1 ? '' : 's'}, ${links.length} enlace${links.length === 1 ? '' : 's'}).`);
+    return true;
   }
 
   function applyAiLibraryFilter(parsed) {
@@ -3703,6 +3936,16 @@
           .join(', ')}${route.pois.length > 12 ? ` (+${route.pois.length - 12})` : ''}</div>`
       );
     }
+    const decorPhotos = getRouteDecorativePhotos(route).slice(0, 6);
+    const decorPhotosHtml = decorPhotos.length
+      ? `<div class="route-photo-strip map-info-photo-strip">${decorPhotos
+          .map(
+            (ph, idx) =>
+              `<img src="${escapeAttr(ph.src)}" alt="${escapeAttr(ph.caption)}" onclick="window.__openRoutePhotoLightbox('${escapeAttr(route.id)}', ${idx})" />`
+          )
+          .join('')}</div>`
+      : '';
+
     const scrollBoxHtml = scrollParts.length
       ? `<div class="map-info-scroll-box">${scrollParts.join('')}</div>`
       : '';
@@ -3740,6 +3983,7 @@
             <div class="map-route-info-stat-val mono">${durStr} · ${s.avgSpeedKmh}</div>
           </div>
         </div>
+        ${decorPhotosHtml}
         ${eleSvgHtml}
         ${scrollBoxHtml}
         <div style="display:flex;gap:3px;flex-wrap:nowrap;align-items:center">
@@ -8690,28 +8934,44 @@
 
     const commentsHtml = targetComments.length
       ? targetComments
-          .map(
-            (c, cIdx) => `
-            <div class="comment-card">
+          .map((c, cIdx) => {
+            const cPhotos = getCommentPhotos(c);
+            const cLinks = Array.isArray(c.links) ? c.links.filter((l) => l && l.url && /^https?:\/\//i.test(l.url)) : [];
+            const canDel = !isExecView && (c.isUserComment || c.isAiComment) && c.id;
+            return `
+            <div class="comment-card${c.isAiComment ? ' is-ai-comment' : c.isDecorative && !c.isUserComment ? ' is-decor-comment' : ''}">
               <div class="comment-head">
                 <span class="comment-author">${escapeHtml(c.author)}</span>
                 <span class="comment-date" style="display:inline-flex;align-items:center;gap:6px">
                   ${escapeHtml(c.date)}
                   ${isExecView ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:0 4px;font-size:11px;color:var(--accent-danger)" onclick="window.__deleteExecComment(${cIdx})" title="Eliminar comentario">🗑</button>` : ''}
+                  ${canDel ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:0 4px;font-size:11px;color:var(--accent-danger)" onclick="window.__deleteRouteComment('${escapeAttr(c.id)}')" title="Eliminar comentario">🗑</button>` : ''}
                 </span>
               </div>
               ${c.tag ? `<span class="comment-tag">${escapeHtml(c.tag)}</span>` : ''}
-              <p class="comment-text">${escapeHtml(c.text)}</p>
+              ${c.text ? `<p class="comment-text" style="white-space:pre-line">${escapeHtml(c.text)}</p>` : ''}
               ${
-                c.photo
+                cLinks.length
+                  ? `<div class="cmt-links-row">${cLinks
+                      .map((l) => `<a class="cmt-link-chip" href="${escapeAttr(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(l.label || 'Enlace')}</a>`)
+                      .join('')}</div>`
+                  : ''
+              }
+              ${
+                cPhotos.length
                   ? `<div class="poi-photo-wrap" style="margin-top:6px">
-                      <img class="poi-photo-img" style="max-height:130px" src="${c.photo}" alt="Foto del comentario" onclick="window.__openCommentLightbox(${cIdx})" />
+                      <div class="cmt-photo-strip">${cPhotos
+                        .map(
+                          (src, pIdx) =>
+                            `<img class="cmt-photo-thumb" src="${escapeAttr(src)}" alt="Foto ${pIdx + 1}" loading="lazy" onclick="window.__openCommentLightbox(${cIdx}, ${pIdx})" />`
+                        )
+                        .join('')}</div>
                       ${c.exif ? `<div class="exif-strip">${renderExifChipsHtml(c.exif)}</div>` : ''}
                     </div>`
                   : ''
               }
-            </div>`
-          )
+            </div>`;
+          })
           .join('')
       : `<p style="font-size:12px;color:var(--ink-muted)">Sin comentarios todavía en ${isExecView ? 'este recorrido' : 'esta ruta'}.</p>`;
 
@@ -8952,6 +9212,16 @@
               : ''
           }
         </div>
+        ${(() => {
+          const dPhotos = getRouteDecorativePhotos(isExecView ? { name: activeExec.name || route.name, comments: targetComments } : route).slice(0, 10);
+          if (!dPhotos.length) return '';
+          return `<div class="route-photo-strip" style="margin:6px 0 4px">${dPhotos
+            .map(
+              (ph, idx) =>
+                `<img src="${escapeAttr(ph.src)}" alt="${escapeAttr(ph.caption)}" onclick="window.__openRoutePhotoLightbox('${escapeAttr(route.id)}', ${idx})" />`
+            )
+            .join('')}</div>`;
+        })()}
         ${isExecView ? execStatsSummaryHtml : isEditing ? '' : detailCatsHtml}
 
         <div class="section-head" style="margin-top:8px">
@@ -8959,7 +9229,7 @@
         </div>
         <div class="comments-list">${commentsHtml}</div>
         <details class="detail-geotag-box" style="margin-top:4px;margin-bottom:6px">
-          <summary data-help="Añade un nuevo comentario o foto a ${isExecView ? 'este recorrido' : 'esta ruta'}.">
+          <summary data-help="Añade un nuevo comentario, fotos decorativas (sin necesidad de POI) o enlaces a ${isExecView ? 'este recorrido' : 'esta ruta'}.">
             <span>💬 Añadir comentario</span>
             <span>▾</span>
           </summary>
@@ -8979,16 +9249,21 @@
                     <option value="Aves vistas">Aves</option>
                     <option value="Consejo">Consejo</option>
                     <option value="Gastronomía">Gastronomía</option>
+                    <option value="Análisis IA">Análisis IA</option>
                   </select>
                 </div>
               </div>
               <div class="form-group">
                 <label class="form-label" for="cmtText">Nota</label>
-                <textarea class="textarea" id="cmtText" placeholder="Escribe comentario..." required maxlength="500"></textarea>
+                <textarea class="textarea" id="cmtText" placeholder="Escribe comentario (opcional si adjuntas fotos o enlaces)..." maxlength="1500"></textarea>
               </div>
               <div class="form-group">
-                <label class="form-label" for="cmtPhotoInput" data-help="Adjunta una foto opcional al comentario (extrae EXIF automáticamente).">📷 Foto</label>
-                <input class="input" id="cmtPhotoInput" type="file" accept="image/*" />
+                <label class="form-label" for="cmtPhotoInput" data-help="Adjunta una o varias fotos decorativas al comentario (no crean POI). Se comprimen automáticamente a JPEG ligero.">📷 Fotos decorativas (sin POI)</label>
+                <input class="input" id="cmtPhotoInput" type="file" accept="image/*" multiple />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cmtLinksInput" data-help="Enlaces opcionales (uno por línea o formato Título | https://...).">🔗 Enlaces (opcional)</label>
+                <textarea class="textarea" id="cmtLinksInput" rows="1" placeholder="Uno por línea o Título | https://..."></textarea>
               </div>
               <button class="btn btn-primary btn-sm btn-block" type="submit">Publicar</button>
             </form>
@@ -9527,29 +9802,50 @@
       e.preventDefault();
       const author = $('cmtAuthor').value.trim();
       const tag = $('cmtTag').value;
-      const text = $('cmtText').value.trim();
-      const photoFile = $('cmtPhotoInput').files[0];
-      if (!author || !text) return;
+      const rawText = $('cmtText').value.trim();
+      const photoFiles = Array.from(($('cmtPhotoInput') && $('cmtPhotoInput').files) || []).slice(0, 6);
+      const linksRaw = $('cmtLinksInput') ? $('cmtLinksInput').value : '';
+      const links = parseLinksText(linksRaw).slice(0, 12);
+      if (!author) return;
+      if (!rawText && photoFiles.length === 0 && links.length === 0) {
+        toast('Escribe una nota o adjunta al menos una foto o enlace.');
+        return;
+      }
 
-      let photo = null;
+      const photos = [];
       let exif = null;
-      if (photoFile) {
+      for (let i = 0; i < photoFiles.length; i++) {
+        const pf = photoFiles[i];
         try {
-          const extracted = await window.PhotoExifEngine.extractPhotoData(photoFile);
-          photo = extracted.thumbDataUrl;
-          exif = extracted.exif;
+          if (i === 0 && photoFiles.length === 1 && window.PhotoExifEngine && typeof window.PhotoExifEngine.extractPhotoData === 'function') {
+            const extracted = await window.PhotoExifEngine.extractPhotoData(pf);
+            if (extracted && extracted.thumbDataUrl) photos.push(extracted.thumbDataUrl);
+            if (extracted && extracted.exif) exif = extracted.exif;
+          } else {
+            const comp = await compressDecorativePhotoFile(pf, 480, 0.62);
+            if (comp) photos.push(comp);
+          }
         } catch (err) {
-          toast('Aviso leyendo foto: ' + err.message);
+          try {
+            const compFallback = await compressDecorativePhotoFile(pf, 480, 0.62);
+            if (compFallback) photos.push(compFallback);
+          } catch (err2) {
+            toast('Aviso leyendo foto: ' + (err2 && err2.message ? err2.message : err.message));
+          }
         }
       }
 
+      const text = rawText || (photos.length ? '📷 Fotos de la ruta' : '🔗 Enlaces de la ruta');
       const newCmt = {
         id: 'u-cmt-' + Date.now().toString(36),
         author,
         tag,
         text,
-        photo,
+        photo: photos[0] || null,
+        photos,
+        links,
         exif,
+        isDecorative: photos.length > 0,
         date: new Date().toLocaleDateString('es-ES'),
         isUserComment: true
       };
@@ -9577,6 +9873,10 @@
       const updated = getActiveRoute();
       renderRoutesList();
       renderRouteDetail(updated);
+      const infoCard = $('mapRouteInfoCard');
+      if (infoCard && infoCard.style.display !== 'none' && infoCard.dataset.routeId === route.id && updated) {
+        showMapRouteInfoCard(updated, getActiveRouteColor(updated), state.activeRouteId === route.id);
+      }
       updateSharePreview(updated);
     });
   }
@@ -10019,16 +10319,59 @@
     }
     if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
   };
-  window.__openCommentLightbox = (idx) => {
+  window.__openCommentLightbox = (idx, photoIdx = 0) => {
     const activeExec = getActiveExecution();
     if (activeExec && Array.isArray(activeExec.comments) && activeExec.comments[idx]) {
       const c = activeExec.comments[idx];
-      if (c && c.photo) openLightbox(`Comentario de ${c.author}`, c.photo, c.exif);
+      const photos = getCommentPhotos(c);
+      const src = photos[photoIdx] || photos[0];
+      if (src) openLightbox(`Comentario de ${c.author}`, src, c.exif);
       return;
     }
     const route = state.editor && state.editor.active ? getEditorWorkingRoute() : getActiveRoute();
     const c = route && route.comments[idx];
-    if (c && c.photo) openLightbox(`Comentario de ${c.author}`, c.photo, c.exif);
+    const photos = getCommentPhotos(c);
+    const src = photos[photoIdx] || photos[0];
+    if (src) openLightbox(c.author || `Comentario de ${c.author}`, src, c.exif);
+  };
+  window.__openRoutePhotoLightbox = (routeId, photoIdx = 0) => {
+    const activeExec = getActiveExecution();
+    const route = state.editor && state.editor.active && (!routeId || routeId === state.activeRouteId)
+      ? getEditorWorkingRoute()
+      : routeId
+        ? getRouteById(routeId)
+        : getActiveRoute();
+    if (!route) return;
+    const srcObj = activeExec && state.activeRouteId === route.id
+      ? { name: activeExec.name || route.name, comments: Array.isArray(activeExec.comments) ? activeExec.comments : [] }
+      : route;
+    const photos = getRouteDecorativePhotos(srcObj);
+    const item = photos[photoIdx] || photos[0];
+    if (item && item.src) openLightbox(item.caption || route.name, item.src, item.exif || null);
+  };
+  window.__deleteRouteComment = (cmtId) => {
+    if (!cmtId) return;
+    if (!confirm('¿Eliminar este comentario de la ruta?')) return;
+    if (state.editor && state.editor.active) {
+      pushEditorUndo();
+      state.editor.workingComments = (state.editor.workingComments || []).filter((c) => c.id !== cmtId);
+      renderRouteDetail(getEditorWorkingRoute());
+      toast('Comentario eliminado de la copia en edición.');
+      return;
+    }
+    const route = getActiveRoute();
+    if (!route || !Array.isArray(state.userCommentsByRoute[route.id])) return;
+    state.userCommentsByRoute[route.id] = state.userCommentsByRoute[route.id].filter((c) => c.id !== cmtId);
+    markRouteModified(route.id);
+    savePersistedState();
+    const updated = getActiveRoute();
+    renderRoutesList();
+    renderRouteDetail(updated);
+    const infoCard = $('mapRouteInfoCard');
+    if (infoCard && infoCard.style.display !== 'none' && infoCard.dataset.routeId === route.id && updated) {
+      showMapRouteInfoCard(updated, getActiveRouteColor(updated), state.activeRouteId === route.id);
+    }
+    toast('Comentario eliminado.');
   };
 
   /* ========================================================================
@@ -15801,7 +16144,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.30';
+  const WEB_APP_VERSION = '1.8.31';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15975,7 +16318,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2100', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2110', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })

@@ -43,7 +43,7 @@ Aplicación web 100% estática (HTML, CSS y JavaScript puro, sin servidor) despl
 - **Trazados GPS y enrutado:** derivados de **OpenStreetMap / Waymarked Trails** y enrutado **OSRM** (ODbL 1.0). Los ficheros del catálogo derivado (`js/routes-*.js`) permanecen disponibles públicamente en este repositorio bajo **ODbL 1.0**.
 - **Red pública de senderos:** referencias y denominaciones de la **Junta de Andalucía**, **Diputaciones de Cádiz y Huelva**, Ayuntamientos / Oficinas de Turismo y **Vías Verdes (FFE)**.
 - **Puntos de interés (POIs):** extractos y enlaces de [Wikipedia (ES / PT)](https://es.wikipedia.org/) bajo licencia [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.es), datos de OpenStreetMap (ODbL 1.0) e hitos curados propios de geoData.
-- **Miniaturas de rutas (`thumbs/*.jpg`):** renderizadas sobre teselas de OpenStreetMap (© Colaboradores de OpenStreetMap).
+- **Miniaturas y fotos representativas (`thumbs/*.jpg`, `thumbs/photos/*.jpg`):** mapas renderizados sobre teselas de OpenStreetMap (© Colaboradores de OpenStreetMap) y fotos decorativas de referencia procedentes de [Wikimedia Commons](https://commons.wikimedia.org/) / Wikipedia bajo licencias abiertas (CC BY / CC BY-SA / Dominio público).
 
 ### Elevaciones, búsqueda y meteorología
 - **Elevaciones DEM y tiempo:** [Open-Meteo](https://open-meteo.com/) (Copernicus DEM 30 m y previsiones meteorológicas, CC BY 4.0) y datos SRTM (NASA).

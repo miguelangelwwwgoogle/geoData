@@ -6149,3 +6149,80 @@ body.ui-mode-simple #btmPoiSourceFilter,
 body.ui-mode-simple .filters-drawer-route-bar {
   display: none !important;
 }
+
+/* --- Decorative Route Photo Strips & Multimedia Comments --- */
+.route-photo-strip {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.route-photo-strip::-webkit-scrollbar {
+  display: none;
+}
+.route-photo-strip img {
+  height: 54px;
+  width: 90px;
+  flex-shrink: 0;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  background: var(--bg-surface-alt);
+}
+.map-info-photo-strip {
+  margin: 3px 0 4px;
+}
+.map-info-photo-strip img {
+  height: 50px;
+  width: 84px;
+}
+.cmt-photo-strip {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.cmt-photo-thumb {
+  height: 68px;
+  width: 112px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  background: var(--bg-surface-alt);
+}
+.cmt-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.cmt-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent-pine);
+  background: var(--accent-pine-soft);
+  border: 1px solid rgba(27, 94, 75, 0.25);
+  text-decoration: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmt-link-chip:hover {
+  text-decoration: underline;
+}
+.comment-card.is-ai-comment {
+  border-left: 3px solid var(--accent-pine);
+}
+.comment-card.is-decor-comment {
+  border-left: 3px solid #64748b;
+  opacity: 0.94;
+}

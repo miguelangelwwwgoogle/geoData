@@ -40,11 +40,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.30 (Última versión)
+          name: geoData GPS · Android APK v1.8.31 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.30`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.31`).
 
-            Novedades en `v1.8.30`:
+            Novedades en `v1.8.31`:
+            - **Reclasificación estricta de las categorías precargadas (`catalogVersion = 4`)**: eliminadas las mezclas entre provincias y comarcas (p. ej. **Sanlúcar y Doñana** pasa de 72 a 14 rutas sin rutas de Huelva ni Portugal). Ahora las categorías regionales aplican `zoneMatch`, `bbox` geográfico y palabras clave limpias (sin buscar en comentarios ni descripciones de POI), migrando automáticamente el estado guardado y conservando las categorías personalizadas del usuario
+            - **Fotos representativas ligeras y comentarios multimedia sin POI (`292/292` rutas)**: añadidas **335 fotos JPEG** progresivas (`240×144`, `quality=55`, **1,98 MB** totales) procedentes de **Wikimedia Commons / Wikipedia** en `thumbs/photos/` e integradas como comentarios decorativos (sin crear POIs) con enlace a Wikipedia. Visibles en una franja horizontal en `#mapRouteInfoCard` (parte superior en móvil) y en `#panel-detail` con visor Lightbox. El formulario **Añadir comentario** admite ahora varias fotos decorativas comprimidas y enlaces clicables opcionales, además de borrado de comentarios propios
+            - **Guardar respuesta de la IA como comentario multimedia en la ruta**: al abrir el navegador desde **Analizar ruta con IA**, se despliega automáticamente el panel **«📥 Guardar respuesta de la IA en esta ruta (fotos y enlaces)»** con **Pegar del portapapeles** (puente nativo `MainActivity.readClipboardText()` + Web Clipboard API), extracción automática de texto limpio, enlaces y URLs de imagen, adjunto de fotos locales comprimidas y guardado directo en la ruta (o recorrido activo)
+            - **Créditos actualizados**: añadida atribución de **Wikimedia Commons** en **Ajustes → Fuentes, créditos y licencias** y en `README.md`
+
+            Novedades previas en `v1.8.30`:
             - **Fuentes, créditos y licencias en Ajustes y `README.md`**: añadida la tarjeta desplegable **«📜 Fuentes, créditos y licencias»** (`#settingsAttributionCard`, visible tanto en modo **Simple** como **Experto**) con atribución y licencias de OpenStreetMap (ODbL 1.0 / CC BY-SA 2.0), OpenTopoMap, Esri World Imagery, Waymarked Trails, IGN España (CC BY 4.0), Catastro, red pública de senderos (Junta de Andalucía, Diputaciones de Cádiz y Huelva, FFE), Wikipedia ES/PT (CC BY-SA 4.0), Open-Meteo (Copernicus DEM 30 m, CC BY 4.0), SRTM, Nominatim, Photon y Overpass
 
             Novedades previas en `v1.8.29`:

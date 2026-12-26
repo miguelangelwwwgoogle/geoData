@@ -766,6 +766,82 @@
     return copied;
   }
 
+  async function readClipboardText(bridge) {
+    if (bridge && typeof bridge.readClipboardText === 'function') {
+      try {
+        const nativeTxt = bridge.readClipboardText();
+        if (typeof nativeTxt === 'string' && nativeTxt.trim()) return nativeTxt;
+      } catch (_) {}
+    }
+    if (global.navigator && global.navigator.clipboard && typeof global.navigator.clipboard.readText === 'function') {
+      try {
+        const webTxt = await global.navigator.clipboard.readText();
+        if (typeof webTxt === 'string') return webTxt;
+      } catch (_) {}
+    }
+    return '';
+  }
+
+  function parseAiMultimediaReply(rawText) {
+    let text = String(rawText || '');
+    const imageUrls = [];
+    const seenImg = new Set();
+    const links = [];
+    const seenLink = new Set();
+
+    const pushImg = (u) => {
+      const clean = String(u || '').trim().replace(/[),.;]+$/, '');
+      if (!/^https?:\/\//i.test(clean) || seenImg.has(clean)) return;
+      seenImg.add(clean);
+      imageUrls.push(clean);
+    };
+    const pushLink = (label, u) => {
+      const clean = String(u || '').trim().replace(/[),.;]+$/, '');
+      if (!/^https?:\/\//i.test(clean) || seenImg.has(clean) || seenLink.has(clean)) return;
+      seenLink.add(clean);
+      let lbl = String(label || '').trim();
+      if (!lbl) {
+        try { lbl = new URL(clean).hostname.replace(/^www\./, ''); } catch (_) { lbl = 'Enlace'; }
+      }
+      links.push({ label: lbl.slice(0, 70), url: clean });
+    };
+
+    // 1. Markdown images ![alt](url)
+    text = text.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi, (_, alt, url) => {
+      pushImg(url);
+      return alt ? String(alt).trim() : '';
+    });
+
+    // 2. Markdown links [label](url)
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, (_, label, url) => {
+      if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(url)) {
+        pushImg(url);
+        return label ? String(label).trim() : '';
+      }
+      pushLink(label, url);
+      return String(label || '').trim();
+    });
+
+    // 3. Bare URLs (image or link)
+    const bareRe = /https?:\/\/[^\s<>"')\]}]+/gi;
+    const bareMatches = text.match(bareRe) || [];
+    bareMatches.forEach((rawUrl) => {
+      const clean = rawUrl.replace(/[),.;]+$/, '');
+      if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(clean)) {
+        pushImg(clean);
+      } else {
+        pushLink('', clean);
+      }
+    });
+
+    const cleanText = text
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    return { text: cleanText, imageUrls, links };
+  }
+
   const MAX_AI_URL_LENGTH = 7600;
 
   function buildAiLaunchUrl(baseUrl, promptText, pasteInUrl = true) {
@@ -957,13 +1033,42 @@
         <button type="button" class="btn btn-secondary btn-sm" id="btnAiSharePrompt">📤 Compartir</button>
       </div>
 
+      <details id="aiRouteSaveDetails" style="margin-bottom:8px;padding:7px 9px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);font-size:11.5px">
+        <summary style="cursor:pointer;font-weight:700;color:var(--accent-pine);list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px">
+          <span>📥 Guardar respuesta de la IA en esta ruta (fotos y enlaces)</span>
+          <span style="font-size:10px;color:var(--ink-muted)">▾</span>
+        </summary>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAiRoutePasteClip">📋 Pegar del portapapeles</button>
+            <span style="font-size:10.5px;color:var(--ink-muted)">Extrae texto, fotos y enlaces automáticamente.</span>
+          </div>
+          <textarea id="aiRouteReplyText" rows="3" placeholder="Pega aquí la respuesta o resumen de tu conversación con la IA..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
+          <div style="display:flex;gap:5px;align-items:center">
+            <input type="text" id="aiRouteAddLinkInput" class="input" placeholder="Añadir enlace (Título | https://... o URL)" style="flex:1;font-size:11px;padding:4px 6px" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAiRouteAddLink" style="padding:4px 8px;flex-shrink:0">+ Enlace</button>
+          </div>
+          <div id="aiRouteLinksPreview" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label for="aiRoutePhotoInput" style="font-size:11px;font-weight:700">📷 Fotos (archivo local o URL):</label>
+            <input type="file" id="aiRoutePhotoInput" class="input" accept="image/*" multiple style="font-size:11px;padding:3px 6px" />
+            <div style="display:flex;gap:5px;align-items:center">
+              <input type="url" id="aiRouteAddImgUrlInput" class="input" placeholder="https://.../foto.jpg" style="flex:1;font-size:11px;padding:4px 6px" />
+              <button type="button" class="btn btn-secondary btn-sm" id="btnAiRouteAddImgUrl" style="padding:4px 8px;flex-shrink:0">+ Foto URL</button>
+            </div>
+            <div id="aiRoutePhotosPreview" style="display:flex;gap:5px;overflow-x:auto;padding-top:2px"></div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm btn-block" id="btnAiRouteSaveComment">💾 Añadir comentario multimedia a la ruta</button>
+        </div>
+      </details>
+
       <details style="font-size:11px">
         <summary id="aiPromptPreviewSummary" style="cursor:pointer;font-weight:700;color:var(--accent-pine);margin-bottom:4px">Ver o editar prompt completo (<span id="aiPromptCharCount">${initialBuilt.prompt.length}</span> caracteres)</summary>
         <textarea id="aiPromptPreviewText" style="width:100%;height:180px;font-size:10.5px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);color:var(--ink-primary)">${escHtml(initialBuilt.prompt)}</textarea>
       </details>
 
       <div style="font-size:10.5px;color:var(--ink-muted);margin-top:6px">
-        Al pulsar «Abrir navegador» se copiarán al portapapeles los apartados marcados más tu pregunta para pegarlos en la conversación. Funciona también sin Internet para preparar, copiar o compartir.
+        Al pulsar «Abrir navegador» se copiarán al portapapeles los apartados marcados más tu pregunta para pegarlos en la conversación. Al volver, despliega «Guardar respuesta de la IA» para añadir fotos, enlaces y resumen a esta ruta.
       </div>
     `;
 
@@ -1019,6 +1124,78 @@
       });
     }
 
+    const saveDetails = body.querySelector('#aiRouteSaveDetails');
+    const replyTa = body.querySelector('#aiRouteReplyText');
+    const addLinkIn = body.querySelector('#aiRouteAddLinkInput');
+    const linksBox = body.querySelector('#aiRouteLinksPreview');
+    const photoFileIn = body.querySelector('#aiRoutePhotoInput');
+    const addImgUrlIn = body.querySelector('#aiRouteAddImgUrlInput');
+    const photosBox = body.querySelector('#aiRoutePhotosPreview');
+    const capturedLinks = [];
+    const capturedPhotos = [];
+
+    const renderCapturedLinks = () => {
+      if (!linksBox) return;
+      linksBox.innerHTML = capturedLinks
+        .map(
+          (l, idx) =>
+            `<span class="cmt-link-chip" style="display:inline-flex;align-items:center;gap:4px">
+              <a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">🔗 ${escHtml(l.label)}</a>
+              <button type="button" data-ai-rm-link="${idx}" style="border:none;background:none;cursor:pointer;padding:0 2px;font-size:10px;color:var(--accent-danger)" aria-label="Quitar enlace">✕</button>
+            </span>`
+        )
+        .join('');
+      linksBox.querySelectorAll('[data-ai-rm-link]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const idx = Number(b.dataset.aiRmLink);
+          if (Number.isInteger(idx) && idx >= 0) {
+            capturedLinks.splice(idx, 1);
+            renderCapturedLinks();
+          }
+        });
+      });
+    };
+
+    const renderCapturedPhotos = () => {
+      if (!photosBox) return;
+      photosBox.innerHTML = capturedPhotos
+        .map(
+          (src, idx) =>
+            `<div style="position:relative;flex-shrink:0">
+              <img src="${escHtml(src)}" alt="Foto ${idx + 1}" style="height:52px;width:72px;object-fit:cover;border-radius:6px;border:1px solid var(--border-subtle);display:block" />
+              <button type="button" data-ai-rm-photo="${idx}" style="position:absolute;top:1px;right:1px;width:18px;height:18px;border-radius:99px;border:none;background:rgba(0,0,0,0.68);color:#fff;font-size:10px;line-height:1;cursor:pointer" aria-label="Quitar foto">✕</button>
+            </div>`
+        )
+        .join('');
+      photosBox.querySelectorAll('[data-ai-rm-photo]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const idx = Number(b.dataset.aiRmPhoto);
+          if (Number.isInteger(idx) && idx >= 0) {
+            capturedPhotos.splice(idx, 1);
+            renderCapturedPhotos();
+          }
+        });
+      });
+    };
+
+    const mergeLink = (label, url) => {
+      const clean = String(url || '').trim();
+      if (!/^https?:\/\//i.test(clean) || capturedLinks.some((x) => x.url === clean) || capturedLinks.length >= 12) return false;
+      let lbl = String(label || '').trim();
+      if (!lbl) {
+        try { lbl = new URL(clean).hostname.replace(/^www\./, ''); } catch (_) { lbl = 'Enlace'; }
+      }
+      capturedLinks.push({ label: lbl.slice(0, 70), url: clean });
+      return true;
+    };
+
+    const mergePhoto = (src) => {
+      const clean = String(src || '').trim();
+      if (!clean || capturedPhotos.includes(clean) || capturedPhotos.length >= 8) return false;
+      capturedPhotos.push(clean);
+      return true;
+    };
+
     body.querySelector('#btnAiOpenBrowser').addEventListener('click', async () => {
       const txt = getFinalPromptText();
       const ids = getSelectedIds();
@@ -1033,8 +1210,118 @@
         useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
         pasteInUrl: settings.aiPasteInUrl !== false
       });
+      if (saveDetails) saveDetails.open = true;
       toast(formatAiLaunchToast('Contexto', copied, launchRes), 3800);
     });
+
+    const btnPaste = body.querySelector('#btnAiRoutePasteClip');
+    if (btnPaste) {
+      btnPaste.addEventListener('click', async () => {
+        const raw = await readClipboardText(bridge);
+        if (!raw || !raw.trim()) {
+          toast('Portapapeles vacío o sin permiso. Mantén pulsado el cuadro para pegar manualmente.', 3200);
+          return;
+        }
+        const parsed = parseAiMultimediaReply(raw);
+        if (replyTa) {
+          replyTa.value = replyTa.value.trim()
+            ? `${replyTa.value.trim()}\n\n${parsed.text}`
+            : parsed.text;
+        }
+        let addedL = 0;
+        let addedP = 0;
+        parsed.links.forEach((l) => { if (mergeLink(l.label, l.url)) addedL++; });
+        parsed.imageUrls.forEach((u) => { if (mergePhoto(u)) addedP++; });
+        renderCapturedLinks();
+        renderCapturedPhotos();
+        toast(`📋 Pegado: ${addedL} enlace${addedL === 1 ? '' : 's'} y ${addedP} foto${addedP === 1 ? '' : 's'} detectados.`);
+      });
+    }
+
+    const btnAddLink = body.querySelector('#btnAiRouteAddLink');
+    if (btnAddLink && addLinkIn) {
+      btnAddLink.addEventListener('click', () => {
+        const raw = addLinkIn.value.trim();
+        if (!raw) return;
+        const pipe = raw.match(/^([^|]+?)\s*\|\s*(https?:\/\/\S+)$/i);
+        const md = !pipe ? raw.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i) : null;
+        let ok = false;
+        if (pipe) ok = mergeLink(pipe[1], pipe[2]);
+        else if (md) ok = mergeLink(md[1], md[2]);
+        else ok = mergeLink('', raw);
+        if (!ok) {
+          toast('Introduce una URL válida que empiece por http:// o https://');
+          return;
+        }
+        addLinkIn.value = '';
+        renderCapturedLinks();
+      });
+    }
+
+    const btnAddImgUrl = body.querySelector('#btnAiRouteAddImgUrl');
+    if (btnAddImgUrl && addImgUrlIn) {
+      btnAddImgUrl.addEventListener('click', () => {
+        const raw = addImgUrlIn.value.trim();
+        if (!/^https?:\/\//i.test(raw)) {
+          toast('Introduce una URL de imagen válida (http:// o https://).');
+          return;
+        }
+        if (mergePhoto(raw)) {
+          addImgUrlIn.value = '';
+          renderCapturedPhotos();
+        }
+      });
+    }
+
+    if (photoFileIn) {
+      photoFileIn.addEventListener('change', async () => {
+        const files = Array.from(photoFileIn.files || []);
+        if (!files.length) return;
+        for (const f of files) {
+          if (capturedPhotos.length >= 8) break;
+          try {
+            let dataUrl = '';
+            if (typeof ctx.compressPhotoFile === 'function') {
+              dataUrl = await ctx.compressPhotoFile(f);
+            } else {
+              dataUrl = await new Promise((res, rej) => {
+                const fr = new FileReader();
+                fr.onload = () => res(String(fr.result || ''));
+                fr.onerror = rej;
+                fr.readAsDataURL(f);
+              });
+            }
+            mergePhoto(dataUrl);
+          } catch (err) {
+            toast('No se pudo cargar una foto: ' + (err && err.message ? err.message : err));
+          }
+        }
+        photoFileIn.value = '';
+        renderCapturedPhotos();
+      });
+    }
+
+    const btnSave = body.querySelector('#btnAiRouteSaveComment');
+    if (btnSave) {
+      btnSave.addEventListener('click', () => {
+        const rawText = replyTa ? replyTa.value.trim() : '';
+        // Parse any links/images pasted directly into the textarea too
+        if (rawText) {
+          const parsed = parseAiMultimediaReply(rawText);
+          parsed.links.forEach((l) => mergeLink(l.label, l.url));
+          parsed.imageUrls.forEach((u) => mergePhoto(u));
+        }
+        if (typeof ctx.onSaveMultimediaComment === 'function') {
+          const ok = ctx.onSaveMultimediaComment({
+            text: rawText ? parseAiMultimediaReply(rawText).text : '',
+            photos: [...capturedPhotos],
+            links: [...capturedLinks],
+            tag: 'Análisis IA'
+          });
+          if (ok) modal.classList.remove('open');
+        }
+      });
+    }
 
     body.querySelector('#btnAiCopyAgain').addEventListener('click', async () => {
       const ok = await copyPromptToClipboard(getFinalPromptText(), bridge);
@@ -2216,6 +2503,7 @@
     openAiForActivities,
     buildLiveGpsPrompt,
     openAiForLiveGps,
-    buildAiLaunchUrl
+    buildAiLaunchUrl,
+    parseAiMultimediaReply
   };
 })(window);
