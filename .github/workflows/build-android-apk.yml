@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.36 (Última versión)
+          name: geoData GPS · Android APK v1.8.37 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.36`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.37`).
 
-            Novedades en `v1.8.36`:
+            Novedades en `v1.8.37`:
+            - **Capa meteorológica y viento se apagan al desactivar o cambiar de ruta**: al pulsar **⏹ Desactivar** (o al activar otra ruta distinta), se limpian y ocultan automáticamente la capa meteorológica temporal, las flechas de viento y los avisos de lluvia/puesta de sol
+            - **Botón `★ Activar` / `★ Ruta activa` en la lista de rutas**: pulsar sobre la tarjeta de una ruta en **Biblioteca** ahora solo la muestra y encuadra en el mapa **sin activarla**; para activarla se usa el nuevo botón **★ Activar**, que en la ruta activa cambia a **★ Ruta activa** para ir directamente a su pestaña
+
+            Novedades previas en `v1.8.36`:
             - **Eliminado botón duplicado `🤖 Analizar ruta con IA`** en la parte superior de **Ruta activa** (queda el botón **🤖** en la barra compacta de comandos)
             - **Importar / Exportar movido al final de la pestaña Ruta activa** (`#detailImportExportCard`), dejando al principio la cabecera, controles, comentarios, recorridos y puntos
 

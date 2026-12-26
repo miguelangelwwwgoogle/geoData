@@ -4121,6 +4121,18 @@
     if (routeLayerGroup) routeLayerGroup.clearLayers();
     if (poiLayerGroup) poiLayerGroup.clearLayers();
     if (executionLayerGroup) executionLayerGroup.clearLayers();
+    state.routeWeatherLayerVisible = false;
+    state.routeWeatherWindVisible = false;
+    if (window.GisLayersEngine) {
+      if (typeof window.GisLayersEngine.upsertTempWeatherLayer === 'function') {
+        window.GisLayersEngine.upsertTempWeatherLayer({ features: [], visible: false });
+      } else if (typeof window.GisLayersEngine.setTempWeatherVisible === 'function') {
+        window.GisLayersEngine.setTempWeatherVisible(false);
+      }
+    }
+    if (typeof updateWeatherAndSunsetAlertPills === 'function') {
+      updateWeatherAndSunsetAlertPills(null);
+    }
     if (map) map.closePopup();
 
     if (keepOnMap) {
@@ -4608,6 +4620,16 @@
   function selectRoute(routeId, fitBounds = true) {
     if (state.editor && state.editor.active) cancelRouteEditor(true);
     if (state.follow.active) stopFollow();
+    const prevId = state.activeRouteId;
+    if (prevId && prevId !== routeId) {
+      state.routeWeatherLayerVisible = false;
+      if (window.GisLayersEngine && typeof window.GisLayersEngine.upsertTempWeatherLayer === 'function') {
+        window.GisLayersEngine.upsertTempWeatherLayer({ features: [], visible: false });
+      }
+      if (typeof updateWeatherAndSunsetAlertPills === 'function') {
+        updateWeatherAndSunsetAlertPills(null);
+      }
+    }
     state.activeRouteId = routeId;
     state.activeExecutionId = null;
     if (executionLayerGroup) executionLayerGroup.clearLayers();
@@ -4640,6 +4662,32 @@
     if (routeNeedsDem(route)) {
       ensureActiveRouteDem(route, false);
     }
+  }
+
+  function focusRouteOnMapWithoutActivating(routeId) {
+    const route = getRouteById(routeId);
+    if (!route) return;
+    if (state.activeRouteId !== route.id && !state.selectedMapRouteIds.has(route.id)) {
+      state.selectedMapRouteIds.add(route.id);
+      getMultiRouteColor(route.id);
+      renderMultiRoutesOnMap();
+      renderRoutesList();
+      updateMapSelectionBar();
+    }
+    const rawPts = (Array.isArray(route.track) && route.track.length)
+      ? route.track
+      : (route.analyzed && Array.isArray(route.analyzed.points) ? route.analyzed.points : []);
+    const latlngs = rawPts
+      .filter((p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)))
+      .map((p) => [Number(p.lat), Number(p.lon)]);
+    if (typeof map !== 'undefined' && map) {
+      if (latlngs.length >= 2) {
+        map.fitBounds(L.latLngBounds(latlngs), { padding: [36, 36], maxZoom: 16 });
+      } else if (latlngs.length === 1) {
+        map.setView(latlngs[0], Math.max(map.getZoom(), 15), { animate: true });
+      }
+    }
+    if (window.innerWidth <= 920) closeMobileSidebar();
   }
 
   function getGradeColor(gradePct) {
@@ -7799,8 +7847,13 @@
             </div>
             <div class="route-card-foot">
               <span>📍 ${r.pois.length} · 📷 ${photoCount} · 💬 ${r.comments.length}</span>
-              <div style="display:flex;align-items:center;gap:4px">
+              <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end">
                 ${tracksBadgeHtml}
+                ${
+                  isActive
+                    ? `<button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-open-active-route-card="${escapeAttr(r.id)}" title="Ir a la pestaña de Ruta activa" data-help="Abre la pestaña Ruta activa para ver y gestionar esta ruta.">★ Ruta activa</button>`
+                    : `<button type="button" class="btn btn-danger btn-sm route-card-foot-btn" data-activate-route-card="${escapeAttr(r.id)}" style="background:#dc2626;color:#fff" title="Activar esta ruta" data-help="Establece esta ruta como ruta activa.">★ Activar</button>`
+                }
                 <button type="button" class="btn btn-ghost btn-sm route-card-foot-btn" data-ai-route-card="${escapeAttr(r.id)}" title="Analizar ruta con IA" style="border:1px solid var(--border-subtle);padding:2px 6px">🤖 IA</button>
                 <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-stats-route-card="${escapeAttr(r.id)}" data-help="Abre el panel completo de estadísticas de esta ruta.">📋 Ficha</button>
               </div>
@@ -7817,6 +7870,20 @@
       chk.addEventListener('change', (ev) => {
         ev.stopPropagation();
         toggleMapRouteVisibility(chk.dataset.mapVis, chk.checked);
+      });
+    });
+
+    container.querySelectorAll('button[data-activate-route-card]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        selectRoute(btn.dataset.activateRouteCard, true);
+      });
+    });
+
+    container.querySelectorAll('button[data-open-active-route-card]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        switchTab('detail', true);
       });
     });
 
@@ -7863,8 +7930,7 @@
 
     container.querySelectorAll('.route-card').forEach((card) => {
       card.addEventListener('click', () => {
-        selectRoute(card.dataset.routeId, true);
-        if (window.innerWidth <= 920) closeMobileSidebar();
+        focusRouteOnMapWithoutActivating(card.dataset.routeId);
       });
     });
   }
@@ -16412,7 +16478,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.36';
+  const WEB_APP_VERSION = '1.8.37';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -16586,7 +16652,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2160', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2170', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
