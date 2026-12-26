@@ -598,11 +598,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.8.24"
+            val verName = pInfo.versionName ?: "1.8.25"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.8.24", 60L)
+            Pair("1.8.25", 61L)
         }
     }
 
@@ -2138,7 +2138,7 @@ class MainActivity : AppCompatActivity() {
                         for (ep in endpoints) {
                             try {
                                 val ovUrl = ep + URLEncoder.encode(ql, "UTF-8")
-                                val ovBody = httpGetTextWithHeaders(ovUrl, "geoData-GPS/1.8.24", acceptLang)
+                                val ovBody = httpGetTextWithHeaders(ovUrl, "geoData-GPS/1.8.25", acceptLang)
                                 if (ovBody.isNullOrEmpty()) continue
                                 val ovObj = JSONObject(ovBody)
                                 val elems = ovObj.optJSONArray("elements") ?: continue
@@ -2211,7 +2211,7 @@ class MainActivity : AppCompatActivity() {
                     if (hasCoords) {
                         try {
                             val nomUrl = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$latStr&lon=$lonStr&zoom=18&addressdetails=1&extratags=1&namedetails=1"
-                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.24", acceptLang)
+                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.25", acceptLang)
                             if (!body.isNullOrEmpty()) {
                                 val obj = JSONObject(body)
                                 val named = obj.optJSONObject("namedetails")
@@ -2285,7 +2285,7 @@ class MainActivity : AppCompatActivity() {
                     if (hasCoords) {
                         try {
                             val phUrl = "https://photon.komoot.io/reverse?lat=$latStr&lon=$lonStr&limit=4"
-                            val phBody = httpGetTextWithHeaders(phUrl, "geoData-GPS/1.8.24", acceptLang)
+                            val phBody = httpGetTextWithHeaders(phUrl, "geoData-GPS/1.8.25", acceptLang)
                             if (!phBody.isNullOrEmpty()) {
                                 val feats = JSONObject(phBody).optJSONArray("features")
                                 if (feats != null) {

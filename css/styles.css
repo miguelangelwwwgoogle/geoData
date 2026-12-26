@@ -6087,9 +6087,6 @@ body.ui-mode-simple #visModulesPanel {
 body.ui-mode-simple #visLivePanel {
   display: none !important;
 }
-body.ui-mode-simple #routesList .route-vis-wrap {
-  display: none !important;
-}
 body.ui-mode-simple .filters-drawer-grid {
   grid-template-columns: 1fr auto;
 }

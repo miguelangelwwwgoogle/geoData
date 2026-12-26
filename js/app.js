@@ -285,7 +285,7 @@
       sort: 'distance',
       onlyVisible: false,
       showAllOnMap: false,
-      allSelected: true,
+      allSelected: false,
       dateField: 'createdAt',
       dateFrom: '',
       dateTo: ''
@@ -2048,27 +2048,13 @@
     });
     map.on('dragend', () => { isUserDraggingMap = false; lastUserMapDragAt = Date.now(); });
     map.on('popupopen', () => { syncUprightPopups(); });
-    let simpleMapMoveTimer = null;
     map.on('zoomend moveend', () => {
       updateCompassHeadingLine();
       syncUprightPopups();
       updateTourStartIndicator();
       if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
       if (state.activeTab === 'pois' && state.poiUi && state.poiUi.onlyVisible) renderPoisTab();
-      if (state.activeTab === 'library' && state.routesOnlyVisibleMap) renderRoutesList();
-      if (
-        isSimpleUiMode() &&
-        state.mapSettings.showRoutesTab !== false &&
-        !(state.follow && state.follow.active) &&
-        !(state.record && state.record.active) &&
-        !(state.editor && state.editor.active)
-      ) {
-        if (simpleMapMoveTimer) clearTimeout(simpleMapMoveTimer);
-        simpleMapMoveTimer = setTimeout(() => {
-          simpleMapMoveTimer = null;
-          if (isSimpleUiMode() && state.mapSettings.showRoutesTab !== false) renderRoutesList();
-        }, 150);
-      }
+      if (state.activeTab === 'library' && (state.routesOnlyVisibleMap || isSimpleUiMode())) renderRoutesList();
     });
     if (L.Popup && L.Popup.prototype && !L.Popup.prototype._geodataUprightPatched) {
       const origPopupUpdate = L.Popup.prototype._updatePosition;
@@ -4289,19 +4275,21 @@
     state.selectedMapRouteIds.clear();
     state.nearbyLibRouteIds.clear();
     state.poiScreenFilterActive = false;
+    if (state.poiUi) {
+      state.poiUi.showAllOnMap = false;
+      state.poiUi.allSelected = false;
+    }
+    if (state.selectedMapPoiUids) state.selectedMapPoiUids.clear();
+    const selAllChk = $('chkPoiSelectAll');
+    if (selAllChk) selAllChk.checked = false;
     hideMapRouteInfoCard();
     if (multiRouteLayerGroup) multiRouteLayerGroup.clearLayers();
     if (chronologyLayerGroup) chronologyLayerGroup.clearLayers();
-    if (unifiedPoiLayerGroup) {
-      unifiedPoiLayerGroup.clearLayers();
-      if (state.poiUi) {
-        state.poiUi.showAllOnMap = false;
-        state.poiUi.allSelected = false;
-      }
-      if (state.selectedMapPoiUids) state.selectedMapPoiUids.clear();
-      const selAllChk = $('chkPoiSelectAll');
-      if (selAllChk) selAllChk.checked = false;
-    }
+    if (unifiedPoiLayerGroup) unifiedPoiLayerGroup.clearLayers();
+    if (photoGalleryLayerGroup) photoGalleryLayerGroup.clearLayers();
+    state.photoGalleryVisible = false;
+    if ($('btnTogglePhotoGalleryMap')) $('btnTogglePhotoGalleryMap').classList.remove('is-active');
+    if (overlayLayerGroup) overlayLayerGroup.clearLayers();
     if (state.publicResults && state.publicResults.length) {
       clearPublicRoutesFromMap();
     }
@@ -4324,8 +4312,14 @@
     } else if (activeRouteBeforeClear && !(state.editor && state.editor.active)) {
       renderRouteOnMap(activeRouteBeforeClear, false);
     }
+    if (!state.activeRouteId) {
+      if (routeLayerGroup) routeLayerGroup.clearLayers();
+      if (poiLayerGroup) poiLayerGroup.clearLayers();
+      if (executionLayerGroup) executionLayerGroup.clearLayers();
+    }
 
     renderRoutesList();
+    syncSelectAllCategoryCheckbox();
     updateMapSelectionBar();
     renderMapHud();
     if (state.activeTab === 'pois') renderPoisTab();
@@ -7361,8 +7355,6 @@
     return filtered;
   }
 
-  let lastSimpleSelectedRoutesKey = '';
-
   function renderRoutesList() {
     const container = $('routesList');
     const proxBar = $('proxAssignBar');
@@ -7371,17 +7363,6 @@
     const filtered = getFilteredRoutes({ ignoreProximity: false });
 
     state.lastFilteredRouteIds = filtered.map((x) => x.route.id);
-    if (isSimpleUiMode() && state.mapSettings.showRoutesTab !== false) {
-      state.selectedMapRouteIds = new Set(state.lastFilteredRouteIds);
-      filtered.forEach((x) => getMultiRouteColor(x.route.id));
-      const key = state.lastFilteredRouteIds.join('|');
-      if (key !== lastSimpleSelectedRoutesKey) {
-        lastSimpleSelectedRoutesKey = key;
-        if (typeof renderMultiRoutesOnMap === 'function') renderMultiRoutesOnMap();
-      }
-    } else {
-      lastSimpleSelectedRoutesKey = '';
-    }
     syncSelectAllCategoryCheckbox();
     if (state.chartMode === 'filters') renderBottomFiltersPanel();
 
@@ -15749,7 +15730,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.24';
+  const WEB_APP_VERSION = '1.8.25';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15923,7 +15904,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261225-v2040', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2050', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })

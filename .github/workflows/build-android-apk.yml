@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.24 (Última versión)
+          name: geoData GPS · Android APK v1.8.25 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.24`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.25`).
 
-            Novedades en `v1.8.24`:
+            Novedades en `v1.8.25`:
+            - **Corrección de «Limpiar pantalla»**: `clearAllRoutesSelection()` limpia ahora incondicionalmente rutas, POIs, galería, capas temporales/overlay y el estado de selección (`allSelected` / `showAllOnMap` / `selectedMapPoiUids`); además `poiUi.allSelected` pasa a `false` por defecto y el modo Simple ya no auto-selecciona ni redibuja rutas en segundo plano al mover el mapa o renderizar la lista
+            - **Checkboxes de rutas y `Todas / Ninguna` visibles en ambos modos**: restaurados los checkboxes individuales de cada ruta (`.route-vis-wrap`) y el checkbox general `Todas / Ninguna` (`#chkSelectAllCategory`) en modo **Simple** y **Experto** (manteniendo ocultos en Simple «En pantalla» y los selectores de tipo/orden)
+
+            Novedades previas en `v1.8.24`:
             - **Nuevo modo interfaz `Simple / Experto`** en **Ajustes** (`#settingsUiMode`): cambia solo la visibilidad de módulos al alternar (guardando y restaurando la configuración de módulos de Experto) sin tocar el resto de ajustes
             - **Biblioteca en modo Simple**: muestra únicamente categorías, botón `🤖 IA` y la lista de rutas del área visible en pantalla, todas seleccionadas en el mapa y ordenadas por fecha descendente sin checkboxes, barra de selección ni selector de orden
             - **Importar / Exportar / Análisis IA al principio de Ruta Activa (en todos los modos)**: `#detailImportExportCard` pasa a ser la primera tarjeta de `#panel-detail`; en modo Simple muestra solo **Importar GPX** y **Análisis IA**
