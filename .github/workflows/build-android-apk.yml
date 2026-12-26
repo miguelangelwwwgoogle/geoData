@@ -36,15 +36,30 @@ jobs:
           path: android/app/build/outputs/apk/release/geoData-gps-android.apk
           retention-days: 30
 
+      - name: Extract Android versionName
+        id: meta
+        run: |
+          VER=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts | head -n1)
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
       - name: Update latest GitHub Release with fresh APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.37 (Última versión)
+          name: geoData GPS · Android APK v${{ steps.meta.outputs.version }} (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.37`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v${{ steps.meta.outputs.version }}`).
 
-            Novedades en `v1.8.37`:
+            Novedades en `v1.8.38`:
+            - **Análisis posterior deportivo completo (sin cambios en vivo ni en senderismo normal / Modo Simple)**:
+              - **Zonas HR `Z1–Z5` corregidas y ponderadas por tiempo real `dt`**: arreglado el bug de zonas a `0%` en **Ficha** (`#routeStatsModal`), añadidos umbrales opcionales en **Ajustes** (`FCmáx real`, `LTHR`, `Equipo kg`), deriva cardíaca ajustada a pendiente (`GAP:FC` / `Potencia:FC`), caché LRU de métricas y PRs separados por deporte
+              - **Gráficos multi-métrica y ergonomía móvil**: chips **`+Ritmo` / `+GAP` / `+FC`** en modo `Altura` (máx. 2 simultáneos, ocultos en Modo Simple), formato automático `min/km` en andar/correr y `km/h` en bici, ***pinch-to-zoom* con 2 dedos**, paddings dinámicos para `360×800`, tooltip fijo sin recortes y fix del split de progreso con zoom/downsampling
+              - **PMC 42 días + Foster 7d + Polarización 80/20** en **Actividades** (Modo Experto) y **comparador `#routeAnalyticsModal` abierto desde 1 sola sesión** con primera columna fija (`sticky`)
+              - **Recuperación diaria (Google Health Connect)**: lectura de **Sueño** (profundo/REM), **FC en reposo** y **HRV RMSSD** con índice `0–100` vs línea base personal de 28 días + `TSB`, sparkline de 14 días y entrada manual de respaldo (`✏️`)
+              - **Objetivos semanales/mensuales** con barras de progreso y racha, **RPE `1–10`** en Ficha y enriquecimiento del **Asistente IA de Actividades** con recuperación, objetivos y RPE
+              - **Segmentos 100 % automáticos y deterministas (`js/segments.js`)**: partición fija por distancia (`250 m / 500 m / 1 km / 2 km / 5 km`) o por **cambios de pendiente** (`↗ Subida` / `➡ Llano` / `↘ Bajada` + `Cat. 1–4`), alineados entre ejecuciones con etiqueta `★ PR`
+
+            Novedades previas en `v1.8.37`:
             - **Capa meteorológica y viento se apagan al desactivar o cambiar de ruta**: al pulsar **⏹ Desactivar** (o al activar otra ruta distinta), se limpian y ocultan automáticamente la capa meteorológica temporal, las flechas de viento y los avisos de lluvia/puesta de sol
             - **Botón `★ Activar` / `★ Ruta activa` en la lista de rutas**: pulsar sobre la tarjeta de una ruta en **Biblioteca** ahora solo la muestra y encuadra en el mapa **sin activarla**; para activarla se usa el nuevo botón **★ Activar**, que en la ruta activa cambia a **★ Ruta activa** para ir directamente a su pestaña
 
