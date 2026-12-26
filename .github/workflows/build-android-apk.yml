@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.35 (Última versión)
+          name: geoData GPS · Android APK v1.8.36 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.35`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.36`).
 
-            Novedades en `v1.8.35`:
+            Novedades en `v1.8.36`:
+            - **Eliminado botón duplicado `🤖 Analizar ruta con IA`** en la parte superior de **Ruta activa** (queda el botón **🤖** en la barra compacta de comandos)
+            - **Importar / Exportar movido al final de la pestaña Ruta activa** (`#detailImportExportCard`), dejando al principio la cabecera, controles, comentarios, recorridos y puntos
+
+            Novedades previas en `v1.8.35`:
             - **Barra compacta de iconos y controles arriba en Ruta activa (`#panel-detail`)**: los botones principales pasan a una barra de comandos solo con iconos (sin texto) — **📋** Ficha, **🤖** IA, **⏹** Desactivar, **⇄** Sentido, **↩** Volver atrás, **✏️** Editar, **➕** Nueva, **📖** Exportar diario de ruta (icono de libro), **🗺** Maps y **🗑**/ojo tachado (eliminar u ocultar ruta) — y se suben junto a **Meteo**, **Previsión del recorrido**, **GeoTag**, **Offline**, **Salud** y **DEM**, dejando **Comentarios** justo encima de **Recorridos** y **Puntos**. En modo **Simple** muestra una única fila limpia de 5 iconos
             - **Controles de giros y avisos trasladados a Ajustes (`🎨 Color y marcas`)**: **🪧 Ver giros**, **🔔 Aviso POI** y **🔊 Aviso giros 50m** pasan a ser ajustes globales junto al color y modo de trazado de la ruta, aplicándose a todas las rutas
 

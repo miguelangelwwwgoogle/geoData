@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261226-v2150" />
+  <link rel="stylesheet" href="css/styles.css?v=20261226-v2160" />
 </head>
 <body>
   <div class="app-shell">
@@ -261,9 +261,27 @@
                TAB 2: Ruta activa (con GeoTag desplegable compacto integrado)
                ============================================================ -->
           <section class="tab-panel" id="panel-detail">
-            <!-- Import / Export / IA (al principio para todos los modos) -->
-            <div class="panel-card" id="detailImportExportCard" style="margin-bottom:8px">
-              <div class="panel-card-title" data-help="Importa archivos GPX (con pulso), TCX (Mi Fitness/Garmin/Strava), KMZ (con fotos) o KML, o exporta y analiza la ruta activa."><span class="expert-only-inline">📂 Importar / Exportar / IA</span><span class="simple-only-inline">📂 Importar GPX y Análisis IA</span></div>
+            <div id="detailContent"></div>
+            <!-- Previsión meteorológica y análisis solar/viento DEM -->
+            <div class="panel-card expert-only" id="detailWeatherForecastCard" style="margin-top:8px">
+              <div class="panel-card-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span>🌤 Previsión del recorrido</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnToggleDetailForecast" style="padding:2px 8px;font-size:10.5px">Ver</button>
+              </div>
+              <div id="detailForecastBody" style="display:none;margin-top:6px">
+                <div style="display:grid;grid-template-columns:1fr 100px auto;gap:5px;align-items:center;margin-bottom:6px">
+                  <input type="date" class="input mono" id="forecastDateInput" aria-label="Fecha prevista" style="font-size:11px;padding:4px 6px" />
+                  <input type="time" class="input mono" id="forecastTimeInput" aria-label="Hora de salida" style="font-size:11px;padding:4px 6px" />
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCalcRouteForecast" style="padding:5px 9px;font-size:11px">Calcular</button>
+                </div>
+                <div id="detailForecastResult" style="font-size:11.5px;line-height:1.4;color:var(--ink-secondary)">
+                  Elige fecha y hora de salida para calcular temperatura, sensación térmica, viento/rachas, lluvia, sol/sombra (DEM y bosque) y puesta de sol.
+                </div>
+              </div>
+            </div>
+            <!-- Import / Export (al final para dar protagonismo a la ruta activa) -->
+            <div class="panel-card" id="detailImportExportCard" style="margin-top:8px">
+              <div class="panel-card-title" data-help="Importa archivos GPX (con pulso), TCX (Mi Fitness/Garmin/Strava), KMZ (con fotos) o KML, o exporta y comparte la ruta activa."><span class="expert-only-inline">📂 Importar / Exportar</span><span class="simple-only-inline">📂 Importar GPX</span></div>
               <button class="btn btn-primary btn-sm btn-block" id="gpxDropzone" type="button" style="margin-bottom:6px" data-help="Abre el selector de archivos para cargar una ruta .GPX, .TCX, .KMZ o .KML.">
                 📂 Elegir archivo GPX / TCX / KMZ / KML
               </button>
@@ -283,29 +301,10 @@
                 <button class="btn btn-secondary btn-sm" id="btnExportCurrentGpx" data-help="Descarga la ruta activa en formato GPX.">⬇ GPX</button>
                 <button class="btn btn-secondary btn-sm" id="btnExportCurrentPdf" data-help="Genera y descarga un informe PDF con la ruta, mapa, estadísticas, comentarios y fotos.">⬇ PDF</button>
               </div>
-              <div class="expert-only" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:5px">
+              <div class="expert-only" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">
                 <button class="btn btn-primary btn-sm" id="btnShareCurrentKmz" data-help="Comparte el KMZ con fotos en miniatura usando WhatsApp, gestor de ficheros, Dropbox u otra app.">📤 KMZ</button>
                 <button class="btn btn-primary btn-sm" id="btnShareCurrentGpx" data-help="Comparte el GPX usando WhatsApp, gestor de ficheros, Dropbox u otra app.">📤 GPX</button>
                 <button class="btn btn-primary btn-sm" id="btnShareCurrentPdf" data-help="Comparte el informe PDF (ruta, estadísticas, fotos y comentarios) mediante WhatsApp, Dropbox, correo o gestor de ficheros.">📤 PDF</button>
-              </div>
-              <button class="btn btn-secondary btn-sm btn-block" id="btnShareCurrentAi" type="button" data-help="Copia al portapapeles un contexto estructurado de esta ruta (sin datos personales) y abre tu IA configurada en Ajustes.">🤖 Analizar ruta con IA</button>
-            </div>
-            <div id="detailContent"></div>
-            <!-- Previsión meteorológica y análisis solar/viento DEM -->
-            <div class="panel-card expert-only" id="detailWeatherForecastCard" style="margin-top:8px">
-              <div class="panel-card-title" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-                <span>🌤 Previsión del recorrido</span>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnToggleDetailForecast" style="padding:2px 8px;font-size:10.5px">Ver</button>
-              </div>
-              <div id="detailForecastBody" style="display:none;margin-top:6px">
-                <div style="display:grid;grid-template-columns:1fr 100px auto;gap:5px;align-items:center;margin-bottom:6px">
-                  <input type="date" class="input mono" id="forecastDateInput" aria-label="Fecha prevista" style="font-size:11px;padding:4px 6px" />
-                  <input type="time" class="input mono" id="forecastTimeInput" aria-label="Hora de salida" style="font-size:11px;padding:4px 6px" />
-                  <button type="button" class="btn btn-primary btn-sm" id="btnCalcRouteForecast" style="padding:5px 9px;font-size:11px">Calcular</button>
-                </div>
-                <div id="detailForecastResult" style="font-size:11.5px;line-height:1.4;color:var(--ink-secondary)">
-                  Elige fecha y hora de salida para calcular temperatura, sensación térmica, viento/rachas, lluvia, sol/sombra (DEM y bosque) y puesta de sol.
-                </div>
               </div>
             </div>
           </section>
@@ -1018,7 +1017,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.35</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.36</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2092,7 +2091,7 @@
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261226-v2150"></script>
+  <script src="js/routes-meta.js?v=20261226-v2160"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
   <script src="js/photo-gallery.js?v=20261216-crono1"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
@@ -2102,9 +2101,9 @@
   <script src="js/charts.js?v=20261222-v1800"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261226-v2150"></script>
-  <script src="js/gis-layers.js?v=20261226-v2150"></script>
-  <script src="js/ai-assistant.js?v=20261226-v2150"></script>
-  <script src="js/app.js?v=20261226-v2150"></script>
+  <script src="js/pdf-export.js?v=20261226-v2160"></script>
+  <script src="js/gis-layers.js?v=20261226-v2160"></script>
+  <script src="js/ai-assistant.js?v=20261226-v2160"></script>
+  <script src="js/app.js?v=20261226-v2160"></script>
 </body>
 </html>

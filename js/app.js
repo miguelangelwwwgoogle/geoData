@@ -16412,7 +16412,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.35';
+  const WEB_APP_VERSION = '1.8.36';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -16586,7 +16586,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2150', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2160', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -22549,7 +22549,6 @@
     if ($('btnShareCurrentKmz')) $('btnShareCurrentKmz').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'kmz'));
     if ($('btnShareCurrentGpx')) $('btnShareCurrentGpx').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'gpx'));
     if ($('btnShareCurrentPdf')) $('btnShareCurrentPdf').addEventListener('click', () => shareRouteFile(getActiveRoute(), 'pdf'));
-    if ($('btnShareCurrentAi')) $('btnShareCurrentAi').addEventListener('click', () => launchAiForRoute(getActiveRoute()));
     if ($('poiDescInput')) {
       $('poiDescInput').addEventListener('input', () => {
         state.poiDescTouched = true;
