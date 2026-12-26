@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.34 (Última versión)
+          name: geoData GPS · Android APK v1.8.35 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.34`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.35`).
 
-            Novedades en `v1.8.34`:
+            Novedades en `v1.8.35`:
+            - **Barra compacta de iconos y controles arriba en Ruta activa (`#panel-detail`)**: los botones principales pasan a una barra de comandos solo con iconos (sin texto) — **📋** Ficha, **🤖** IA, **⏹** Desactivar, **⇄** Sentido, **↩** Volver atrás, **✏️** Editar, **➕** Nueva, **📖** Exportar diario de ruta (icono de libro), **🗺** Maps y **🗑**/ojo tachado (eliminar u ocultar ruta) — y se suben junto a **Meteo**, **Previsión del recorrido**, **GeoTag**, **Offline**, **Salud** y **DEM**, dejando **Comentarios** justo encima de **Recorridos** y **Puntos**. En modo **Simple** muestra una única fila limpia de 5 iconos
+            - **Controles de giros y avisos trasladados a Ajustes (`🎨 Color y marcas`)**: **🪧 Ver giros**, **🔔 Aviso POI** y **🔊 Aviso giros 50m** pasan a ser ajustes globales junto al color y modo de trazado de la ruta, aplicándose a todas las rutas
+
+            Novedades previas en `v1.8.34`:
             - **Ficha completa sin activar la ruta (`#routeStatsModal`)**: al pulsar **📋 Ficha** desde la Biblioteca o desde el panel flotante del mapa, la ficha muestra además de todas las estadísticas el resumen, categorías, descripción, vista previa, acciones (**📍 Encuadrar**, **🤖 IA**, **🗺 Maps ↗**), fotos decorativas, comentarios Markdown con fotos y minimapas intercalados, recorridos guardados (con cambio de ficha), POIs con foto/descripción/enlaces y **📍 Mapa**, y giros/indicaciones — todo **sin activar** la ruta. El botón inferior pasa a llamarse **★ Activar ruta**
             - **Botón `Ver` renombrado a `Lista` y `Ficha` destacada**: en el panel flotante de ruta (`#mapRouteInfoCard`) el botón **Ver** pasa a **Lista** junto al botón destacado **Ficha** (todo ajustado a `360 px` sin desbordamiento); en el panel de POI (`#poiContextOverlay`) y el popup público de POI el botón **📋 Ver** pasa a **📋 Lista**
             - **Visor de fotos por encima de modales**: `#lightboxModal` con `z-index: 9950` para abrir cualquier foto desde dentro de la Ficha o de los modales de IA, y cierre automático de Ficha al pulsar **📍 Mapa** / **🎯 Ver aquí**

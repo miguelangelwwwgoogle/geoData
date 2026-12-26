@@ -731,6 +731,38 @@ a:hover {
   gap: 8px;
 }
 
+.detail-cmd-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin: 7px 0 6px;
+}
+
+.detail-cmd-btn {
+  height: 34px;
+  min-width: 0;
+  padding: 0 !important;
+  font-size: 16px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  text-decoration: none;
+  line-height: 1;
+}
+
+.detail-cmd-btn svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.detail-cmd-btn.btn-primary,
+.detail-cmd-btn.btn-danger {
+  border-color: transparent;
+}
+
 .section-head {
   display: flex;
   align-items: center;

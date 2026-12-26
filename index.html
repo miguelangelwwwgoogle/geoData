@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261226-v2140" />
+  <link rel="stylesheet" href="css/styles.css?v=20261226-v2150" />
 </head>
 <body>
   <div class="app-shell">
@@ -755,7 +755,7 @@
 
             <!-- Route Active Default Color & Distance Markers -->
             <div class="panel-card">
-              <div class="panel-card-title" data-help="Modo de color (sólido, pendiente, velocidad o pulso), color de ruta, marcas kilométricas, flechas y gemelo virtual.">🎨 Color y marcas</div>
+              <div class="panel-card-title" data-help="Modo de color (sólido, pendiente, velocidad o pulso), color de ruta, marcas kilométricas, flechas, giros, avisos y gemelo virtual.">🎨 Color y marcas</div>
               <div class="form-group" style="margin-bottom:6px">
                 <label class="form-label" data-help="Colorea la línea por color sólido, pendiente, velocidad o pulsaciones.">Modo trazado</label>
                 <div class="color-mode-pills has-4" id="settingsColorModePills" role="group" aria-label="Modo de color">
@@ -809,6 +809,18 @@
                 <label class="check-row" style="margin:0;font-size:11.5px" data-help="Dibuja una línea fina de 1/4 del ancho de pantalla desde tu posición GPS según tus últimos puntos de avance (sin brújula).">
                   <input type="checkbox" id="chkSettingsHeadingLine" />
                   <span>📏 Línea rumbo</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta las indicaciones de dirección de todas las rutas en el mapa (solo editables en ✏️ Editar).">
+                  <input type="checkbox" id="chkSettingsShowDirPoints" checked />
+                  <span>🪧 Ver giros</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Activa o desactiva el aviso sonoro/visual al acercarse (&lt; 30 m) a un POI en cualquier ruta.">
+                  <input type="checkbox" id="chkSettingsPoiAlert" checked />
+                  <span>🔔 Aviso POI</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Activa o desactiva los avisos fuertes crecientes (&lt; 50 m) de los puntos de dirección en todas las rutas.">
+                  <input type="checkbox" id="chkSettingsDirPointAlert" checked />
+                  <span>🔊 Aviso giros 50m</span>
                 </label>
               </div>
             </div>
@@ -1006,7 +1018,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.34</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.35</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2080,7 +2092,7 @@
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261226-v2140"></script>
+  <script src="js/routes-meta.js?v=20261226-v2150"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
   <script src="js/photo-gallery.js?v=20261216-crono1"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
@@ -2090,9 +2102,9 @@
   <script src="js/charts.js?v=20261222-v1800"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261226-v2140"></script>
-  <script src="js/gis-layers.js?v=20261226-v2140"></script>
-  <script src="js/ai-assistant.js?v=20261226-v2140"></script>
-  <script src="js/app.js?v=20261226-v2140"></script>
+  <script src="js/pdf-export.js?v=20261226-v2150"></script>
+  <script src="js/gis-layers.js?v=20261226-v2150"></script>
+  <script src="js/ai-assistant.js?v=20261226-v2150"></script>
+  <script src="js/app.js?v=20261226-v2150"></script>
 </body>
 </html>
