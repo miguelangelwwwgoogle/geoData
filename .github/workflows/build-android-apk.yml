@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.33 (Última versión)
+          name: geoData GPS · Android APK v1.8.34 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.33`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.34`).
 
-            Novedades en `v1.8.33`:
+            Novedades en `v1.8.34`:
+            - **Ficha completa sin activar la ruta (`#routeStatsModal`)**: al pulsar **📋 Ficha** desde la Biblioteca o desde el panel flotante del mapa, la ficha muestra además de todas las estadísticas el resumen, categorías, descripción, vista previa, acciones (**📍 Encuadrar**, **🤖 IA**, **🗺 Maps ↗**), fotos decorativas, comentarios Markdown con fotos y minimapas intercalados, recorridos guardados (con cambio de ficha), POIs con foto/descripción/enlaces y **📍 Mapa**, y giros/indicaciones — todo **sin activar** la ruta. El botón inferior pasa a llamarse **★ Activar ruta**
+            - **Botón `Ver` renombrado a `Lista` y `Ficha` destacada**: en el panel flotante de ruta (`#mapRouteInfoCard`) el botón **Ver** pasa a **Lista** junto al botón destacado **Ficha** (todo ajustado a `360 px` sin desbordamiento); en el panel de POI (`#poiContextOverlay`) y el popup público de POI el botón **📋 Ver** pasa a **📋 Lista**
+            - **Visor de fotos por encima de modales**: `#lightboxModal` con `z-index: 9950` para abrir cualquier foto desde dentro de la Ficha o de los modales de IA, y cierre automático de Ficha al pulsar **📍 Mapa** / **🎯 Ver aquí**
+
+            Novedades previas en `v1.8.33`:
             - **Formato Markdown real en los comentarios de ruta**: encabezados, negritas, cursivas, listas, citas, tablas desplazables, código y enlaces clicables renderizados directamente dentro del comentario (sin mostrar `**`, `###` ni `|---|`)
             - **Fotos y minimapas estáticos intercalados en el texto**: las imágenes Markdown (`![título](url)`), las fotos locales insertadas con el botón **📌** (`photo:N`), el botón **🗺 +Mapa ruta** (`route-map`) y los enlaces de Google Maps / OpenStreetMap / `geo:` o coordenadas `(lat, lon)` se muestran en el punto exacto donde aparecen en el texto, usando minimapas ligeros de teselas OSM (sin instancias extra de Leaflet) con botón **🎯 Ver aquí** y visor Lightbox. Las fotos/enlaces ya incrustados en el texto no se duplican ni arriba ni al final del comentario
             - **Limpieza automática de artefactos de ChatGPT y portapapeles HTML en Android**: elimina tokens internos (`entity`, `cite`, `turn0search`, `【…†…】`, `utm_source=chatgpt.com`) y añade lectura `MainActivity.readClipboardHtml()` para conservar estructura, imágenes y enlaces al copiar desde el navegador; las vistas previas en la tarjeta del mapa y el PDF usan texto limpio sin símbolos de formato

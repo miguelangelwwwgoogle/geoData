@@ -3996,21 +3996,21 @@
         <div style="display:flex;gap:3px;flex-wrap:nowrap;align-items:center">
           ${
             isActive
-              ? `<button type="button" class="btn btn-ochre btn-sm" id="btnMapInfoDeactivate" style="flex:1 1 auto;padding:4px 6px;font-size:10.5px;white-space:nowrap" data-help="Desactiva esta ruta como ruta activa (permanece visible en el mapa).">
+              ? `<button type="button" class="btn btn-ochre btn-sm" id="btnMapInfoDeactivate" style="flex:1 1 auto;padding:4px 5px;font-size:10px;white-space:nowrap" data-help="Desactiva esta ruta como ruta activa (permanece visible en el mapa).">
                   ➖ Desact.
                 </button>`
-              : `<button type="button" class="btn btn-danger btn-sm" id="btnMapInfoActivate" style="background:#dc2626;flex:1 1 auto;padding:4px 6px;font-size:10.5px;white-space:nowrap" data-help="Establece esta ruta como la ruta activa.">
+              : `<button type="button" class="btn btn-danger btn-sm" id="btnMapInfoActivate" style="background:#dc2626;flex:1 1 auto;padding:4px 5px;font-size:10px;white-space:nowrap" data-help="Establece esta ruta como la ruta activa.">
                   ★ Activar
                 </button>`
           }
-          <button type="button" class="btn btn-secondary btn-sm" id="btnMapInfoFicha" style="padding:4px 6px;font-size:10.5px;white-space:nowrap;flex-shrink:0" title="Abrir ficha estadística">Ficha</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoHide" style="padding:4px 6px;font-size:10.5px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Ocultar ruta del mapa">Ocultar</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoSeeLib" style="padding:4px 6px;font-size:10.5px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Ver en Biblioteca">Ver</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoAi" style="padding:4px 6px;font-size:10.5px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Analizar ruta con IA">🤖</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnMapInfoFicha" style="padding:4px 6px;font-size:10px;white-space:nowrap;flex-shrink:0" title="Abrir ficha completa sin activar">Ficha</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoHide" style="padding:4px 5px;font-size:10px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Ocultar ruta del mapa">Ocultar</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoSeeLib" style="padding:4px 5px;font-size:10px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Ir a la lista en Biblioteca">Lista</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoAi" style="padding:4px 5px;font-size:10px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Analizar ruta con IA">🤖</button>
           ${
             isActive
-              ? `<button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoMore" style="width:24px;padding:4px 0;font-size:12px;flex-shrink:0;border:1px solid var(--border-subtle);font-weight:800;justify-content:center" title="Ir a pestaña Ruta activa">⋮</button>`
-              : `<span id="mapInfoMoreSpacer" style="width:24px;flex-shrink:0;display:inline-block" aria-hidden="true"></span>`
+              ? `<button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoMore" style="width:22px;padding:4px 0;font-size:12px;flex-shrink:0;border:1px solid var(--border-subtle);font-weight:800;justify-content:center" title="Ir a pestaña Ruta activa">⋮</button>`
+              : `<span id="mapInfoMoreSpacer" style="width:22px;flex-shrink:0;display:inline-block" aria-hidden="true"></span>`
           }
         </div>
       </div>
@@ -6358,7 +6358,7 @@
       }
       <div style="display:flex;gap:4px">
         <button type="button" class="btn btn-secondary btn-sm" style="flex:1" onclick="event.stopPropagation(); window.__addTourCandidateToLibrary(${idx})">⭐ A biblioteca</button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); window.__openPoiInListByUid('pub:${idx}')" title="Ver en la lista de POIs">📋 Ver</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); window.__openPoiInListByUid('pub:${idx}')" title="Ir a la lista de POIs">📋 Lista</button>
       </div>
     </div>`;
 
@@ -10387,6 +10387,7 @@
     const la = Number(lat);
     const lo = Number(lon);
     if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 85 || Math.abs(lo) > 180) return;
+    if ($('routeStatsModal')) $('routeStatsModal').classList.remove('open');
     const sb = $('sidebar');
     if (sb && sb.classList.contains('mobile-open')) {
       const bd = $('sidebarBackdrop');
@@ -11073,6 +11074,178 @@
 
     const bodyEl = $('routeStatsBody');
     if (bodyEl) {
+      const actMeta = getActivityMeta((exec && exec.activity) || route.activity || 'senderismo');
+      const detailThumb = exec ? (exec.mapThumb || route.mapThumb || '') : (route.mapThumb || '');
+      const targetComments = exec
+        ? (Array.isArray(exec.comments) ? exec.comments : [])
+        : (Array.isArray(route.comments) ? route.comments : []);
+      const routeCats = getCategoriesForRoute(route) || [];
+      const catsPillsHtml = routeCats.length
+        ? `<div class="stats-detail-cats">${routeCats.map((c) => `<span class="stats-detail-cat-pill">${escapeHtml(c.name)}</span>`).join('')}</div>`
+        : '';
+      const placeStr = exec ? (exec.placeInfo || route.placeInfo || '') : (route.placeInfo || '');
+      const descStr = exec ? (exec.description || route.description || '') : (route.description || '');
+      const isCircular = Boolean(route.circular || (trackWithHr.length > 2 && window.GPXEngine && typeof window.GPXEngine.haversineKm === 'function'
+        ? window.GPXEngine.haversineKm(trackWithHr[0].lat, trackWithHr[0].lon, trackWithHr[trackWithHr.length - 1].lat, trackWithHr[trackWithHr.length - 1].lon) < 0.35
+        : false));
+      const execDateStr = exec && exec.date
+        ? new Date(exec.date).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '';
+      const gmapsUrl = buildGoogleMapsUrlForRoute(exec ? { ...route, track: trackWithHr } : route);
+
+      // Comments (rich Markdown with inline photos, mini-maps & links)
+      const inlineAiPhotos = new Set();
+      const hasMdFn = Boolean(window.AiRouteAssistant && typeof window.AiRouteAssistant.renderCommentMarkdownHtml === 'function');
+      const commentsHtml = targetComments.length
+        ? targetComments
+            .map((c) => {
+              const cPhotos = getCommentPhotos(c);
+              const cLinks = Array.isArray(c.links) ? c.links.filter((l) => l && l.url && /^https?:\/\//i.test(l.url)) : [];
+              const mdRes = c.text && hasMdFn
+                ? window.AiRouteAssistant.renderCommentMarkdownHtml(c.text, {
+                    photos: cPhotos,
+                    routeMapThumb: detailThumb,
+                    maxInlineMaps: 4
+                  })
+                : null;
+              if (mdRes && c.isAiComment) {
+                mdRes.usedInlinePhotos.forEach((src) => inlineAiPhotos.add(src));
+              }
+              const extraLinks = mdRes ? cLinks.filter((l) => !mdRes.usedInlineLinks.has(l.url)) : cLinks;
+              const extraPhotos = cPhotos.filter((src) => !(mdRes && mdRes.usedInlinePhotos.has(src)));
+              const bodyHtml = mdRes
+                ? `<div class="comment-text comment-md">${mdRes.html}</div>`
+                : c.text
+                  ? `<p class="comment-text" style="white-space:pre-line">${escapeHtml(c.text)}</p>`
+                  : '';
+              return `
+                <div class="comment-card${c.isAiComment ? ' is-ai-comment' : c.isDecorative && !c.isUserComment ? ' is-decor-comment' : ''}">
+                  <div class="comment-head">
+                    <span class="comment-author">${escapeHtml(c.author || 'Usuario')}</span>
+                    <span class="comment-date">${escapeHtml(c.date || '')}</span>
+                  </div>
+                  ${c.tag ? `<span class="comment-tag">${escapeHtml(c.tag)}</span>` : ''}
+                  ${bodyHtml}
+                  ${
+                    extraLinks.length
+                      ? `<div class="cmt-links-row">${extraLinks
+                          .map((l) => `<a class="cmt-link-chip" href="${escapeAttr(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(l.label || 'Enlace')}</a>`)
+                          .join('')}</div>`
+                      : ''
+                  }
+                  ${
+                    extraPhotos.length
+                      ? `<div class="cmt-photo-strip" style="margin-top:6px">${extraPhotos
+                          .map(
+                            (src, pIdx) =>
+                              `<img class="cmt-photo-thumb" src="${escapeAttr(src)}" alt="Foto ${pIdx + 1}" loading="lazy" data-lb-title="${escapeAttr(c.author || route.name)}" data-lb-src="${escapeAttr(src)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" />`
+                          )
+                          .join('')}</div>`
+                      : ''
+                  }
+                </div>`;
+            })
+            .join('')
+        : `<div style="font-size:11.5px;color:var(--ink-muted)">Sin comentarios en ${exec ? 'este recorrido' : 'esta ruta'}.</div>`;
+
+      // Top decorative photo strip (excluding photos rendered inline in AI comments)
+      const decorPhotos = getRouteDecorativePhotos(exec ? { name: exec.name || route.name, comments: targetComments } : route)
+        .filter((ph) => !(ph && inlineAiPhotos.has(ph.src)))
+        .slice(0, 10);
+      const decorPhotosHtml = decorPhotos.length
+        ? `<div class="stats-detail-sec-title">📷 Fotos (${decorPhotos.length})</div>
+           <div class="route-photo-strip" style="margin:2px 0 6px">${decorPhotos
+             .map(
+               (ph) =>
+                 `<img src="${escapeAttr(ph.src)}" alt="${escapeAttr(ph.caption || route.name)}" data-lb-title="${escapeAttr(ph.caption || route.name)}" data-lb-src="${escapeAttr(ph.src)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" />`
+             )
+             .join('')}</div>`
+        : '';
+
+      // Executions list (when viewing base route)
+      const execsSectionHtml = !exec && executions.length > 0
+        ? `<div class="stats-detail-sec-title">🏃 Recorridos (${executions.length})</div>
+           ${executions
+             .map((ex) => {
+               const dStr = ex.date ? new Date(ex.date).toLocaleDateString('es-ES') : '';
+               const st = ex.stats || {};
+               const hl = ex.health || {};
+               const exDist = Number.isFinite(Number(st.distanceKm)) ? `${Number(st.distanceKm).toFixed(2)} km` : '';
+               const exAsc = Number.isFinite(Number(st.ascentM)) ? `+${Math.round(Number(st.ascentM))} m` : '';
+               const exDur = st.totalTimeSec ? formatDurationColonHMS(st.totalTimeSec) : '';
+               const exHr = hl.avgHr || st.avgHr ? `❤️ ${hl.avgHr || st.avgHr}` : '';
+               const metaLine = [dStr, exDist, exAsc, exDur, exHr].filter(Boolean).join(' · ');
+               return `<div class="stats-detail-exec-card">
+                 <div style="min-width:0;flex:1">
+                   <div style="font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(ex.name || 'Recorrido')}</div>
+                   ${metaLine ? `<div class="mono" style="font-size:10.5px;color:var(--ink-muted)">${escapeHtml(metaLine)}</div>` : ''}
+                 </div>
+                 <button type="button" class="btn btn-secondary btn-sm" data-stats-switch-exec="${escapeAttr(ex.id)}" style="padding:3px 7px;font-size:10.5px;flex-shrink:0">📊 Ficha</button>
+               </div>`;
+             })
+             .join('')}`
+        : '';
+
+      // POIs list
+      const poiCats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
+      const analyzedPts = trackWithHr.length && window.GPXEngine && typeof window.GPXEngine.analyzeTrack === 'function'
+        ? (window.GPXEngine.analyzeTrack(trackWithHr, route.activity || 'senderismo').points || [])
+        : [];
+      const poisSectionHtml = `
+        <div class="stats-detail-sec-title">📍 Puntos de interés (${pois.length})</div>
+        ${
+          pois.length
+            ? pois
+                .map((poi) => {
+                  const cat = poiCats[poi.category] || poiCats.naturaleza || { icon: '📍', label: 'POI', color: '#5eead4' };
+                  const cleanDesc = stripPlainUrlsFromText(poi.description || '');
+                  const pIdx = analyzedPts.length && Number.isFinite(Number(poi.lat)) && Number.isFinite(Number(poi.lon))
+                    ? window.GPXEngine.findNearestTrackIndex(analyzedPts, poi.lat, poi.lon)
+                    : -1;
+                  const kmStr = pIdx >= 0 && analyzedPts[pIdx] && Number.isFinite(Number(analyzedPts[pIdx].distKm))
+                    ? `km ${Number(analyzedPts[pIdx].distKm).toFixed(2)}`
+                    : '';
+                  const extHtml = typeof buildPoiExternalActionButtonsHtml === 'function' ? buildPoiExternalActionButtonsHtml(poi) : '';
+                  const hasCoord = Number.isFinite(Number(poi.lat)) && Number.isFinite(Number(poi.lon));
+                  const poiCmts = Array.isArray(poi.comments) ? poi.comments : [];
+                  return `<div class="stats-detail-poi-card">
+                    <div class="stats-detail-poi-head">
+                      <div style="min-width:0;flex:1">
+                        <div style="font-size:10.5px;font-weight:700;color:${cat.color || '#5eead4'}">${cat.icon} ${escapeHtml(cat.label)}${kmStr ? ` · <span class="mono" style="color:var(--ink-muted)">${kmStr}</span>` : ''}</div>
+                        <div style="font-weight:700;font-size:12.5px;color:#f3f4f6">${escapeHtml(poi.name || 'POI')}</div>
+                      </div>
+                      ${hasCoord ? `<button type="button" class="btn btn-secondary btn-sm" data-map-lbl="${escapeAttr(poi.name || 'POI')}" style="padding:3px 7px;font-size:10.5px;flex-shrink:0" onclick="window.__focusMapAtCoord && window.__focusMapAtCoord(${Number(poi.lat).toFixed(5)}, ${Number(poi.lon).toFixed(5)}, this.getAttribute('data-map-lbl') || '')">📍 Mapa</button>` : ''}
+                    </div>
+                    ${poi.photo ? `<img class="stats-detail-poi-photo" src="${escapeAttr(poi.photo)}" alt="${escapeAttr(poi.name || 'POI')}" loading="lazy" data-lb-title="${escapeAttr(poi.name || 'POI')}" data-lb-src="${escapeAttr(poi.photo)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" />` : ''}
+                    ${cleanDesc ? `<div style="font-size:11.5px;color:var(--ink-secondary);line-height:1.4;margin-top:2px">${escapeHtml(cleanDesc)}</div>` : ''}
+                    ${poiCmts.length ? poiCmts.slice(0, 4).map((pc) => `<div style="font-size:10.5px;color:var(--ink-muted);margin-top:3px"><strong>${escapeHtml(pc.author || 'Usuario')}:</strong> ${escapeHtml(pc.text || '')}</div>`).join('') : ''}
+                    ${extHtml ? `<div style="margin-top:5px">${extHtml}</div>` : ''}
+                  </div>`;
+                })
+                .join('')
+            : `<div style="font-size:11.5px;color:var(--ink-muted)">Sin puntos de interés en ${exec ? 'este recorrido' : 'esta ruta'}.</div>`
+        }`;
+
+      // Direction points (base route only)
+      const dirPts = !exec && Array.isArray(route.dirPoints) ? route.dirPoints : [];
+      const dirSectionHtml = dirPts.length
+        ? `<div class="stats-detail-sec-title">🪧 Giros / Indicaciones (${dirPts.length})</div>
+           ${dirPts
+             .map((dp) => {
+               const dm = getDirPointMeta(dp.type);
+               const hasC = Number.isFinite(Number(dp.lat)) && Number.isFinite(Number(dp.lon));
+               return `<div class="stats-detail-dir-item">
+                 <span style="font-size:16px;color:${dm.color};flex-shrink:0">${dm.icon}</span>
+                 <div style="min-width:0;flex:1">
+                   <strong style="color:#f3f4f6">${escapeHtml(dm.label)}</strong>
+                   ${dp.comment ? `<span style="color:var(--ink-secondary)"> · ${escapeHtml(dp.comment)}</span>` : ''}
+                 </div>
+                 ${hasC ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px;font-size:10.5px;flex-shrink:0" data-map-lbl="${escapeAttr(dp.comment || dm.label)}" onclick="window.__focusMapAtCoord && window.__focusMapAtCoord(${Number(dp.lat).toFixed(5)}, ${Number(dp.lon).toFixed(5)}, this.getAttribute('data-map-lbl') || '')">📍</button>` : ''}
+               </div>`;
+             })
+             .join('')}`
+        : '';
+
       bodyEl.innerHTML = `
         <div class="stats-hero">
           <div class="stats-hero-val mono">
@@ -11162,7 +11335,66 @@
             <div class="stats-lbl">PARADO · PUNTOS GPS (${ds.poisCount} POIs)</div>
           </div>
           ${healthSectionHtml}
+        </div>
+        <div class="stats-full-detail">
+          <div class="stats-detail-head-row">
+            <div style="min-width:0;flex:1">
+              <div class="stats-detail-meta">
+                ${actMeta.full}${route.difficulty ? ` · ${escapeHtml(route.difficulty)}` : ''} · ${isCircular ? 'Circular' : 'Lineal'} · ${trackWithHr.length} pts${execDateStr ? ` · ${escapeHtml(execDateStr)}` : route.source ? ` · ${escapeHtml(route.source)}` : ''}
+              </div>
+              ${placeStr ? `<div class="stats-detail-place">📍 ${escapeHtml(placeStr)}</div>` : ''}
+              ${catsPillsHtml}
+            </div>
+            ${detailThumb ? `<img class="stats-detail-thumb" src="${escapeAttr(detailThumb)}" alt="Vista previa del mapa" data-lb-title="${escapeAttr(route.name)}" data-lb-src="${escapeAttr(detailThumb)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" />` : ''}
+          </div>
+          ${descStr ? `<div class="stats-detail-desc">${escapeHtml(descStr)}</div>` : ''}
+          <div class="stats-detail-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnStatsFitMap">📍 Encuadrar</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnStatsOpenAi">🤖 IA</button>
+            ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener noreferrer">🗺 Maps ↗</a>` : ''}
+          </div>
+          ${decorPhotosHtml}
+          <div class="stats-detail-sec-title">💬 Comentarios (${targetComments.length})</div>
+          <div class="comments-list">${commentsHtml}</div>
+          ${execsSectionHtml}
+          ${poisSectionHtml}
+          ${dirSectionHtml}
         </div>`;
+
+      const fitBtn = bodyEl.querySelector('#btnStatsFitMap');
+      if (fitBtn) {
+        fitBtn.addEventListener('click', () => {
+          if ($('routeStatsModal')) $('routeStatsModal').classList.remove('open');
+          const sb = $('sidebar');
+          if (sb && sb.classList.contains('mobile-open')) {
+            const bd = $('sidebarBackdrop');
+            if (bd) bd.click();
+            else sb.classList.remove('mobile-open');
+          }
+          if (typeof map !== 'undefined' && map && trackWithHr.length) {
+            const latlngs = trackWithHr
+              .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)))
+              .map((p) => [Number(p.lat), Number(p.lon)]);
+            if (latlngs.length >= 2) {
+              map.fitBounds(L.latLngBounds(latlngs), { padding: [28, 28], maxZoom: 16 });
+            } else if (latlngs.length === 1) {
+              map.setView(latlngs[0], Math.max(map.getZoom(), 15), { animate: true });
+            }
+          }
+        });
+      }
+      const aiBtn = bodyEl.querySelector('#btnStatsOpenAi');
+      if (aiBtn) {
+        aiBtn.addEventListener('click', () => {
+          launchAiForRoute(route);
+        });
+      }
+      bodyEl.querySelectorAll('[data-stats-switch-exec]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const exId = btn.dataset.statsSwitchExec;
+          if (exId) renderRouteStatsModal(route.id, exId);
+        });
+      });
     }
   }
 
@@ -16207,7 +16439,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.33';
+  const WEB_APP_VERSION = '1.8.34';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -16381,7 +16613,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2130', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2140', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -24404,7 +24636,7 @@
       ${editorAddBtnHtml}
       <div class="form-row" style="gap:5px;margin-top:8px">
         <button type="button" class="btn btn-primary btn-sm" id="btnPoiCtxEdit" style="flex:1">✏️ Editar</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxSeeList" style="flex:1">📋 Ver</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxSeeList" style="flex:1">📋 Lista</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxFly" style="flex:1">📍 En mapa</button>
       </div>
       ${secondaryActionsHtml}
