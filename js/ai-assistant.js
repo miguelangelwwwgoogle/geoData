@@ -760,7 +760,7 @@
         posLines.length ? `Estado: ${truncate(posLines.join(' | '), 220)}` : '',
         chosenSections.length ? `Analiza:\n${chosenSections.map((s, i) => `${i + 1}. ${secShort[s.id] || s.lines[0]}`).join('\n')}` : '',
         customQuestion ? `Pregunta: ${customQuestion}` : '',
-        'Usa fuentes oficiales, no inventes datos, incluye enlaces a fuentes y fotos si están disponibles. Sé conciso.'
+        'Usa fuentes oficiales, no inventes datos, incluye coords (lat, lon) y enlaces/fotos Markdown (![título](url), [fuente](url)) si están disponibles. Sé conciso.'
       ].filter(Boolean);
       return {
         prompt: cLines.join('\n'),
@@ -887,18 +887,292 @@
     return '';
   }
 
-  function parseAiMultimediaReply(rawText) {
-    let text = String(rawText || '');
+  function cleanAiArtifacts(rawText) {
+    let text = String(rawText || '').replace(/\r\n?/g, '\n');
+    // Convert ChatGPT entity chips like \uE200entity\uE202["attraction","Doñana",...]\uE201 to plain label
+    text = text.replace(/\uE200entity\uE202\[([^\]]*)\]\uE201/g, (_, inner) => {
+      const strs = [];
+      inner.replace(/"((?:\\.|[^"\\])*)"/g, (__, s) => {
+        try { strs.push(JSON.parse(`"${s}"`)); } catch (_) { strs.push(s); }
+        return '';
+      });
+      return strs.length >= 2 ? strs[1] : (strs[0] || '');
+    });
+    // Strip remaining ChatGPT private-use tokens (cite, navlist, etc.)
+    text = text.replace(/\uE200[^\uE201]*\uE201/g, '');
+    text = text.replace(/[\uE200-\uE2FF]/g, '');
+    // Strip citation markers like 【4:0†source】 or citeturn0search1 / turn0search2
+    text = text.replace(/【[^】]*†[^】]*】/g, '');
+    text = text.replace(/\bcite(?:turn\d+[a-z]+\d+)+\b/gi, '');
+    text = text.replace(/\[?turn\d+(?:search|news|image|view)\d+\]?/gi, '');
+    // Remove utm_source=chatgpt.com tracking parameters cleanly
+    text = text.replace(/([?&])utm_source=chatgpt\.com(&?)/gi, (_, sep, amp) => (sep === '?' && amp ? '?' : ''));
+    return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function extractMapCoordsFromUrl(rawUrl) {
+    const u = String(rawUrl || '').trim();
+    if (!u) return null;
+    const valid = (lat, lon, zoom) => {
+      const la = Number(lat);
+      const lo = Number(lon);
+      if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
+      if (Math.abs(la) > 85 || Math.abs(lo) > 180) return null;
+      const z = Number.isFinite(Number(zoom)) ? Math.max(5, Math.min(18, Math.round(Number(zoom)))) : 14;
+      return { lat: la, lon: lo, zoom: z };
+    };
+    let m;
+    // OpenStreetMap hash #map=Z/lat/lon
+    m = u.match(/openstreetmap\.org\/[^#]*#map=(\d{1,2})\/(-?\d{1,2}(?:\.\d+)?)\/(-?\d{1,3}(?:\.\d+)?)/i);
+    if (m) return valid(m[2], m[3], m[1]);
+    // OpenStreetMap mlat=...&mlon=...
+    const mlat = u.match(/[?&]mlat=(-?\d{1,2}(?:\.\d+)?)/i);
+    const mlon = u.match(/[?&]mlon=(-?\d{1,3}(?:\.\d+)?)/i);
+    if (mlat && mlon) {
+      const mz = u.match(/[?&]zoom=(\d{1,2})/i);
+      return valid(mlat[1], mlon[1], mz ? mz[1] : 14);
+    }
+    // Google Maps exact pin !3dLAT!4dLON
+    m = u.match(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/i);
+    if (m) {
+      const gz = u.match(/@-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,(\d{1,2})(?:\.\d+)?z/i);
+      return valid(m[1], m[2], gz ? gz[1] : 14);
+    }
+    // Google Maps viewport @lat,lon,Zz
+    m = u.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)(?:,(\d{1,2})(?:\.\d+)?z)?/i);
+    if (m) return valid(m[1], m[2], m[3] || 14);
+    // Google Maps ?q=lat,lon / ?query=lat,lon / ?ll=lat,lon
+    m = u.match(/(?:google\.[^/\s]+\/maps|maps\.google\.|maps\.app\.goo\.gl)[^?\s]*\?(?:[^#\s]*&)?(?:q|query|ll|destination)=(-?\d{1,2}(?:\.\d+)?)(?:%2C|,|\s+)(-?\d{1,3}(?:\.\d+)?)/i);
+    if (m) return valid(m[1], m[2], 14);
+    // geo:lat,lon URI
+    m = u.match(/^geo:(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/i);
+    if (m) return valid(m[1], m[2], 14);
+    return null;
+  }
+
+  function isMapLikeUrl(url) {
+    return /^geo:/i.test(url) || /google\.[^/\s]+\/maps|maps\.google\.|openstreetmap\.org/i.test(url);
+  }
+
+  function buildOsmTileInfo(lat, lon, zoom = 14) {
+    const z = Math.max(5, Math.min(18, Math.round(Number(zoom) || 14)));
+    const n = Math.pow(2, z);
+    const xFloat = ((lon + 180) / 360) * n;
+    const latRad = (lat * Math.PI) / 180;
+    const yFloat = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+    const tx = Math.floor(xFloat);
+    const ty = Math.floor(yFloat);
+    const fx = xFloat - tx;
+    const fy = yFloat - ty;
+    return { z, n, tx, ty, fx, fy };
+  }
+
+  function renderInlineMiniMapHtml({ lat, lon, zoom = 14, label = '', url = '' }) {
+    const info = buildOsmTileInfo(lat, lon, zoom);
+    const { z, n, tx, ty, fx, fy } = info;
+    const dxs = fx < 0.5 ? [-1, 0, 1] : [0, 1, -1];
+    const xs = dxs.slice(0, 2);
+    const dys = [0];
+    if (fy < 0.25 && ty > 0) dys.push(-1);
+    else if (fy > 0.75 && ty + 1 < n) dys.push(1);
+    const tilesHtml = [];
+    for (const dx of xs) {
+      for (const dy of dys) {
+        const rx = ((tx + dx) % n + n) % n;
+        const ry = ty + dy;
+        if (ry < 0 || ry >= n) continue;
+        const leftPx = Math.round((dx - fx) * 256);
+        const topPx = Math.round((dy - fy) * 256);
+        const src = `https://tile.openstreetmap.org/${z}/${rx}/${ry}.png`;
+        tilesHtml.push(
+          `<img class="cmt-minimap-tile" src="${escHtml(src)}" alt="" loading="lazy" style="left:${leftPx}px;top:${topPx}px" onerror="this.style.display='none'" />`
+        );
+      }
+    }
+    const coordStr = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    const lblText = label ? String(label).trim().slice(0, 48) : coordStr;
+    const safeExtUrl = /^https?:\/\//i.test(String(url || '').trim()) ? String(url).trim() : '';
+    return `<div class="cmt-minimap-card">
+      <div class="cmt-minimap-viewport" onclick="window.__focusMapAtCoord && window.__focusMapAtCoord(${lat.toFixed(5)}, ${lon.toFixed(5)}, this.getAttribute('data-map-lbl') || '')" data-map-lbl="${escHtml(lblText)}">
+        <div class="cmt-minimap-anchor">${tilesHtml.join('')}</div>
+        <div class="cmt-minimap-pin" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#dc2626" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="9" r="2.7" fill="#fff"/></svg>
+        </div>
+        <span class="cmt-minimap-coords mono">${escHtml(coordStr)}</span>
+      </div>
+      <div class="cmt-minimap-bar">
+        <span class="cmt-minimap-lbl">📍 ${escHtml(lblText)}</span>
+        <div class="cmt-minimap-acts">
+          <button type="button" class="cmt-minimap-btn" data-map-lbl="${escHtml(lblText)}" onclick="window.__focusMapAtCoord && window.__focusMapAtCoord(${lat.toFixed(5)}, ${lon.toFixed(5)}, this.getAttribute('data-map-lbl') || '')">🎯 Ver aquí</button>
+          ${safeExtUrl ? `<a class="cmt-minimap-btn" href="${escHtml(safeExtUrl)}" target="_blank" rel="noopener noreferrer">🗺 Abrir</a>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function htmlToMarkdown(html) {
+    if (!html || typeof DOMParser === 'undefined') return '';
+    try {
+      const doc = new DOMParser().parseFromString(String(html), 'text/html');
+      const skipTags = new Set(['SCRIPT', 'STYLE', 'SVG', 'NOSCRIPT', 'IFRAME', 'BUTTON']);
+      const nodeToMd = (node) => {
+        if (!node) return '';
+        if (node.nodeType === 3) return node.nodeValue || '';
+        if (node.nodeType !== 1) return '';
+        const tag = node.tagName.toUpperCase();
+        if (skipTags.has(tag)) return '';
+        if (tag === 'BR') return '\n';
+        if (tag === 'HR') return '\n\n---\n\n';
+        if (tag === 'IMG') {
+          const src = String(node.getAttribute('src') || '').trim();
+          if (/^(https?:\/\/|data:image\/)/i.test(src)) {
+            const alt = String(node.getAttribute('alt') || 'Foto').replace(/[\[\]]/g, '').trim().slice(0, 80);
+            return `\n\n![${alt}](${src})\n\n`;
+          }
+          return '';
+        }
+        if (tag === 'TABLE') {
+          const rows = Array.from(node.querySelectorAll('tr'));
+          if (!rows.length) return '';
+          const mdRows = rows.map((tr) => {
+            const cells = Array.from(tr.querySelectorAll('th,td')).map((td) =>
+              nodeChildrenToMd(td).replace(/\s*\n+\s*/g, ' ').replace(/\|/g, '/').trim()
+            );
+            return `| ${cells.join(' | ')} |`;
+          });
+          if (mdRows.length >= 1) {
+            const colCount = Math.max(1, rows[0].querySelectorAll('th,td').length);
+            const sep = `| ${Array(colCount).fill('---').join(' | ')} |`;
+            mdRows.splice(1, 0, sep);
+          }
+          return `\n\n${mdRows.join('\n')}\n\n`;
+        }
+        if (tag === 'UL' || tag === 'OL') {
+          const items = Array.from(node.children).filter((ch) => ch.tagName && ch.tagName.toUpperCase() === 'LI');
+          const lines = items.map((li, idx) => {
+            const body = nodeChildrenToMd(li).replace(/\n{2,}/g, '\n').trim();
+            return tag === 'OL' ? `${idx + 1}. ${body}` : `- ${body}`;
+          });
+          return `\n\n${lines.join('\n')}\n\n`;
+        }
+        if (tag === 'A') {
+          const href = String(node.getAttribute('href') || '').trim();
+          const inner = nodeChildrenToMd(node).trim();
+          if (/^(https?:\/\/|geo:)/i.test(href)) {
+            return inner ? `[${inner}](${href})` : href;
+          }
+          return inner;
+        }
+        if (/^H[1-6]$/.test(tag)) {
+          const lvl = Math.min(4, Math.max(1, Number(tag[1]) || 3));
+          const inner = nodeChildrenToMd(node).trim();
+          return inner ? `\n\n${'#'.repeat(lvl)} ${inner}\n\n` : '';
+        }
+        if (tag === 'STRONG' || tag === 'B') {
+          const inner = nodeChildrenToMd(node).trim();
+          return inner ? `**${inner}**` : '';
+        }
+        if (tag === 'EM' || tag === 'I') {
+          const inner = nodeChildrenToMd(node).trim();
+          return inner ? `*${inner}*` : '';
+        }
+        if (tag === 'CODE') {
+          const inner = node.textContent || '';
+          return node.parentElement && node.parentElement.tagName.toUpperCase() === 'PRE' ? inner : `\`${inner}\``;
+        }
+        if (tag === 'PRE') {
+          return `\n\n\`\`\`\n${String(node.textContent || '').trim()}\n\`\`\`\n\n`;
+        }
+        if (tag === 'BLOCKQUOTE') {
+          const inner = nodeChildrenToMd(node).trim();
+          return inner ? `\n\n${inner.split('\n').map((l) => `> ${l}`).join('\n')}\n\n` : '';
+        }
+        const inner = nodeChildrenToMd(node);
+        if (tag === 'P' || tag === 'DIV' || tag === 'SECTION' || tag === 'ARTICLE' || tag === 'FIGURE') {
+          return `\n\n${inner.trim()}\n\n`;
+        }
+        return inner;
+      };
+      const nodeChildrenToMd = (el) => Array.from(el.childNodes || []).map(nodeToMd).join('');
+      return cleanAiArtifacts(nodeChildrenToMd(doc.body));
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function readClipboardRich(bridge) {
+    const plain = await readClipboardText(bridge);
+    const hasMdMarkers = /^#{1,4}\s/m.test(plain)
+      || /\*\*[^*]+\*\*/.test(plain)
+      || /!\[[^\]]*\]\(/.test(plain)
+      || /\[[^\]]+\]\(https?:\/\//i.test(plain);
+    if (hasMdMarkers) return plain;
+
+    let html = '';
+    if (bridge && typeof bridge.readClipboardHtml === 'function') {
+      try {
+        const nativeHtml = bridge.readClipboardHtml();
+        if (typeof nativeHtml === 'string' && nativeHtml.trim()) html = nativeHtml;
+      } catch (_) {}
+    }
+    if (html && /<(img|a\s|h[1-4]|strong|b|table|li)\b/i.test(html)) {
+      const md = htmlToMarkdown(html);
+      if (md && md.trim()) return md;
+    }
+    return plain;
+  }
+
+  function stripMarkdownToPlainText(rawText) {
+    let text = cleanAiArtifacts(rawText);
+    if (!text) return '';
+    // Images -> alt text only
+    text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt) => (alt ? String(alt).trim() : ''));
+    // Links -> label only
+    text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label) => String(label || '').trim());
+    // Fenced code blocks markers
+    text = text.replace(/```[a-z0-9_-]*\n?/gi, '').replace(/```/g, '');
+    // Table separator rows
+    text = text.replace(/^\|?[\s:-]+\|[\s|:-]*$/gm, '');
+    // Table pipes to separator dot
+    text = text.replace(/^\|\s*(.+?)\s*\|$/gm, (_, row) => row.split('|').map((c) => c.trim()).filter(Boolean).join(' · '));
+    // Headings, quotes, horizontal rules
+    text = text.replace(/^#{1,6}\s+/gm, '');
+    text = text.replace(/^>\s?/gm, '');
+    text = text.replace(/^[-*_]{3,}\s*$/gm, '');
+    // Bullet markers keep subtle dot
+    text = text.replace(/^[ \t]*[-*]\s+/gm, '• ');
+    // Inline emphasis & code
+    text = text.replace(/\*\*([^*]+)\*\*/g, '$1');
+    text = text.replace(/__([^_]+)__/g, '$1');
+    text = text.replace(/~~([^~]+)~~/g, '$1');
+    text = text.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, '$1$2');
+    text = text.replace(/`([^`]+)`/g, '$1');
+    return text.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function parseAiMultimediaReply(rawText, opts = {}) {
+    const preserveMarkdown = opts.preserveMarkdown !== false;
+    let text = cleanAiArtifacts(rawText);
     const imageUrls = [];
     const seenImg = new Set();
     const links = [];
     const seenLink = new Set();
+    const maps = [];
+    const seenMap = new Set();
 
     const pushImg = (u) => {
       const clean = String(u || '').trim().replace(/[),.;]+$/, '');
-      if (!/^https?:\/\//i.test(clean) || seenImg.has(clean)) return;
+      if (!/^(https?:\/\/|data:image\/)/i.test(clean) || seenImg.has(clean)) return;
       seenImg.add(clean);
       imageUrls.push(clean);
+    };
+    const pushMap = (label, u) => {
+      const coords = extractMapCoordsFromUrl(u);
+      if (!coords) return;
+      const key = `${coords.lat.toFixed(4)},${coords.lon.toFixed(4)}`;
+      if (seenMap.has(key)) return;
+      seenMap.add(key);
+      maps.push({ ...coords, label: String(label || '').trim(), url: u });
     };
     const pushLink = (label, u) => {
       const clean = String(u || '').trim().replace(/[),.;]+$/, '');
@@ -909,25 +1183,36 @@
         try { lbl = new URL(clean).hostname.replace(/^www\./, ''); } catch (_) { lbl = 'Enlace'; }
       }
       links.push({ label: lbl.slice(0, 70), url: clean });
+      if (isMapLikeUrl(clean)) pushMap(lbl, clean);
     };
 
     // 1. Markdown images ![alt](url)
-    text = text.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi, (_, alt, url) => {
-      pushImg(url);
-      return alt ? String(alt).trim() : '';
+    text = text.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi, (full, alt, url) => {
+      const clean = url.replace(/[),.;]+$/, '');
+      pushImg(clean);
+      return preserveMarkdown ? `![${alt}](${clean})` : (alt ? String(alt).trim() : '');
     });
 
-    // 2. Markdown links [label](url)
-    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, (_, label, url) => {
-      if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(url)) {
-        pushImg(url);
-        return label ? String(label).trim() : '';
+    // 2. Markdown links [label](url) — skip leading '!' so Markdown images aren't double-matched
+    text = text.replace(/(^|[^!])\[([^\]]+)\]\(((?:https?:\/\/|geo:)[^\s)]+)\)/gi, (full, pre, label, url) => {
+      const clean = url.replace(/[),.;]+$/, '');
+      if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(clean)) {
+        pushImg(clean);
+        return preserveMarkdown ? `${pre}\n![${label}](${clean})\n` : `${pre}${label ? String(label).trim() : ''}`;
       }
-      pushLink(label, url);
-      return String(label || '').trim();
+      if (/^geo:/i.test(clean)) pushMap(label, clean);
+      else pushLink(label, clean);
+      return preserveMarkdown ? `${pre}[${label}](${clean})` : `${pre}${String(label || '').trim()}`;
     });
 
-    // 3. Bare URLs (image or link)
+    // 3. Bare URLs (image or link or standalone map)
+    if (preserveMarkdown) {
+      text = text.replace(/^(https?:\/\/[^\s<>"')\]}]+\.(?:jpe?g|png|webp|gif)(?:\?[^\s<>"')\]}]*)?)\s*$/gim, (_, rawUrl) => {
+        const clean = rawUrl.replace(/[),.;]+$/, '');
+        pushImg(clean);
+        return `![Foto](${clean})`;
+      });
+    }
     const bareRe = /https?:\/\/[^\s<>"')\]}]+/gi;
     const bareMatches = text.match(bareRe) || [];
     bareMatches.forEach((rawUrl) => {
@@ -944,7 +1229,279 @@
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
-    return { text: cleanText, imageUrls, links };
+    return { text: cleanText, imageUrls, links, maps };
+  }
+
+  function renderCommentMarkdownHtml(rawText, opts = {}) {
+    const photos = Array.isArray(opts.photos) ? opts.photos : [];
+    const routeMapThumb = typeof opts.routeMapThumb === 'string' ? opts.routeMapThumb.trim() : '';
+    const maxInlineMaps = Number.isFinite(Number(opts.maxInlineMaps)) ? Math.max(0, Number(opts.maxInlineMaps)) : 4;
+    const usedInlinePhotos = new Set();
+    const usedInlineLinks = new Set();
+    const usedMapKeys = new Set();
+    let inlineMapCount = 0;
+
+    const clean = cleanAiArtifacts(rawText);
+    if (!clean) return { html: '', usedInlinePhotos, usedInlineLinks, inlineMapCount };
+
+    const resolveImgSrc = (rawSrc) => {
+      const s = String(rawSrc || '').trim();
+      if (/^photo:(\d+)$/i.test(s)) {
+        const idx = Number(s.slice(6)) - 1;
+        return idx >= 0 && idx < photos.length ? String(photos[idx] || '').trim() : '';
+      }
+      if (/^route-map$/i.test(s)) return routeMapThumb;
+      if (/^(https?:\/\/|data:image\/|thumbs\/)/i.test(s)) return s;
+      return '';
+    };
+
+    const queueMapIfValid = (coords, label, url, outArr) => {
+      if (!coords || inlineMapCount >= maxInlineMaps) return false;
+      const key = `${coords.lat.toFixed(4)},${coords.lon.toFixed(4)}`;
+      if (usedMapKeys.has(key)) return false;
+      usedMapKeys.add(key);
+      inlineMapCount++;
+      outArr.push(renderInlineMiniMapHtml({ ...coords, label, url }));
+      return true;
+    };
+
+    const formatInline = (str, blockMaps) => {
+      const tokens = [];
+      const put = (html) => {
+        const idx = tokens.length;
+        tokens.push(html);
+        return `\u0000T${idx}\u0000`;
+      };
+      let s = String(str || '');
+
+      // 1. Inline images ![alt](src)
+      s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, rawSrc) => {
+        const src = resolveImgSrc(rawSrc);
+        if (!src) return alt ? escHtml(alt) : '';
+        usedInlinePhotos.add(src);
+        const cap = String(alt || '').trim();
+        return put(
+          `<figure class="cmt-md-fig"><img src="${escHtml(src)}" alt="${escHtml(cap || 'Foto')}" loading="lazy" data-lb-title="${escHtml(cap || 'Foto')}" data-lb-src="${escHtml(src)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" />${cap ? `<figcaption>${escHtml(cap)}</figcaption>` : ''}</figure>`
+        );
+      });
+
+      // 2. Inline links [label](url)
+      s = s.replace(/\[([^\]]+)\]\(((?:https?:\/\/|geo:)[^)\s]+)\)/gi, (_, label, rawUrl) => {
+        const cleanUrl = rawUrl.replace(/[),.;]+$/, '');
+        const lbl = String(label || '').trim();
+        if (/^(https?:\/\/|data:image\/)/i.test(cleanUrl) && /\.(jpe?g|png|webp|gif)(\?|$)/i.test(cleanUrl)) {
+          usedInlinePhotos.add(cleanUrl);
+          return put(
+            `<figure class="cmt-md-fig"><img src="${escHtml(cleanUrl)}" alt="${escHtml(lbl || 'Foto')}" loading="lazy" data-lb-title="${escHtml(lbl || 'Foto')}" data-lb-src="${escHtml(cleanUrl)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" />${lbl ? `<figcaption>${escHtml(lbl)}</figcaption>` : ''}</figure>`
+          );
+        }
+        const coords = extractMapCoordsFromUrl(cleanUrl);
+        if (coords && blockMaps) {
+          usedInlineLinks.add(cleanUrl);
+          queueMapIfValid(coords, lbl, /^https?:\/\//i.test(cleanUrl) ? cleanUrl : '', blockMaps);
+        }
+        if (/^geo:/i.test(cleanUrl)) {
+          if (coords) {
+            return put(`<button type="button" class="cmt-coord-chip" data-map-lbl="${escHtml(lbl)}" onclick="window.__focusMapAtCoord && window.__focusMapAtCoord(${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}, this.getAttribute('data-map-lbl') || '')">📍 ${escHtml(lbl || `${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}`)}</button>`);
+          }
+          return escHtml(lbl);
+        }
+        usedInlineLinks.add(cleanUrl);
+        return put(`<a class="cmt-md-link" href="${escHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(lbl || cleanUrl)}</a>`);
+      });
+
+      // 3. Inline code `...`
+      s = s.replace(/`([^`\n]+)`/g, (_, code) => put(`<code class="cmt-md-icode">${escHtml(code)}</code>`));
+
+      // 4. Bare URLs
+      s = s.replace(/https?:\/\/[^\s<>"')\]}]+/gi, (rawUrl) => {
+        const cleanUrl = rawUrl.replace(/[),.;]+$/, '');
+        const trail = rawUrl.slice(cleanUrl.length);
+        if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(cleanUrl)) {
+          usedInlinePhotos.add(cleanUrl);
+          return put(
+            `<figure class="cmt-md-fig"><img src="${escHtml(cleanUrl)}" alt="Foto" loading="lazy" data-lb-title="Foto" data-lb-src="${escHtml(cleanUrl)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" /></figure>`
+          ) + trail;
+        }
+        const coords = extractMapCoordsFromUrl(cleanUrl);
+        let shortLbl = cleanUrl;
+        try { shortLbl = new URL(cleanUrl).hostname.replace(/^www\./, ''); } catch (_) {}
+        if (coords && blockMaps) {
+          queueMapIfValid(coords, '', cleanUrl, blockMaps);
+          shortLbl = `Ver mapa (${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)})`;
+        }
+        usedInlineLinks.add(cleanUrl);
+        return put(`<a class="cmt-md-link" href="${escHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(shortLbl)}</a>`) + trail;
+      });
+
+      // 5. Bare coordinates (lat, lon) outside URLs/tokens
+      s = s.replace(/(^|[\s(])(-?\d{1,2}\.\d{3,6})\s*,\s*(-?\d{1,3}\.\d{3,6})(?=[\s).,;]|$)/g, (full, pre, la, lo) => {
+        const lat = Number(la);
+        const lon = Number(lo);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) return full;
+        if (blockMaps) queueMapIfValid({ lat, lon, zoom: 14 }, '', '', blockMaps);
+        return pre + put(`<button type="button" class="cmt-coord-chip" onclick="window.__focusMapAtCoord && window.__focusMapAtCoord(${lat.toFixed(5)}, ${lon.toFixed(5)}, '')">📍 ${escHtml(`${lat.toFixed(4)}, ${lon.toFixed(4)}`)}</button>`);
+      });
+
+      // Escape remaining plain text then apply inline formatting
+      let h = escHtml(s);
+      h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+      h = h.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+      h = h.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+      h = h.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+
+      // Restore protected HTML tokens
+      h = h.replace(/\u0000T(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || '');
+      return h;
+    };
+
+    const lines = clean.split('\n');
+    const out = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) { i++; continue; }
+
+      // Fenced code block
+      if (/^```/.test(trimmed)) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i].trim())) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        i++;
+        out.push(`<pre class="cmt-md-code"><code>${escHtml(codeLines.join('\n'))}</code></pre>`);
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^[-*_]{3,}\s*$/.test(trimmed)) {
+        out.push('<hr class="cmt-md-hr" />');
+        i++;
+        continue;
+      }
+
+      // Heading
+      const hm = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (hm) {
+        const lvl = hm[1].length;
+        const bm = [];
+        out.push(`<h4 class="cmt-md-h cmt-md-h${lvl}">${formatInline(hm[2], bm)}</h4>`);
+        if (bm.length) out.push(bm.join(''));
+        i++;
+        continue;
+      }
+
+      // Standalone image line ![alt](src)
+      const im = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)\s*$/);
+      if (im) {
+        const src = resolveImgSrc(im[2]);
+        if (src) {
+          usedInlinePhotos.add(src);
+          const cap = String(im[1] || '').trim();
+          out.push(`<figure class="cmt-md-fig"><img src="${escHtml(src)}" alt="${escHtml(cap || 'Foto')}" loading="lazy" data-lb-title="${escHtml(cap || 'Foto')}" data-lb-src="${escHtml(src)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" />${cap ? `<figcaption>${escHtml(cap)}</figcaption>` : ''}</figure>`);
+        }
+        i++;
+        continue;
+      }
+
+      // Standalone map link line [label](map-url) or bare map URL
+      const smLink = trimmed.match(/^\[([^\]]+)\]\(((?:https?:\/\/|geo:)[^)\s]+)\)\s*$/i);
+      const smBare = !smLink && /^(https?:\/\/|geo:)\S+$/i.test(trimmed) ? [trimmed, '', trimmed] : null;
+      if (smLink || smBare) {
+        const lbl = (smLink ? smLink[1] : '').trim();
+        const url = (smLink ? smLink[2] : smBare[2]).replace(/[),.;]+$/, '');
+        const coords = extractMapCoordsFromUrl(url);
+        if (coords) {
+          const bm = [];
+          if (/^https?:\/\//i.test(url)) usedInlineLinks.add(url);
+          if (queueMapIfValid(coords, lbl, /^https?:\/\//i.test(url) ? url : '', bm)) {
+            out.push(bm.join(''));
+            i++;
+            continue;
+          }
+        }
+      }
+
+      // Markdown table
+      if (trimmed.includes('|') && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())) {
+        const parseRow = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+        const headCells = parseRow(line);
+        const bodyRows = [];
+        i += 2;
+        while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+          bodyRows.push(parseRow(lines[i]));
+          i++;
+        }
+        const bm = [];
+        const thead = `<thead><tr>${headCells.map((c) => `<th>${formatInline(c, bm)}</th>`).join('')}</tr></thead>`;
+        const tbody = `<tbody>${bodyRows.map((row) => `<tr>${row.map((c) => `<td>${formatInline(c, bm)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+        out.push(`<div class="cmt-md-table-wrap"><table class="cmt-md-table">${thead}${tbody}</table></div>`);
+        if (bm.length) out.push(bm.join(''));
+        continue;
+      }
+
+      // Blockquote
+      if (/^>\s?/.test(trimmed)) {
+        const qLines = [];
+        while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+          qLines.push(lines[i].trim().replace(/^>\s?/, ''));
+          i++;
+        }
+        const bm = [];
+        out.push(`<blockquote class="cmt-md-quote">${qLines.map((ql) => formatInline(ql, bm)).join('<br>')}</blockquote>`);
+        if (bm.length) out.push(bm.join(''));
+        continue;
+      }
+
+      // Unordered list
+      if (/^[-*•]\s+/.test(trimmed)) {
+        const items = [];
+        const bm = [];
+        while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*[-*•]\s+/, '').trim());
+          i++;
+        }
+        out.push(`<ul class="cmt-md-list">${items.map((it) => `<li>${formatInline(it, bm)}</li>`).join('')}</ul>`);
+        if (bm.length) out.push(bm.join(''));
+        continue;
+      }
+
+      // Ordered list
+      if (/^\d+[.)]\s+/.test(trimmed)) {
+        const items = [];
+        const bm = [];
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*\d+[.)]\s+/, '').trim());
+          i++;
+        }
+        out.push(`<ol class="cmt-md-list">${items.map((it) => `<li>${formatInline(it, bm)}</li>`).join('')}</ol>`);
+        if (bm.length) out.push(bm.join(''));
+        continue;
+      }
+
+      // Paragraph (merge consecutive plain lines)
+      const pLines = [];
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (!cur || /^```/.test(cur) || /^#{1,4}\s+/.test(cur) || /^[-*_]{3,}\s*$/.test(cur)
+          || /^>\s?/.test(cur) || /^[-*•]\s+/.test(cur) || /^\d+[.)]\s+/.test(cur)
+          || /^!\[[^\]]*\]\([^)\s]+\)\s*$/.test(cur)
+          || (cur.includes('|') && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim()))) {
+          break;
+        }
+        pLines.push(cur);
+        i++;
+      }
+      const bm = [];
+      out.push(`<p class="cmt-md-p">${pLines.map((pl) => formatInline(pl, bm)).join('<br>')}</p>`);
+      if (bm.length) out.push(bm.join(''));
+    }
+
+    return { html: out.join(''), usedInlinePhotos, usedInlineLinks, inlineMapCount };
   }
 
   const MAX_AI_URL_LENGTH = 7600;
@@ -971,11 +1528,12 @@
     return `${collapsed.slice(0, maxRawChars - 10).trim()}\n...`;
   }
 
-  function bindAiReturnClipboardWatcher({ modal, bridge, getState, onClipboard }) {
+  function bindAiReturnClipboardWatcher({ modal, bridge, getState, onClipboard, readClip }) {
     if (!modal || typeof onClipboard !== 'function') return;
     if (typeof modal._cleanupReturnWatcher === 'function') {
       try { modal._cleanupReturnWatcher(); } catch (_) {}
     }
+    const reader = typeof readClip === 'function' ? readClip : () => readClipboardText(bridge);
     let checking = false;
     const checkClip = async () => {
       if (checking) return;
@@ -983,10 +1541,10 @@
       if (!st || !st.awaitingReturn || !modal.classList.contains('open')) return;
       checking = true;
       try {
-        let clip = await readClipboardText(bridge);
+        let clip = await reader();
         if (!clip || !clip.trim()) {
           await new Promise((r) => setTimeout(r, 250));
-          clip = await readClipboardText(bridge);
+          clip = await reader();
         }
         const trimmed = String(clip || '').trim();
         if (!trimmed) return;
@@ -1215,7 +1773,8 @@
         <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             <button type="button" class="btn btn-secondary btn-sm" id="btnAiRoutePasteClip">📋 Pegar del portapapeles</button>
-            <span style="font-size:10.5px;color:var(--ink-muted)">Extrae texto, fotos y enlaces automáticamente.</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAiRouteInsertMap" title="Insertar el mapa de la ruta en la posición del cursor">🗺 +Mapa ruta</button>
+            <span style="font-size:10.5px;color:var(--ink-muted)">Conserva formato Markdown, fotos, tablas y minimapas en su sitio.</span>
           </div>
           <textarea id="aiRouteReplyText" rows="3" placeholder="Pega aquí la respuesta o resumen de tu conversación con la IA..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
           <div style="display:flex;gap:5px;align-items:center">
@@ -1330,6 +1889,23 @@
       });
     };
 
+    const insertAtCursor = (snippet) => {
+      if (!replyTa || !snippet) return;
+      const start = Number.isInteger(replyTa.selectionStart) ? replyTa.selectionStart : replyTa.value.length;
+      const end = Number.isInteger(replyTa.selectionEnd) ? replyTa.selectionEnd : start;
+      const before = replyTa.value.slice(0, start);
+      const after = replyTa.value.slice(end);
+      const padBefore = before && !before.endsWith('\n') ? '\n' : '';
+      const padAfter = after && !after.startsWith('\n') ? '\n' : '';
+      const ins = `${padBefore}${snippet}${padAfter}`;
+      replyTa.value = `${before}${ins}${after}`;
+      const pos = before.length + ins.length;
+      try {
+        replyTa.focus();
+        replyTa.setSelectionRange(pos, pos);
+      } catch (_) {}
+    };
+
     const renderCapturedPhotos = () => {
       if (!photosBox) return;
       photosBox.innerHTML = capturedPhotos
@@ -1337,10 +1913,20 @@
           (src, idx) =>
             `<div style="position:relative;flex-shrink:0">
               <img src="${escHtml(src)}" alt="Foto ${idx + 1}" style="height:52px;width:72px;object-fit:cover;border-radius:6px;border:1px solid var(--border-subtle);display:block" />
+              <button type="button" data-ai-ins-photo="${idx}" title="Insertar esta foto en la posición del cursor" style="position:absolute;bottom:1px;left:1px;width:19px;height:19px;border-radius:99px;border:none;background:rgba(27,94,75,0.88);color:#fff;font-size:10px;line-height:1;cursor:pointer" aria-label="Insertar en texto">📌</button>
               <button type="button" data-ai-rm-photo="${idx}" style="position:absolute;top:1px;right:1px;width:18px;height:18px;border-radius:99px;border:none;background:rgba(0,0,0,0.68);color:#fff;font-size:10px;line-height:1;cursor:pointer" aria-label="Quitar foto">✕</button>
             </div>`
         )
         .join('');
+      photosBox.querySelectorAll('[data-ai-ins-photo]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const idx = Number(b.dataset.aiInsPhoto);
+          if (Number.isInteger(idx) && idx >= 0 && idx < capturedPhotos.length) {
+            insertAtCursor(`![Foto ${idx + 1}](photo:${idx + 1})`);
+            toast(`📌 Foto ${idx + 1} insertada en el texto.`);
+          }
+        });
+      });
       photosBox.querySelectorAll('[data-ai-rm-photo]').forEach((b) => {
         b.addEventListener('click', () => {
           const idx = Number(b.dataset.aiRmPhoto);
@@ -1373,7 +1959,7 @@
     const routeReturnState = { awaitingReturn: false, lastSentPrompt: '', lastAutoPasted: '' };
     const applyPastedAiReply = (raw, { auto = false } = {}) => {
       if (!raw || !raw.trim()) return false;
-      const parsed = parseAiMultimediaReply(raw);
+      const parsed = parseAiMultimediaReply(raw, { preserveMarkdown: true });
       if (replyTa) {
         replyTa.value = (!auto && replyTa.value.trim())
           ? `${replyTa.value.trim()}\n\n${parsed.text}`
@@ -1383,16 +1969,18 @@
       let addedP = 0;
       parsed.links.forEach((l) => { if (mergeLink(l.label, l.url)) addedL++; });
       parsed.imageUrls.forEach((u) => { if (mergePhoto(u)) addedP++; });
+      const mapCount = Array.isArray(parsed.maps) ? parsed.maps.length : 0;
       renderCapturedLinks();
       renderCapturedPhotos();
       if (saveDetails) {
         saveDetails.open = true;
         try { saveDetails.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
       }
+      const mapTxt = mapCount > 0 ? `, ${mapCount} mapa${mapCount === 1 ? '' : 's'}` : '';
       toast(
         auto
-          ? `📥 Conversación de la IA pegada automáticamente (${addedL} enlaces, ${addedP} fotos). Pulsa «💾 Añadir comentario multimedia» para guardarla.`
-          : `📋 Pegado: ${addedL} enlace${addedL === 1 ? '' : 's'} y ${addedP} foto${addedP === 1 ? '' : 's'} detectados.`,
+          ? `📥 Respuesta IA pegada (${addedL} enlaces, ${addedP} fotos${mapTxt}). Pulsa «💾 Añadir comentario multimedia» para guardarla.`
+          : `📋 Pegado: ${addedL} enlace${addedL === 1 ? '' : 's'}, ${addedP} foto${addedP === 1 ? '' : 's'}${mapTxt}.`,
         4000
       );
       return true;
@@ -1401,6 +1989,7 @@
     bindAiReturnClipboardWatcher({
       modal,
       bridge,
+      readClip: () => readClipboardRich(bridge),
       getState: () => routeReturnState,
       onClipboard: (clip) => applyPastedAiReply(clip, { auto: true })
     });
@@ -1452,9 +2041,30 @@
     const btnPaste = body.querySelector('#btnAiRoutePasteClip');
     if (btnPaste) {
       btnPaste.addEventListener('click', async () => {
-        const raw = await readClipboardText(bridge);
+        const raw = await readClipboardRich(bridge);
         if (!applyPastedAiReply(raw, { auto: false })) {
           toast('Portapapeles vacío o sin permiso. Mantén pulsado el cuadro para pegar manualmente.', 3200);
+        }
+      });
+    }
+
+    const btnInsertMap = body.querySelector('#btnAiRouteInsertMap');
+    if (btnInsertMap) {
+      btnInsertMap.addEventListener('click', () => {
+        const thumb = typeof ctx.routeMapThumb === 'string' && ctx.routeMapThumb.trim() ? ctx.routeMapThumb.trim() : '';
+        if (thumb) {
+          insertAtCursor('![Mapa de la ruta](route-map)');
+          toast('🗺 Mapa de la ruta insertado en el texto.');
+          return;
+        }
+        const firstPt = route && Array.isArray(route.points) && route.points[0] ? route.points[0] : null;
+        if (firstPt && Number.isFinite(Number(firstPt.lat)) && Number.isFinite(Number(firstPt.lon))) {
+          const la = Number(firstPt.lat).toFixed(5);
+          const lo = Number(firstPt.lon).toFixed(5);
+          insertAtCursor(`[Mapa de la ruta](https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=14/${la}/${lo})`);
+          toast('🗺 Minimapa de inicio insertado en el texto.');
+        } else {
+          toast('Esta ruta no tiene vista previa ni coordenadas de inicio.');
         }
       });
     }
@@ -1526,15 +2136,15 @@
     if (btnSave) {
       btnSave.addEventListener('click', () => {
         const rawText = replyTa ? replyTa.value.trim() : '';
+        const parsed = rawText ? parseAiMultimediaReply(rawText, { preserveMarkdown: true }) : null;
         // Parse any links/images pasted directly into the textarea too
-        if (rawText) {
-          const parsed = parseAiMultimediaReply(rawText);
+        if (parsed) {
           parsed.links.forEach((l) => mergeLink(l.label, l.url));
           parsed.imageUrls.forEach((u) => mergePhoto(u));
         }
         if (typeof ctx.onSaveMultimediaComment === 'function') {
           const ok = ctx.onSaveMultimediaComment({
-            text: rawText ? parseAiMultimediaReply(rawText).text : '',
+            text: parsed ? parsed.text : '',
             photos: [...capturedPhotos],
             links: [...capturedLinks],
             tag: 'Análisis IA'
@@ -2824,6 +3434,11 @@
     buildLiveGpsPrompt,
     openAiForLiveGps,
     buildAiLaunchUrl,
-    parseAiMultimediaReply
+    parseAiMultimediaReply,
+    cleanAiArtifacts,
+    htmlToMarkdown,
+    renderCommentMarkdownHtml,
+    stripMarkdownToPlainText,
+    extractMapCoordsFromUrl
   };
 })(window);

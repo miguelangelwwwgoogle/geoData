@@ -11,8 +11,8 @@ android {
         applicationId = "com.geodata.gps"
         minSdk = 26
         targetSdk = 35
-        versionCode = 68
-        versionName = "1.8.32"
+        versionCode = 69
+        versionName = "1.8.33"
     }
 
     signingConfigs {

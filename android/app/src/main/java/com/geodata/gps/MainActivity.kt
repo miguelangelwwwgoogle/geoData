@@ -610,11 +610,11 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val verName = pInfo.versionName ?: "1.8.32"
+            val verName = pInfo.versionName ?: "1.8.33"
             val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
             Pair(verName, verCode)
         } catch (_: Exception) {
-            Pair("1.8.32", 68L)
+            Pair("1.8.33", 69L)
         }
     }
 
@@ -1518,6 +1518,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun readClipboardHtml(): String {
+            return try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+                val clip = cm.primaryClip ?: return ""
+                if (clip.itemCount <= 0) return ""
+                val item = clip.getItemAt(0) ?: return ""
+                item.htmlText ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
         fun shareText(text: String, chooserTitle: String): Boolean {
             return try {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -2193,7 +2206,7 @@ class MainActivity : AppCompatActivity() {
                         for (ep in endpoints) {
                             try {
                                 val ovUrl = ep + URLEncoder.encode(ql, "UTF-8")
-                                val ovBody = httpGetTextWithHeaders(ovUrl, "geoData-GPS/1.8.32", acceptLang)
+                                val ovBody = httpGetTextWithHeaders(ovUrl, "geoData-GPS/1.8.33", acceptLang)
                                 if (ovBody.isNullOrEmpty()) continue
                                 val ovObj = JSONObject(ovBody)
                                 val elems = ovObj.optJSONArray("elements") ?: continue
@@ -2266,7 +2279,7 @@ class MainActivity : AppCompatActivity() {
                     if (hasCoords) {
                         try {
                             val nomUrl = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$latStr&lon=$lonStr&zoom=18&addressdetails=1&extratags=1&namedetails=1"
-                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.32", acceptLang)
+                            val body = httpGetTextWithHeaders(nomUrl, "geoData-GPS/1.8.33", acceptLang)
                             if (!body.isNullOrEmpty()) {
                                 val obj = JSONObject(body)
                                 val named = obj.optJSONObject("namedetails")
@@ -2340,7 +2353,7 @@ class MainActivity : AppCompatActivity() {
                     if (hasCoords) {
                         try {
                             val phUrl = "https://photon.komoot.io/reverse?lat=$latStr&lon=$lonStr&limit=4"
-                            val phBody = httpGetTextWithHeaders(phUrl, "geoData-GPS/1.8.32", acceptLang)
+                            val phBody = httpGetTextWithHeaders(phUrl, "geoData-GPS/1.8.33", acceptLang)
                             if (!phBody.isNullOrEmpty()) {
                                 val feats = JSONObject(phBody).optJSONArray("features")
                                 if (feats != null) {

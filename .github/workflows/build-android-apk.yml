@@ -40,11 +40,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.32 (Última versión)
+          name: geoData GPS · Android APK v1.8.33 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.32`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.33`).
 
-            Novedades en `v1.8.32`:
+            Novedades en `v1.8.33`:
+            - **Formato Markdown real en los comentarios de ruta**: encabezados, negritas, cursivas, listas, citas, tablas desplazables, código y enlaces clicables renderizados directamente dentro del comentario (sin mostrar `**`, `###` ni `|---|`)
+            - **Fotos y minimapas estáticos intercalados en el texto**: las imágenes Markdown (`![título](url)`), las fotos locales insertadas con el botón **📌** (`photo:N`), el botón **🗺 +Mapa ruta** (`route-map`) y los enlaces de Google Maps / OpenStreetMap / `geo:` o coordenadas `(lat, lon)` se muestran en el punto exacto donde aparecen en el texto, usando minimapas ligeros de teselas OSM (sin instancias extra de Leaflet) con botón **🎯 Ver aquí** y visor Lightbox. Las fotos/enlaces ya incrustados en el texto no se duplican ni arriba ni al final del comentario
+            - **Limpieza automática de artefactos de ChatGPT y portapapeles HTML en Android**: elimina tokens internos (`entity`, `cite`, `turn0search`, `【…†…】`, `utm_source=chatgpt.com`) y añade lectura `MainActivity.readClipboardHtml()` para conservar estructura, imágenes y enlaces al copiar desde el navegador; las vistas previas en la tarjeta del mapa y el PDF usan texto limpio sin símbolos de formato
+
+            Novedades previas en `v1.8.32`:
             - **Pre-relleno compacto por URL en los 4 asistentes de IA**: **Ruta activa** (`#btnDetailOpenAi`), **tarjeta de ruta en Biblioteca**, **Biblioteca IA**, **GPS en vivo IA** y **Actividades IA** envían ahora una versión compacta cuando el prompt completo supera el límite de URL (`7600` caracteres), manteniendo el prompt completo copiado en el portapapeles
             - **Autopegado automático al volver del navegador de IA (`MainActivity.onWindowFocusChanged`)**: al regresar a geoData se lee el portapapeles de forma automática (ignorando el prompt saliente recién enviado):
               - En **Biblioteca IA** y **GPS en vivo IA**, si el portapapeles contiene un bloque `GEODATA_FILTER`, se pega directamente en el cuadro de filtro (además se añade botón manual **📋 Pegar**)

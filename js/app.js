@@ -3282,6 +3282,7 @@
       settings: getAiAssistantSettings(),
       getNativeBridge,
       compressPhotoFile: (file) => compressDecorativePhotoFile(file, 480, 0.62),
+      routeMapThumb: route.mapThumb || '',
       onSaveMultimediaComment: (payload) => saveAiMultimediaCommentToRoute(route.id, payload),
       toast
     });
@@ -3309,7 +3310,7 @@
       id: 'ai-cmt-' + Date.now().toString(36),
       author: String(payload.author || `Asistente IA · ${getDefaultAuthorName()}`).trim().slice(0, 60),
       tag: String(payload.tag || 'Análisis IA').trim().slice(0, 30),
-      text: text.slice(0, 4000),
+      text: text.slice(0, 16000),
       photo: photos[0] || null,
       photos,
       links,
@@ -3920,10 +3921,16 @@
       scrollParts.push(`<div style="margin-bottom:4px">${escapeHtml(route.description)}</div>`);
     }
     if (Array.isArray(route.comments) && route.comments.length > 0) {
+      const stripMd = (t) => (window.AiRouteAssistant && typeof window.AiRouteAssistant.stripMarkdownToPlainText === 'function')
+        ? window.AiRouteAssistant.stripMarkdownToPlainText(t || '')
+        : String(t || '');
       scrollParts.push(
         `<div style="margin-bottom:4px"><strong>💬 Comentarios (${route.comments.length}):</strong> ${route.comments
           .slice(0, 6)
-          .map((c) => escapeHtml(c.text || ''))
+          .map((c) => {
+            const clean = stripMd(c.text || '');
+            return clean ? escapeHtml(clean.length > 220 ? `${clean.slice(0, 217).trim()}…` : clean) : '';
+          })
           .filter(Boolean)
           .join(' · ')}</div>`
       );
@@ -8932,12 +8939,33 @@
           .join('')
       : `<p style="font-size:12px;color:var(--ink-muted)">Todavía no hay puntos en ${isExecView ? 'este recorrido' : 'esta ruta'}. Pulsa «+ Punto» para añadir uno (con foto y metadatos EXIF).</p>`;
 
+    const inlineAiPhotosInDetail = new Set();
     const commentsHtml = targetComments.length
       ? targetComments
           .map((c, cIdx) => {
             const cPhotos = getCommentPhotos(c);
             const cLinks = Array.isArray(c.links) ? c.links.filter((l) => l && l.url && /^https?:\/\//i.test(l.url)) : [];
             const canDel = !isExecView && (c.isUserComment || c.isAiComment) && c.id;
+            const hasMdFn = Boolean(window.AiRouteAssistant && typeof window.AiRouteAssistant.renderCommentMarkdownHtml === 'function');
+            const mdRes = c.text && hasMdFn
+              ? window.AiRouteAssistant.renderCommentMarkdownHtml(c.text, {
+                  photos: cPhotos,
+                  routeMapThumb: (route && route.mapThumb) || '',
+                  maxInlineMaps: 4
+                })
+              : null;
+            if (mdRes && c.isAiComment) {
+              mdRes.usedInlinePhotos.forEach((src) => inlineAiPhotosInDetail.add(src));
+            }
+            const extraLinks = mdRes ? cLinks.filter((l) => !mdRes.usedInlineLinks.has(l.url)) : cLinks;
+            const extraPhotos = cPhotos
+              .map((src, pIdx) => ({ src, pIdx }))
+              .filter(({ src }) => !(mdRes && mdRes.usedInlinePhotos.has(src)));
+            const bodyHtml = mdRes
+              ? `<div class="comment-text comment-md">${mdRes.html}</div>`
+              : c.text
+                ? `<p class="comment-text" style="white-space:pre-line">${escapeHtml(c.text)}</p>`
+                : '';
             return `
             <div class="comment-card${c.isAiComment ? ' is-ai-comment' : c.isDecorative && !c.isUserComment ? ' is-decor-comment' : ''}">
               <div class="comment-head">
@@ -8949,20 +8977,20 @@
                 </span>
               </div>
               ${c.tag ? `<span class="comment-tag">${escapeHtml(c.tag)}</span>` : ''}
-              ${c.text ? `<p class="comment-text" style="white-space:pre-line">${escapeHtml(c.text)}</p>` : ''}
+              ${bodyHtml}
               ${
-                cLinks.length
-                  ? `<div class="cmt-links-row">${cLinks
+                extraLinks.length
+                  ? `<div class="cmt-links-row">${extraLinks
                       .map((l) => `<a class="cmt-link-chip" href="${escapeAttr(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(l.label || 'Enlace')}</a>`)
                       .join('')}</div>`
                   : ''
               }
               ${
-                cPhotos.length
+                extraPhotos.length
                   ? `<div class="poi-photo-wrap" style="margin-top:6px">
-                      <div class="cmt-photo-strip">${cPhotos
+                      <div class="cmt-photo-strip">${extraPhotos
                         .map(
-                          (src, pIdx) =>
+                          ({ src, pIdx }) =>
                             `<img class="cmt-photo-thumb" src="${escapeAttr(src)}" alt="Foto ${pIdx + 1}" loading="lazy" onclick="window.__openCommentLightbox(${cIdx}, ${pIdx})" />`
                         )
                         .join('')}</div>
@@ -9213,12 +9241,14 @@
           }
         </div>
         ${(() => {
-          const dPhotos = getRouteDecorativePhotos(isExecView ? { name: activeExec.name || route.name, comments: targetComments } : route).slice(0, 10);
+          const dPhotos = getRouteDecorativePhotos(isExecView ? { name: activeExec.name || route.name, comments: targetComments } : route)
+            .filter((ph) => !(ph && inlineAiPhotosInDetail.has(ph.src)))
+            .slice(0, 10);
           if (!dPhotos.length) return '';
           return `<div class="route-photo-strip" style="margin:6px 0 4px">${dPhotos
             .map(
-              (ph, idx) =>
-                `<img src="${escapeAttr(ph.src)}" alt="${escapeAttr(ph.caption)}" onclick="window.__openRoutePhotoLightbox('${escapeAttr(route.id)}', ${idx})" />`
+              (ph) =>
+                `<img src="${escapeAttr(ph.src)}" alt="${escapeAttr(ph.caption)}" data-lb-title="${escapeAttr(ph.caption || route.name)}" data-lb-src="${escapeAttr(ph.src)}" onclick="window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" />`
             )
             .join('')}</div>`;
         })()}
@@ -10348,6 +10378,39 @@
     const photos = getRouteDecorativePhotos(srcObj);
     const item = photos[photoIdx] || photos[0];
     if (item && item.src) openLightbox(item.caption || route.name, item.src, item.exif || null);
+  };
+  window.__openDirectPhotoLightbox = (title, src) => {
+    if (!src) return;
+    openLightbox(title || 'Foto', src, null);
+  };
+  window.__focusMapAtCoord = (lat, lon, label = '') => {
+    const la = Number(lat);
+    const lo = Number(lon);
+    if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 85 || Math.abs(lo) > 180) return;
+    const sb = $('sidebar');
+    if (sb && sb.classList.contains('mobile-open')) {
+      const bd = $('sidebarBackdrop');
+      if (bd) bd.click();
+      else sb.classList.remove('mobile-open');
+    }
+    if (typeof map !== 'undefined' && map) {
+      map.setView([la, lo], Math.max(map.getZoom(), 15), { animate: true });
+      try {
+        if (window.__cmtFocusMarker && map.hasLayer(window.__cmtFocusMarker)) {
+          map.removeLayer(window.__cmtFocusMarker);
+        }
+        const mk = L.circleMarker([la, lo], {
+          radius: 9,
+          color: '#ffffff',
+          weight: 2.5,
+          fillColor: '#dc2626',
+          fillOpacity: 0.92
+        }).addTo(map);
+        const popTxt = label ? `<strong>${escapeHtml(label)}</strong><br><span class="mono">${la.toFixed(5)}, ${lo.toFixed(5)}</span>` : `<span class="mono">${la.toFixed(5)}, ${lo.toFixed(5)}</span>`;
+        mk.bindPopup(popTxt).openPopup();
+        window.__cmtFocusMarker = mk;
+      } catch (_) {}
+    }
   };
   window.__deleteRouteComment = (cmtId) => {
     if (!cmtId) return;
@@ -16144,7 +16207,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.32';
+  const WEB_APP_VERSION = '1.8.33';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -16318,7 +16381,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2120', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2130', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })

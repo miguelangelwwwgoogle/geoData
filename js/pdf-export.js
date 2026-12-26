@@ -526,7 +526,10 @@
 
       comments.forEach((c, ci) => {
         ctx.font = '20px sans-serif';
-        const cLines = wrapLines(ctx, c.text || '', CONTENT_W - (cmtImgs[ci] ? 210 : 36));
+        const cleanCmtTxt = (window.AiRouteAssistant && typeof window.AiRouteAssistant.stripMarkdownToPlainText === 'function')
+          ? window.AiRouteAssistant.stripMarkdownToPlainText(c.text || '')
+          : (c.text || '');
+        const cLines = wrapLines(ctx, cleanCmtTxt, CONTENT_W - (cmtImgs[ci] ? 210 : 36));
         const imgH = cmtImgs[ci] ? 130 : 0;
         const cardH = Math.max(imgH + 24, cLines.length * 27 + 58);
         ensureSpace(cardH + 12);
