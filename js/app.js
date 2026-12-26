@@ -4051,7 +4051,11 @@
 
     const anyShown = hasActive || extraVisibleCount > 0 || selectedIds.length > 0 || publicCount > 0 || poiVisCount > 0;
     if (floatClear) {
+      const prevDisp = floatClear.style.display;
       floatClear.style.display = 'inline-flex';
+      if (prevDisp !== 'inline-flex' && typeof updateTopMapButtonsSize === 'function') {
+        updateTopMapButtonsSize();
+      }
     }
     if (zoneBtn && extraVisibleCount === 0) {
       zoneBtn.classList.remove('has-zone-routes');
@@ -15797,7 +15801,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.27';
+  const WEB_APP_VERSION = '1.8.28';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15971,7 +15975,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2070', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2080', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -25883,6 +25887,7 @@
         b.classList.toggle('btn-ghost', !isMod);
       });
     }
+    if (typeof updateTopMapButtonsSize === 'function') updateTopMapButtonsSize();
   }
 
   function isChronologyModuleVisible() {
@@ -26082,6 +26087,55 @@
     });
   }
 
+  function updateTopMapButtonsSize() {
+    const mapWrap = document.querySelector('.map-wrap');
+    const leftBar = document.querySelector('.map-floating-left');
+    const topBar = document.querySelector('.map-floating-top');
+    if (!mapWrap || !leftBar || !topBar) return;
+    const wrapW = mapWrap.clientWidth;
+    if (wrapW <= 0) return;
+
+    const sideRef = $('btnMapLocateGps') || $('btnMapRecToggle');
+    const rawSide = sideRef ? Math.round(sideRef.offsetWidth) : 0;
+    const maxBtnSize = Math.max(36, Math.min(44, rawSide > 0 ? rawSide : (window.innerWidth <= 920 ? 40 : 42)));
+
+    const leftBtns = Array.from(leftBar.querySelectorAll('.map-icon-only-btn'))
+      .filter((b) => getComputedStyle(b).display !== 'none');
+    const aiBtn = $('btnMapGpsAi');
+    const aiVisible = Boolean(aiBtn && getComputedStyle(aiBtn).display !== 'none');
+    const totalBtns = leftBtns.length + (aiVisible ? 1 : 0);
+
+    const layerSwitcher = topBar.querySelector('.layer-switcher');
+    const compassBtn = $('btnMapCompass');
+    const compassW = Math.max(compassBtn ? compassBtn.offsetWidth : 0, window.innerWidth <= 920 ? 60 : 72);
+    const layerW = (layerSwitcher && layerSwitcher.offsetWidth) || (window.innerWidth <= 920 ? 78 : 108);
+
+    const csLeft = getComputedStyle(leftBar);
+    const csTop = getComputedStyle(topBar);
+    const padLeft = parseFloat(csLeft.left) || 6;
+    const padRight = parseFloat(csTop.right) || 6;
+    const leftGap = parseFloat(csLeft.gap) || 3;
+    const topGap = parseFloat(csTop.gap) || 3;
+    const fixedRightW = layerW + compassW + topGap * (aiVisible ? 2 : 1);
+    const betweenGap = leftBtns.length > 0 ? 6 : 0;
+    const leftGapsTotal = Math.max(0, leftBtns.length - 1) * leftGap;
+    const availW = wrapW - padLeft - padRight - fixedRightW - betweenGap - leftGapsTotal;
+
+    const btnSize = totalBtns > 0
+      ? Math.max(24, Math.min(maxBtnSize, Math.floor(availW / totalBtns)))
+      : maxBtnSize;
+    const fontSize = Math.max(12, Math.min(20, Math.round(btnSize * 0.5)));
+    const topOffset = parseFloat(csLeft.top) || 8;
+    const leftMaxW = Math.max(80, Math.floor(wrapW - padLeft - padRight - fixedRightW - (aiVisible ? btnSize : 0) - betweenGap));
+
+    mapWrap.style.setProperty('--top-map-btn-size', `${btnSize}px`);
+    mapWrap.style.setProperty('--top-map-btn-font', `${fontSize}px`);
+    mapWrap.style.setProperty('--map-left-max-w', `${leftMaxW}px`);
+    mapWrap.style.setProperty('--map-hud-top', `${Math.max(44, Math.round(topOffset + btnSize + 6))}px`);
+    mapWrap.style.setProperty('--map-hud-alerts-top', `${Math.max(92, Math.round(topOffset + btnSize + 52))}px`);
+  }
+  window.__updateTopMapButtonsSize = updateTopMapButtonsSize;
+
   function applyWorkspaceVisibility() {
     const ms = state.mapSettings || {};
     const showRoutes = ms.showRoutesTab !== false;
@@ -26198,6 +26252,11 @@
       const preferredOrder = ['gis', 'library', 'pois', 'activities', 'crono', 'share'];
       const fallbackTab = preferredOrder.find((t) => tabVisMap[t]) || 'share';
       switchTab(fallbackTab, false);
+    }
+
+    updateTopMapButtonsSize();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => updateTopMapButtonsSize());
     }
   }
 
@@ -28966,6 +29025,15 @@
     }
 
     applyWorkspaceVisibility();
+    window.addEventListener('resize', updateTopMapButtonsSize);
+    window.addEventListener('orientationchange', () => setTimeout(updateTopMapButtonsSize, 180));
+    window.addEventListener('load', updateTopMapButtonsSize);
+    if (typeof ResizeObserver === 'function') {
+      const mw = document.querySelector('.map-wrap');
+      if (mw) {
+        new ResizeObserver(() => updateTopMapButtonsSize()).observe(mw);
+      }
+    }
     window.__onAndroidExternalGpx = (payload) => importExternalGpxPayload(payload);
     try {
       const bridge = getNativeBridge();

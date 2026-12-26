@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.27 (Última versión)
+          name: geoData GPS · Android APK v1.8.28 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.27`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.28`).
 
-            Novedades en `v1.8.27`:
+            Novedades en `v1.8.28`:
+            - **Pre-rellenado de URL en el asistente IA de Biblioteca**: ampliado `MAX_AI_URL_LENGTH` a `7.600` caracteres, añadido fallback automático compacto en dos niveles cuando el prompt completo supera el límite de URL (manteniendo siempre el prompt completo en el portapapeles) y actualizado el encabezado a `RUTAS SELECCIONADAS`
+            - **Icono de ruta y botones superiores dinámicos en el mapa**: sustituido `👁` por un icono SVG de ruta en `#btnShowVisibleAreaRoutes`. Los botones superiores (ruta, limpiar, galería, capas, POI e IA) se redimensionan automáticamente al mayor tamaño que permita el ancho de pantalla —recalculándose al abrir, girar, cambiar tamaño o alternar módulos de visibilidad— hasta el tope de los botones laterales (`40 px` en móvil / `42 px` en escritorio), manteniendo fijos los selectores de **Mapa** y **Rumbo/Brújula**
+
+            Novedades previas en `v1.8.27`:
             - **Asistente IA de Biblioteca solo con rutas seleccionadas**: el botón `🤖 IA` de Biblioteca analiza únicamente las rutas marcadas con checkbox (`state.selectedMapRouteIds`), e incluye el filtro fijo de categorías en el resumen de contexto. Si no hay ninguna seleccionada, abre el asistente en modo guiado vacío para construir un filtro
             - **Filtro fijo global de categorías en Ajustes**: nuevo desplegable **Filtro fijo de categorías** dentro de **Ajustes → Visibilidad** (`#settingsGlobalCatDetails`, persistido y con botón `↺ Todas`). Limita globalmente las rutas frecuentes (Biblioteca, búsquedas cercanas/A↔B y Actividades) y sus POIs asociados (sin afectar a Cronología). Si se marca solo 1 categoría, Biblioteca oculta las pestañas regionales y muestra únicamente esa categoría más las automáticas (`Recientes`, `Tracks`, `Mis Rutas`, y `Cronología` si está visible)
 

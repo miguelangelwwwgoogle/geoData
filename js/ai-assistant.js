@@ -766,7 +766,7 @@
     return copied;
   }
 
-  const MAX_AI_URL_LENGTH = 3600;
+  const MAX_AI_URL_LENGTH = 7600;
 
   function buildAiLaunchUrl(baseUrl, promptText, pasteInUrl = true) {
     const clean = String(baseUrl || '').trim() || DEFAULT_AI_URL;
@@ -817,6 +817,9 @@
     if (!launchRes || !launchRes.opened) {
       return '✅ Contexto copiado. Abre tu navegador si no se lanzó automáticamente.';
     }
+    if (launchRes.pastedInUrl && launchRes.usedCompactUrl) {
+      return `✅ ${label} completo copiado y versión compacta pre-rellenada en la URL de la IA.`;
+    }
     if (launchRes.pastedInUrl) {
       return `✅ ${label} copiado y pre-rellenado en la URL de la IA.`;
     }
@@ -827,8 +830,20 @@
   }
 
   function launchAiUrl(url, bridge, opts = {}) {
-    const { promptText = '', useExternalBrowser = false, pasteInUrl = true } = opts || {};
-    const built = buildAiLaunchUrl(url, promptText, pasteInUrl);
+    const { promptText = '', useExternalBrowser = false, pasteInUrl = true, fallbackPrompts = [] } = opts || {};
+    let built = buildAiLaunchUrl(url, promptText, pasteInUrl);
+    let usedCompactUrl = false;
+    if (pasteInUrl && built.reason === 'too_long' && Array.isArray(fallbackPrompts) && fallbackPrompts.length > 0) {
+      for (const fb of fallbackPrompts) {
+        if (!fb) continue;
+        const attempt = buildAiLaunchUrl(url, fb, true);
+        if (attempt.pastedInUrl) {
+          built = attempt;
+          usedCompactUrl = true;
+          break;
+        }
+      }
+    }
     const finalUrl = built.url;
     let opened = false;
     if (bridge && typeof bridge.openAiBrowser === 'function') {
@@ -845,7 +860,7 @@
         opened = true;
       } catch (_) {}
     }
-    return { opened, pastedInUrl: built.pastedInUrl, reason: built.reason, finalUrl };
+    return { opened, pastedInUrl: built.pastedInUrl, usedCompactUrl, reason: built.reason, finalUrl };
   }
 
   function ensureAiPromptModal() {
@@ -1082,11 +1097,99 @@
     const routes = Array.isArray(ctx.routes) ? ctx.routes : [];
     const activeFiltersText = String(ctx.activeFiltersText || 'Sin filtros activos (Todas)').trim();
     const includeData = ctx.includeData !== false;
+    const compactLevel = Number(ctx.compactLevel) || 0;
     const selectedIds = Array.isArray(ctx.selectedSectionIds)
       ? new Set(ctx.selectedSectionIds)
       : new Set(LIB_PROMPT_SECTIONS.map((s) => s.id));
     const chosen = LIB_PROMPT_SECTIONS.filter((s) => selectedIds.has(s.id));
     const customQuestion = String(ctx.customQuestion || '').trim();
+
+    if (compactLevel >= 2) {
+      const lines = ['ASISTENTE RUTAS (geoData)'];
+      if (includeData) {
+        const shown = routes.slice(0, MAX_LIB_ROUTES_IN_PROMPT);
+        lines.push(`Filtros: ${truncate(activeFiltersText, 120)}`);
+        lines.push(`RUTAS SELECCIONADAS (${shown.length}/${routes.length}):`);
+        if (shown.length === 0) {
+          lines.push('- Sin rutas seleccionadas.');
+        } else {
+          shown.forEach((r, idx) => {
+            const s = ((r && r.analyzed) || {}).stats || {};
+            const dist = Number.isFinite(Number(s.distanceKm)) ? `${Number(s.distanceKm).toFixed(1)}km` : '?';
+            const asc = Number.isFinite(Number(s.ascentM)) ? `+${Math.round(Number(s.ascentM))}m` : '?';
+            const tipo = r.circular ? 'Circ' : 'Lin';
+            const zone = truncate([r.placeInfo, r.zone].filter(Boolean).join('/'), 28);
+            lines.push(`${idx + 1}.[${r.id}] ${truncate(r.name, 38)} (${zone || '-'}·${r.activity || 'send'}·${tipo}·${r.difficulty || 'Media'}) ${dist} ${asc}`);
+          });
+        }
+      } else {
+        lines.push('MODO FILTRO (sin rutas)');
+      }
+      if (chosen.length > 0) {
+        lines.push(`Consulta: ${chosen.map((s) => s.label).join('; ')}`);
+      }
+      if (customQuestion) {
+        lines.push(`Criterio: ${customQuestion}`);
+      }
+      lines.push('Responde breve con bloque GEODATA_FILTER (texto/actividad/circular/dist_min/dist_max/subida_max/dificultad/ids) ... END_GEODATA_FILTER. No inventes IDs.');
+      return {
+        prompt: lines.join('\n'),
+        stats: {
+          totalRoutes: routes.length,
+          includedRoutes: includeData ? Math.min(routes.length, MAX_LIB_ROUTES_IN_PROMPT) : 0,
+          includeData
+        }
+      };
+    }
+
+    if (compactLevel === 1) {
+      const lines = [
+        'ASISTENTE DE SELECCIÓN DE RUTAS (geoData)',
+        'Actúa como experto en senderismo, ciclismo y rutas al aire libre.'
+      ];
+      if (includeData) {
+        const shown = routes.slice(0, MAX_LIB_ROUTES_IN_PROMPT);
+        lines.push(`Filtros: ${activeFiltersText}`);
+        lines.push(`RUTAS SELECCIONADAS (${shown.length}/${routes.length}):`);
+        if (shown.length === 0) {
+          lines.push('- No hay rutas seleccionadas.');
+        } else {
+          shown.forEach((r, idx) => {
+            const s = ((r && r.analyzed) || {}).stats || {};
+            const dist = Number.isFinite(Number(s.distanceKm)) ? `${Number(s.distanceKm).toFixed(1)} km` : '?';
+            const asc = Number.isFinite(Number(s.ascentM)) ? `+${Math.round(Number(s.ascentM))} m` : '?';
+            const desc = Number.isFinite(Number(s.descentM)) ? `-${Math.round(Number(s.descentM))} m` : '';
+            const dur = fmtDuration(s.durationMin) || '';
+            const tipo = r.circular ? 'Circular' : 'Lineal';
+            const zone = truncate([r.placeInfo, r.zone].filter(Boolean).join(' · '), 40);
+            const poisArr = Array.isArray(r.pois) ? r.pois : [];
+            const poisStr = poisArr.length
+              ? ` POIs: ${poisArr.slice(0, 3).map((p) => truncate(p.name, 20)).join(', ')}`
+              : '';
+            const descStr = truncate(r.description, 60);
+            const meta = [dist, `${asc}${desc ? '/' + desc : ''}`, dur].filter(Boolean).join(' · ');
+            lines.push(`${idx + 1}. [${r.id}] ${truncate(r.name, 46)} (${zone || '-'} · ${r.activity || 'senderismo'} · ${tipo} · ${r.difficulty || 'Media'}) — ${meta}${descStr ? ` · ${descStr}` : ''}${poisStr}`);
+          });
+        }
+      } else {
+        lines.push('MODO CONSULTA PARA CONSTRUIR FILTRO (sin listado de rutas).');
+      }
+      if (chosen.length > 0) {
+        lines.push(`Pido: ${chosen.map((s) => s.text).join(' ')}`);
+      }
+      if (customQuestion) {
+        lines.push(`Criterio: ${customQuestion}`);
+      }
+      lines.push('Incluye al final:\nGEODATA_FILTER\ntexto:\nactividad: all|senderismo|correr|bici\ncircular: si|no\ndist_min:\ndist_max:\nsubida_max:\ndificultad: Baja|Media|Alta\nids:\nEND_GEODATA_FILTER\nSé conciso. No inventes IDs.');
+      return {
+        prompt: lines.join('\n'),
+        stats: {
+          totalRoutes: routes.length,
+          includedRoutes: includeData ? Math.min(routes.length, MAX_LIB_ROUTES_IN_PROMPT) : 0,
+          includeData
+        }
+      };
+    }
 
     const lines = [
       'ASISTENTE DE SELECCIÓN Y FILTRADO DE RUTAS (geoData)',
@@ -1099,11 +1202,11 @@
       const shown = routes.slice(0, MAX_LIB_ROUTES_IN_PROMPT);
       lines.push('FILTROS ACTIVOS EN BIBLIOTECA', '', `- ${activeFiltersText}`, '');
       lines.push(
-        `RUTAS FILTRADAS (mostrando ${shown.length} de ${routes.length} con contexto detallado: métricas, perfil/tramos, POIs y comentarios):`,
+        `RUTAS SELECCIONADAS (mostrando ${shown.length} de ${routes.length} con contexto detallado: métricas, perfil/tramos, POIs y comentarios):`,
         ''
       );
       if (shown.length === 0) {
-        lines.push('- No hay rutas en la lista filtrada actual.');
+        lines.push('- No hay rutas seleccionadas.');
       } else {
         const cats = (global.SanlucarLibrary && global.SanlucarLibrary.POI_CATEGORIES) || {};
         shown.forEach((r, idx) => {
@@ -1449,12 +1552,28 @@
     }
 
     body.querySelector('#btnAiLibOpenBrowser').addEventListener('click', async () => {
+      const wasManualEdit = manualEdit;
       const txt = getFinalText();
       const copied = await copyPromptToClipboard(txt, bridge);
+      const pasteInUrl = settings.aiPasteInUrl !== false;
+      let fallbackPrompts = [];
+      if (!wasManualEdit && pasteInUrl) {
+        const baseOpts = {
+          ...ctx,
+          includeData: chkInclude ? Boolean(chkInclude.checked) : true,
+          selectedSectionIds: getSelectedIds(),
+          customQuestion: qInput ? qInput.value : ''
+        };
+        fallbackPrompts = [
+          buildLibraryPrompt({ ...baseOpts, compactLevel: 1 }).prompt,
+          buildLibraryPrompt({ ...baseOpts, compactLevel: 2 }).prompt
+        ];
+      }
       const launchRes = launchAiUrl(targetUrl, bridge, {
         promptText: txt,
         useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
-        pasteInUrl: settings.aiPasteInUrl !== false
+        pasteInUrl,
+        fallbackPrompts
       });
       toast(formatAiLaunchToast('Contexto de Biblioteca', copied, launchRes), 3600);
     });

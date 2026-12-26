@@ -1477,7 +1477,7 @@ a:hover {
 
 .map-hud {
   position: absolute;
-  top: 50px;
+  top: var(--map-hud-top, 50px);
   left: 10px;
   z-index: 400;
   background: var(--bg-glass);
@@ -1555,7 +1555,7 @@ a:hover {
 
 .map-hud-alerts {
   position: absolute;
-  top: 96px;
+  top: var(--map-hud-alerts-top, 96px);
   left: 10px;
   z-index: 400;
   display: flex;
@@ -2019,10 +2019,10 @@ a:hover {
   }
 
   .map-floating-top .map-ai-top-btn {
-    width: 26px;
-    min-width: 26px;
-    height: 26px;
-    font-size: 13px;
+    width: var(--top-map-btn-size, 26px);
+    min-width: var(--top-map-btn-size, 26px);
+    height: var(--top-map-btn-size, 26px);
+    font-size: var(--top-map-btn-font, 13px);
   }
 
   .map-floating-top .layer-select {
@@ -2047,14 +2047,14 @@ a:hover {
     left: 6px;
     gap: 2px;
     flex-wrap: nowrap;
-    max-width: calc(100% - 170px);
+    max-width: var(--map-left-max-w, none);
   }
 
   .map-floating-left .map-icon-only-btn {
-    width: 26px;
-    min-width: 26px;
-    height: 26px;
-    font-size: 13px;
+    width: var(--top-map-btn-size, 26px);
+    min-width: var(--top-map-btn-size, 26px);
+    height: var(--top-map-btn-size, 26px);
+    font-size: var(--top-map-btn-font, 13px);
   }
 
   .map-zoom-btn {
@@ -2075,7 +2075,7 @@ a:hover {
 
   .map-hud {
     left: 8px;
-    top: 44px;
+    top: var(--map-hud-top, 44px);
     max-width: calc(100% - 62px);
     gap: 7px;
     flex-wrap: nowrap;
@@ -4828,14 +4828,16 @@ a:hover {
   }
 }
 
-/* --- Icon-only Map Floating Buttons (👁 🧹 🖼 next to +-) --- */
+/* --- Icon-only Map Floating Buttons (Route 🧹 🖼 Layers POI AI) --- */
 .map-icon-only-btn {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  width: var(--top-map-btn-size, 32px);
+  min-width: var(--top-map-btn-size, 32px);
+  height: var(--top-map-btn-size, 32px);
   padding: 0 !important;
   justify-content: center;
-  font-size: 15px;
+  font-size: var(--top-map-btn-font, 16px);
 }
 
 .map-icon-only-btn.is-active {
