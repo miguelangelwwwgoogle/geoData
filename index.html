@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261226-v2090" />
+  <link rel="stylesheet" href="css/styles.css?v=20261226-v2100" />
 </head>
 <body>
   <div class="app-shell">
@@ -1006,10 +1006,49 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.29</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.30</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
+            </div>
+
+            <!-- Credits, Data Sources & Licenses -->
+            <div class="panel-card" id="settingsAttributionCard" data-simple-keep="1">
+              <details id="settingsAttributionDetails">
+                <summary style="display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;list-style:none;font-size:12px;font-weight:700" data-help="Atribución y licencias abiertas de los mapas base, catálogo inicial de rutas, POIs, elevaciones y servicios geográficos.">
+                  <span>📜 Fuentes, créditos y licencias</span>
+                  <span style="font-size:10px;color:var(--ink-muted)">▾</span>
+                </summary>
+                <div style="margin-top:8px;font-size:11px;line-height:1.45;color:var(--ink-secondary);display:flex;flex-direction:column;gap:7px">
+                  <div>
+                    <strong style="color:var(--ink-primary)">🗺 Mapas base y capas temáticas</strong>
+                    <ul style="margin:3px 0 0 16px;padding:0">
+                      <li><strong>OpenStreetMap:</strong> © Colaboradores de OpenStreetMap — datos bajo <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">ODbL 1.0</a> y teselas <a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 2.0</a>.</li>
+                      <li><strong>OpenTopoMap:</strong> © <a href="https://opentopomap.org/about" target="_blank" rel="noopener noreferrer">OpenTopoMap</a> (CC BY-SA 3.0), con datos OSM y SRTM.</li>
+                      <li><strong>Satélite:</strong> Tiles © <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a> — World Imagery (Maxar, Earthstar Geographics y comunidad GIS).</li>
+                      <li><strong>Senderos (WMT):</strong> © <a href="https://hiking.waymarkedtrails.org/" target="_blank" rel="noopener noreferrer">Waymarked Trails</a> (datos OpenStreetMap, ODbL 1.0).</li>
+                      <li><strong>IGN España (MTN y Límites):</strong> © <a href="https://www.ign.es/" target="_blank" rel="noopener noreferrer">Instituto Geográfico Nacional (CNIG)</a> — CC BY 4.0.</li>
+                      <li><strong>Catastro:</strong> © <a href="https://www.sedecatastro.gob.es/" target="_blank" rel="noopener noreferrer">Dirección General del Catastro</a> (WMS oficial).</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <strong style="color:var(--ink-primary)">🥾 Catálogo inicial de rutas y POIs (292 rutas)</strong>
+                    <ul style="margin:3px 0 0 16px;padding:0">
+                      <li><strong>Trazados GPS y enrutado:</strong> derivados de <strong>OpenStreetMap / Waymarked Trails</strong> y enrutado <strong>OSRM</strong> (ODbL 1.0). Los ficheros del catálogo derivado se mantienen abiertos en el repositorio bajo ODbL.</li>
+                      <li><strong>Red pública de senderos:</strong> referencias y denominaciones de la <strong>Junta de Andalucía</strong>, <strong>Diputaciones de Cádiz y Huelva</strong>, Ayuntamientos / Oficinas de Turismo y <strong>Vías Verdes (FFE)</strong>.</li>
+                      <li><strong>Puntos de interés (POIs):</strong> extractos y enlaces de <a href="https://es.wikipedia.org/" target="_blank" rel="noopener noreferrer">Wikipedia (ES / PT)</a> bajo licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>, datos de OpenStreetMap (ODbL 1.0) e hitos curados propios de geoData.</li>
+                      <li><strong>Miniaturas de rutas:</strong> renderizadas sobre teselas de OpenStreetMap (© Colaboradores de OpenStreetMap).</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <strong style="color:var(--ink-primary)">⛰ Elevaciones, búsqueda y meteorología</strong>
+                    <ul style="margin:3px 0 0 16px;padding:0">
+                      <li><strong>Elevaciones DEM y tiempo:</strong> <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (Copernicus DEM 30 m y previsiones meteorológicas, CC BY 4.0) y datos SRTM (NASA).</li>
+                      <li><strong>Búsqueda de lugares y senderos:</strong> <strong>Nominatim</strong> (OSM), <strong>Photon</strong> (Komoot / OSM) y <strong>Overpass API</strong> (OSM).</li>
+                    </ul>
+                  </div>
+                </div>
+              </details>
             </div>
           </section>
           <!-- ============================================================
@@ -2051,9 +2090,9 @@
   <script src="js/charts.js?v=20261222-v1800"></script>
   <script src="js/analytics.js?v=20261210-zoomble"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261226-v2090"></script>
-  <script src="js/gis-layers.js?v=20261226-v2090"></script>
-  <script src="js/ai-assistant.js?v=20261226-v2090"></script>
-  <script src="js/app.js?v=20261226-v2090"></script>
+  <script src="js/pdf-export.js?v=20261226-v2100"></script>
+  <script src="js/gis-layers.js?v=20261226-v2100"></script>
+  <script src="js/ai-assistant.js?v=20261226-v2100"></script>
+  <script src="js/app.js?v=20261226-v2100"></script>
 </body>
 </html>

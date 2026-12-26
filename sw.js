@@ -4,14 +4,14 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v111';
+const CACHE_NAME = 'geodata-pwa-v112';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './ayuda.html',
   './manifest.json?v=20261210-zoomble',
-  './css/styles.css?v=20261226-v2090',
+  './css/styles.css?v=20261226-v2100',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/jszip.min.js',
@@ -31,10 +31,10 @@ const APP_SHELL_ASSETS = [
   './js/charts.js?v=20261222-v1800',
   './js/analytics.js?v=20261210-zoomble',
   './js/excel-export.js?v=20261210-zoomble',
-  './js/pdf-export.js?v=20261226-v2090',
-  './js/gis-layers.js?v=20261226-v2090',
-  './js/ai-assistant.js?v=20261226-v2090',
-  './js/app.js?v=20261226-v2090',
+  './js/pdf-export.js?v=20261226-v2100',
+  './js/gis-layers.js?v=20261226-v2100',
+  './js/ai-assistant.js?v=20261226-v2100',
+  './js/app.js?v=20261226-v2100',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

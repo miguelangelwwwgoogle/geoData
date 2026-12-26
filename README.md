@@ -28,3 +28,23 @@ Aplicación web 100% estática (HTML, CSS y JavaScript puro, sin servidor) despl
 
 - Seguimiento GPS en vivo y simulador con **alturas que quedan (`+m` / `-m`)**, alerta fuera de ruta y gráficas interactivas de altitud, pendiente y velocidad sincronizadas con el mapa.
 - Grabador GPS real y modo demo, compartición mediante enlace comprimido y copia de seguridad JSON.
+
+## Fuentes, créditos y licencias
+
+### Mapas base y capas temáticas
+- **OpenStreetMap:** © Colaboradores de OpenStreetMap — datos bajo [ODbL 1.0](https://www.openstreetmap.org/copyright) y teselas [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
+- **OpenTopoMap:** © [OpenTopoMap](https://opentopomap.org/about) (CC BY-SA 3.0), con datos OSM y SRTM.
+- **Satélite:** Tiles © [Esri](https://www.esri.com/) — World Imagery (Maxar, Earthstar Geographics y comunidad GIS).
+- **Senderos (WMT):** © [Waymarked Trails](https://hiking.waymarkedtrails.org/) (datos OpenStreetMap, ODbL 1.0).
+- **IGN España (MTN y Límites):** © [Instituto Geográfico Nacional (CNIG)](https://www.ign.es/) — CC BY 4.0.
+- **Catastro:** © [Dirección General del Catastro](https://www.sedecatastro.gob.es/) (WMS oficial).
+
+### Catálogo inicial de rutas y POIs (292 rutas)
+- **Trazados GPS y enrutado:** derivados de **OpenStreetMap / Waymarked Trails** y enrutado **OSRM** (ODbL 1.0). Los ficheros del catálogo derivado (`js/routes-*.js`) permanecen disponibles públicamente en este repositorio bajo **ODbL 1.0**.
+- **Red pública de senderos:** referencias y denominaciones de la **Junta de Andalucía**, **Diputaciones de Cádiz y Huelva**, Ayuntamientos / Oficinas de Turismo y **Vías Verdes (FFE)**.
+- **Puntos de interés (POIs):** extractos y enlaces de [Wikipedia (ES / PT)](https://es.wikipedia.org/) bajo licencia [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.es), datos de OpenStreetMap (ODbL 1.0) e hitos curados propios de geoData.
+- **Miniaturas de rutas (`thumbs/*.jpg`):** renderizadas sobre teselas de OpenStreetMap (© Colaboradores de OpenStreetMap).
+
+### Elevaciones, búsqueda y meteorología
+- **Elevaciones DEM y tiempo:** [Open-Meteo](https://open-meteo.com/) (Copernicus DEM 30 m y previsiones meteorológicas, CC BY 4.0) y datos SRTM (NASA).
+- **Búsqueda de lugares y senderos:** **Nominatim** (OSM), **Photon** (Komoot / OSM) y **Overpass API** (OSM).

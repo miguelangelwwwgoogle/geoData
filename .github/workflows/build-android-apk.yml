@@ -40,11 +40,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.29 (Última versión)
+          name: geoData GPS · Android APK v1.8.30 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.29`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.30`).
 
-            Novedades en `v1.8.29`:
+            Novedades en `v1.8.30`:
+            - **Fuentes, créditos y licencias en Ajustes y `README.md`**: añadida la tarjeta desplegable **«📜 Fuentes, créditos y licencias»** (`#settingsAttributionCard`, visible tanto en modo **Simple** como **Experto**) con atribución y licencias de OpenStreetMap (ODbL 1.0 / CC BY-SA 2.0), OpenTopoMap, Esri World Imagery, Waymarked Trails, IGN España (CC BY 4.0), Catastro, red pública de senderos (Junta de Andalucía, Diputaciones de Cádiz y Huelva, FFE), Wikipedia ES/PT (CC BY-SA 4.0), Open-Meteo (Copernicus DEM 30 m, CC BY 4.0), SRTM, Nominatim, Photon y Overpass
+
+            Novedades previas en `v1.8.29`:
             - **Rejilla alineada `3×3` en la pestaña inferior de Visualización de POI**: los 9 tipos de POI se muestran ahora en filas y columnas (`repeat(3, minmax(0, 1fr))`) con todos los checkboxes alineados vertical y horizontalmente (`colDiffs: 0 px`, `rowDiffs: 0 px`)
             - **Modo Simple ampliado en Visualización de POI**: aprovechando el espacio libre al ocultar el selector de origen y la barra de filtros de ruta, las celdas (`30 px`), iconos/texto (`12,5 px`) y checkboxes (`18×18 px`) se muestran más grandes y cómodos de pulsar
 
