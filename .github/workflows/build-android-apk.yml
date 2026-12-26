@@ -50,7 +50,14 @@ jobs:
           body: |
             App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v${{ steps.meta.outputs.version }}`).
 
-            Novedades en `v1.8.38`:
+            Novedades en `v1.8.39`:
+            - **Nueva categoría `Actividades` en General (`cat-actividades`)**: asignación manual de tus rutas habituales sin palabras clave automáticas
+            - **Detección automática ≥95 % al subir un GPX en Ruta**: si el archivo GPX coincide en un 95 % o más con alguna ruta de la categoría **Actividades**, pregunta si guardarlo como **recorrido** dentro de esa ruta o como **ruta aparte** (tanto desde selector de archivos como al abrir/compartir GPX desde otras apps)
+            - **Filtro `🏅 Solo Act.` en Actividades**: checkbox para mostrar únicamente actividades pertenecientes a rutas de la categoría **Actividades**
+            - **Botón `🏃 Actividades` en rutas con recorridos**: disponible tanto en **Ruta activa** (cabecera de Recorridos) como en **Ficha**; salta directamente a la pestaña **Actividades** filtrada por esa ruta, con barra superior y botón **`↺ Ver todas`** para resetear el filtro
+            - **Vista tabular completa en Actividades (`📊 Tabla`)**: conmutador **Tarjetas / Tabla** con todos los datos de análisis (distancia, tiempos, velocidades, ritmo, GAP, D+/D−, VAM, pulso/zonas, calorías, cadencia, TRIMP, TSS, IF, potencia, VO₂max, eficiencia, deriva GAP:FC, durabilidad, split, CV%, recuperación FC y RPE/sRPE), desplazamiento horizontal suave, primera columna fija y ordenación por cabeceras
+
+            Novedades previas en `v1.8.38`:
             - **Análisis posterior deportivo completo (sin cambios en vivo ni en senderismo normal / Modo Simple)**:
               - **Zonas HR `Z1–Z5` corregidas y ponderadas por tiempo real `dt`**: arreglado el bug de zonas a `0%` en **Ficha** (`#routeStatsModal`), añadidos umbrales opcionales en **Ajustes** (`FCmáx real`, `LTHR`, `Equipo kg`), deriva cardíaca ajustada a pendiente (`GAP:FC` / `Potencia:FC`), caché LRU de métricas y PRs separados por deporte
               - **Gráficos multi-métrica y ergonomía móvil**: chips **`+Ritmo` / `+GAP` / `+FC`** en modo `Altura` (máx. 2 simultáneos, ocultos en Modo Simple), formato automático `min/km` en andar/correr y `km/h` en bici, ***pinch-to-zoom* con 2 dedos**, paddings dinámicos para `360×800`, tooltip fijo sin recortes y fix del split de progreso con zoom/downsampling

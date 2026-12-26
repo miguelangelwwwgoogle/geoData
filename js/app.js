@@ -14,7 +14,7 @@
 
   const STORAGE_KEY = 'geodata_sanlucar_state_v1';
   const REC_DRAFT_KEY = 'geodata_active_rec_draft_v1';
-  const CURRENT_CATALOG_VERSION = 4;
+  const CURRENT_CATALOG_VERSION = 5;
 
   const DEFAULT_CATEGORIES = [
     {
@@ -104,6 +104,14 @@
       zoneMatch: ['portugal · guadiana y alentejo'],
       bbox: [37.34, -7.85, 38.25, -6.95],
       keywords: ['alentejo', 'alcoutim', 'guerreiros do rio', 'mertola', 'pulo do lobo', 'sao domingos', 'pomarao', 'serpa', 'barrancos', 'noudar', 'pereiro', 'vau', 'azambujal', 'gr15', 'grande rota do guadiana', 'portugal · guadiana', 'baixo alentejo', 'mina de sao domingos', 'vascao', 'martim longo', 'alcaria ruiva', 'pr1act', 'pr2act', 'pr4act', 'pr7act', 'pr8act', 'pr1mtl', 'pr5mtl', 'pontal'],
+      routeIds: [],
+      excludedRouteIds: []
+    },
+    {
+      id: 'cat-actividades',
+      name: 'Actividades',
+      group: 'general',
+      keywords: [],
       routeIds: [],
       excludedRouteIds: []
     },
@@ -323,6 +331,10 @@
       type: 'all',
       dur: 'all',
       hrOnly: false,
+      onlyCatActivities: false,
+      routeId: null,
+      routeName: '',
+      viewMode: 'cards', // 'cards' | 'table'
       search: '',
       selectedIds: new Set()
     },
@@ -719,6 +731,13 @@
             cat.bbox = Array.isArray(def.bbox) ? [...def.bbox] : null;
             cat.keywords = [...def.keywords];
           });
+        }
+        // Always guarantee the general "Actividades" category exists
+        if (!state.categories.some((c) => c && (c.id === 'cat-actividades' || String(c.name || '').trim().toLowerCase() === 'actividades'))) {
+          const actCat = { id: 'cat-actividades', name: 'Actividades', group: 'general', keywords: [], routeIds: [], excludedRouteIds: [] };
+          const costaIdx = state.categories.findIndex((c) => c && c.id === 'cat-costa-playas');
+          if (costaIdx >= 0) state.categories.splice(costaIdx, 0, actCat);
+          else state.categories.push(actCat);
         }
       }
       if (Array.isArray(parsed.deletedRouteIds)) state.deletedRouteIds = parsed.deletedRouteIds;
@@ -1481,6 +1500,87 @@
   function getRoutesInCategory(cat, allRoutes = null) {
     const list = allRoutes || getAllRoutes();
     return list.filter((r) => isRouteInCategory(r, cat));
+  }
+
+  function getActivitiesCategory() {
+    return (state.categories || []).find(
+      (c) => c && (c.id === 'cat-actividades' || normText(c.name || '') === 'actividades')
+    ) || null;
+  }
+
+  function isRouteInActivitiesCategory(route) {
+    if (!route || route.isChronology) return false;
+    const cat = getActivitiesCategory();
+    return Boolean(cat && isRouteInCategory(route, cat));
+  }
+
+  function findBestMatchingActivityRoute(track, minPct = 95) {
+    if (!Array.isArray(track) || track.length < 2) return null;
+    const candidates = getAllRoutes().filter(
+      (r) => isRouteInActivitiesCategory(r) && Array.isArray(r.track) && r.track.length >= 2
+    );
+    if (!candidates.length) return null;
+    const dNew = window.GPXEngine && typeof window.GPXEngine.analyzeTrack === 'function'
+      ? (window.GPXEngine.analyzeTrack(track, 'senderismo').stats.distanceKm || 0)
+      : 0;
+    let best = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const r = candidates[i];
+      const dR = (r.analyzed && r.analyzed.stats && r.analyzed.stats.distanceKm) || 0;
+      if (dNew > 0 && dR > 0 && Math.abs(dNew - dR) / Math.max(dNew, dR) > 0.15) continue;
+      const pct = computeTrackSimilarityPct(track, r.track, 45);
+      if (pct >= minPct && (!best || pct > best.pct)) {
+        best = { route: r, pct };
+      }
+    }
+    return best;
+  }
+
+  function attachImportedRouteAsExecution(targetRoute, importedRoute, matchPct = 95) {
+    if (!targetRoute || !importedRoute) return null;
+    const hasHr = Boolean(importedRoute.health && importedRoute.health.avgHr);
+    const execRecord = buildExecutionRecord({
+      routeId: targetRoute.id,
+      name: importedRoute.name || targetRoute.name,
+      source: hasHr ? 'GPX rico (con pulso)' : 'GPX importado',
+      track: importedRoute.track || [],
+      pois: importedRoute.pois || [],
+      health: importedRoute.health || null
+    });
+    execRecord.activity = importedRoute.activity || targetRoute.activity || 'senderismo';
+    if (!Array.isArray(state.routeExecutionsByRoute[targetRoute.id])) {
+      state.routeExecutionsByRoute[targetRoute.id] = [];
+    }
+    state.routeExecutionsByRoute[targetRoute.id].unshift(execRecord);
+    if (window.SportsAnalytics && typeof window.SportsAnalytics.clearMetricsCache === 'function') {
+      window.SportsAnalytics.clearMetricsCache();
+    }
+    savePersistedState();
+    ensureExecutionThumb(execRecord, targetRoute.id);
+    renderCategoryChips();
+    renderRoutesList();
+    if (state.activeTab === 'activities') renderActivitiesTab();
+    selectRoute(targetRoute.id, false);
+    viewRouteExecution(targetRoute.id, execRecord.id, { fitMap: true, switchToHr: hasHr });
+    if (state.mapSettings.showRoutesTab !== false) {
+      switchTab('detail', false);
+    }
+    toast(`✓ Subido como recorrido en «${targetRoute.name}» (${matchPct}% coincidencia).`, 3600);
+    return execRecord;
+  }
+
+  function openActivitiesForRoute(routeId) {
+    const route = getRouteById(routeId);
+    if (!route) return;
+    state.activitiesUi.routeId = route.id;
+    state.activitiesUi.routeName = route.name || 'Ruta';
+    switchTab('activities', true);
+    const sb = $('sidebar');
+    if (sb && window.innerWidth <= 920) {
+      sb.classList.add('mobile-open');
+    }
+    renderActivitiesTab();
+    toast(`Filtrado en Actividades: ${route.name}`, 2400);
   }
 
   function hydrateRoute(raw) {
@@ -3488,18 +3588,7 @@
     const SA = window.SportsAnalytics;
     const ui = state.activitiesUi || {};
     const allItems = collectPerformedActivities();
-    const qRaw = (ui.search || '').trim();
-    const filtered = allItems.filter((it) => {
-      if (ui.type && ui.type !== 'all' && it.activity !== ui.type) return false;
-      const mins = (it.metrics && it.metrics.totalSec ? it.metrics.totalSec : 0) / 60;
-      if (ui.dur === 'lt30' && !(mins < 30)) return false;
-      if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
-      if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
-      if (ui.dur === 'gt120' && !(mins > 120)) return false;
-      if (ui.hrOnly && !(it.metrics && it.metrics.avgHr)) return false;
-      if (qRaw && !matchesTextSearch(it.searchHaystack || normSearchText(`${it.name} ${it.parentName} ${it.zone}`), qRaw)) return false;
-      return true;
-    });
+    const filtered = getFilteredPerformedActivities(allItems);
     const selectedItems = ui.selectedIds && ui.selectedIds.size > 0
       ? allItems.filter((x) => ui.selectedIds.has(x.uid))
       : [];
@@ -9470,7 +9559,8 @@
       <div class="section-head">
         <span class="section-title" data-help="Recorridos seguidos con GPS o importados (GPX/TCX) sobre esta ruta.">🏃 Recorridos (${executions.length})</span>
         <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
-          ${executions.length >= 2 ? `<button type="button" class="btn btn-ochre btn-sm expert-only" id="btnDetailOpenAnalytics" data-help="Abre el dashboard de análisis deportivo comparativo entre los recorridos de esta ruta.">📊 Análisis</button>` : ''}
+          ${executions.length >= 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="btnDetailOpenRouteActivities" data-help="Abre la pestaña Actividades filtrada únicamente por esta ruta.">🏃 Actividades</button>` : ''}
+          ${executions.length >= 1 ? `<button type="button" class="btn btn-ochre btn-sm expert-only" id="btnDetailOpenAnalytics" data-help="Abre el dashboard de análisis deportivo de los recorridos de esta ruta.">📊 Análisis</button>` : ''}
           <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" data-help="Importa un archivo GPX rico o TCX (Mi Fitness, Garmin, Strava) como recorrido seguido.">⬆ GPX / TCX</button>
         </div>
         <input type="file" id="routeExecFileInput" accept=".gpx,.tcx,.xml" hidden />
@@ -9761,6 +9851,10 @@
       }
     }
 
+    const openRouteActsBtn = $('btnDetailOpenRouteActivities');
+    if (openRouteActsBtn) {
+      openRouteActsBtn.addEventListener('click', () => openActivitiesForRoute(route.id));
+    }
     const openAnalyticsBtn = $('btnDetailOpenAnalytics');
     if (openAnalyticsBtn) {
       openAnalyticsBtn.addEventListener('click', () => openRouteAnalyticsModal(route.id));
@@ -11550,6 +11644,7 @@
           <div class="stats-detail-actions">
             <button type="button" class="btn btn-secondary btn-sm" id="btnStatsFitMap">📍 Encuadrar</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnStatsOpenAi">🤖 IA</button>
+            ${executions.length >= 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="btnStatsOpenRouteActivities">🏃 Actividades</button>` : ''}
             ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener noreferrer">🗺 Maps ↗</a>` : ''}
           </div>
           ${decorPhotosHtml}
@@ -11621,6 +11716,13 @@
       if (aiBtn) {
         aiBtn.addEventListener('click', () => {
           launchAiForRoute(route);
+        });
+      }
+      const routeActsBtn = bodyEl.querySelector('#btnStatsOpenRouteActivities');
+      if (routeActsBtn) {
+        routeActsBtn.addEventListener('click', () => {
+          if ($('routeStatsModal')) $('routeStatsModal').classList.remove('open');
+          openActivitiesForRoute(route.id);
         });
       }
       bodyEl.querySelectorAll('[data-stats-switch-exec]').forEach((btn) => {
@@ -12414,6 +12516,7 @@
     // 1. All followed/imported executions attached to any route
     allRoutes.forEach((route) => {
       if (route.isChronology || !isRouteAllowedByGlobalCategoryFilter(route)) return;
+      const inActivitiesCat = isRouteInActivitiesCategory(route);
       const routeHay = getRouteSearchHaystack(route);
       const execs = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
       execs.forEach((ex) => {
@@ -12432,6 +12535,7 @@
           routeId: route.id,
           execId: ex.id,
           id: ex.id,
+          inActivitiesCat,
           name: ex.name || route.name,
           parentName: route.name,
           zone: route.zone || `${track[0].lat.toFixed(2)}, ${track[0].lon.toFixed(2)}`,
@@ -12473,6 +12577,7 @@
               routeId: route.id,
               execId: null,
               id: route.id,
+              inActivitiesCat,
               name: route.name,
               parentName: route.zone || 'Ruta propia',
               zone: route.zone || `${route.track[0].lat.toFixed(2)}, ${route.track[0].lon.toFixed(2)}`,
@@ -12494,6 +12599,26 @@
 
     items.sort((a, b) => b.dateMs - a.dateMs);
     return items;
+  }
+
+  function getFilteredPerformedActivities(allItems) {
+    const ui = state.activitiesUi || {};
+    const qRaw = (ui.search || '').trim();
+    const lockedAct = getLockedActivityMode();
+    const effActType = lockedAct || ui.type || 'all';
+    return (Array.isArray(allItems) ? allItems : []).filter((it) => {
+      if (ui.routeId && it.routeId !== ui.routeId) return false;
+      if (ui.onlyCatActivities && !it.inActivitiesCat) return false;
+      if (effActType !== 'all' && it.activity !== effActType) return false;
+      const mins = (it.metrics.totalSec || 0) / 60;
+      if (ui.dur === 'lt30' && !(mins < 30)) return false;
+      if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
+      if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
+      if (ui.dur === 'gt120' && !(mins > 120)) return false;
+      if (ui.hrOnly && !it.metrics.avgHr) return false;
+      if (qRaw && !matchesTextSearch(it.searchHaystack || normSearchText(`${it.name} ${it.parentName} ${it.zone}`), qRaw)) return false;
+      return true;
+    });
   }
 
   function computeActivityProgressBuckets(items, period = 'weeks') {
@@ -12563,20 +12688,30 @@
     const allItems = collectPerformedActivities();
 
     // Filter activities
-    const qRaw = (ui.search || '').trim();
     const lockedAct = getLockedActivityMode();
     const effActType = lockedAct || ui.type;
-    const filtered = allItems.filter((it) => {
-      if (effActType !== 'all' && it.activity !== effActType) return false;
-      const mins = (it.metrics.totalSec || 0) / 60;
-      if (ui.dur === 'lt30' && !(mins < 30)) return false;
-      if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
-      if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
-      if (ui.dur === 'gt120' && !(mins > 120)) return false;
-      if (ui.hrOnly && !it.metrics.avgHr) return false;
-      if (qRaw && !matchesTextSearch(it.searchHaystack || normSearchText(`${it.name} ${it.parentName} ${it.zone}`), qRaw)) return false;
-      return true;
+    const filtered = getFilteredPerformedActivities(allItems);
+
+    if ($('actFilterOnlyCatActivities')) {
+      $('actFilterOnlyCatActivities').checked = Boolean(ui.onlyCatActivities);
+    }
+    const viewMode = ui.viewMode === 'table' ? 'table' : 'cards';
+    document.querySelectorAll('[data-act-view-mode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.actViewMode === viewMode);
     });
+    const rfBanner = $('actRouteFilterBanner');
+    const rfLabel = $('actRouteFilterLabel');
+    if (rfBanner && rfLabel) {
+      if (ui.routeId) {
+        const matchedRoute = getRouteById(ui.routeId);
+        const rName = matchedRoute ? matchedRoute.name : (ui.routeName || 'Ruta');
+        rfBanner.style.display = 'flex';
+        rfLabel.textContent = `🏃 Ruta: ${rName}`;
+      } else {
+        rfBanner.style.display = 'none';
+        rfLabel.textContent = '';
+      }
+    }
 
     // Sort activities
     const sortKey = ui.sort || 'date_desc';
@@ -12811,84 +12946,269 @@
       return;
     }
 
-    listEl.innerHTML = filtered
-      .map((it) => {
-        const m = it.metrics;
-        const actMeta = getActivityMeta(it.activity);
-        const checked = ui.selectedIds.has(it.uid);
-        const dtStr = new Date(it.dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: '2-digit' });
-        return `
-          <article class="act-card ${checked ? 'is-selected' : ''}" data-act-uid="${escapeAttr(it.uid)}" style="cursor:pointer">
-            <div class="act-card-head">
-              <div style="display:flex;align-items:flex-start;gap:6px;min-width:0;flex:1">
-                <input type="checkbox" data-act-chk="${escapeAttr(it.uid)}" ${checked ? 'checked' : ''} style="margin-top:2px;cursor:pointer" />
-                <span class="act-card-title"><span class="act-mini-icon" title="${escapeAttr(actMeta.label)}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.icon}</span>${escapeHtml(it.name)}</span>
-              </div>
-              <span class="mono" style="font-size:10px;color:var(--ink-muted);flex-shrink:0">${escapeHtml(dtStr)}</span>
-            </div>
-            <div class="route-card-body-row">
-              <div class="route-card-info-col">
-                <div class="act-card-meta">
-                  <span class="route-act-pill act-${actMeta.key}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.full}</span>
-                  ${it.kind === 'exec' ? `<span class="route-tracks-pill" style="background:rgba(8,145,178,0.16);color:#0891b2" title="Recorrido de «${escapeAttr(it.parentName || '')}»">🏃 Recorrido</span>` : ''}
-                  <span>📍 ${escapeHtml(it.zone)}</span>
-                  ${it.poisCount ? `<span class="mono" style="color:var(--ink-muted)">📍 ${it.poisCount}</span>` : ''}
-                  ${it.commentsCount ? `<span class="mono" style="color:var(--ink-muted)">💬 ${it.commentsCount}</span>` : ''}
-                  ${m.trimp ? `<span class="route-tracks-pill mono" data-help="Carga de entrenamiento Banister TRIMP.">⚡ ${m.trimp}</span>` : ''}
-                  ${m.wPerKg ? `<span class="mono" style="color:#a78bfa;font-weight:700" data-help="Potencia mecánica estimada (${m.avgPowerW} W · ${m.wPerKg} W/kg).">${m.wPerKg} W/kg</span>` : ''}
-                  ${m.estVo2Max ? `<span class="mono" style="color:#34d399;font-weight:700" data-help="VO₂max estimado (ml/kg/min).">VO₂ ${m.estVo2Max}</span>` : ''}
-                  ${m.avgHr ? `<span class="mono" style="color:#fb7185;font-weight:700">❤️ ${m.avgHr}/${m.maxHr || m.avgHr}</span>` : ''}
-                </div>
-                ${it.placeInfo && it.placeInfo !== it.zone ? `<div class="route-card-place">📍 ${escapeHtml(it.placeInfo)}</div>` : ''}
-                <div class="act-card-stats">
-                  <div class="act-stat-box">
-                    <div class="act-stat-val mono">${m.totalDistKm.toFixed(1)} km</div>
-                    <div class="act-stat-lbl">Dist.</div>
-                  </div>
-                  <div class="act-stat-box">
-                    <div class="act-stat-val mono">${SA.fmtDur(m.totalSec)}</div>
-                    <div class="act-stat-lbl">Tiempo</div>
-                  </div>
-                  <div class="act-stat-box">
-                    <div class="act-stat-val mono">${m.avgSpeedKmh} km/h</div>
-                    <div class="act-stat-lbl">Vel. med</div>
-                  </div>
-                  <div class="act-stat-box">
-                    <div class="act-stat-val mono">${m.calories ? `${m.calories}` : `+${m.ascentM}m`}</div>
-                    <div class="act-stat-lbl">${m.calories ? 'Kcal' : 'Subida'}</div>
-                  </div>
-                </div>
-              </div>
-              ${it.mapThumb ? `<div class="route-card-thumb-col"><img class="route-card-map-thumb" src="${escapeAttr(it.mapThumb)}" loading="lazy" alt="Mapa de pendiente" /></div>` : ''}
-            </div>
-            <div class="act-card-foot">
-              <span class="mono" style="color:var(--ink-muted)">+${m.ascentM}m${m.vamMh ? ` · VAM ${m.vamMh}` : ''}${m.pctMaxHr ? ` · ${m.pctMaxHr}%` : ''}</span>
-              <div style="display:flex;gap:4px">
-                <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-act-view="${escapeAttr(it.uid)}" data-help="Mostrar este recorrido en el mapa.">🗺 Ver</button>
-                <button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-act-stats="${escapeAttr(it.uid)}" data-help="Abrir ficha de estadísticas completa.">📋 Ficha</button>
-              </div>
-            </div>
-          </article>`;
-      })
-      .join('');
+    const openActivityItem = (it) => {
+      if (!it) return;
+      if (it.execId) {
+        selectRoute(it.routeId, false);
+        viewRouteExecution(it.routeId, it.execId, { fitMap: true, switchToHr: false });
+        switchTab('detail', true);
+      } else {
+        state.activeExecutionId = null;
+        if (executionLayerGroup) executionLayerGroup.clearLayers();
+        selectRoute(it.routeId, true);
+        switchTab('detail', true);
+      }
+    };
 
-    listEl.querySelectorAll('article.act-card[data-act-uid]').forEach((card) => {
-      card.addEventListener('click', (ev) => {
-        if (ev.target.closest('input, button, a')) return;
-        const it = filtered.find((x) => x.uid === card.dataset.actUid);
-        if (!it) return;
-        if (it.execId) {
-          selectRoute(it.routeId, false);
-          viewRouteExecution(it.routeId, it.execId, { fitMap: true, switchToHr: false });
-          switchTab('detail', true);
-        } else {
-          state.activeExecutionId = null;
-          if (executionLayerGroup) executionLayerGroup.clearLayers();
-          selectRoute(it.routeId, true);
-          switchTab('detail', true);
-        }
+    if (viewMode === 'table') {
+      const fmtPace = (secPerKm) => {
+        if (!Number.isFinite(secPerKm) || secPerKm <= 0) return '—';
+        const s = Math.round(secPerKm);
+        const mm = Math.floor(s / 60);
+        const ss = s % 60;
+        return `${mm}:${String(ss).padStart(2, '0')}`;
+      };
+      const fmtVal = (v, suffix = '') => (v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v)) ? '—' : `${v}${suffix}`);
+      const sortArrow = (field) => {
+        if (sortKey === `${field}_desc`) return ' ↓';
+        if (sortKey === `${field}_asc`) return ' ↑';
+        return '';
+      };
+      const allFilteredSelected = filtered.length > 0 && filtered.every((it) => ui.selectedIds.has(it.uid));
+
+      listEl.innerHTML = `
+        <div class="act-full-table-wrap">
+          <table class="act-full-table" aria-label="Tabla completa de análisis de actividades">
+            <thead>
+              <tr>
+                <th data-act-th-sort="name"><input type="checkbox" id="actTableSelectAll" ${allFilteredSelected ? 'checked' : ''} title="Seleccionar todas" style="vertical-align:middle;margin-right:4px" />Actividad${sortArrow('name')}</th>
+                <th>Deporte</th>
+                <th data-act-th-sort="date">Fecha${sortArrow('date')}</th>
+                <th>Ruta / Zona</th>
+                <th data-act-th-sort="km">Dist.${sortArrow('km')}</th>
+                <th data-act-th-sort="time">T.Total${sortArrow('time')}</th>
+                <th>T.Mov.</th>
+                <th>Parado</th>
+                <th data-act-th-sort="speed">Vel.med${sortArrow('speed')}</th>
+                <th>Vel.mov</th>
+                <th>Vel.máx</th>
+                <th>Ritmo</th>
+                <th>GAP</th>
+                <th data-act-th-sort="ascent">D+${sortArrow('ascent')}</th>
+                <th>D−</th>
+                <th>VAM</th>
+                <th data-act-th-sort="hr">FC med${sortArrow('hr')}</th>
+                <th>FC máx</th>
+                <th>FC mín</th>
+                <th>%FCmáx</th>
+                <th>Zonas Z1–Z5</th>
+                <th data-act-th-sort="kcal">Kcal${sortArrow('kcal')}</th>
+                <th>Kcal/km</th>
+                <th>Cad.</th>
+                <th data-act-th-sort="trimp">TRIMP${sortArrow('trimp')}</th>
+                <th>TSS</th>
+                <th>IF</th>
+                <th>Pot.W</th>
+                <th>W/kg</th>
+                <th>VO₂max</th>
+                <th>EF</th>
+                <th>Vel/100lpm</th>
+                <th>Lat/km</th>
+                <th>Deriva %</th>
+                <th>Durab. %</th>
+                <th>Split %</th>
+                <th>CV %</th>
+                <th>Rec.FC</th>
+                <th>RPE / sRPE</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.map((it) => {
+                const m = it.metrics || {};
+                const eff = m.efficiency || {};
+                const actMeta = getActivityMeta(it.activity);
+                const checked = ui.selectedIds.has(it.uid);
+                const dtStr = new Date(it.dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
+                const zonesStr = Array.isArray(m.zonesPct) && m.zonesPct.length >= 5
+                  ? m.zonesPct.slice(0, 5).map((z, i) => `Z${i + 1}:${Math.round(Number(z) || 0)}%`).join(' ')
+                  : '—';
+                const rpeStr = m.rpe !== null && m.rpe !== undefined
+                  ? `${m.rpe}${m.sRpe !== null && m.sRpe !== undefined ? ` / ${m.sRpe}` : ''}`
+                  : '—';
+                const driftVal = eff.cardiacDriftPct !== null && eff.cardiacDriftPct !== undefined ? `${eff.cardiacDriftPct > 0 ? '+' : ''}${eff.cardiacDriftPct}%` : '—';
+                const splitVal = m.splitPct !== null && m.splitPct !== undefined ? `${m.splitPct > 0 ? '+' : ''}${m.splitPct}%` : '—';
+                const routeZoneLabel = it.kind === 'exec'
+                  ? (it.parentName || it.zone || '—')
+                  : (it.zone || it.parentName || '—');
+                return `
+                  <tr class="${checked ? 'is-selected' : ''}" data-act-row="${escapeAttr(it.uid)}" style="cursor:pointer">
+                    <td>
+                      <div style="display:flex;align-items:center;gap:4px">
+                        <input type="checkbox" data-act-chk="${escapeAttr(it.uid)}" ${checked ? 'checked' : ''} style="cursor:pointer;flex-shrink:0" />
+                        <button type="button" class="act-tbl-name-btn" data-act-open="${escapeAttr(it.uid)}" title="${escapeAttr(it.name)}">
+                          <span>${actMeta.icon}</span>
+                          <span style="overflow:hidden;text-overflow:ellipsis">${escapeHtml(it.name)}</span>
+                        </button>
+                        ${it.kind === 'exec' ? '<span class="act-tbl-rec-badge" title="Recorrido de ruta">Rec.</span>' : ''}
+                      </div>
+                    </td>
+                    <td>${escapeHtml(actMeta.label)}</td>
+                    <td class="mono">${escapeHtml(dtStr)}</td>
+                    <td title="${escapeAttr(routeZoneLabel)}" style="max-width:150px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(routeZoneLabel)}</td>
+                    <td class="mono"><strong>${Number(m.totalDistKm || 0).toFixed(2)}</strong> km</td>
+                    <td class="mono">${SA.fmtDur(m.totalSec)}</td>
+                    <td class="mono">${SA.fmtDur(m.movingSec)}</td>
+                    <td class="mono">${SA.fmtDur(m.stoppedSec)}</td>
+                    <td class="mono">${fmtVal(m.avgSpeedKmh, ' km/h')}</td>
+                    <td class="mono">${fmtVal(m.avgMovingSpeedKmh, ' km/h')}</td>
+                    <td class="mono">${fmtVal(m.maxSpeedKmh, ' km/h')}</td>
+                    <td class="mono">${fmtPace(m.paceSecPerKm)}</td>
+                    <td class="mono">${m.gapSecPerKm ? fmtPace(m.gapSecPerKm) : '—'}</td>
+                    <td class="mono">${m.ascentM ? `+${m.ascentM}m` : '0m'}</td>
+                    <td class="mono">${m.descentM ? `-${m.descentM}m` : '0m'}</td>
+                    <td class="mono">${fmtVal(m.vamMh, ' m/h')}</td>
+                    <td class="mono">${fmtVal(m.avgHr)}</td>
+                    <td class="mono">${fmtVal(m.maxHr)}</td>
+                    <td class="mono">${fmtVal(m.minHr)}</td>
+                    <td class="mono">${fmtVal(m.pctMaxHr, '%')}</td>
+                    <td class="mono act-tbl-zones">${escapeHtml(zonesStr)}</td>
+                    <td class="mono">${fmtVal(m.calories)}</td>
+                    <td class="mono">${fmtVal(m.kcalPerKm)}</td>
+                    <td class="mono">${fmtVal(m.avgCadence)}</td>
+                    <td class="mono">${fmtVal(m.trimp)}</td>
+                    <td class="mono">${fmtVal(m.tss)}</td>
+                    <td class="mono">${fmtVal(m.intensityFactor)}</td>
+                    <td class="mono">${fmtVal(m.avgPowerW, ' W')}</td>
+                    <td class="mono">${fmtVal(m.wPerKg)}</td>
+                    <td class="mono">${fmtVal(m.estVo2Max)}</td>
+                    <td class="mono">${fmtVal(eff.efficiencyFactor)}</td>
+                    <td class="mono">${fmtVal(eff.speedPer100Hr)}</td>
+                    <td class="mono">${fmtVal(eff.beatsPerKm)}</td>
+                    <td class="mono">${driftVal}</td>
+                    <td class="mono">${fmtVal(m.durabilityPct, '%')}</td>
+                    <td class="mono">${splitVal}</td>
+                    <td class="mono">${fmtVal(eff.speedCvPct, '%')}</td>
+                    <td class="mono">${fmtVal(eff.hrRecoveryDrop)}</td>
+                    <td class="mono">${rpeStr}</td>
+                    <td>
+                      <div style="display:flex;gap:3px">
+                        <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-act-view="${escapeAttr(it.uid)}" title="Ver en mapa">🗺</button>
+                        <button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-act-stats="${escapeAttr(it.uid)}" title="Abrir ficha">📋</button>
+                      </div>
+                    </td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+
+      const selAllChk = $('actTableSelectAll');
+      if (selAllChk) {
+        selAllChk.addEventListener('click', (ev) => ev.stopPropagation());
+        selAllChk.addEventListener('change', () => {
+          filtered.forEach((it) => {
+            if (selAllChk.checked) ui.selectedIds.add(it.uid);
+            else ui.selectedIds.delete(it.uid);
+          });
+          renderActivitiesTab();
+        });
+      }
+
+      listEl.querySelectorAll('th[data-act-th-sort]').forEach((th) => {
+        th.addEventListener('click', (ev) => {
+          if (ev.target.closest('input')) return;
+          const field = th.dataset.actThSort;
+          const cur = ui.sort || 'date_desc';
+          if (cur === `${field}_desc`) ui.sort = `${field}_asc`;
+          else if (cur === `${field}_asc`) ui.sort = `${field}_desc`;
+          else ui.sort = field === 'name' ? 'name_asc' : `${field}_desc`;
+          renderActivitiesTab();
+        });
       });
-    });
+
+      listEl.querySelectorAll('tr[data-act-row]').forEach((tr) => {
+        tr.addEventListener('click', (ev) => {
+          if (ev.target.closest('input, button, a')) return;
+          openActivityItem(filtered.find((x) => x.uid === tr.dataset.actRow));
+        });
+      });
+
+      listEl.querySelectorAll('button[data-act-open]').forEach((btn) => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openActivityItem(filtered.find((x) => x.uid === btn.dataset.actOpen));
+        });
+      });
+    } else {
+      listEl.innerHTML = filtered
+        .map((it) => {
+          const m = it.metrics;
+          const actMeta = getActivityMeta(it.activity);
+          const checked = ui.selectedIds.has(it.uid);
+          const dtStr = new Date(it.dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: '2-digit' });
+          return `
+            <article class="act-card ${checked ? 'is-selected' : ''}" data-act-uid="${escapeAttr(it.uid)}" style="cursor:pointer">
+              <div class="act-card-head">
+                <div style="display:flex;align-items:flex-start;gap:6px;min-width:0;flex:1">
+                  <input type="checkbox" data-act-chk="${escapeAttr(it.uid)}" ${checked ? 'checked' : ''} style="margin-top:2px;cursor:pointer" />
+                  <span class="act-card-title"><span class="act-mini-icon" title="${escapeAttr(actMeta.label)}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.icon}</span>${escapeHtml(it.name)}</span>
+                </div>
+                <span class="mono" style="font-size:10px;color:var(--ink-muted);flex-shrink:0">${escapeHtml(dtStr)}</span>
+              </div>
+              <div class="route-card-body-row">
+                <div class="route-card-info-col">
+                  <div class="act-card-meta">
+                    <span class="route-act-pill act-${actMeta.key}" data-help="Modalidad: ${escapeAttr(actMeta.label)}">${actMeta.full}</span>
+                    ${it.kind === 'exec' ? `<span class="route-tracks-pill" style="background:rgba(8,145,178,0.16);color:#0891b2" title="Recorrido de «${escapeAttr(it.parentName || '')}»">🏃 Recorrido</span>` : ''}
+                    <span>📍 ${escapeHtml(it.zone)}</span>
+                    ${it.poisCount ? `<span class="mono" style="color:var(--ink-muted)">📍 ${it.poisCount}</span>` : ''}
+                    ${it.commentsCount ? `<span class="mono" style="color:var(--ink-muted)">💬 ${it.commentsCount}</span>` : ''}
+                    ${m.trimp ? `<span class="route-tracks-pill mono" data-help="Carga de entrenamiento Banister TRIMP.">⚡ ${m.trimp}</span>` : ''}
+                    ${m.wPerKg ? `<span class="mono" style="color:#a78bfa;font-weight:700" data-help="Potencia mecánica estimada (${m.avgPowerW} W · ${m.wPerKg} W/kg).">${m.wPerKg} W/kg</span>` : ''}
+                    ${m.estVo2Max ? `<span class="mono" style="color:#34d399;font-weight:700" data-help="VO₂max estimado (ml/kg/min).">VO₂ ${m.estVo2Max}</span>` : ''}
+                    ${m.avgHr ? `<span class="mono" style="color:#fb7185;font-weight:700">❤️ ${m.avgHr}/${m.maxHr || m.avgHr}</span>` : ''}
+                  </div>
+                  ${it.placeInfo && it.placeInfo !== it.zone ? `<div class="route-card-place">📍 ${escapeHtml(it.placeInfo)}</div>` : ''}
+                  <div class="act-card-stats">
+                    <div class="act-stat-box">
+                      <div class="act-stat-val mono">${m.totalDistKm.toFixed(1)} km</div>
+                      <div class="act-stat-lbl">Dist.</div>
+                    </div>
+                    <div class="act-stat-box">
+                      <div class="act-stat-val mono">${SA.fmtDur(m.totalSec)}</div>
+                      <div class="act-stat-lbl">Tiempo</div>
+                    </div>
+                    <div class="act-stat-box">
+                      <div class="act-stat-val mono">${m.avgSpeedKmh} km/h</div>
+                      <div class="act-stat-lbl">Vel. med</div>
+                    </div>
+                    <div class="act-stat-box">
+                      <div class="act-stat-val mono">${m.calories ? `${m.calories}` : `+${m.ascentM}m`}</div>
+                      <div class="act-stat-lbl">${m.calories ? 'Kcal' : 'Subida'}</div>
+                    </div>
+                  </div>
+                </div>
+                ${it.mapThumb ? `<div class="route-card-thumb-col"><img class="route-card-map-thumb" src="${escapeAttr(it.mapThumb)}" loading="lazy" alt="Mapa de pendiente" /></div>` : ''}
+              </div>
+              <div class="act-card-foot">
+                <span class="mono" style="color:var(--ink-muted)">+${m.ascentM}m${m.vamMh ? ` · VAM ${m.vamMh}` : ''}${m.pctMaxHr ? ` · ${m.pctMaxHr}%` : ''}</span>
+                <div style="display:flex;gap:4px">
+                  <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-act-view="${escapeAttr(it.uid)}" data-help="Mostrar este recorrido en el mapa.">🗺 Ver</button>
+                  <button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-act-stats="${escapeAttr(it.uid)}" data-help="Abrir ficha de estadísticas completa.">📋 Ficha</button>
+                </div>
+              </div>
+            </article>`;
+        })
+        .join('');
+
+      listEl.querySelectorAll('article.act-card[data-act-uid]').forEach((card) => {
+        card.addEventListener('click', (ev) => {
+          if (ev.target.closest('input, button, a')) return;
+          openActivityItem(filtered.find((x) => x.uid === card.dataset.actUid));
+        });
+      });
+    }
 
     listEl.querySelectorAll('input[data-act-chk]').forEach((chk) => {
       chk.addEventListener('click', (ev) => ev.stopPropagation());
@@ -13126,20 +13446,7 @@
     const SA = window.SportsAnalytics;
     const ui = state.activitiesUi;
     const allItems = collectPerformedActivities();
-    const qRaw = (ui.search || '').trim();
-    const lockedAct = getLockedActivityMode();
-    const effActType = lockedAct || ui.type;
-    const filtered = allItems.filter((it) => {
-      if (effActType !== 'all' && it.activity !== effActType) return false;
-      const mins = (it.metrics.totalSec || 0) / 60;
-      if (ui.dur === 'lt30' && !(mins < 30)) return false;
-      if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
-      if (ui.dur === '60to120' && !(mins > 60 && mins <= 120)) return false;
-      if (ui.dur === 'gt120' && !(mins > 120)) return false;
-      if (ui.hrOnly && !it.metrics.avgHr) return false;
-      if (qRaw && !matchesTextSearch(it.searchHaystack || normSearchText(`${it.name} ${it.parentName} ${it.zone}`), qRaw)) return false;
-      return true;
-    });
+    const filtered = getFilteredPerformedActivities(allItems);
 
     const target = onlySelected
       ? allItems.filter((x) => ui.selectedIds.has(x.uid))
@@ -16997,7 +17304,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.38';
+  const WEB_APP_VERSION = '1.8.39';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -20735,6 +21042,20 @@
         } else if (Array.isArray(route.track) && window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
           route.activity = window.GPXEngine.classifyActivityByMetrics(route.track, { id: route.id, name: route.name });
         }
+        if (Array.isArray(route.track) && route.track.length >= 2) {
+          const actMatch = findBestMatchingActivityRoute(route.track, 95);
+          if (actMatch && actMatch.route) {
+            const asExec = confirm(
+              `Coincidencia del ${actMatch.pct}% con la ruta de Actividades:\n«${actMatch.route.name}»\n\n` +
+              `• Aceptar: subir como RECORRIDO dentro de esta ruta.\n` +
+              `• Cancelar: subir como RUTA APARTE.`
+            );
+            if (asExec) {
+              attachImportedRouteAsExecution(actMatch.route, route, actMatch.pct);
+              return;
+            }
+          }
+        }
       }
       state.userRoutes.unshift(route);
       if (route.health) {
@@ -22991,6 +23312,29 @@
         renderActivitiesTab();
       });
     }
+    if ($('actFilterOnlyCatActivities')) {
+      $('actFilterOnlyCatActivities').addEventListener('change', (e) => {
+        state.activitiesUi.onlyCatActivities = Boolean(e.target.checked);
+        renderActivitiesTab();
+      });
+    }
+    if ($('btnResetActRouteFilter')) {
+      $('btnResetActRouteFilter').addEventListener('click', () => {
+        state.activitiesUi.routeId = null;
+        state.activitiesUi.routeName = '';
+        renderActivitiesTab();
+        toast('Mostrando todas las actividades.', 2000);
+      });
+    }
+    document.querySelectorAll('[data-act-view-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.actViewMode === 'table' ? 'table' : 'cards';
+        if (state.activitiesUi.viewMode !== mode) {
+          state.activitiesUi.viewMode = mode;
+          renderActivitiesTab();
+        }
+      });
+    });
     if ($('actSortSelect')) {
       $('actSortSelect').addEventListener('change', (e) => {
         state.activitiesUi.sort = e.target.value || 'date_desc';
@@ -30405,6 +30749,20 @@
         route.activity = getLockedActivityMode();
       } else if (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
         route.activity = window.GPXEngine.classifyActivityByMetrics(route.track, { id: route.id, name: route.name });
+      }
+      if (!route.isChronology) {
+        const actMatch = findBestMatchingActivityRoute(route.track, 95);
+        if (actMatch && actMatch.route) {
+          const asExec = confirm(
+            `Coincidencia del ${actMatch.pct}% con la ruta de Actividades:\n«${actMatch.route.name}»\n\n` +
+            `• Aceptar: subir como RECORRIDO dentro de esta ruta.\n` +
+            `• Cancelar: subir como RUTA APARTE.`
+          );
+          if (asExec) {
+            attachImportedRouteAsExecution(actMatch.route, route, actMatch.pct);
+            return true;
+          }
+        }
       }
       state.userRoutes.unshift(route);
       if (route.isChronology) invalidateChronologyDateIndex();
