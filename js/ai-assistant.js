@@ -1314,11 +1314,14 @@
 
     let initialIncludeData = true;
     let emptyModeGuided = false;
-    if (routes.length > WARN_LIB_ROUTES_THRESHOLD) {
+    if (routes.length === 0) {
+      initialIncludeData = false;
+      emptyModeGuided = true;
+    } else if (routes.length > WARN_LIB_ROUTES_THRESHOLD) {
       const msg =
         `Hay ${routes.length} rutas seleccionadas. Quizás son demasiadas rutas: a partir de ${WARN_LIB_ROUTES_THRESHOLD} puede tardar o tener resultados poco concluyentes (máx. ${MAX_LIB_ROUTES_IN_PROMPT} en el contexto).\n\n` +
         `Recomendación: ir sin rutas ni filtros para que la IA construya primero un filtro.\n\n` +
-        `• Aceptar: continuar enviando las rutas (hasta ${MAX_LIB_ROUTES_IN_PROMPT}).\n` +
+        `• Aceptar: continuar enviando las rutas seleccionadas (hasta ${MAX_LIB_ROUTES_IN_PROMPT}).\n` +
         `• Cancelar: abrir en vacío para escribir tu criterio de filtro y pegarlo luego en Biblioteca.`;
       const goWithRoutes = typeof global.confirm === 'function' ? global.confirm(msg) : true;
       if (!goWithRoutes) {
@@ -1340,21 +1343,25 @@
     if (!body) return;
 
     const warnBannerHtml =
-      routes.length > WARN_LIB_ROUTES_THRESHOLD
-        ? `<div id="aiLibManyRoutesWarn" style="padding:6px 8px;border-radius:7px;background:rgba(200,90,50,0.14);border:1px solid #c85a32;font-size:11px;margin-bottom:7px">
-            ⚠️ <strong>${routes.length} rutas:</strong> a partir de ${WARN_LIB_ROUTES_THRESHOLD} puede tardar o dar resultados poco concluyentes (límite ${MAX_LIB_ROUTES_IN_PROMPT}).${emptyModeGuided ? ' <strong>Modo en vacío activado:</strong> escribe abajo tu criterio para que la IA genere el filtro y pégalo luego en el cuadro inferior.' : ''}
+      routes.length === 0
+        ? `<div id="aiLibNoSelectedWarn" style="padding:6px 8px;border-radius:7px;background:rgba(59,130,246,0.12);border:1px solid #3b82f6;font-size:11px;margin-bottom:7px">
+            ℹ️ <strong>No hay rutas seleccionadas</strong> (checkbox) en Biblioteca. Marca una o varias rutas (o «Todas») para analizarlas, o usa el modo en vacío para construir un filtro.
           </div>`
-        : '';
+        : routes.length > WARN_LIB_ROUTES_THRESHOLD
+          ? `<div id="aiLibManyRoutesWarn" style="padding:6px 8px;border-radius:7px;background:rgba(200,90,50,0.14);border:1px solid #c85a32;font-size:11px;margin-bottom:7px">
+              ⚠️ <strong>${routes.length} rutas:</strong> a partir de ${WARN_LIB_ROUTES_THRESHOLD} puede tardar o dar resultados poco concluyentes (límite ${MAX_LIB_ROUTES_IN_PROMPT}).${emptyModeGuided ? ' <strong>Modo en vacío activado:</strong> escribe abajo tu criterio para que la IA genere el filtro y pégalo luego en el cuadro inferior.' : ''}
+            </div>`
+          : '';
 
     body.innerHTML = `
       <div class="mono" style="font-size:11px;color:var(--ink-secondary);margin-bottom:6px">
-        Rutas filtradas: <strong>${routes.length}</strong>${routes.length > MAX_LIB_ROUTES_IN_PROMPT ? ` (envía máx. ${MAX_LIB_ROUTES_IN_PROMPT})` : ''} · IA: ${escHtml(targetUrl)}
+        Rutas seleccionadas: <strong>${routes.length}</strong>${routes.length > MAX_LIB_ROUTES_IN_PROMPT ? ` (envía máx. ${MAX_LIB_ROUTES_IN_PROMPT})` : ''} · IA: ${escHtml(targetUrl)}
       </div>
       ${warnBannerHtml}
 
       <label class="check-row" style="margin:0 0 8px;padding:6px 8px;border-radius:7px;background:var(--pine-soft,var(--accent-pine-soft));border:1px solid var(--accent-pine);font-size:11.5px;font-weight:700;cursor:pointer">
         <input type="checkbox" id="chkAiLibIncludeData" ${initialIncludeData ? 'checked' : ''} />
-        <span>Incluir filtros activos y resumen de rutas filtradas</span>
+        <span>Incluir filtros activos y resumen de rutas seleccionadas</span>
       </label>
 
       <div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px">

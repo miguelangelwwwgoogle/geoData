@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.26 (Última versión)
+          name: geoData GPS · Android APK v1.8.27 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.26`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.27`).
 
-            Novedades en `v1.8.26`:
+            Novedades en `v1.8.27`:
+            - **Asistente IA de Biblioteca solo con rutas seleccionadas**: el botón `🤖 IA` de Biblioteca analiza únicamente las rutas marcadas con checkbox (`state.selectedMapRouteIds`), e incluye el filtro fijo de categorías en el resumen de contexto. Si no hay ninguna seleccionada, abre el asistente en modo guiado vacío para construir un filtro
+            - **Filtro fijo global de categorías en Ajustes**: nuevo desplegable **Filtro fijo de categorías** dentro de **Ajustes → Visibilidad** (`#settingsGlobalCatDetails`, persistido y con botón `↺ Todas`). Limita globalmente las rutas frecuentes (Biblioteca, búsquedas cercanas/A↔B y Actividades) y sus POIs asociados (sin afectar a Cronología). Si se marca solo 1 categoría, Biblioteca oculta las pestañas regionales y muestra únicamente esa categoría más las automáticas (`Recientes`, `Tracks`, `Mis Rutas`, y `Cronología` si está visible)
+
+            Novedades previas en `v1.8.26`:
             - **Navegador integrado (Chrome Custom Tabs) para los modos IA**: nueva opción en **Ajustes → Asistente IA** (**Navegador externo: No / Sí**). Por defecto (`No`) abre la IA en una pestaña integrada dentro de `geoData` con tu sesión de Chrome (sin bloqueos de login ni Cloudflare) y vuelta instantánea al mapa con `✕`; en `Sí` abre el navegador externo completo
             - **Pre-rellenado automático en URL (`?q=...`)**: nueva opción en **Ajustes → Asistente IA** (**Pegado en URL: Sí / No**). Por defecto (`Sí`), copia siempre el prompt al portapapeles y además lo pre-rellena automáticamente en la URL cuando cabe (~3.600 caracteres) para `chatgpt.com`, `claude.ai`, `perplexity.ai`, `copilot.microsoft.com` o cualquier URL personalizada con `{prompt}`
 

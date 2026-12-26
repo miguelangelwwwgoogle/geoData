@@ -381,6 +381,7 @@
       uiMode: 'expert',
       expertModuleVisibility: null,
       lockedActivityMode: 'all',
+      globalCategoryFilterIds: [],
       showDirPoints: true,
       poiArrivalAlertEnabled: true,
       dirPointAlertEnabled: true,
@@ -826,6 +827,9 @@
           lockedActivityMode: ['senderismo', 'bici', 'correr'].includes(parsed.mapSettings.lockedActivityMode)
             ? parsed.mapSettings.lockedActivityMode
             : 'all',
+          globalCategoryFilterIds: Array.isArray(parsed.mapSettings.globalCategoryFilterIds)
+            ? parsed.mapSettings.globalCategoryFilterIds.map((x) => String(x || '').trim()).filter(Boolean)
+            : [],
           showDirPoints: parsed.mapSettings.showDirPoints !== undefined ? Boolean(parsed.mapSettings.showDirPoints) : true,
           poiArrivalAlertEnabled: parsed.mapSettings.poiArrivalAlertEnabled !== undefined ? Boolean(parsed.mapSettings.poiArrivalAlertEnabled) : true,
           dirPointAlertEnabled: parsed.mapSettings.dirPointAlertEnabled !== undefined ? Boolean(parsed.mapSettings.dirPointAlertEnabled) : true,
@@ -3185,9 +3189,18 @@
       toast('El asistente de IA aún no se ha cargado. Recarga la aplicación.');
       return;
     }
+    const selIds = state.selectedMapRouteIds || new Set();
     const filtered = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route);
+    let selectedRoutes = filtered.filter((r) => selIds.has(r.id));
+    if (selectedRoutes.length === 0 && selIds.size > 0) {
+      selectedRoutes = getAllRoutes().filter(
+        (r) => !r.isChronology && isRouteAllowedByGlobalCategoryFilter(r) && selIds.has(r.id)
+      );
+    }
     const parts = [];
     if (state.activeFilter && state.activeFilter !== 'Todas') parts.push(`Categoría: ${state.activeFilter}`);
+    const gCats = getGlobalCategoryFilterCats();
+    if (gCats.length) parts.push(`Cat. fija: ${gCats.map((c) => c.name).join(', ')}`);
     if ((state.searchQuery || '').trim()) parts.push(`Texto: "${state.searchQuery.trim()}"`);
     if (state.routeActivityFilter && state.routeActivityFilter !== 'all') parts.push(`Modalidad: ${state.routeActivityFilter}`);
     if (state.routesOnlyVisibleMap) parts.push('En pantalla');
@@ -3195,7 +3208,7 @@
     (state.advFilters || []).forEach((f) => { if (f && f.label) parts.push(f.label); });
 
     window.AiRouteAssistant.openAiForLibrary({
-      routes: filtered,
+      routes: selectedRoutes,
       activeFiltersText: parts.length ? parts.join(' · ') : 'Sin filtros activos (Todas)',
       settings: getAiAssistantSettings(),
       onApplyFilter: applyAiLibraryFilter,
@@ -5536,10 +5549,11 @@
     const activity = getLockedActivityMode() || ($('publicActSelect') ? $('publicActSelect').value : 'all');
     const box = $('publicRoutesBox');
 
+    const searchableRoutes = getAllRoutes().filter((r) => !r.isChronology && isRouteAllowedByGlobalCategoryFilter(r));
     let matches = [];
     if (ptB) {
       const tolKm = Math.max(1.5, Math.min(radiusKm, 3.0));
-      matches = window.GeoServices.findLocalRoutesBetween(getAllRoutes(), ptA, ptB, tolKm)
+      matches = window.GeoServices.findLocalRoutesBetween(searchableRoutes, ptA, ptB, tolKm)
         .filter((m) => {
           const d = m.route.analyzed.stats.distanceKm;
           if (d < minDistKm || d > maxDistKm) return false;
@@ -5554,7 +5568,7 @@
           proxKm: m.scoreKm
         }));
     } else {
-      matches = getAllRoutes()
+      matches = searchableRoutes
         .map((r) => ({
           route: r,
           proxKm: window.GeoServices.minDistanceToRouteKm(r, ptA.lat, ptA.lon),
@@ -6468,67 +6482,112 @@
     const bar = $('categoryChipsBar');
     if (!bar) return;
     const all = getAllRoutes();
-    const normalRoutes = all.filter((r) => !r.isChronology);
-    const cronoCount = all.length - normalRoutes.length;
+    const globalCats = getGlobalCategoryFilterCats();
+    const globalCatIdSet = new Set(globalCats.map((c) => c.id));
+    const showChronoChip = isChronologyModuleVisible();
+    const normalRoutes = all.filter((r) => !r.isChronology && isRouteAllowedByGlobalCategoryFilter(r));
+    const cronoCount = all.filter((r) => r.isChronology).length;
     const userCount = normalRoutes.filter((r) => r.isUserRoute).length;
     const tracksCount = normalRoutes.filter((r) => Array.isArray(state.routeExecutionsByRoute[r.id]) && state.routeExecutionsByRoute[r.id].length > 0).length;
     const normalById = new Set(normalRoutes.map((r) => r.id));
     const recentCount = (state.recentRouteIds || []).filter((id) => normalById.has(id)).length;
 
-    // Sync active visual state on the 4 group tabs
     const tabsWrap = $('categoryGroupTabs');
-    if (tabsWrap) {
-      tabsWrap.querySelectorAll('.cat-group-tab').forEach((btn) => {
-        const isAct = btn.dataset.catGroup === state.activeCategoryGroup;
-        btn.classList.toggle('active', isAct);
-        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
-      });
-    }
-
-    const grp = state.activeCategoryGroup || 'general';
-    const isGroupSummaryFilter =
-      state.activeFilter === '__group_cadiz' ||
-      state.activeFilter === '__group_huelva' ||
-      state.activeFilter === '__group_portugal';
-
-    // Validate activeFilter still exists
-    if (
-      state.activeFilter !== 'Todas' &&
-      state.activeFilter !== 'Mis Rutas' &&
-      state.activeFilter !== '__tracks' &&
-      state.activeFilter !== '__recent' &&
-      state.activeFilter !== '__cronologia' &&
-      !isGroupSummaryFilter &&
-      !state.categories.some((c) => c.id === state.activeFilter)
-    ) {
-      state.activeFilter = grp === 'general' ? 'Todas' : `__group_${grp}`;
-    }
-
-    const groupCats = state.categories.filter((cat) => (cat.group || 'general') === grp);
     let chips = [];
 
-    if (grp === 'general') {
+    if (globalCats.length === 1) {
+      const singleCat = globalCats[0];
+      if (tabsWrap) tabsWrap.style.display = 'none';
+      state.activeCategoryGroup = 'general';
       chips = [
-        { id: 'Todas', label: `Todas (${normalRoutes.length})` },
+        { id: singleCat.id, label: `${singleCat.name} (${getRoutesInCategory(singleCat, normalRoutes).length})` },
         { id: '__recent', label: `🕒 Recientes (${recentCount})` },
         { id: '__tracks', label: `🏃 Tracks (${tracksCount})` },
         { id: 'Mis Rutas', label: `⭐ Mis Rutas (${userCount})` },
-        { id: '__cronologia', label: `🕒 Cronología (${cronoCount})` },
-        ...groupCats.map((cat) => ({
-          id: cat.id,
-          label: `${cat.name} (${getRoutesInCategory(cat, normalRoutes).length})`
-        }))
+        ...(showChronoChip ? [{ id: '__cronologia', label: `🕒 Cronología (${cronoCount})` }] : [])
       ];
+      if (!chips.some((c) => c.id === state.activeFilter)) {
+        state.activeFilter = singleCat.id;
+      }
     } else {
-      const grpLabels = { cadiz: 'Todas Cádiz', huelva: 'Todas Huelva', portugal: 'Todas Portugal' };
-      const grpCount = normalRoutes.filter((r) => isRouteInRegionGroup(r, grp)).length;
-      chips = [
-        { id: `__group_${grp}`, label: `${grpLabels[grp] || 'Todas'} (${grpCount})` },
-        ...groupCats.map((cat) => ({
-          id: cat.id,
-          label: `${cat.name} (${getRoutesInCategory(cat, normalRoutes).length})`
-        }))
-      ];
+      const allowedRegionGroups = new Set(['general']);
+      if (globalCats.length > 1) {
+        globalCats.forEach((c) => {
+          const g = c.group || 'general';
+          if (g === 'cadiz' || g === 'huelva' || g === 'portugal') allowedRegionGroups.add(g);
+        });
+      } else {
+        allowedRegionGroups.add('cadiz');
+        allowedRegionGroups.add('huelva');
+        allowedRegionGroups.add('portugal');
+      }
+      if (tabsWrap) {
+        tabsWrap.style.display = allowedRegionGroups.size > 1 ? '' : 'none';
+        tabsWrap.querySelectorAll('.cat-group-tab').forEach((btn) => {
+          const bg = btn.dataset.catGroup;
+          const isAllowed = allowedRegionGroups.has(bg);
+          btn.style.display = isAllowed ? '' : 'none';
+        });
+      }
+      if (!allowedRegionGroups.has(state.activeCategoryGroup || 'general')) {
+        state.activeCategoryGroup = 'general';
+        state.activeFilter = 'Todas';
+      }
+      if (tabsWrap) {
+        tabsWrap.querySelectorAll('.cat-group-tab').forEach((btn) => {
+          const isAct = btn.dataset.catGroup === state.activeCategoryGroup;
+          btn.classList.toggle('active', isAct);
+          btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
+      }
+
+      const grp = state.activeCategoryGroup || 'general';
+      const isGroupSummaryFilter =
+        (grp === 'cadiz' && state.activeFilter === '__group_cadiz') ||
+        (grp === 'huelva' && state.activeFilter === '__group_huelva') ||
+        (grp === 'portugal' && state.activeFilter === '__group_portugal');
+
+      const sourceCats = globalCats.length > 1 ? globalCats : state.categories;
+      const groupCats = sourceCats.filter((cat) => (cat.group || 'general') === grp);
+      const isFilterCatValid =
+        groupCats.some((c) => c.id === state.activeFilter) &&
+        (globalCats.length === 0 || globalCatIdSet.has(state.activeFilter));
+
+      if (
+        state.activeFilter !== 'Todas' &&
+        state.activeFilter !== 'Mis Rutas' &&
+        state.activeFilter !== '__tracks' &&
+        state.activeFilter !== '__recent' &&
+        !(showChronoChip && state.activeFilter === '__cronologia') &&
+        !isGroupSummaryFilter &&
+        !isFilterCatValid
+      ) {
+        state.activeFilter = grp === 'general' ? 'Todas' : `__group_${grp}`;
+      }
+
+      if (grp === 'general') {
+        chips = [
+          { id: 'Todas', label: `Todas (${normalRoutes.length})` },
+          { id: '__recent', label: `🕒 Recientes (${recentCount})` },
+          { id: '__tracks', label: `🏃 Tracks (${tracksCount})` },
+          { id: 'Mis Rutas', label: `⭐ Mis Rutas (${userCount})` },
+          ...(showChronoChip ? [{ id: '__cronologia', label: `🕒 Cronología (${cronoCount})` }] : []),
+          ...groupCats.map((cat) => ({
+            id: cat.id,
+            label: `${cat.name} (${getRoutesInCategory(cat, normalRoutes).length})`
+          }))
+        ];
+      } else {
+        const grpLabels = { cadiz: 'Todas Cádiz', huelva: 'Todas Huelva', portugal: 'Todas Portugal' };
+        const grpCount = normalRoutes.filter((r) => isRouteInRegionGroup(r, grp)).length;
+        chips = [
+          { id: `__group_${grp}`, label: `${grpLabels[grp] || 'Todas'} (${grpCount})` },
+          ...groupCats.map((cat) => ({
+            id: cat.id,
+            label: `${cat.name} (${getRoutesInCategory(cat, normalRoutes).length})`
+          }))
+        ];
+      }
     }
 
     bar.innerHTML = chips
@@ -6752,6 +6811,7 @@
 
     savePersistedState();
     closeCategoryModal();
+    renderSettingsGlobalCategoryFilter();
     renderCategoryChips();
     renderRoutesList();
     const active = getActiveRoute();
@@ -6848,6 +6908,7 @@
     savePersistedState();
     $('deleteCategoryModal').classList.remove('open');
 
+    renderSettingsGlobalCategoryFilter();
     renderCategoryChips();
     if (!getRouteById(state.activeRouteId)) {
       if (state.follow.active) stopFollow();
@@ -7327,6 +7388,7 @@
       }
       if (groupFilterKey && !isRouteInRegionGroup(r, groupFilterKey)) return false;
       if (activeCat && !isRouteInCategory(r, activeCat)) return false;
+      if (!r.isChronology && !isRouteAllowedByGlobalCategoryFilter(r)) return false;
       if (!r.isChronology && effActFilter !== 'all' && r.activity !== effActFilter) return false;
       if (!ignoreProximity && state.refPoint && proxKm !== null && proxKm > state.proxRadiusKm) {
         return false;
@@ -11414,7 +11476,7 @@
 
     // 1. All followed/imported executions attached to any route
     allRoutes.forEach((route) => {
-      if (route.isChronology) return;
+      if (route.isChronology || !isRouteAllowedByGlobalCategoryFilter(route)) return;
       const routeHay = getRouteSearchHaystack(route);
       const execs = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
       execs.forEach((ex) => {
@@ -15735,7 +15797,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.26';
+  const WEB_APP_VERSION = '1.8.27';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15909,7 +15971,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2060', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2070', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -16325,6 +16387,8 @@
                   ? state.activeFilter.replace('__group_', '').toUpperCase()
                   : ((state.categories || []).find((c) => c.id === state.activeFilter) || {}).name || state.activeFilter;
     if (catLabel && catLabel !== 'Todas') parts.push(`Cat: ${catLabel}`);
+    const globalFilterCats = getGlobalCategoryFilterCats();
+    if (globalFilterCats.length > 0) parts.push(`Cat. fija: ${globalFilterCats.map((c) => c.name).join(', ')}`);
     if ((state.searchQuery || '').trim()) parts.push(`Texto: "${state.searchQuery.trim()}"`);
     const lockedAct = getLockedActivityMode();
     if (lockedAct) {
@@ -23124,6 +23188,7 @@
     const items = [];
     const routes = getAllRoutes();
     const routeById = new Map(routes.map((r) => [r.id, r]));
+    const hasGlobalCatFilter = getGlobalCategoryFilterCats().length > 0;
 
     // 1. Standalone / unified Library POIs (including chronology-created POIs)
     (state.libraryPois || []).forEach((lp) => {
@@ -23133,10 +23198,13 @@
       const comments = [...(lp.comments || []), ...extraCmts];
       const linkedRoutes = [];
       const seenRouteIds = new Set();
+      let hadNonChronoRouteLink = false;
       const pushLinkedRoute = (rid) => {
         if (!rid || seenRouteIds.has(rid)) return;
         const r = routeById.get(rid);
         if (!r) return;
+        if (!r.isChronology) hadNonChronoRouteLink = true;
+        if (hasGlobalCatFilter && !r.isChronology && !isRouteAllowedByGlobalCategoryFilter(r)) return;
         seenRouteIds.add(rid);
         linkedRoutes.push({
           id: rid,
@@ -23167,6 +23235,7 @@
         comments,
         linkedRoutes,
         relatedItems,
+        _hadNonChronoRouteLink: hadNonChronoRouteLink,
         googlePlaceId: lp.googlePlaceId || '',
         googleMapsUrl: lp.googleMapsUrl || '',
         googlePlaceName: lp.googlePlaceName || '',
@@ -23191,6 +23260,7 @@
     const libItemById = new Map(libItemsList.map((x) => [x.id, x]));
     const routePoiItems = [];
     routes.forEach((r) => {
+      const routeAllowed = !hasGlobalCatFilter || r.isChronology || isRouteAllowedByGlobalCategoryFilter(r);
       (r.pois || []).forEach((p) => {
         if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
         const edit = state.userPoiEdits[p.id];
@@ -23211,7 +23281,13 @@
           );
         }
 
+        if (!routeAllowed) {
+          if (matchedLib && !r.isChronology) matchedLib._hadNonChronoRouteLink = true;
+          return;
+        }
+
         if (matchedLib) {
+          if (!r.isChronology) matchedLib._hadNonChronoRouteLink = true;
           if (!matchedLib.linkedRoutes.some((lr) => lr.id === r.id)) {
             matchedLib.linkedRoutes.push({
               id: r.id,
@@ -23401,12 +23477,24 @@
       });
     });
 
+    if (hasGlobalCatFilter) {
+      return items.filter(
+        (it) =>
+          !(
+            it.source === 'library' &&
+            !it.isChronologyPoi &&
+            it._hadNonChronoRouteLink &&
+            !it.linkedRoutes.some((lr) => !lr.isChronology)
+          )
+      );
+    }
     return items;
   }
 
   function doesRoutePoiMatchActivePoiFilters(route, poi) {
     if (!poi) return false;
     if (state.poisScreenVisible === false) return false;
+    if (route && !route.isChronology && !isRouteAllowedByGlobalCategoryFilter(route)) return false;
     if (state.poiScreenFilterActive) {
       const sel = state.selectedMapPoiUids || new Set();
       if (!sel.has(`route:${route.id}:${poi.id}`) && !(poi.libraryPoiId && sel.has(`lib:${poi.libraryPoiId}`))) {
@@ -25728,6 +25816,7 @@
     });
     applyLiveMetricsVisibility();
     applyLockedActivityMode();
+    renderSettingsGlobalCategoryFilter();
     applyUiMode({ changedByUser: false });
   }
 
@@ -25900,6 +25989,90 @@
     }
   }
 
+  function getGlobalCategoryFilterIds() {
+    const raw = (state.mapSettings && Array.isArray(state.mapSettings.globalCategoryFilterIds))
+      ? state.mapSettings.globalCategoryFilterIds
+      : [];
+    if (raw.length === 0) return [];
+    const valid = new Set((state.categories || []).map((c) => c.id));
+    return raw.filter((id) => valid.has(id));
+  }
+
+  function getGlobalCategoryFilterCats() {
+    const ids = getGlobalCategoryFilterIds();
+    if (ids.length === 0) return [];
+    const idSet = new Set(ids);
+    return (state.categories || []).filter((c) => idSet.has(c.id));
+  }
+
+  function isRouteAllowedByGlobalCategoryFilter(route) {
+    if (!route) return false;
+    if (route.isChronology) return true;
+    const cats = getGlobalCategoryFilterCats();
+    if (cats.length === 0) return true;
+    return cats.some((c) => isRouteInCategory(route, c));
+  }
+
+  function applyGlobalCategoryFilterChange() {
+    savePersistedState();
+    if (state.selectedMapRouteIds && state.selectedMapRouteIds.size > 0) {
+      for (const rid of Array.from(state.selectedMapRouteIds)) {
+        const r = getRouteById(rid);
+        if (!r || (!r.isChronology && !isRouteAllowedByGlobalCategoryFilter(r))) {
+          state.selectedMapRouteIds.delete(rid);
+        }
+      }
+    }
+    const summaryEl = $('settingsGlobalCatSummary');
+    const cats = getGlobalCategoryFilterCats();
+    if (summaryEl) {
+      summaryEl.textContent = cats.length === 0 ? 'Todas' : cats.length === 1 ? cats[0].name : `${cats.length} seleccionadas`;
+    }
+    renderCategoryChips();
+    renderRoutesList();
+    if (typeof renderMultiRoutesOnMap === 'function') renderMultiRoutesOnMap();
+    if (typeof renderPoisTab === 'function') renderPoisTab();
+    if (typeof renderUnifiedPoisOnMap === 'function') renderUnifiedPoisOnMap();
+    if (typeof renderActivitiesTab === 'function') renderActivitiesTab();
+    if (state.chartMode === 'filters' && typeof renderBottomFiltersPanel === 'function') renderBottomFiltersPanel();
+  }
+
+  function renderSettingsGlobalCategoryFilter() {
+    const listEl = $('settingsGlobalCatList');
+    const summaryEl = $('settingsGlobalCatSummary');
+    const cats = getGlobalCategoryFilterCats();
+    if (summaryEl) {
+      summaryEl.textContent = cats.length === 0 ? 'Todas' : cats.length === 1 ? cats[0].name : `${cats.length} seleccionadas`;
+    }
+    if (!listEl) return;
+    const selectedSet = new Set(getGlobalCategoryFilterIds());
+    const allCats = state.categories || [];
+    listEl.innerHTML = allCats
+      .map(
+        (c) => `<label class="check-row" style="margin:0;font-size:11px;cursor:pointer">
+          <input type="checkbox" class="settings-global-cat-chk" value="${escapeAttr(c.id)}" ${selectedSet.has(c.id) ? 'checked' : ''} />
+          <span>${escapeHtml(c.name)}</span>
+        </label>`
+      )
+      .join('');
+    listEl.querySelectorAll('.settings-global-cat-chk').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const nextIds = Array.from(listEl.querySelectorAll('.settings-global-cat-chk:checked')).map((el) => el.value);
+        state.mapSettings.globalCategoryFilterIds = nextIds;
+        applyGlobalCategoryFilterChange();
+      });
+    });
+    const clearBtn = $('btnClearGlobalCatFilter');
+    if (clearBtn && !clearBtn._boundGlobalCat) {
+      clearBtn._boundGlobalCat = true;
+      clearBtn.addEventListener('click', () => {
+        state.mapSettings.globalCategoryFilterIds = [];
+        listEl.querySelectorAll('.settings-global-cat-chk').forEach((el) => { el.checked = false; });
+        applyGlobalCategoryFilterChange();
+      });
+    }
+  }
+
   function applyLiveMetricsVisibility() {
     const lv = (state.mapSettings && state.mapSettings.liveVisibility) || {};
     document.querySelectorAll('[data-live-metric]').forEach((el) => {
@@ -25958,6 +26131,7 @@
 
     // 3b. Chronology layer, bottom tab & POI origin filter cleanup if tab hidden
     syncChronologyPoiFilterVisibility();
+    if (typeof renderCategoryChips === 'function') renderCategoryChips();
     const cronoBottomTab = $('tabChartCrono');
     if (cronoBottomTab) cronoBottomTab.style.display = showChrono ? '' : 'none';
     if (!showChrono) {
