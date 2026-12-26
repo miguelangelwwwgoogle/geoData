@@ -12922,6 +12922,9 @@
     if ($('btnExportActivitiesExcel')) {
       $('btnExportActivitiesExcel').disabled = filtered.length === 0;
     }
+    if ($('btnActivitiesMetricsChart')) {
+      $('btnActivitiesMetricsChart').disabled = filtered.length === 0 && ui.selectedIds.size === 0;
+    }
 
     // Compare bar
     const cmpBar = $('actCompareBar');
@@ -12930,6 +12933,7 @@
       const nSel = ui.selectedIds.size;
       cmpBar.style.display = nSel > 0 ? 'flex' : 'none';
       cmpLbl.textContent = `${nSel} sel.`;
+      if ($('btnChartSelectedActs')) $('btnChartSelectedActs').disabled = nSel < 1;
       if ($('btnCompareSelectedActs')) $('btnCompareSelectedActs').disabled = nSel < 1;
       if ($('btnExportCompareExcel')) $('btnExportCompareExcel').disabled = nSel < 1;
       if ($('btnCompareSelectedActsAi')) $('btnCompareSelectedActsAi').disabled = nSel < 1;
@@ -13477,6 +13481,414 @@
       console.error('Excel export error:', err);
       toast(`Error generando Excel: ${err.message || err}`, 3200);
     }
+  }
+
+  /* ========================================================================
+     v1.8.40 Activities Evolution Chart Panel (#actMetricsChartModal)
+     Plots up to 3 numeric columns from the Activities analysis table
+     across selected activities (or filtered list if none selected).
+     ======================================================================== */
+  const ACT_EVO_COLORS = ['#38bdf8', '#f97316', '#22c55e'];
+  const fmtEvoPace = (secPerKm) => {
+    if (!Number.isFinite(secPerKm) || secPerKm <= 0) return '—';
+    const s = Math.round(secPerKm);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}/km`;
+  };
+  const ACT_EVO_METRICS = [
+    { key: 'totalDistKm', label: 'Dist. (km)', short: 'Dist.', unit: 'km', get: (m) => m.totalDistKm, fmt: (v) => `${Number(v).toFixed(2)} km` },
+    { key: 'totalMin', label: 'Tiempo total (min)', short: 'T.Total', unit: 'min', get: (m) => Number.isFinite(m.totalSec) ? m.totalSec / 60 : null, fmt: (v) => window.SportsAnalytics ? window.SportsAnalytics.fmtDur(v * 60) : `${Math.round(v)} m` },
+    { key: 'movingMin', label: 'Tiempo mov. (min)', short: 'T.Mov.', unit: 'min', get: (m) => Number.isFinite(m.movingSec) ? m.movingSec / 60 : null, fmt: (v) => window.SportsAnalytics ? window.SportsAnalytics.fmtDur(v * 60) : `${Math.round(v)} m` },
+    { key: 'stoppedMin', label: 'Tiempo parado (min)', short: 'Parado', unit: 'min', get: (m) => Number.isFinite(m.stoppedSec) ? m.stoppedSec / 60 : null, fmt: (v) => window.SportsAnalytics ? window.SportsAnalytics.fmtDur(v * 60) : `${Math.round(v)} m` },
+    { key: 'avgSpeedKmh', label: 'Vel. media (km/h)', short: 'Vel.med', unit: 'km/h', get: (m) => m.avgSpeedKmh, fmt: (v) => `${Number(v).toFixed(1)} km/h` },
+    { key: 'avgMovingSpeedKmh', label: 'Vel. mov. (km/h)', short: 'Vel.mov', unit: 'km/h', get: (m) => m.avgMovingSpeedKmh, fmt: (v) => `${Number(v).toFixed(1)} km/h` },
+    { key: 'maxSpeedKmh', label: 'Vel. máx. (km/h)', short: 'Vel.máx', unit: 'km/h', get: (m) => m.maxSpeedKmh, fmt: (v) => `${Number(v).toFixed(1)} km/h` },
+    { key: 'paceMinKm', label: 'Ritmo (min/km)', short: 'Ritmo', unit: 'min/km', get: (m) => m.paceSecPerKm > 0 ? m.paceSecPerKm / 60 : null, fmt: (v) => fmtEvoPace(v * 60) },
+    { key: 'gapMinKm', label: 'GAP (min/km)', short: 'GAP', unit: 'min/km', get: (m) => m.gapSecPerKm > 0 ? m.gapSecPerKm / 60 : null, fmt: (v) => fmtEvoPace(v * 60) },
+    { key: 'ascentM', label: 'Desnivel + (m)', short: 'D+', unit: 'm', get: (m) => m.ascentM, fmt: (v) => `+${Math.round(v)} m` },
+    { key: 'descentM', label: 'Desnivel − (m)', short: 'D−', unit: 'm', get: (m) => m.descentM, fmt: (v) => `-${Math.round(v)} m` },
+    { key: 'vamMh', label: 'VAM (m/h)', short: 'VAM', unit: 'm/h', get: (m) => m.vamMh, fmt: (v) => `${Math.round(v)} m/h` },
+    { key: 'avgHr', label: 'FC media (lpm)', short: 'FC med', unit: 'lpm', get: (m) => m.avgHr, fmt: (v) => `${Math.round(v)} lpm` },
+    { key: 'maxHr', label: 'FC máx. (lpm)', short: 'FC máx', unit: 'lpm', get: (m) => m.maxHr, fmt: (v) => `${Math.round(v)} lpm` },
+    { key: 'minHr', label: 'FC mín. (lpm)', short: 'FC mín', unit: 'lpm', get: (m) => m.minHr, fmt: (v) => `${Math.round(v)} lpm` },
+    { key: 'pctMaxHr', label: '% FCmáx', short: '%FCmáx', unit: '%', get: (m) => m.pctMaxHr, fmt: (v) => `${Math.round(v)}%` },
+    { key: 'calories', label: 'Calorías (kcal)', short: 'Kcal', unit: 'kcal', get: (m) => m.calories, fmt: (v) => `${Math.round(v)} kcal` },
+    { key: 'kcalPerKm', label: 'Kcal / km', short: 'Kcal/km', unit: 'kcal/km', get: (m) => m.kcalPerKm, fmt: (v) => `${Number(v).toFixed(1)}` },
+    { key: 'avgCadence', label: 'Cadencia', short: 'Cad.', unit: 'ppm', get: (m) => m.avgCadence, fmt: (v) => `${Math.round(v)}` },
+    { key: 'trimp', label: 'TRIMP', short: 'TRIMP', unit: '', get: (m) => m.trimp, fmt: (v) => `${Math.round(v)}` },
+    { key: 'tss', label: 'TSS', short: 'TSS', unit: '', get: (m) => m.tss, fmt: (v) => `${Math.round(v)}` },
+    { key: 'intensityFactor', label: 'Factor Intensidad (IF)', short: 'IF', unit: '', get: (m) => m.intensityFactor, fmt: (v) => `${Number(v).toFixed(2)}` },
+    { key: 'avgPowerW', label: 'Potencia (W)', short: 'Pot.W', unit: 'W', get: (m) => m.avgPowerW, fmt: (v) => `${Math.round(v)} W` },
+    { key: 'wPerKg', label: 'Potencia relativa (W/kg)', short: 'W/kg', unit: 'W/kg', get: (m) => m.wPerKg, fmt: (v) => `${Number(v).toFixed(2)} W/kg` },
+    { key: 'estVo2Max', label: 'VO₂max est.', short: 'VO₂max', unit: '', get: (m) => m.estVo2Max, fmt: (v) => `${Math.round(v)}` },
+    { key: 'efficiencyFactor', label: 'EF (Eficiencia)', short: 'EF', unit: '', get: (m) => m.efficiency ? m.efficiency.efficiencyFactor : null, fmt: (v) => `${Number(v).toFixed(2)}` },
+    { key: 'speedPer100Hr', label: 'Vel / 100 lpm', short: 'Vel/100', unit: '', get: (m) => m.efficiency ? m.efficiency.speedPer100Hr : null, fmt: (v) => `${Number(v).toFixed(2)}` },
+    { key: 'beatsPerKm', label: 'Latidos / km', short: 'Lat/km', unit: 'lat/km', get: (m) => m.efficiency ? m.efficiency.beatsPerKm : null, fmt: (v) => `${Math.round(v)}` },
+    { key: 'cardiacDriftPct', label: 'Deriva GAP:FC (%)', short: 'Deriva %', unit: '%', get: (m) => m.efficiency ? m.efficiency.cardiacDriftPct : null, fmt: (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%` },
+    { key: 'durabilityPct', label: 'Durabilidad (%)', short: 'Durab. %', unit: '%', get: (m) => m.durabilityPct, fmt: (v) => `${Number(v).toFixed(1)}%` },
+    { key: 'splitPct', label: 'Split (%)', short: 'Split %', unit: '%', get: (m) => m.splitPct, fmt: (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%` },
+    { key: 'speedCvPct', label: 'CV Velocidad (%)', short: 'CV %', unit: '%', get: (m) => m.efficiency ? m.efficiency.speedCvPct : null, fmt: (v) => `${Number(v).toFixed(1)}%` },
+    { key: 'hrRecoveryDrop', label: 'Recuperación FC', short: 'Rec.FC', unit: 'lpm', get: (m) => m.efficiency ? m.efficiency.hrRecoveryDrop : null, fmt: (v) => `${Math.round(v)} lpm` },
+    { key: 'rpe', label: 'RPE (1–10)', short: 'RPE', unit: '', get: (m) => m.rpe, fmt: (v) => `${Number(v)}` },
+    { key: 'sRpe', label: 'sRPE (carga)', short: 'sRPE', unit: '', get: (m) => m.sRpe, fmt: (v) => `${Math.round(v)}` }
+  ];
+  const actEvoState = {
+    items: [],
+    sourceLabel: '',
+    fields: ['totalDistKm', 'avgSpeedKmh', 'avgHr'],
+    scale: 'norm', // 'norm' | 'real'
+    hoverIdx: -1,
+    selectorsReady: false
+  };
+  let actEvoLastGeometry = null;
+
+  function getActEvoMetricDef(key) {
+    if (!key) return null;
+    return ACT_EVO_METRICS.find((d) => d.key === key) || null;
+  }
+
+  function ensureActEvoSelectors() {
+    if (actEvoState.selectorsReady) return;
+    const ids = ['actEvoField1', 'actEvoField2', 'actEvoField3'];
+    ids.forEach((id, idx) => {
+      const sel = $(id);
+      if (!sel) return;
+      const noneOpt = idx === 0 ? '' : '<option value="">(Ninguno)</option>';
+      sel.innerHTML = noneOpt + ACT_EVO_METRICS.map((d) => `<option value="${escapeAttr(d.key)}">${escapeHtml(d.label)}</option>`).join('');
+      sel.value = actEvoState.fields[idx] || '';
+      sel.addEventListener('change', () => {
+        actEvoState.fields[idx] = sel.value || '';
+        renderActivitiesMetricsChart();
+      });
+    });
+    document.querySelectorAll('[data-evo-scale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        actEvoState.scale = btn.dataset.evoScale === 'real' ? 'real' : 'norm';
+        document.querySelectorAll('[data-evo-scale]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.evoScale === actEvoState.scale);
+        });
+        renderActivitiesMetricsChart();
+      });
+    });
+    const canvas = $('actEvoChartCanvas');
+    if (canvas) {
+      const pickIdx = (clientX) => {
+        if (!actEvoLastGeometry || !actEvoState.items.length) return -1;
+        const rect = canvas.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const { padL, plotW, n } = actEvoLastGeometry;
+        if (n === 1) return 0;
+        const ratio = Math.max(0, Math.min(1, (x - padL) / Math.max(1, plotW)));
+        return Math.round(ratio * (n - 1));
+      };
+      canvas.addEventListener('pointerdown', (e) => {
+        const idx = pickIdx(e.clientX);
+        if (idx >= 0) {
+          actEvoState.hoverIdx = idx;
+          drawActEvoCanvas();
+          updateActEvoHoverBanner();
+        }
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch' && e.buttons === 0) return;
+        const idx = pickIdx(e.clientX);
+        if (idx >= 0 && idx !== actEvoState.hoverIdx) {
+          actEvoState.hoverIdx = idx;
+          drawActEvoCanvas();
+          updateActEvoHoverBanner();
+        }
+      });
+    }
+    actEvoState.selectorsReady = true;
+  }
+
+  function getActiveEvoSeries() {
+    const out = [];
+    for (let i = 0; i < 3; i++) {
+      const def = getActEvoMetricDef(actEvoState.fields[i]);
+      if (!def) continue;
+      const vals = actEvoState.items.map((it) => {
+        const raw = def.get(it.metrics || {});
+        const num = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+        return Number.isFinite(num) ? num : null;
+      });
+      const valid = vals.filter((v) => v !== null);
+      const min = valid.length ? Math.min(...valid) : 0;
+      const max = valid.length ? Math.max(...valid) : 0;
+      const avg = valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
+      out.push({ slot: i, color: ACT_EVO_COLORS[i], def, vals, validCount: valid.length, min, max, avg });
+    }
+    return out;
+  }
+
+  function updateActEvoHoverBanner() {
+    const el = $('actEvoHoverBanner');
+    if (!el) return;
+    const items = actEvoState.items;
+    if (!items.length) {
+      el.textContent = 'Sin actividades para graficar.';
+      return;
+    }
+    const idx = actEvoState.hoverIdx >= 0 && actEvoState.hoverIdx < items.length ? actEvoState.hoverIdx : items.length - 1;
+    const it = items[idx];
+    const dt = new Date(it.dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
+    const series = getActiveEvoSeries();
+    const parts = series.map((s) => {
+      const v = s.vals[idx];
+      return `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px"><span class="act-evo-dot" style="background:${s.color};width:8px;height:8px"></span><b>${escapeHtml(s.def.short)}:</b> ${v !== null ? escapeHtml(s.def.fmt(v)) : '—'}</span>`;
+    });
+    el.innerHTML = `<div style="font-weight:700;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(dt)} · ${escapeHtml(it.name)}</div><div>${parts.join('')}</div>`;
+  }
+
+  function drawActEvoCanvas() {
+    const canvas = $('actEvoChartCanvas');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(240, Math.round(rect.width || 320));
+    const cssH = Math.max(180, Math.round(rect.height || 240));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const cs = getComputedStyle(document.documentElement);
+    const muted = cs.getPropertyValue('--ink-muted').trim() || '#94a3b8';
+    const gridCol = 'rgba(148, 163, 184, 0.2)';
+    const series = getActiveEvoSeries();
+    const items = actEvoState.items;
+    const n = items.length;
+
+    ctx.clearRect(0, 0, cssW, cssH);
+    if (!n || !series.length) {
+      ctx.fillStyle = muted;
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Selecciona al menos 1 campo y 1 actividad.', cssW / 2, cssH / 2);
+      actEvoLastGeometry = null;
+      return;
+    }
+
+    const isNorm = actEvoState.scale === 'norm';
+    const padL = isNorm ? 34 : 44;
+    const padR = 14;
+    const padT = 16;
+    const padB = 34;
+    const plotW = Math.max(40, cssW - padL - padR);
+    const plotH = Math.max(40, cssH - padT - padB);
+    actEvoLastGeometry = { padL, plotW, n };
+
+    let gMin = Infinity;
+    let gMax = -Infinity;
+    if (!isNorm) {
+      series.forEach((s) => {
+        if (s.validCount > 0) {
+          if (s.min < gMin) gMin = s.min;
+          if (s.max > gMax) gMax = s.max;
+        }
+      });
+      if (!Number.isFinite(gMin) || !Number.isFinite(gMax)) { gMin = 0; gMax = 1; }
+      if (gMin === gMax) { gMin -= 1; gMax += 1; }
+      else {
+        const pad = (gMax - gMin) * 0.08;
+        gMin -= pad;
+        gMax += pad;
+      }
+    }
+
+    // Horizontal gridlines & Y ticks
+    ctx.strokeStyle = gridCol;
+    ctx.lineWidth = 1;
+    ctx.font = '9.5px ui-monospace, monospace';
+    ctx.fillStyle = muted;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    const ySteps = 4;
+    for (let i = 0; i <= ySteps; i++) {
+      const frac = i / ySteps;
+      const y = padT + plotH * (1 - frac);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      const lbl = isNorm
+        ? `${Math.round(frac * 100)}%`
+        : (() => {
+            const val = gMin + (gMax - gMin) * frac;
+            return Math.abs(val) >= 100 ? `${Math.round(val)}` : `${val.toFixed(1)}`;
+          })();
+      ctx.fillText(lbl, padL - 5, y);
+    }
+
+    const xOf = (idx) => (n === 1 ? padL + plotW / 2 : padL + (idx / (n - 1)) * plotW);
+    const yOfSeries = (s, val) => {
+      if (isNorm) {
+        if (s.max === s.min) return padT + plotH * 0.5;
+        return padT + plotH * (1 - (val - s.min) / (s.max - s.min));
+      }
+      return padT + plotH * (1 - (val - gMin) / (gMax - gMin));
+    };
+
+    // X-axis date labels (max 5 evenly spaced)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = muted;
+    const xTicks = Math.min(n, 5);
+    const usedXIdx = new Set();
+    for (let t = 0; t < xTicks; t++) {
+      const idx = xTicks === 1 ? 0 : Math.round((t / (xTicks - 1)) * (n - 1));
+      if (usedXIdx.has(idx)) continue;
+      usedXIdx.add(idx);
+      const dt = new Date(items[idx].dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
+      ctx.fillText(dt, xOf(idx), padT + plotH + 8);
+    }
+
+    // Hover crosshair
+    const hi = actEvoState.hoverIdx >= 0 && actEvoState.hoverIdx < n ? actEvoState.hoverIdx : -1;
+    if (hi >= 0) {
+      const hx = xOf(hi);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(hx, padT);
+      ctx.lineTo(hx, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Series lines & point markers
+    series.forEach((s) => {
+      ctx.strokeStyle = s.color;
+      ctx.fillStyle = s.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < n; i++) {
+        const v = s.vals[i];
+        if (v === null) { started = false; continue; }
+        const px = xOf(i);
+        const py = yOfSeries(s, v);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < n; i++) {
+        const v = s.vals[i];
+        if (v === null) continue;
+        const px = xOf(i);
+        const py = yOfSeries(s, v);
+        const r = i === hi ? 5 : n <= 24 ? 3.2 : 2.1;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+        if (i === hi) {
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          ctx.lineWidth = 2.2;
+        }
+      }
+    });
+  }
+
+  function renderActivitiesMetricsChart() {
+    ensureActEvoSelectors();
+    const items = actEvoState.items;
+    const subEl = $('actEvoSubtitle');
+    if (subEl) {
+      if (items.length) {
+        const d1 = new Date(items[0].dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
+        const d2 = new Date(items[items.length - 1].dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
+        subEl.textContent = `${items.length} ${actEvoState.sourceLabel} · ${d1 === d2 ? d1 : `${d1} → ${d2}`}`;
+      } else {
+        subEl.textContent = 'Sin actividades';
+      }
+    }
+
+    const series = getActiveEvoSeries();
+    const sumEl = $('actEvoSummaryGrid');
+    if (sumEl) {
+      sumEl.innerHTML = series.map((s) => {
+        const validVals = s.vals.filter((v) => v !== null);
+        if (!validVals.length) {
+          return `<div class="act-evo-sum-card" style="border-left-color:${s.color}"><div class="act-evo-sum-title">${escapeHtml(s.def.label)}</div><div>Sin datos en esta selección</div></div>`;
+        }
+        const first = validVals[0];
+        const last = validVals[validVals.length - 1];
+        const deltaStr = validVals.length >= 2 && Math.abs(first) > 0.001
+          ? `${last >= first ? '↗ +' : '↘ '}${(((last - first) / Math.abs(first)) * 100).toFixed(1)}%`
+          : '—';
+        return `
+          <div class="act-evo-sum-card" style="border-left-color:${s.color}">
+            <div class="act-evo-sum-title">${escapeHtml(s.def.label)}</div>
+            <div class="mono">Ini→Fin: <strong>${escapeHtml(s.def.fmt(first))}</strong> → <strong>${escapeHtml(s.def.fmt(last))}</strong> (${deltaStr})</div>
+            <div class="mono">Mín/Med/Máx: ${escapeHtml(s.def.fmt(s.min))} · ${escapeHtml(s.def.fmt(s.avg))} · ${escapeHtml(s.def.fmt(s.max))}</div>
+            <div>Datos válidos: ${s.validCount}/${items.length}</div>
+          </div>`;
+      }).join('');
+    }
+
+    const tblEl = $('actEvoTableWrap');
+    if (tblEl) {
+      if (!items.length || !series.length) {
+        tblEl.innerHTML = '';
+      } else {
+        tblEl.innerHTML = `
+          <table class="act-evo-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Actividad</th>
+                ${series.map((s) => `<th style="color:${s.color}">${escapeHtml(s.def.short)}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map((it, i) => {
+                const dt = new Date(it.dateMs).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
+                return `<tr>
+                  <td class="mono">${escapeHtml(dt)}</td>
+                  <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis" title="${escapeAttr(it.name)}">${escapeHtml(it.name)}</td>
+                  ${series.map((s) => `<td class="mono">${s.vals[i] !== null ? escapeHtml(s.def.fmt(s.vals[i])) : '—'}</td>`).join('')}
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>`;
+      }
+    }
+
+    requestAnimationFrame(() => {
+      drawActEvoCanvas();
+      updateActEvoHoverBanner();
+    });
+  }
+
+  function openActivitiesMetricsChartModal(forceSelectedOnly = false) {
+    const allItems = collectPerformedActivities();
+    const ui = state.activitiesUi || {};
+    const selected = ui.selectedIds && ui.selectedIds.size > 0
+      ? allItems.filter((it) => ui.selectedIds.has(it.uid))
+      : [];
+    let target;
+    let sourceLabel;
+    if (forceSelectedOnly || selected.length > 0) {
+      target = selected;
+      sourceLabel = target.length === 1 ? 'actividad seleccionada' : 'actividades seleccionadas';
+    } else {
+      target = getFilteredPerformedActivities(allItems);
+      sourceLabel = target.length === 1 ? 'actividad filtrada' : 'actividades filtradas';
+    }
+    if (!target.length) {
+      toast('No hay actividades para graficar.', 2400);
+      return;
+    }
+    actEvoState.items = [...target].sort((a, b) => (a.dateMs || 0) - (b.dateMs || 0));
+    actEvoState.sourceLabel = sourceLabel;
+    actEvoState.hoverIdx = actEvoState.items.length - 1;
+    const modal = $('actMetricsChartModal');
+    if (modal) modal.classList.add('open');
+    renderActivitiesMetricsChart();
   }
 
   async function exportAnalyticsModalToExcel() {
@@ -17304,7 +17716,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.39';
+  const WEB_APP_VERSION = '1.8.40';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -23393,6 +23805,27 @@
     if ($('btnCompareSelectedActsAi')) {
       $('btnCompareSelectedActsAi').addEventListener('click', () => launchAiForActivities(true));
     }
+    if ($('btnActivitiesMetricsChart')) {
+      $('btnActivitiesMetricsChart').addEventListener('click', () => openActivitiesMetricsChartModal(false));
+    }
+    if ($('btnChartSelectedActs')) {
+      $('btnChartSelectedActs').addEventListener('click', () => openActivitiesMetricsChartModal(true));
+    }
+    const closeActEvoModal = () => {
+      if ($('actMetricsChartModal')) $('actMetricsChartModal').classList.remove('open');
+    };
+    if ($('btnCloseActEvoModal')) $('btnCloseActEvoModal').addEventListener('click', closeActEvoModal);
+    if ($('btnCloseActEvoFooter')) $('btnCloseActEvoFooter').addEventListener('click', closeActEvoModal);
+    if ($('actMetricsChartModal')) {
+      $('actMetricsChartModal').addEventListener('click', (e) => {
+        if (e.target === $('actMetricsChartModal')) closeActEvoModal();
+      });
+    }
+    window.addEventListener('resize', () => {
+      if ($('actMetricsChartModal') && $('actMetricsChartModal').classList.contains('open')) {
+        requestAnimationFrame(drawActEvoCanvas);
+      }
+    });
 
     // Weekly / Monthly Sports Goals inline editor
     if ($('btnToggleGoalEdit') && $('actGoalsEditForm')) {

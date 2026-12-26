@@ -7197,4 +7197,262 @@ body.ui-mode-simple .stats-adv-kpis {
   color: var(--ink-secondary);
 }
 
+/* ==========================================================================
+   v1.8.40 AI Assistant Shared Modal Theme (Activities & Live GPS parity)
+   ========================================================================== */
 
+.ai-modal-meta {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+
+.ai-meta-line + .ai-meta-line {
+  margin-top: 2px;
+}
+
+.ai-sec-box,
+.ai-custom-q-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 8px;
+  color: var(--ink-primary);
+}
+
+.ai-sec-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+}
+
+.ai-sec-toggle-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-pine);
+  cursor: pointer;
+}
+
+.ai-sec-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 8px;
+  font-size: 11px;
+}
+
+.ai-custom-q-box label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ink-primary);
+  margin-bottom: 2px;
+}
+
+.ai-custom-q-hint {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  margin-bottom: 5px;
+}
+
+.ai-custom-q-input,
+.ai-prompt-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  padding: 6px 8px;
+  font-size: 11.5px;
+  resize: vertical;
+}
+
+.ai-prompt-textarea {
+  background: var(--bg-surface-alt);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.ai-custom-q-input::placeholder,
+.ai-prompt-textarea::placeholder {
+  color: var(--ink-muted);
+  opacity: 0.9;
+}
+
+.ai-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ai-preview-details {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.ai-preview-details > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--accent-pine);
+  margin-bottom: 4px;
+}
+
+/* ==========================================================================
+   v1.8.40 Activities Evolution Chart Modal (up to 3 table metrics)
+   ========================================================================== */
+
+.act-evo-modal {
+  max-width: 720px;
+  width: min(96vw, 720px);
+  max-height: 92vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.act-evo-modal > * {
+  flex-shrink: 0;
+}
+
+.act-evo-selectors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .act-evo-selectors {
+    grid-template-columns: 1fr;
+  }
+}
+
+.act-evo-sel-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.act-evo-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+
+.act-evo-sel-row .select {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+
+.act-evo-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.act-evo-hover-banner {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--ink-primary);
+  line-height: 1.45;
+  min-height: 40px;
+}
+
+.act-evo-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 220px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+#actEvoChartCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.act-evo-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.act-evo-sum-card {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-left-width: 3px;
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+}
+
+.act-evo-sum-card strong {
+  color: var(--ink-primary);
+}
+
+.act-evo-sum-title {
+  font-weight: 800;
+  color: var(--ink-primary);
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.act-evo-table-wrap {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+
+.act-evo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5px;
+  color: var(--ink-primary);
+}
+
+.act-evo-table th,
+.act-evo-table td {
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+  text-align: left;
+}
+
+.act-evo-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-surface-alt);
+  color: var(--ink-secondary);
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+}

@@ -1,4 +1,8 @@
-Novedades en `v1.8.39`:
+Novedades en `v1.8.40`:
+- **Contraste corregido en campos de texto de IA (Análisis de Actividades y GPS en vivo)**: ahora usan el mismo patrón de colores y bordes que **Ruta** y **Biblioteca** (`var(--bg-surface)`, `var(--bg-surface-alt)`, `var(--ink-primary)`, `var(--border-subtle)`), asegurando perfecta legibilidad tanto en tema oscuro como claro
+- **Nueva gráfica de evolución en panel aparte (`#actMetricsChartModal`)**: accesible desde el botón **`📈`** de la barra de **Actividades** y desde **`📈 Gráfica`** en la barra de selección (`#actCompareBar`); permite elegir **hasta 3 campos** de la tabla de análisis (35 métricas numéricas), alternar escala **Norm.** (independiente por serie) / **Real**, consultar valores exactos al tocar o deslizar sobre la gráfica, ver tarjetas resumen (*Ini → Fin*, Δ%, *Mín/Med/Máx*) y la tabla cronológica de las actividades seleccionadas
+
+Novedades previas en `v1.8.39`:
 - **Nueva categoría `Actividades` en General (`cat-actividades`)**: asignación manual de tus rutas habituales sin palabras clave automáticas
 - **Detección automática ≥95 % al subir un GPX en Ruta**: si el archivo GPX coincide en un 95 % o más con alguna ruta de la categoría **Actividades**, pregunta si guardarlo como **recorrido** dentro de esa ruta o como **ruta aparte** (tanto desde selector de archivos como al abrir/compartir GPX desde otras apps)
 - **Filtro `🏅 Solo Act.` en Actividades**: checkbox para mostrar únicamente actividades pertenecientes a rutas de la categoría **Actividades**

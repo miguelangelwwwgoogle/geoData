@@ -3051,7 +3051,7 @@
       <div class="ai-custom-q-box">
         <label for="aiActCustomQuestion"><strong>Pregunta concreta (opcional)</strong></label>
         <div class="ai-custom-q-hint">Ej.: «¿Estoy mejorando en subida?», «¿Qué sesión tuvo mejor eficiencia aeróbica?», «¿Debo descansar mañana?»</div>
-        <textarea id="aiActCustomQuestion" class="ai-custom-q-input" rows="2" placeholder="Escribe aquí tu pregunta concreta..."></textarea>
+        <textarea id="aiActCustomQuestion" class="ai-custom-q-input" rows="2" placeholder="Escribe aquí tu pregunta concreta..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
       </div>
 
       <div class="ai-modal-actions">
@@ -3062,7 +3062,7 @@
 
       <details class="ai-preview-details">
         <summary>Ver o editar el prompt completo (<span id="aiActCharCount">${initial.prompt.length}</span> caracteres)</summary>
-        <textarea id="aiActPreviewText" class="ai-prompt-textarea" rows="8">${escHtml(initial.prompt)}</textarea>
+        <textarea id="aiActPreviewText" class="ai-prompt-textarea" rows="8" style="width:100%;height:160px;font-size:10.5px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);color:var(--ink-primary);resize:vertical">${escHtml(initial.prompt)}</textarea>
       </details>
     `;
 
@@ -3310,7 +3310,7 @@
       <div class="ai-custom-q-box">
         <label for="aiGpsCustomQuestion"><strong>Pregunta concreta (opcional)</strong></label>
         <div class="ai-custom-q-hint">Ej.: «¿Me da tiempo a terminar antes de anochecer?», «¿Qué árbol o planta es típica de esta ladera?», «¿Hay atajo para volver?»</div>
-        <textarea id="aiGpsCustomQuestion" class="ai-custom-q-input" rows="2" placeholder="Escribe aquí tu pregunta concreta..."></textarea>
+        <textarea id="aiGpsCustomQuestion" class="ai-custom-q-input" rows="2" placeholder="Escribe aquí tu pregunta concreta..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
       </div>
 
       <div class="ai-modal-actions">
@@ -3319,12 +3319,12 @@
         <button type="button" class="btn btn-secondary btn-sm" id="btnAiGpsShare">📤 Compartir</button>
       </div>
 
-      <div class="ai-apply-filter-box" style="margin-top:8px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-soft)">
+      <div class="ai-apply-filter-box" style="margin-top:8px;padding:8px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface-alt)">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
-          <label for="aiGpsApplyInput" style="font-size:11.5px;font-weight:700;margin:0">📥 Pegar filtro de rutas devuelto por la IA (para Biblioteca)</label>
+          <label for="aiGpsApplyInput" style="font-size:11.5px;font-weight:700;margin:0;color:var(--ink-primary)">📥 Pegar filtro de rutas devuelto por la IA (para Biblioteca)</label>
           <button type="button" class="btn btn-secondary btn-sm" id="btnAiGpsPasteFilter" style="padding:2px 7px;font-size:10.5px;flex-shrink:0">📋 Pegar</button>
         </div>
-        <textarea id="aiGpsApplyInput" class="ai-custom-q-input" rows="3" placeholder="Pega aquí el bloque GEODATA_FILTER devuelto por la IA..."></textarea>
+        <textarea id="aiGpsApplyInput" class="ai-custom-q-input" rows="3" placeholder="Pega aquí el bloque GEODATA_FILTER devuelto por la IA..." style="width:100%;font-size:11px;font-family:monospace;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
         <div style="display:flex;justify-content:flex-end;margin-top:6px">
           <button type="button" class="btn btn-primary btn-sm" id="btnAiGpsApplyFilter">⚡ Aplicar filtro en Biblioteca</button>
         </div>
@@ -3332,7 +3332,7 @@
 
       <details class="ai-preview-details">
         <summary>Ver o editar el prompt completo (<span id="aiGpsCharCount">${initial.prompt.length}</span> caracteres)</summary>
-        <textarea id="aiGpsPreviewText" class="ai-prompt-textarea" rows="8">${escHtml(initial.prompt)}</textarea>
+        <textarea id="aiGpsPreviewText" class="ai-prompt-textarea" rows="8" style="width:100%;height:160px;font-size:10.5px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);color:var(--ink-primary);resize:vertical">${escHtml(initial.prompt)}</textarea>
       </details>
     `;
 

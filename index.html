@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261226-v2190" />
+  <link rel="stylesheet" href="css/styles.css?v=20261226-v2200" />
 </head>
 <body>
   <div class="app-shell">
@@ -579,6 +579,7 @@
                     <option value="name_asc">🔤 Nombre A–Z</option>
                     <option value="name_desc">🔤 Nombre Z–A</option>
                   </select>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnActivitiesMetricsChart" style="padding:3px 7px;font-size:11px" title="Gráfica de evolución (hasta 3 campos)" data-help="Abre un panel con la gráfica de evolución de hasta 3 campos de la tabla para las actividades seleccionadas (o filtradas si no hay ninguna marcada).">📈</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btnExportActivitiesExcel" data-help="Descarga un archivo Excel (.xlsx) editable con fórmulas vivas, perfil biométrico, PMC (CTL/ATL/TSB/ACWR), récords, progreso 10 tramos, actividades y tramos GPS.">📥 Excel</button>
                   <button type="button" class="btn btn-primary btn-sm" id="btnActivitiesAiAssistant" style="padding:3px 7px;font-size:11px" data-help="Asistente IA de Actividades: compara las actividades seleccionadas (o filtradas) con criterios del Excel y datos de salud, edad y carga PMC.">🤖 IA</button>
                 </div>
@@ -587,13 +588,14 @@
                 <span id="actRouteFilterLabel" class="act-route-filter-lbl"></span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btnResetActRouteFilter" style="padding:2px 8px;font-size:10.5px;flex-shrink:0">↺ Ver todas</button>
               </div>
-              <div id="actCompareBar" class="act-compare-bar" style="display:none">
+              <div id="actCompareBar" class="act-compare-bar" style="display:none;flex-wrap:wrap;gap:5px">
                 <span id="actCompareLabel" style="font-size:11px;font-weight:700">0 sel.</span>
-                <div style="display:flex;gap:5px">
-                  <button type="button" class="btn btn-primary btn-sm" id="btnCompareSelectedActs" data-help="Compara rendimiento deportivo, pulsaciones, eficiencia, deriva, carga TRIMP y calorías entre las actividades marcadas.">📊 Comparar</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnExportCompareExcel" data-help="Descarga un Excel (.xlsx) editable solo con las actividades seleccionadas y todos sus cálculos y fórmulas.">📥 Excel</button>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnChartSelectedActs" style="padding:3px 7px;font-size:11px" data-help="Grafica la evolución de las actividades seleccionadas con hasta 3 campos de la tabla.">📈 Gráfica</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCompareSelectedActs" style="padding:3px 7px;font-size:11px" data-help="Compara rendimiento deportivo, pulsaciones, eficiencia, deriva, carga TRIMP y calorías entre las actividades marcadas.">📊 Comparar</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnExportCompareExcel" style="padding:3px 7px;font-size:11px" data-help="Descarga un Excel (.xlsx) editable solo con las actividades seleccionadas y todos sus cálculos y fórmulas.">📥 Excel</button>
                   <button type="button" class="btn btn-primary btn-sm" id="btnCompareSelectedActsAi" style="padding:3px 7px;font-size:11px" data-help="Compara con IA las actividades seleccionadas usando los criterios del Excel, datos de salud, edad y carga.">🤖 IA</button>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btnClearSelectedActs">✕</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnClearSelectedActs" style="padding:3px 6px">✕</button>
                 </div>
               </div>
             </div>
@@ -1107,7 +1109,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.39</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.40</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2064,6 +2066,56 @@
     </div>
   </div>
 
+  <!-- Modal: Gráfica de evolución de actividades (hasta 3 campos de la tabla) -->
+  <div class="modal-backdrop" id="actMetricsChartModal" role="dialog" aria-modal="true" aria-labelledby="actEvoTitle">
+    <div class="modal act-evo-modal">
+      <div class="modal-head" style="margin-bottom:2px">
+        <div style="min-width:0;flex:1">
+          <h3 class="modal-title" id="actEvoTitle" style="font-size:14px">📈 Evolución de actividades</h3>
+          <div id="actEvoSubtitle" style="font-size:11px;color:var(--ink-secondary)">—</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseActEvoModal" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div class="act-evo-selectors">
+        <div class="act-evo-sel-row">
+          <span class="act-evo-dot" style="background:#38bdf8"></span>
+          <select class="select" id="actEvoField1" aria-label="Campo 1"></select>
+        </div>
+        <div class="act-evo-sel-row">
+          <span class="act-evo-dot" style="background:#f97316"></span>
+          <select class="select" id="actEvoField2" aria-label="Campo 2"></select>
+        </div>
+        <div class="act-evo-sel-row">
+          <span class="act-evo-dot" style="background:#22c55e"></span>
+          <select class="select" id="actEvoField3" aria-label="Campo 3"></select>
+        </div>
+      </div>
+
+      <div class="act-evo-toolbar">
+        <div class="act-view-toggle" role="group" aria-label="Escala de la gráfica">
+          <button type="button" class="act-vbtn active" data-evo-scale="norm" title="Escala independiente por serie (0–100%) para comparar métricas con distintas unidades">Norm.</button>
+          <button type="button" class="act-vbtn" data-evo-scale="real" title="Eje único con valores reales">Real</button>
+        </div>
+        <span style="font-size:10.5px;color:var(--ink-muted)">Toca o desliza sobre la gráfica para ver valores exactos</span>
+      </div>
+
+      <div id="actEvoHoverBanner" class="act-evo-hover-banner">Toca cualquier punto de la gráfica para ver el detalle de la actividad.</div>
+
+      <div class="act-evo-canvas-wrap">
+        <canvas id="actEvoChartCanvas"></canvas>
+      </div>
+
+      <div id="actEvoSummaryGrid" class="act-evo-summary-grid"></div>
+
+      <div id="actEvoTableWrap" class="act-evo-table-wrap"></div>
+
+      <div class="form-row" style="margin-top:4px;justify-content:flex-end">
+        <button type="button" class="btn btn-primary btn-sm" id="btnCloseActEvoFooter">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Elegir Dispositivo Bluetooth (BLE + Relojes y Cintas Pectorales Antiguos) -->
   <div class="modal-backdrop" id="blePickerModal" role="dialog" aria-modal="true" aria-labelledby="blePickerTitle">
     <div class="modal" style="max-width:440px">
@@ -2202,7 +2254,7 @@
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/pdf-export.js?v=20261226-v2170"></script>
   <script src="js/gis-layers.js?v=20261226-v2170"></script>
-  <script src="js/ai-assistant.js?v=20261226-v2180"></script>
-  <script src="js/app.js?v=20261226-v2190"></script>
+  <script src="js/ai-assistant.js?v=20261226-v2200"></script>
+  <script src="js/app.js?v=20261226-v2200"></script>
 </body>
 </html>
