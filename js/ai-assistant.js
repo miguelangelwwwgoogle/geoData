@@ -671,6 +671,111 @@
       }
     }
 
+    const compactLevel = Number(ctx.compactLevel) || 0;
+    if (compactLevel >= 2) {
+      const cPts = simplifyRoutePoints(pts, 5)
+        .map((p) => fmtCoord(p.lat, p.lon))
+        .filter(Boolean)
+        .join('; ');
+      const cGis = gisRes.items
+        .slice(0, 5)
+        .map((g) => `${truncate(g.name, 26)}${Number.isFinite(g.distM) ? ` (${g.distM}m)` : ''}`)
+        .join(', ');
+      const cMeta = [
+        Number.isFinite(Number(stats.distanceKm)) ? `${Number(stats.distanceKm).toFixed(1)} km` : '',
+        Number.isFinite(Number(stats.ascentM)) ? `+${Math.round(Number(stats.ascentM))}m/-${Math.round(Number(stats.descentM) || 0)}m` : '',
+        durStr || '',
+        route.difficulty || '',
+        route.activity || '',
+        typeof route.circular === 'boolean' ? (route.circular ? 'Circular' : 'Lineal') : ''
+      ].filter(Boolean).join(' · ');
+      const cLines = [
+        `INFORME RUTA geoData: ${truncate(route.name || 'Ruta', 60)}`,
+        route.placeInfo || route.zone ? `Zona: ${truncate([route.placeInfo, route.zone].filter(Boolean).join(' · '), 60)}` : '',
+        `Datos: ${cMeta}`,
+        firstPt ? `Inicio: ${fmtCoord(firstPt.lat, firstPt.lon)}${lastPt ? ` | Fin: ${fmtCoord(lastPt.lat, lastPt.lon)}` : ''}` : '',
+        cPts ? `Track: ${cPts}` : '',
+        cGis ? `POIs: ${cGis}` : '',
+        chosenSections.length ? `Analiza: ${chosenSections.map((s) => s.label).join(', ')}` : '',
+        customQuestion ? `Pregunta: ${customQuestion}` : '',
+        'Usa fuentes oficiales, incluye enlaces clicables y fotos si hay, sin inventar datos.'
+      ].filter(Boolean);
+      return {
+        prompt: cLines.join('\n'),
+        stats: {
+          gisCount: gisRes.items.length,
+          totalGis: gisRes.totalEligible,
+          radiusM,
+          trackPts: simplified.length,
+          hasCoords: Boolean(firstPt),
+          sectionsCount: chosenSections.length,
+          hasQuestion: Boolean(customQuestion)
+        }
+      };
+    }
+
+    if (compactLevel === 1) {
+      const cPts = simplifyRoutePoints(pts, 10)
+        .map((p) => {
+          const c = fmtCoord(p.lat, p.lon);
+          if (!c) return null;
+          return Number.isFinite(Number(p.ele)) ? `${c}(${Math.round(Number(p.ele))}m)` : c;
+        })
+        .filter(Boolean)
+        .join('; ');
+      const cGis = gisRes.items
+        .slice(0, 10)
+        .map((g) => `- ${truncate(g.name, 40)} [${g.category || g.type || 'POI'}]${Number.isFinite(g.distM) ? ` ${g.distM}m` : ''}${g.coord ? ` (${g.coord})` : ''}`);
+      const cMeta = [
+        Number.isFinite(Number(stats.distanceKm)) ? `${Number(stats.distanceKm).toFixed(2)} km` : '',
+        Number.isFinite(Number(stats.ascentM)) ? `+${Math.round(Number(stats.ascentM))}m / -${Math.round(Number(stats.descentM) || 0)}m` : '',
+        Number.isFinite(Number(stats.minEle)) && Number.isFinite(Number(stats.maxEle)) ? `Cota ${Math.round(stats.minEle)}-${Math.round(stats.maxEle)}m` : '',
+        durStr ? `Dur ${durStr}` : '',
+        Number.isFinite(Number(stats.avgSpeedKmh)) && Number(stats.avgSpeedKmh) > 0 ? `${Number(stats.avgSpeedKmh).toFixed(1)} km/h` : '',
+        route.difficulty ? `Dif ${route.difficulty}` : '',
+        route.activity || '',
+        typeof route.circular === 'boolean' ? (route.circular ? 'Circular' : 'Lineal') : ''
+      ].filter(Boolean).join(' · ');
+      const secShort = {
+        resumen: 'Resumen, dificultad y particularidades.',
+        meteo: 'Meteorología actual (temp, lluvia, viento, sol).',
+        alertas: 'Alertas oficiales AEMET, incendios o cierres.',
+        lugares: 'Lugares de interés próximos con enlaces.',
+        servicios: 'Agua, aparcamiento y servicios.',
+        recorrido: 'Pendientes, sombra/sol y orientación.',
+        recomendaciones: 'Equipamiento, agua y horario.',
+        ejecutivo: 'Valoración final y 3 imprescindibles.'
+      };
+      const cLines = [
+        'INFORME INTELIGENTE DE RUTA (geoData)',
+        'Actúa como experto en senderismo, geografía, patrimonio y meteorología.',
+        `Ruta: ${route.name || 'Sin nombre'}`,
+        route.placeInfo || route.zone ? `Zona: ${[route.placeInfo, route.zone].filter(Boolean).join(' · ')}` : '',
+        `Métricas: ${cMeta}`,
+        route.description ? `Desc: ${truncate(route.description, 220)}` : '',
+        eleProfileStr ? `Perfil: ${eleProfileStr}` : '',
+        firstPt ? `Inicio: ${fmtCoord(firstPt.lat, firstPt.lon)}${lastPt ? ` | Fin: ${fmtCoord(lastPt.lat, lastPt.lon)}` : ''}` : '',
+        cPts ? `Track(${simplifyRoutePoints(pts, 10).length}): ${cPts}` : '',
+        cGis.length ? `GIS/POIs:\n${cGis.join('\n')}` : '',
+        posLines.length ? `Estado: ${truncate(posLines.join(' | '), 220)}` : '',
+        chosenSections.length ? `Analiza:\n${chosenSections.map((s, i) => `${i + 1}. ${secShort[s.id] || s.lines[0]}`).join('\n')}` : '',
+        customQuestion ? `Pregunta: ${customQuestion}` : '',
+        'Usa fuentes oficiales, no inventes datos, incluye enlaces a fuentes y fotos si están disponibles. Sé conciso.'
+      ].filter(Boolean);
+      return {
+        prompt: cLines.join('\n'),
+        stats: {
+          gisCount: gisRes.items.length,
+          totalGis: gisRes.totalEligible,
+          radiusM,
+          trackPts: simplified.length,
+          hasCoords: Boolean(firstPt),
+          sectionsCount: chosenSections.length,
+          hasQuestion: Boolean(customQuestion)
+        }
+      };
+    }
+
     const prompt = [
       'INFORME INTELIGENTE DE RUTA',
       '',
@@ -844,6 +949,73 @@
 
   const MAX_AI_URL_LENGTH = 7600;
 
+  function buildCompactTextFallback(fullText, maxRawChars = 4200) {
+    const collapsed = String(fullText || '')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (collapsed.length <= maxRawChars) return collapsed;
+    const footerMarkers = ['GEODATA_FILTER', 'FILTRO PARA BIBLIOTECA', 'ANÁLISIS SOLICITADO', 'PREGUNTA CONCRETA'];
+    let footerStart = -1;
+    for (const mk of footerMarkers) {
+      const idx = collapsed.indexOf(mk);
+      if (idx > 0 && (footerStart === -1 || idx < footerStart)) footerStart = idx;
+    }
+    if (footerStart > 0) {
+      const footer = collapsed.slice(footerStart);
+      if (footer.length < maxRawChars - 500) {
+        const headBudget = maxRawChars - footer.length - 30;
+        return `${collapsed.slice(0, headBudget).trim()}\n...\n${footer}`;
+      }
+    }
+    return `${collapsed.slice(0, maxRawChars - 10).trim()}\n...`;
+  }
+
+  function bindAiReturnClipboardWatcher({ modal, bridge, getState, onClipboard }) {
+    if (!modal || typeof onClipboard !== 'function') return;
+    if (typeof modal._cleanupReturnWatcher === 'function') {
+      try { modal._cleanupReturnWatcher(); } catch (_) {}
+    }
+    let checking = false;
+    const checkClip = async () => {
+      if (checking) return;
+      const st = typeof getState === 'function' ? getState() : null;
+      if (!st || !st.awaitingReturn || !modal.classList.contains('open')) return;
+      checking = true;
+      try {
+        let clip = await readClipboardText(bridge);
+        if (!clip || !clip.trim()) {
+          await new Promise((r) => setTimeout(r, 250));
+          clip = await readClipboardText(bridge);
+        }
+        const trimmed = String(clip || '').trim();
+        if (!trimmed) return;
+        if (st.lastSentPrompt && trimmed === st.lastSentPrompt.trim()) return;
+        if (st.lastAutoPasted && trimmed === st.lastAutoPasted.trim()) return;
+        const consumed = Boolean(onClipboard(trimmed));
+        if (consumed) {
+          st.lastAutoPasted = trimmed;
+          st.awaitingReturn = false;
+        }
+      } catch (_) {} finally {
+        checking = false;
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') checkClip();
+    };
+    const onFocus = () => checkClip();
+    const onNativeFocus = () => checkClip();
+    document.addEventListener('visibilitychange', onVis);
+    global.addEventListener('focus', onFocus);
+    global.addEventListener('geodata-app-focus', onNativeFocus);
+    modal._cleanupReturnWatcher = () => {
+      document.removeEventListener('visibilitychange', onVis);
+      global.removeEventListener('focus', onFocus);
+      global.removeEventListener('geodata-app-focus', onNativeFocus);
+    };
+  }
+
   function buildAiLaunchUrl(baseUrl, promptText, pasteInUrl = true) {
     const clean = String(baseUrl || '').trim() || DEFAULT_AI_URL;
     const safeUrl = /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
@@ -993,6 +1165,8 @@
     if (stats.gisCount === 0) missingNotes.push('sin elementos GIS cercanos');
 
     const modal = ensureAiPromptModal();
+    const titleEl = modal.querySelector('.modal-title');
+    if (titleEl) titleEl.textContent = '🤖 Analizar ruta con IA';
     const body = modal.querySelector('#aiPromptModalBody');
     if (!body) return;
 
@@ -1196,20 +1370,81 @@
       return true;
     };
 
+    const routeReturnState = { awaitingReturn: false, lastSentPrompt: '', lastAutoPasted: '' };
+    const applyPastedAiReply = (raw, { auto = false } = {}) => {
+      if (!raw || !raw.trim()) return false;
+      const parsed = parseAiMultimediaReply(raw);
+      if (replyTa) {
+        replyTa.value = (!auto && replyTa.value.trim())
+          ? `${replyTa.value.trim()}\n\n${parsed.text}`
+          : parsed.text;
+      }
+      let addedL = 0;
+      let addedP = 0;
+      parsed.links.forEach((l) => { if (mergeLink(l.label, l.url)) addedL++; });
+      parsed.imageUrls.forEach((u) => { if (mergePhoto(u)) addedP++; });
+      renderCapturedLinks();
+      renderCapturedPhotos();
+      if (saveDetails) {
+        saveDetails.open = true;
+        try { saveDetails.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
+      }
+      toast(
+        auto
+          ? `📥 Conversación de la IA pegada automáticamente (${addedL} enlaces, ${addedP} fotos). Pulsa «💾 Añadir comentario multimedia» para guardarla.`
+          : `📋 Pegado: ${addedL} enlace${addedL === 1 ? '' : 's'} y ${addedP} foto${addedP === 1 ? '' : 's'} detectados.`,
+        4000
+      );
+      return true;
+    };
+
+    bindAiReturnClipboardWatcher({
+      modal,
+      bridge,
+      getState: () => routeReturnState,
+      onClipboard: (clip) => applyPastedAiReply(clip, { auto: true })
+    });
+
     body.querySelector('#btnAiOpenBrowser').addEventListener('click', async () => {
+      const wasManualEdit = previewManuallyEdited;
       const txt = getFinalPromptText();
       const ids = getSelectedIds();
       const hasQ = Boolean(qInput && qInput.value.trim());
-      if (ids.length === 0 && !hasQ && !previewManuallyEdited) {
+      if (ids.length === 0 && !hasQ && !wasManualEdit) {
         toast('Marca al menos un apartado o escribe una pregunta concreta.');
         return;
       }
       const copied = await copyPromptToClipboard(txt, bridge);
+      const pasteInUrl = settings.aiPasteInUrl !== false;
+      let fallbackPrompts = [];
+      if (pasteInUrl) {
+        if (!wasManualEdit) {
+          const baseOpts = {
+            ...ctx,
+            selectedSectionIds: ids,
+            customQuestion: qInput ? qInput.value : ''
+          };
+          fallbackPrompts = [
+            buildRoutePrompt({ ...baseOpts, compactLevel: 1 }).prompt,
+            buildRoutePrompt({ ...baseOpts, compactLevel: 2 }).prompt,
+            buildCompactTextFallback(txt, 2600)
+          ];
+        } else {
+          fallbackPrompts = [
+            buildCompactTextFallback(txt, 4200),
+            buildCompactTextFallback(txt, 2600)
+          ];
+        }
+      }
       const launchRes = launchAiUrl(targetUrl, bridge, {
         promptText: txt,
         useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
-        pasteInUrl: settings.aiPasteInUrl !== false
+        pasteInUrl,
+        fallbackPrompts
       });
+      routeReturnState.lastSentPrompt = txt.trim();
+      routeReturnState.lastAutoPasted = '';
+      routeReturnState.awaitingReturn = true;
       if (saveDetails) saveDetails.open = true;
       toast(formatAiLaunchToast('Contexto', copied, launchRes), 3800);
     });
@@ -1218,23 +1453,9 @@
     if (btnPaste) {
       btnPaste.addEventListener('click', async () => {
         const raw = await readClipboardText(bridge);
-        if (!raw || !raw.trim()) {
+        if (!applyPastedAiReply(raw, { auto: false })) {
           toast('Portapapeles vacío o sin permiso. Mantén pulsado el cuadro para pegar manualmente.', 3200);
-          return;
         }
-        const parsed = parseAiMultimediaReply(raw);
-        if (replyTa) {
-          replyTa.value = replyTa.value.trim()
-            ? `${replyTa.value.trim()}\n\n${parsed.text}`
-            : parsed.text;
-        }
-        let addedL = 0;
-        let addedP = 0;
-        parsed.links.forEach((l) => { if (mergeLink(l.label, l.url)) addedL++; });
-        parsed.imageUrls.forEach((u) => { if (mergePhoto(u)) addedP++; });
-        renderCapturedLinks();
-        renderCapturedPhotos();
-        toast(`📋 Pegado: ${addedL} enlace${addedL === 1 ? '' : 's'} y ${addedP} foto${addedP === 1 ? '' : 's'} detectados.`);
       });
     }
 
@@ -1784,7 +2005,10 @@
       </div>
 
       <div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px">
-        <label for="aiLibApplyInput" style="display:block;font-weight:700;font-size:11.5px;margin-bottom:3px">📥 Pegar filtro / selección devuelto por la IA</label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px">
+          <label for="aiLibApplyInput" style="font-weight:700;font-size:11.5px;margin:0">📥 Pegar filtro / selección devuelto por la IA</label>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnAiLibPasteFilter" style="padding:2px 7px;font-size:10.5px;flex-shrink:0">📋 Pegar</button>
+        </div>
         <textarea id="aiLibApplyInput" rows="3" placeholder="Pega aquí el bloque GEODATA_FILTER que te devolvió la IA..." style="width:100%;font-size:11px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);margin-bottom:6px"></textarea>
         <button type="button" class="btn btn-primary btn-sm btn-block" id="btnAiLibApplyFilter">▶ Ejecutar filtro en Biblioteca</button>
       </div>
@@ -1838,23 +2062,56 @@
       });
     }
 
+    const libReturnState = { awaitingReturn: false, lastSentPrompt: '', lastAutoPasted: '' };
+    const applyLibInput = body.querySelector('#aiLibApplyInput');
+    const tryPasteLibFilter = (raw, isAuto = false) => {
+      const text = String(raw || '').trim();
+      if (!text) return false;
+      if (isAuto && !parseAiFilterResponse(text)) return false;
+      if (applyLibInput) {
+        applyLibInput.value = text;
+        try { applyLibInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
+      }
+      toast(
+        isAuto
+          ? '📥 Filtro devuelto por la IA pegado automáticamente. Pulsa «▶ Ejecutar filtro» para aplicarlo.'
+          : '📋 Portapapeles pegado en el filtro.',
+        3400
+      );
+      return true;
+    };
+    bindAiReturnClipboardWatcher({
+      modal,
+      bridge,
+      getState: () => libReturnState,
+      onClipboard: (clip) => tryPasteLibFilter(clip, true)
+    });
+
     body.querySelector('#btnAiLibOpenBrowser').addEventListener('click', async () => {
       const wasManualEdit = manualEdit;
       const txt = getFinalText();
       const copied = await copyPromptToClipboard(txt, bridge);
       const pasteInUrl = settings.aiPasteInUrl !== false;
       let fallbackPrompts = [];
-      if (!wasManualEdit && pasteInUrl) {
-        const baseOpts = {
-          ...ctx,
-          includeData: chkInclude ? Boolean(chkInclude.checked) : true,
-          selectedSectionIds: getSelectedIds(),
-          customQuestion: qInput ? qInput.value : ''
-        };
-        fallbackPrompts = [
-          buildLibraryPrompt({ ...baseOpts, compactLevel: 1 }).prompt,
-          buildLibraryPrompt({ ...baseOpts, compactLevel: 2 }).prompt
-        ];
+      if (pasteInUrl) {
+        if (!wasManualEdit) {
+          const baseOpts = {
+            ...ctx,
+            includeData: chkInclude ? Boolean(chkInclude.checked) : true,
+            selectedSectionIds: getSelectedIds(),
+            customQuestion: qInput ? qInput.value : ''
+          };
+          fallbackPrompts = [
+            buildLibraryPrompt({ ...baseOpts, compactLevel: 1 }).prompt,
+            buildLibraryPrompt({ ...baseOpts, compactLevel: 2 }).prompt,
+            buildCompactTextFallback(txt, 2600)
+          ];
+        } else {
+          fallbackPrompts = [
+            buildCompactTextFallback(txt, 4200),
+            buildCompactTextFallback(txt, 2600)
+          ];
+        }
       }
       const launchRes = launchAiUrl(targetUrl, bridge, {
         promptText: txt,
@@ -1862,8 +2119,21 @@
         pasteInUrl,
         fallbackPrompts
       });
+      libReturnState.lastSentPrompt = txt.trim();
+      libReturnState.lastAutoPasted = '';
+      libReturnState.awaitingReturn = true;
       toast(formatAiLaunchToast('Contexto de Biblioteca', copied, launchRes), 3600);
     });
+
+    const btnLibPaste = body.querySelector('#btnAiLibPasteFilter');
+    if (btnLibPaste) {
+      btnLibPaste.addEventListener('click', async () => {
+        const raw = await readClipboardText(bridge);
+        if (!tryPasteLibFilter(raw, false)) {
+          toast('Portapapeles vacío o sin permiso. Mantén pulsado el cuadro para pegar manualmente.');
+        }
+      });
+    }
 
     body.querySelector('#btnAiLibCopy').addEventListener('click', async () => {
       const ok = await copyPromptToClipboard(getFinalText(), bridge);
@@ -1883,16 +2153,17 @@
     });
 
     body.querySelector('#btnAiLibApplyFilter').addEventListener('click', () => {
-      const raw = body.querySelector('#aiLibApplyInput') ? body.querySelector('#aiLibApplyInput').value : '';
+      const raw = applyLibInput ? applyLibInput.value : '';
       const parsed = parseAiFilterResponse(raw);
       if (!parsed) {
         toast('No se encontró ningún filtro válido (GEODATA_FILTER o líneas texto:/actividad:/ids:).', 3400);
         return;
       }
+      libReturnState.awaitingReturn = false;
+      modal.classList.remove('open');
       if (typeof ctx.onApplyFilter === 'function') {
         ctx.onApplyFilter(parsed);
       }
-      modal.classList.remove('open');
     });
 
     modal.classList.add('open');
@@ -2093,6 +2364,10 @@
     }
 
     const modal = ensureAiPromptModal();
+    if (typeof modal._cleanupReturnWatcher === 'function') {
+      modal._cleanupReturnWatcher();
+      modal._cleanupReturnWatcher = null;
+    }
     const titleEl = modal.querySelector('.modal-title');
     const body = modal.querySelector('#aiPromptModalBody');
     if (titleEl) {
@@ -2183,10 +2458,12 @@
     body.querySelector('#btnAiActOpenBrowser').addEventListener('click', async () => {
       const txt = getFinalText();
       const copied = await copyPromptToClipboard(txt, bridge);
+      const pasteInUrl = settings.aiPasteInUrl !== false;
       const launchRes = launchAiUrl(targetUrl, bridge, {
         promptText: txt,
         useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
-        pasteInUrl: settings.aiPasteInUrl !== false
+        pasteInUrl,
+        fallbackPrompts: pasteInUrl ? [buildCompactTextFallback(txt, 4200), buildCompactTextFallback(txt, 2600)] : []
       });
       toast(formatAiLaunchToast('Contexto de Actividades', copied, launchRes), 3600);
     });
@@ -2394,7 +2671,10 @@
       </div>
 
       <div class="ai-apply-filter-box" style="margin-top:8px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-soft)">
-        <label for="aiGpsApplyInput" style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px">📥 Pegar filtro de rutas devuelto por la IA (para Biblioteca)</label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+          <label for="aiGpsApplyInput" style="font-size:11.5px;font-weight:700;margin:0">📥 Pegar filtro de rutas devuelto por la IA (para Biblioteca)</label>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnAiGpsPasteFilter" style="padding:2px 7px;font-size:10.5px;flex-shrink:0">📋 Pegar</button>
+        </div>
         <textarea id="aiGpsApplyInput" class="ai-custom-q-input" rows="3" placeholder="Pega aquí el bloque GEODATA_FILTER devuelto por la IA..."></textarea>
         <div style="display:flex;justify-content:flex-end;margin-top:6px">
           <button type="button" class="btn btn-primary btn-sm" id="btnAiGpsApplyFilter">⚡ Aplicar filtro en Biblioteca</button>
@@ -2445,16 +2725,55 @@
       });
     }
 
+    const gpsReturnState = { awaitingReturn: false, lastSentPrompt: '', lastAutoPasted: '' };
+    const applyGpsFilterInput = body.querySelector('#aiGpsApplyInput');
+    const tryPasteGpsFilter = (raw, isAuto = false) => {
+      const text = String(raw || '').trim();
+      if (!text) return false;
+      if (isAuto && !parseAiFilterResponse(text)) return false;
+      if (applyGpsFilterInput) {
+        applyGpsFilterInput.value = text;
+        try { applyGpsFilterInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
+      }
+      toast(
+        isAuto
+          ? '📥 Filtro devuelto por la IA pegado automáticamente. Pulsa «⚡ Aplicar filtro» para ejecutarlo.'
+          : '📋 Portapapeles pegado en el filtro.',
+        3400
+      );
+      return true;
+    };
+    bindAiReturnClipboardWatcher({
+      modal,
+      bridge,
+      getState: () => gpsReturnState,
+      onClipboard: (clip) => tryPasteGpsFilter(clip, true)
+    });
+
     body.querySelector('#btnAiGpsOpenBrowser').addEventListener('click', async () => {
       const txt = getFinalText();
       const copied = await copyPromptToClipboard(txt, bridge);
+      const pasteInUrl = settings.aiPasteInUrl !== false;
       const launchRes = launchAiUrl(targetUrl, bridge, {
         promptText: txt,
         useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
-        pasteInUrl: settings.aiPasteInUrl !== false
+        pasteInUrl,
+        fallbackPrompts: pasteInUrl ? [buildCompactTextFallback(txt, 4200), buildCompactTextFallback(txt, 2600)] : []
       });
+      gpsReturnState.lastSentPrompt = txt.trim();
+      gpsReturnState.lastAutoPasted = '';
+      gpsReturnState.awaitingReturn = true;
       toast(formatAiLaunchToast('Contexto GPS en vivo', copied, launchRes), 3600);
     });
+    const btnGpsPaste = body.querySelector('#btnAiGpsPasteFilter');
+    if (btnGpsPaste) {
+      btnGpsPaste.addEventListener('click', async () => {
+        const raw = await readClipboardText(bridge);
+        if (!tryPasteGpsFilter(raw, false)) {
+          toast('Portapapeles vacío o sin permiso. Mantén pulsado el cuadro para pegar manualmente.');
+        }
+      });
+    }
     body.querySelector('#btnAiGpsCopy').addEventListener('click', async () => {
       const ok = await copyPromptToClipboard(getFinalText(), bridge);
       toast(ok ? '📋 Prompt GPS en vivo copiado.' : 'No se pudo copiar.');
@@ -2471,16 +2790,17 @@
       toast(ok ? '📋 Copiado para compartir manualmente.' : 'Copia el texto desde la vista previa.');
     });
     body.querySelector('#btnAiGpsApplyFilter').addEventListener('click', () => {
-      const raw = body.querySelector('#aiGpsApplyInput') ? body.querySelector('#aiGpsApplyInput').value : '';
+      const raw = applyGpsFilterInput ? applyGpsFilterInput.value : '';
       const parsed = parseAiFilterResponse(raw);
       if (!parsed) {
         toast('No se encontró ningún filtro válido (GEODATA_FILTER o líneas texto:/actividad:/ids:).', 3400);
         return;
       }
+      gpsReturnState.awaitingReturn = false;
+      modal.classList.remove('open');
       if (typeof ctx.onApplyFilter === 'function') {
         ctx.onApplyFilter(parsed);
       }
-      modal.classList.remove('open');
     });
 
     modal.classList.add('open');
