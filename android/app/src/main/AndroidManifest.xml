@@ -27,12 +27,15 @@
     <!-- In-app APK update/reinstall from repository -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Google Health Connect Read Permissions (Heart Rate, Steps, Calories, SpO2) -->
+    <!-- Google Health Connect Read Permissions (Heart Rate, Steps, Calories, SpO2, Sleep, Resting HR, HRV) -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
     <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
 
     <!-- Required for Android 11-13 to detect Google Health Connect app -->
     <queries>

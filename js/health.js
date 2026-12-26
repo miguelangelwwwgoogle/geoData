@@ -577,11 +577,26 @@
     const heightCm = Math.max(120, Math.min(230, Number(p.heightCm) || 175));
     const gender = p.gender === 'F' || p.gender === 'O' ? p.gender : 'M';
     const restHr = Math.max(38, Math.min(110, Number(p.restHr) || 60));
-    return { weightKg, age, heightCm, gender, restHr };
+    const rawMaxManual = Number(p.maxHrManual);
+    const maxHrManual = Number.isFinite(rawMaxManual) && rawMaxManual >= 120 && rawMaxManual <= 230
+      ? Math.round(rawMaxManual)
+      : null;
+    const rawLthr = Number(p.lthr);
+    const lthr = Number.isFinite(rawLthr) && rawLthr >= 100 && rawLthr <= 215
+      ? Math.round(rawLthr)
+      : null;
+    const rawGear = p.gearWeightKg !== undefined && p.gearWeightKg !== '' && p.gearWeightKg !== null
+      ? Number(p.gearWeightKg)
+      : NaN;
+    const gearWeightKg = Number.isFinite(rawGear) && rawGear >= 0 && rawGear <= 40
+      ? Number(rawGear.toFixed(1))
+      : null;
+    return { weightKg, age, heightCm, gender, restHr, maxHrManual, lthr, gearWeightKg };
   }
 
   function getUserMaxHr(profile) {
     const p = normalizeUserProfile(profile);
+    if (p.maxHrManual) return p.maxHrManual;
     // Tanaka (2001) formula: more accurate than 220-age across adult ages
     return Math.round(208 - 0.7 * p.age);
   }
@@ -655,33 +670,81 @@
    * Compute Heart Rate stats & personalized Z1-Z5 zones (Tanaka FCmax from userProfile or observed maxHr).
    */
   function computeHealthStats(track, existingHealth = null, userProfile = null) {
-    const hrVals = [];
+    const hrPts = [];
     const cadVals = [];
-    for (const pt of track || []) {
-      if (Number.isFinite(pt.hr) && pt.hr > 25 && pt.hr < 245) hrVals.push(pt.hr);
+    const pts = Array.isArray(track) ? track : [];
+    for (let i = 0; i < pts.length; i++) {
+      const pt = pts[i];
+      if (!pt) continue;
+      if (Number.isFinite(pt.hr) && pt.hr > 25 && pt.hr < 245) {
+        const tMs = typeof pt.time === 'number' && Number.isFinite(pt.time) ? pt.time : parseTimestampMs(pt.time);
+        hrPts.push({ hr: pt.hr, tMs });
+      }
       if (Number.isFinite(pt.cad) && pt.cad > 0) cadVals.push(pt.cad);
     }
 
     const base = existingHealth ? { ...existingHealth } : {};
-    if (hrVals.length > 0) {
-      const sum = hrVals.reduce((s, v) => s + v, 0);
-      base.avgHr = Math.round(sum / hrVals.length);
-      base.maxHr = Math.max(...hrVals);
-      base.minHr = Math.min(...hrVals);
-      base.hrSampleCount = hrVals.length;
-
-      const userMax = userProfile ? getUserMaxHr(userProfile) : 185;
-      const refMax = Math.max(userMax, base.maxHr);
-      const zones = [0, 0, 0, 0, 0];
-      for (const hr of hrVals) {
-        const pct = hr / refMax;
-        if (pct < 0.6) zones[0]++;
-        else if (pct < 0.7) zones[1]++;
-        else if (pct < 0.8) zones[2]++;
-        else if (pct < 0.9) zones[3]++;
-        else zones[4]++;
+    if (hrPts.length > 0) {
+      let hrSum = 0;
+      let maxHr = -Infinity;
+      let minHr = Infinity;
+      for (let i = 0; i < hrPts.length; i++) {
+        const v = hrPts[i].hr;
+        hrSum += v;
+        if (v > maxHr) maxHr = v;
+        if (v < minHr) minHr = v;
       }
-      base.zonesPct = zones.map((c) => Math.round((c / hrVals.length) * 100));
+      base.avgHr = Math.round(hrSum / hrPts.length);
+      base.maxHr = maxHr;
+      base.minHr = minHr;
+      base.hrSampleCount = hrPts.length;
+
+      const normProf = normalizeUserProfile(userProfile);
+      const userMax = getUserMaxHr(normProf);
+      const refMax = Math.max(userMax, base.maxHr);
+      const lthr = normProf.lthr;
+      const zonesSec = [0, 0, 0, 0, 0];
+      let totalSec = 0;
+
+      for (let i = 0; i < hrPts.length; i++) {
+        let dt = 1;
+        if (i > 0 && Number.isFinite(hrPts[i].tMs) && Number.isFinite(hrPts[i - 1].tMs) && hrPts[i].tMs > hrPts[i - 1].tMs) {
+          dt = Math.min(30, Math.max(1, (hrPts[i].tMs - hrPts[i - 1].tMs) / 1000));
+        } else if (i === 0 && hrPts.length > 1 && Number.isFinite(hrPts[0].tMs) && Number.isFinite(hrPts[1].tMs) && hrPts[1].tMs > hrPts[0].tMs) {
+          dt = Math.min(30, Math.max(1, (hrPts[1].tMs - hrPts[0].tMs) / 1000));
+        }
+        const hr = hrPts[i].hr;
+        let zIdx;
+        if (lthr) {
+          const pctL = hr / lthr;
+          if (pctL < 0.81) zIdx = 0;
+          else if (pctL < 0.89) zIdx = 1;
+          else if (pctL < 0.95) zIdx = 2;
+          else if (pctL < 1.0) zIdx = 3;
+          else zIdx = 4;
+        } else {
+          const pct = hr / refMax;
+          if (pct < 0.6) zIdx = 0;
+          else if (pct < 0.7) zIdx = 1;
+          else if (pct < 0.8) zIdx = 2;
+          else if (pct < 0.9) zIdx = 3;
+          else zIdx = 4;
+        }
+        zonesSec[zIdx] += dt;
+        totalSec += dt;
+      }
+
+      if (totalSec > 0) {
+        const raw = zonesSec.map((s) => (s / totalSec) * 100);
+        const rounded = raw.map((p) => Math.floor(p));
+        let rem = 100 - rounded.reduce((a, b) => a + b, 0);
+        const order = raw.map((p, idx) => ({ idx, frac: p - Math.floor(p) })).sort((a, b) => b.frac - a.frac);
+        for (let k = 0; k < order.length && rem > 0; k++, rem--) rounded[order[k].idx]++;
+        base.zonesPct = rounded;
+      } else {
+        base.zonesPct = [0, 0, 0, 0, 0];
+      }
+      base.zonesMethod = lthr ? 'lthr' : 'hrmax';
     }
 
     if (cadVals.length > 0) {
@@ -689,7 +752,8 @@
     }
 
     const hasAny = Boolean(
-      base.avgHr || base.maxHr || base.minHr || base.calories || base.steps || base.spo2 || base.avgCadence
+      base.avgHr || base.maxHr || base.minHr || base.calories || base.steps || base.spo2 || base.avgCadence ||
+      base.rpe || base.sRpe
     );
     return hasAny ? base : null;
   }
@@ -787,6 +851,101 @@
     };
   }
 
+  /**
+   * Daily Recovery Score (0-100) using adaptive weights based on available signals:
+   * - Sleep hours (target 7.5h or 28d baseline)
+   * - Resting HR vs 28d baseline (lower is better)
+   * - HRV RMSSD vs 28d baseline (higher is better)
+   * - PMC TSB freshness (optional)
+   */
+  function computeRecoveryScore(dailyEntry, historyEntries = [], tsb = null) {
+    const entry = dailyEntry && typeof dailyEntry === 'object' ? dailyEntry : {};
+    const hist = (Array.isArray(historyEntries) ? historyEntries : []).filter(
+      (d) => d && d.date && d.date !== entry.date
+    );
+
+    const recent28 = hist
+      .slice()
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .slice(0, 28);
+
+    const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
+    const baseSleep = avg(recent28.map((d) => Number(d.sleepHours)).filter((v) => v > 1 && v < 18));
+    const baseRhr = avg(recent28.map((d) => Number(d.restingHr)).filter((v) => v >= 32 && v <= 120));
+    const baseHrv = avg(recent28.map((d) => Number(d.hrvMs)).filter((v) => v >= 5 && v <= 260));
+
+    const parts = [];
+    const sleepH = Number(entry.sleepHours);
+    if (Number.isFinite(sleepH) && sleepH > 0.5 && sleepH < 18) {
+      const target = Math.max(6.8, Math.min(8.5, baseSleep || 7.5));
+      const sleepScore = Math.max(20, Math.min(100, Math.round(70 + ((sleepH - target) / 2.0) * 30 + (sleepH >= 7 ? 10 : -5))));
+      parts.push({ key: 'sleep', weight: 0.35, score: sleepScore, value: sleepH, baseline: baseSleep });
+    }
+
+    const rhr = Number(entry.restingHr);
+    if (Number.isFinite(rhr) && rhr >= 32 && rhr <= 120) {
+      const refRhr = baseRhr || rhr;
+      const diffRhr = rhr - refRhr; // positive = elevated HR (fatigue)
+      const rhrScore = Math.max(20, Math.min(100, Math.round(80 - diffRhr * 6)));
+      parts.push({ key: 'rhr', weight: 0.25, score: rhrScore, value: rhr, baseline: baseRhr ? Number(baseRhr.toFixed(1)) : null });
+    }
+
+    const hrv = Number(entry.hrvMs);
+    if (Number.isFinite(hrv) && hrv >= 5 && hrv <= 260) {
+      const refHrv = baseHrv || hrv;
+      const relHrv = refHrv > 0 ? (hrv - refHrv) / refHrv : 0;
+      const hrvScore = Math.max(20, Math.min(100, Math.round(78 + relHrv * 90)));
+      parts.push({ key: 'hrv', weight: 0.25, score: hrvScore, value: hrv, baseline: baseHrv ? Number(baseHrv.toFixed(1)) : null });
+    }
+
+    if (Number.isFinite(Number(tsb)) && tsb !== null) {
+      const tsbVal = Number(tsb);
+      const tsbScore = Math.max(20, Math.min(100, Math.round(75 + tsbVal * 1.4)));
+      parts.push({ key: 'tsb', weight: 0.15, score: tsbScore, value: Number(tsbVal.toFixed(1)), baseline: null });
+    }
+
+    if (!parts.length) {
+      return {
+        score: null,
+        label: 'Sin datos',
+        statusClass: 'rec-neu',
+        recommendation: 'Sincroniza Health Connect o añade sueño / FC reposo / HRV.',
+        components: {},
+        baselines: { sleepHours: baseSleep, restingHr: baseRhr, hrvMs: baseHrv }
+      };
+    }
+
+    const wSum = parts.reduce((a, p) => a + p.weight, 0);
+    const score = Math.max(0, Math.min(100, Math.round(parts.reduce((a, p) => a + p.score * (p.weight / wSum), 0))));
+    let label = 'Moderado';
+    let statusClass = 'rec-warn';
+    let recommendation = 'Mantén intensidad controlada hoy (Z1–Z2 o sesión moderada).';
+    if (score >= 75) {
+      label = 'Óptimo';
+      statusClass = 'rec-ok';
+      recommendation = 'Buena disponibilidad para una salida exigente o sesión de calidad.';
+    } else if (score < 50) {
+      label = 'Descanso recomendado';
+      statusClass = 'rec-danger';
+      recommendation = 'Prioriza recuperación activa, paseo suave o descanso.';
+    }
+
+    const components = {};
+    parts.forEach((p) => { components[p.key] = p; });
+    return {
+      score,
+      label,
+      statusClass,
+      recommendation,
+      components,
+      baselines: {
+        sleepHours: baseSleep ? Number(baseSleep.toFixed(1)) : null,
+        restingHr: baseRhr ? Number(baseRhr.toFixed(1)) : null,
+        hrvMs: baseHrv ? Number(baseHrv.toFixed(1)) : null
+      }
+    };
+  }
+
   global.HealthEngine = {
     isBleSupported,
     isSerialSupported,
@@ -803,6 +962,7 @@
     getUserMaxHr,
     computeProfileSummary,
     computeBiometricActivityMetrics,
+    computeRecoveryScore,
     parseTCX,
     parseGpxHealthSamples,
     parseHealthCSV,

@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261226-v2170" />
+  <link rel="stylesheet" href="css/styles.css?v=20261226-v2180" />
 </head>
 <body>
   <div class="app-shell">
@@ -447,13 +447,75 @@
               <div class="act-summary-kpis" id="actSummaryKpis"></div>
               <canvas id="actProgressChart"></canvas>
               <div class="act-pmc-bar" id="actFitnessPmcBar"></div>
+              <div class="act-pmc-advanced expert-only" id="actPmcAdvancedWrap">
+                <canvas id="actPmcChart"></canvas>
+                <div class="act-foster-pol-row" id="actFosterPolRow"></div>
+              </div>
               <details class="act-prs-box" id="actPrsBox">
-                <summary data-help="Mejores marcas personales (distancia, desnivel, velocidad, carga TRIMP y VO₂max) calculadas sobre tus actividades.">
-                  <span>🏆 Récords (PRs)</span>
+                <summary data-help="Mejores marcas personales (distancia, desnivel, velocidad, carga TRIMP y VO₂max) filtradas por el deporte activo.">
+                  <span id="actPrsTitle">🏆 Récords (PRs)</span>
                   <span>▾</span>
                 </summary>
                 <div class="act-prs-grid" id="actPrsGrid"></div>
               </details>
+            </div>
+
+            <!-- Weekly / Monthly Sports Goals (compact in Simple Mode, editable in both) -->
+            <div class="panel-card act-goals-card" id="actGoalsCard">
+              <div class="panel-card-title" style="margin-bottom:4px">
+                <span data-help="Define metas semanales o mensuales por deporte (km, D+, horas o sesiones) y sigue tu racha.">🎯 Objetivos</span>
+                <div style="display:flex;align-items:center;gap:5px">
+                  <span class="act-goal-streak" id="actGoalStreakBadge" style="display:none"></span>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnToggleGoalEdit" style="padding:2px 6px;font-size:11px" aria-label="Configurar objetivos">⚙</button>
+                </div>
+              </div>
+              <div id="actGoalsProgressBody"></div>
+              <div id="actGoalsEditForm" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle)">
+                <div class="act-goals-form-grid">
+                  <select class="select" id="goalPeriodSelect" style="font-size:11px;padding:4px 6px">
+                    <option value="week">Semanal (L–D)</option>
+                    <option value="month">Mensual</option>
+                  </select>
+                  <select class="select" id="goalSportSelect" style="font-size:11px;padding:4px 6px">
+                    <option value="all">Todos los deportes</option>
+                    <option value="senderismo">🥾 Andar</option>
+                    <option value="correr">🏃 Correr</option>
+                    <option value="bici">🚴 Bici</option>
+                  </select>
+                  <label class="act-mini-field">km<input class="input mono" id="goalKmInput" type="number" min="0" step="1" placeholder="0" /></label>
+                  <label class="act-mini-field">D+ (m)<input class="input mono" id="goalAscentInput" type="number" min="0" step="50" placeholder="0" /></label>
+                  <label class="act-mini-field">Horas<input class="input mono" id="goalHoursInput" type="number" min="0" step="0.5" placeholder="0" /></label>
+                  <label class="act-mini-field">Sesiones<input class="input mono" id="goalSessionsInput" type="number" min="0" step="1" placeholder="0" /></label>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:6px;justify-content:flex-end">
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnCancelGoalEdit">Cancelar</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnSaveGoalEdit">Guardar meta</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Daily Recovery Card (Health Connect Sleep, Resting HR, HRV RMSSD — Expert Mode) -->
+            <div class="panel-card act-recovery-card expert-only" id="actRecoveryCard">
+              <div class="panel-card-title" style="margin-bottom:4px">
+                <span data-help="Índice diario de recuperación (0–100) comparando sueño, FC en reposo y HRV RMSSD con tu media personal de 28 días más tu TSB.">🛌 Recuperación hoy</span>
+                <div style="display:flex;gap:4px">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnSyncRecoveryHc" style="padding:2px 7px;font-size:10.5px" data-help="Lee sueño, FC en reposo y HRV de los últimos 30 días desde Google Health Connect.">🔄 Sync HC</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnToggleRecoveryManual" style="padding:2px 6px;font-size:10.5px" data-help="Registrar o editar manualmente sueño, FC en reposo y HRV de hoy.">✏️</button>
+                </div>
+              </div>
+              <div id="actRecoveryBody"></div>
+              <div id="actRecoveryManualForm" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle)">
+                <div class="act-goals-form-grid">
+                  <label class="act-mini-field">Fecha<input class="input mono" id="recDateInput" type="date" /></label>
+                  <label class="act-mini-field">Sueño (h)<input class="input mono" id="recSleepInput" type="number" min="0" max="16" step="0.1" placeholder="7.5" /></label>
+                  <label class="act-mini-field">FC rep.<input class="input mono" id="recRhrInput" type="number" min="32" max="120" step="1" placeholder="58" /></label>
+                  <label class="act-mini-field">HRV (ms)<input class="input mono" id="recHrvInput" type="number" min="5" max="260" step="0.5" placeholder="45" /></label>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:6px;justify-content:flex-end">
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnCancelRecoveryManual">Cancelar</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnSaveRecoveryManual">Guardar día</button>
+                </div>
+              </div>
             </div>
 
             <!-- Compact Sports Activity Filters -->
@@ -663,6 +725,18 @@
                 <div class="form-group" style="margin-bottom:0">
                   <label class="form-label" for="userRestHrInput" data-help="Pulsaciones en reposo (mejora el cálculo de reserva cardíaca y TRIMP).">FC rep.</label>
                   <input class="input mono" id="userRestHrInput" type="number" min="38" max="110" step="1" value="60" />
+                </div>
+                <div class="form-group expert-only" style="margin-bottom:0">
+                  <label class="form-label" for="userMaxHrManualInput" data-help="Opcional: FC máxima real medida. Si se deja vacío se usa la fórmula de Tanaka (208 − 0,7 × edad).">FCmáx real</label>
+                  <input class="input mono" id="userMaxHrManualInput" type="number" min="120" max="230" step="1" placeholder="Auto" />
+                </div>
+                <div class="form-group expert-only" style="margin-bottom:0">
+                  <label class="form-label" for="userLthrInput" data-help="Opcional: Umbral de lactato cardíaco (LTHR). Si se indica, las zonas Z1–Z5 se calibran sobre %LTHR.">LTHR</label>
+                  <input class="input mono" id="userLthrInput" type="number" min="100" max="215" step="1" placeholder="Auto" />
+                </div>
+                <div class="form-group expert-only" style="margin-bottom:0">
+                  <label class="form-label" for="userGearWeightInput" data-help="Opcional: peso extra de bicicleta o mochila (kg) para estimación de potencia y deriva.">Equipo (kg)</label>
+                  <input class="input mono" id="userGearWeightInput" type="number" min="0" max="40" step="0.5" placeholder="Auto" />
                 </div>
               </div>
             </div>
@@ -1017,7 +1091,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.37</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.38</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1325,6 +1399,11 @@
               <button type="button" class="chart-zoom-btn" id="btnChartZoomIn" data-help="Acercar gráfica sobre la posición actual del cursor." aria-label="Acercar gráfica">+</button>
               <button type="button" class="chart-zoom-btn" id="btnChartZoomOut" data-help="Alejar gráfica (hasta vista completa 1×)." aria-label="Alejar gráfica" disabled>−</button>
               <button type="button" class="chart-zoom-level mono" id="btnChartZoomReset" style="display:none" data-help="Volver a vista completa 1×." aria-label="Restablecer zoom">1×</button>
+            </div>
+            <div class="chart-overlay-bar expert-only" id="chartOverlayBar" role="group" aria-label="Superponer métricas en perfil">
+              <button type="button" class="chart-ov-chip" data-ov="speed" id="btnOvSpeed" title="Superponer ritmo/velocidad sobre altitud">+Ritmo</button>
+              <button type="button" class="chart-ov-chip" data-ov="gap" id="btnOvGap" title="Superponer ritmo ajustado a pendiente (GAP)">+GAP</button>
+              <button type="button" class="chart-ov-chip" data-ov="hr" id="btnOvHr" title="Superponer pulsaciones sobre altitud">+FC</button>
             </div>
             <div class="telemetry-exec-badge" id="telemetryExecNameBadge" style="display:none" title="Recorrido mostrado en la gráfica"></div>
             <canvas id="telemetryChart"></canvas>
@@ -1862,6 +1941,9 @@
             <option value="250">250 m</option>
             <option value="500" selected>500 m</option>
             <option value="1000">1000 m</option>
+            <option value="2000">2 km</option>
+            <option value="5000">5 km</option>
+            <option value="slope">⛰ Pendiente</option>
           </select>
           <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAnalyticsModal" style="color:#e5e7eb">✕</button>
         </div>
@@ -2097,13 +2179,14 @@
   <script src="js/kmz.js?v=20261210-zoomble"></script>
   <script src="js/geo-services.js?v=20261222-v1720"></script>
   <script src="js/offline-tiles.js?v=20261222-v1820"></script>
-  <script src="js/health.js?v=20261210-zoomble"></script>
-  <script src="js/charts.js?v=20261222-v1800"></script>
-  <script src="js/analytics.js?v=20261210-zoomble"></script>
+  <script src="js/health.js?v=20261226-v2180"></script>
+  <script src="js/charts.js?v=20261226-v2180"></script>
+  <script src="js/segments.js?v=20261226-v2180"></script>
+  <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
   <script src="js/pdf-export.js?v=20261226-v2170"></script>
   <script src="js/gis-layers.js?v=20261226-v2170"></script>
-  <script src="js/ai-assistant.js?v=20261226-v2170"></script>
-  <script src="js/app.js?v=20261226-v2170"></script>
+  <script src="js/ai-assistant.js?v=20261226-v2180"></script>
+  <script src="js/app.js?v=20261226-v2180"></script>
 </body>
 </html>

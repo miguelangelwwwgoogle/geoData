@@ -1289,6 +1289,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
+        fun readHealthConnectRecovery(daysBack: Int, callbackId: String) {
+            mainScope.launch(Dispatchers.IO) {
+                val json = try {
+                    HealthConnectBridge.readDailyRecoveryJson(this@MainActivity, daysBack)
+                } catch (e: Exception) {
+                    JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error leyendo recuperación de Google Health Connect")
+                    }.toString()
+                }
+                deliverNativeCallback(callbackId, json)
+            }
+        }
+
         // --- Keep Screen On during GPS Follow / Recording ---
 
         @JavascriptInterface

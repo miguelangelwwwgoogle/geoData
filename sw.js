@@ -4,14 +4,14 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v119';
+const CACHE_NAME = 'geodata-pwa-v120';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './ayuda.html',
   './manifest.json?v=20261210-zoomble',
-  './css/styles.css?v=20261226-v2170',
+  './css/styles.css?v=20261226-v2180',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/jszip.min.js',
@@ -27,14 +27,15 @@ const APP_SHELL_ASSETS = [
   './js/kmz.js?v=20261210-zoomble',
   './js/geo-services.js?v=20261222-v1720',
   './js/offline-tiles.js?v=20261222-v1820',
-  './js/health.js?v=20261210-zoomble',
-  './js/charts.js?v=20261222-v1800',
-  './js/analytics.js?v=20261210-zoomble',
+  './js/health.js?v=20261226-v2180',
+  './js/charts.js?v=20261226-v2180',
+  './js/segments.js?v=20261226-v2180',
+  './js/analytics.js?v=20261226-v2180',
   './js/excel-export.js?v=20261210-zoomble',
   './js/pdf-export.js?v=20261226-v2170',
   './js/gis-layers.js?v=20261226-v2170',
-  './js/ai-assistant.js?v=20261226-v2170',
-  './js/app.js?v=20261226-v2170',
+  './js/ai-assistant.js?v=20261226-v2180',
+  './js/app.js?v=20261226-v2180',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

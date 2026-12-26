@@ -363,6 +363,9 @@
     },
     pendingHealthRouteId: null,
     pendingHealthParsed: null,
+    recoveryLog: [],          // [{ date: 'YYYY-MM-DD', sleepHours, sleepDeepMin, sleepRemMin, restingHr, hrvMs, source }]
+    sportGoals: { period: 'week', sport: 'all', km: 0, ascentM: 0, hours: 0, sessions: 0 },
+    statsSegMode: '1000',     // '1000' | '2000' | '5000' | 'slope'
 
     // Multi-route map exploration (visual-only thin colored tracks alongside bold active route)
     selectedMapRouteIds: new Set(),
@@ -867,18 +870,42 @@
         const ph = Number(parsed.userProfile.heightCm) || 175;
         const pr = Number(parsed.userProfile.restHr) || 60;
         const pname = String(parsed.userProfile.name || '').slice(0, 40);
+        const pMaxM = Number(parsed.userProfile.maxHrManual);
+        const pLthr = Number(parsed.userProfile.lthr);
+        const pGear = parsed.userProfile.gearWeightKg !== undefined && parsed.userProfile.gearWeightKg !== null && parsed.userProfile.gearWeightKg !== ''
+          ? Number(parsed.userProfile.gearWeightKg)
+          : NaN;
         // Migrate untouched legacy default (75 kg, 40 años, M) -> new default (85 kg, 57 años, M)
         const isLegacyDefault = !parsed.profileDefaultV2 && pw === 75 && pa === 40 && pg === 'M' && ph === 175 && pr === 60;
         state.userProfile = isLegacyDefault
-          ? { name: pname, weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60 }
+          ? { name: pname, weightKg: 85, age: 57, gender: 'M', heightCm: 175, restHr: 60, maxHrManual: null, lthr: null, gearWeightKg: null }
           : {
               name: pname,
               weightKg: Math.max(30, Math.min(220, pw || 85)),
               age: Math.max(12, Math.min(95, pa || 57)),
               gender: pg,
               heightCm: Math.max(120, Math.min(230, ph)),
-              restHr: Math.max(38, Math.min(110, pr))
+              restHr: Math.max(38, Math.min(110, pr)),
+              maxHrManual: Number.isFinite(pMaxM) && pMaxM >= 120 && pMaxM <= 230 ? Math.round(pMaxM) : null,
+              lthr: Number.isFinite(pLthr) && pLthr >= 100 && pLthr <= 215 ? Math.round(pLthr) : null,
+              gearWeightKg: Number.isFinite(pGear) && pGear >= 0 && pGear <= 40 ? Number(pGear.toFixed(1)) : null
             };
+      }
+      if (Array.isArray(parsed.recoveryLog)) {
+        state.recoveryLog = parsed.recoveryLog
+          .filter((d) => d && typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date))
+          .slice(-180);
+      }
+      if (parsed.sportGoals && typeof parsed.sportGoals === 'object') {
+        const g = parsed.sportGoals;
+        state.sportGoals = {
+          period: g.period === 'month' ? 'month' : 'week',
+          sport: ['all', 'senderismo', 'correr', 'bici'].includes(g.sport) ? g.sport : 'all',
+          km: Math.max(0, Number(g.km) || 0),
+          ascentM: Math.max(0, Number(g.ascentM) || 0),
+          hours: Math.max(0, Number(g.hours) || 0),
+          sessions: Math.max(0, Math.round(Number(g.sessions) || 0))
+        };
       }
       // One-time reclassification of saved user routes by real speed & distance (doubt -> Andar)
       if (!parsed.activityReclassifiedV2 && Array.isArray(state.userRoutes) && state.userRoutes.length > 0 && window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
@@ -1079,6 +1106,8 @@
       chronology: state.chronology,
       routeDemCache: state.routeDemCache,
       userProfile: state.userProfile,
+      recoveryLog: Array.isArray(state.recoveryLog) ? state.recoveryLog.slice(-180) : [],
+      sportGoals: state.sportGoals || { period: 'week', sport: 'all', km: 0, ascentM: 0, hours: 0, sessions: 0 },
       categories: state.categories,
       deletedRouteIds: state.deletedRouteIds,
       googleApiKey: state.googleApiKey || '',
@@ -3482,6 +3511,12 @@
       ? computeActivityProgressBuckets(target, ui.period || 'weeks')
       : [];
 
+    const recLog = Array.isArray(state.recoveryLog) ? state.recoveryLog.slice(-14) : [];
+    const recLatest = recLog.length ? recLog[recLog.length - 1] : null;
+    const recScore = recLatest && window.HealthEngine && typeof window.HealthEngine.computeRecoveryScore === 'function'
+      ? window.HealthEngine.computeRecoveryScore(recLatest, recLog, pmc ? pmc.tsb : null)
+      : null;
+
     window.AiRouteAssistant.openAiForActivities({
       activities: target,
       onlySelected: useSelected,
@@ -3489,6 +3524,9 @@
       pmc,
       buckets,
       periodLabel: periodNames[ui.period] || 'Semanas',
+      recoveryLog: recLog,
+      recoverySummary: recScore,
+      sportGoals: state.sportGoals || null,
       settings: getAiAssistantSettings(),
       getNativeBridge,
       toast
@@ -10778,7 +10816,7 @@
     if (navEl) navEl.style.display = showSwitcher ? 'flex' : 'none';
     if (badgeEl) badgeEl.style.display = showSwitcher ? 'block' : 'none';
     const anBtn = $('btnExecAnalysis');
-    if (anBtn) anBtn.style.display = showSwitcher && executions.length >= 2 ? 'grid' : 'none';
+    if (anBtn) anBtn.style.display = showSwitcher && executions.length >= 1 ? 'grid' : 'none';
     if (!showSwitcher) return;
 
     // Cycle order: index 0 = Ruta base, indices 1..N = executions[0..N-1]
@@ -10983,7 +11021,7 @@
 
     const health =
       window.HealthEngine && window.HealthEngine.computeHealthStats
-        ? window.HealthEngine.computeHealthStats(pts, opts.health || null)
+        ? window.HealthEngine.computeHealthStats(pts, opts.health || null, state.userProfile)
         : opts.health || null;
 
     return {
@@ -11015,7 +11053,9 @@
       avgDownGrade: descentDistM > 10 ? sumDownGradeW / descentDistM : 0,
       pointsCount: n,
       poisCount: Array.isArray(opts.pois) ? opts.pois.length : 0,
-      health
+      health,
+      analyzedPts: pts,
+      analyzedStats: st
     };
   }
 
@@ -11061,7 +11101,8 @@
       }));
     }
 
-    const ds = computeDetailedRouteStats(trackWithHr, route.activity || 'senderismo', {
+    const actType = (exec && exec.activity) || route.activity || 'senderismo';
+    const ds = computeDetailedRouteStats(trackWithHr, actType, {
       health: healthIn,
       pois,
       elapsedSec
@@ -11072,19 +11113,24 @@
 
     const h = ds.health || {};
     const hasHealth = Boolean(h.avgHr || h.maxHr || h.calories || h.steps || h.spo2);
-    const z = h.zonesPct;
-    const zonesHtml = z
+    const zRaw = h.zonesPct;
+    const zArr = Array.isArray(zRaw) && zRaw.length >= 5
+      ? zRaw.map((v) => Math.max(0, Math.round(Number(v) || 0)))
+      : (zRaw && typeof zRaw === 'object' && ('z1' in zRaw || 'z2' in zRaw))
+        ? [zRaw.z1, zRaw.z2, zRaw.z3, zRaw.z4, zRaw.z5].map((v) => Math.max(0, Math.round(Number(v) || 0)))
+        : null;
+    const zonesHtml = zArr && zArr.some((v) => v > 0)
       ? `<div class="stats-hr-zones-wrap">
-          <div style="font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;margin-bottom:5px;text-align:center">Distribución por zonas de pulso</div>
+          <div style="font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;margin-bottom:5px;text-align:center">Distribución por zonas de pulso${h.zonesMethod === 'lthr' ? ' (%LTHR)' : ' (%FCmáx)'}</div>
           <div class="hr-zones-bar">
-            <div style="width:${z.z1 || 0}%;background:#38bdf8" title="Z1 ${z.z1 || 0}%"></div>
-            <div style="width:${z.z2 || 0}%;background:#16a34a" title="Z2 ${z.z2 || 0}%"></div>
-            <div style="width:${z.z3 || 0}%;background:#eab308" title="Z3 ${z.z3 || 0}%"></div>
-            <div style="width:${z.z4 || 0}%;background:#f97316" title="Z4 ${z.z4 || 0}%"></div>
-            <div style="width:${z.z5 || 0}%;background:#dc2626" title="Z5 ${z.z5 || 0}%"></div>
+            <div style="width:${zArr[0]}%;background:#38bdf8" title="Z1 ${zArr[0]}%"></div>
+            <div style="width:${zArr[1]}%;background:#16a34a" title="Z2 ${zArr[1]}%"></div>
+            <div style="width:${zArr[2]}%;background:#eab308" title="Z3 ${zArr[2]}%"></div>
+            <div style="width:${zArr[3]}%;background:#f97316" title="Z4 ${zArr[3]}%"></div>
+            <div style="width:${zArr[4]}%;background:#dc2626" title="Z5 ${zArr[4]}%"></div>
           </div>
           <div class="hr-zones-legend mono" style="color:#d1d5db">
-            <span>Z1 ${z.z1 || 0}%</span><span>Z2 ${z.z2 || 0}%</span><span>Z3 ${z.z3 || 0}%</span><span>Z4 ${z.z4 || 0}%</span><span>Z5 ${z.z5 || 0}%</span>
+            <span>Z1 ${zArr[0]}%</span><span>Z2 ${zArr[1]}%</span><span>Z3 ${zArr[2]}%</span><span>Z4 ${zArr[3]}%</span><span>Z5 ${zArr[4]}%</span>
           </div>
         </div>`
       : '';
@@ -11110,6 +11156,119 @@
         </div>
         ${zonesHtml}`
       : '';
+
+    // Advanced analytics KPIs, RPE (1-10) and automatic deterministic segments (Expert Mode)
+    const SA = window.SportsAnalytics;
+    const Seg = window.GeoDataSegments;
+    const metricsAdv = SA && typeof SA.analyzeExecutionMetrics === 'function' && trackWithHr.length >= 2
+      ? SA.analyzeExecutionMetrics(
+          { id: exec ? exec.id : route.id, name: exec ? exec.name : route.name, track: trackWithHr, health: healthIn, stats: exec ? exec.stats : null, date: exec ? exec.date : '' },
+          actType,
+          state.statsSegMode === 'slope' ? 'slope' : (Number(state.statsSegMode) || 1000),
+          0,
+          state.userProfile
+        )
+      : null;
+
+    let sportSpecLabel = 'Km Esf.';
+    let sportSpecVal = (ds.totalDistKm + ds.gainM / 100).toFixed(1);
+    if (actType === 'correr' && ds.totalDistKm >= 0.8 && ds.movingSec > 60) {
+      const t10kSec = ds.movingSec * Math.pow(10 / Math.max(0.5, ds.totalDistKm), 1.06);
+      sportSpecLabel = 'Proy. 10K';
+      sportSpecVal = formatDurationColonHMS(t10kSec);
+    } else if (actType === 'bici' && metricsAdv && metricsAdv.wPerKg) {
+      sportSpecLabel = 'Pot. est.';
+      sportSpecVal = `${metricsAdv.wPerKg} W/kg`;
+    } else if (actType === 'senderismo') {
+      const naismithMin = (ds.totalDistKm / 4.5) * 60 + ds.gainM / 10;
+      sportSpecLabel = 'Naismith';
+      sportSpecVal = `${Math.round(naismithMin)} min`;
+    }
+
+    const advKpisHtml = metricsAdv
+      ? `<div class="stats-adv-kpis">
+          <div class="stats-adv-pill"><strong class="mono">${metricsAdv.gapSecPerKm ? SA.fmtPace(metricsAdv.gapSecPerKm) : (metricsAdv.gapSpeedKmh ? `${metricsAdv.gapSpeedKmh} km/h` : '—')}</strong><span>GAP</span></div>
+          <div class="stats-adv-pill"><strong class="mono">${metricsAdv.vamMh ? `${metricsAdv.vamMh} m/h` : '—'}</strong><span>VAM</span></div>
+          <div class="stats-adv-pill"><strong class="mono">${metricsAdv.trimp !== null && metricsAdv.trimp !== undefined ? metricsAdv.trimp : '—'}</strong><span>TRIMP</span></div>
+          <div class="stats-adv-pill"><strong class="mono">${metricsAdv.efficiency && metricsAdv.efficiency.efficiencyFactor !== null ? metricsAdv.efficiency.efficiencyFactor : '—'}</strong><span>Efic. (EF)</span></div>
+          <div class="stats-adv-pill"><strong class="mono">${metricsAdv.efficiency && metricsAdv.efficiency.cardiacDriftPct !== null ? `${metricsAdv.efficiency.cardiacDriftPct > 0 ? '+' : ''}${metricsAdv.efficiency.cardiacDriftPct}%` : '—'}</strong><span>Deriva GAP:FC</span></div>
+          <div class="stats-adv-pill"><strong class="mono">${sportSpecVal}</strong><span>${sportSpecLabel}</span></div>
+        </div>`
+      : '';
+
+    const curRpe = Number((healthIn && healthIn.rpe) || (metricsAdv && metricsAdv.rpe) || 0) || 0;
+    const curSRpe = Number((healthIn && healthIn.sRpe) || (metricsAdv && metricsAdv.sRpe) || 0) || 0;
+    const rpeLabels = ['', 'Muy suave', 'Suave', 'Ligero', 'Moderado', 'Algo duro', 'Duro', 'Muy duro', 'Intenso', 'Extremo', 'Máximo'];
+    const rpeBoxHtml = `
+      <div class="stats-rpe-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#d1d5db;font-weight:700">
+          <span>💪 Esfuerzo percibido (RPE)</span>
+          <span class="mono" style="color:#fb923c">${curRpe ? `${curRpe}/10 · ${rpeLabels[curRpe]}${curSRpe ? ` (sRPE ${curSRpe})` : ''}` : 'Sin valorar'}</span>
+        </div>
+        <div class="rpe-chip-row">
+          ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => `<button type="button" class="rpe-chip${curRpe === v ? ' active' : ''}" data-stats-rpe="${v}">${v}</button>`).join('')}
+        </div>
+      </div>`;
+
+    // Automatic deterministic segments table (1 km | 2 km | 5 km | Pendiente)
+    const segModeVal = state.statsSegMode || '1000';
+    let autoSegs = [];
+    if (Seg && ds.analyzedPts && ds.analyzedPts.length >= 2) {
+      const refAnalyzed = { points: ds.analyzedPts, stats: ds.analyzedStats };
+      if (segModeVal === 'slope') {
+        autoSegs = Seg.buildSlopeChangeSegments(refAnalyzed, { activity: actType });
+      } else {
+        autoSegs = Seg.buildDistanceSegments(refAnalyzed, Number(segModeVal) || 1000, actType);
+      }
+      // Mark ★ PR when multiple executions exist on this route
+      if (exec && executions.length >= 2 && typeof Seg.alignSegmentsAcrossSessions === 'function') {
+        const aligned = Seg.alignSegmentsAcrossSessions(
+          executions.map((ex) => ({ id: ex.id, activity: ex.activity || actType, track: ex.track || [] })),
+          segModeVal === 'slope' ? 'slope' : 'dist',
+          Number(segModeVal) || 1000,
+          refAnalyzed
+        );
+        const mine = aligned.find((a) => a.sessionId === exec.id);
+        if (mine && mine.segments.length === autoSegs.length) {
+          autoSegs = mine.segments;
+        }
+      }
+    }
+    const usePaceCol = actType === 'correr' || actType === 'senderismo';
+    const segRowsHtml = autoSegs.length
+      ? autoSegs.slice(0, 60).map((s) => {
+          const regCls = s.regime === 'climb' ? 'seg-regime-climb' : s.regime === 'descent' ? 'seg-regime-descent' : 'seg-regime-flat';
+          const prBadge = s.isBest ? '<span class="seg-pr-badge">★ PR</span>' : '';
+          const catBadge = s.climbCat ? `<span class="seg-cat-badge">${escapeHtml(s.climbCat)}</span>` : '';
+          const rateTxt = usePaceCol ? (s.paceMinKm || '—') : `${s.speedKmh.toFixed(1)}`;
+          return `<tr>
+            <td class="${s.regime ? regCls : ''}">${escapeHtml(s.label)}${catBadge}${prBadge}</td>
+            <td class="mono">${s.distKm.toFixed(2)}</td>
+            <td class="mono">${rateTxt}</td>
+            <td class="mono">+${s.ascentM}/-${s.descentM}</td>
+            <td class="mono">${s.avgHr ? s.avgHr : '—'}</td>
+          </tr>`;
+        }).join('')
+      : `<tr><td colspan="5" style="color:#9ca3af;text-align:center">Sin suficientes datos de trazado.</td></tr>`;
+
+    const autoSegsBoxHtml = `
+      <div class="stats-segments-box">
+        <div style="font-size:10px;font-weight:700;color:#d1d5db;text-transform:uppercase">🏁 Parciales automáticos</div>
+        <div class="stats-seg-pills">
+          <button type="button" class="stats-seg-pill${segModeVal === '1000' ? ' active' : ''}" data-stats-seg="1000">1 km</button>
+          <button type="button" class="stats-seg-pill${segModeVal === '2000' ? ' active' : ''}" data-stats-seg="2000">2 km</button>
+          <button type="button" class="stats-seg-pill${segModeVal === '5000' ? ' active' : ''}" data-stats-seg="5000">5 km</button>
+          <button type="button" class="stats-seg-pill${segModeVal === 'slope' ? ' active' : ''}" data-stats-seg="slope">⛰ Pendiente</button>
+        </div>
+        <div class="stats-seg-table-wrap">
+          <table class="stats-seg-table">
+            <thead>
+              <tr><th>Tramo</th><th>km</th><th>${usePaceCol ? 'Ritmo' : 'km/h'}</th><th>D+/D-</th><th>FC</th></tr>
+            </thead>
+            <tbody>${segRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>`;
 
     const bodyEl = $('routeStatsBody');
     if (bodyEl) {
@@ -11225,11 +11384,9 @@
              .join('')}`
         : '';
 
-      // POIs list
+      // POIs list (reuse ds.analyzedPts computed above — no duplicate analyzeTrack!)
       const poiCats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
-      const analyzedPts = trackWithHr.length && window.GPXEngine && typeof window.GPXEngine.analyzeTrack === 'function'
-        ? (window.GPXEngine.analyzeTrack(trackWithHr, route.activity || 'senderismo').points || [])
-        : [];
+      const analyzedPts = Array.isArray(ds.analyzedPts) ? ds.analyzedPts : [];
       const poisSectionHtml = `
         <div class="stats-detail-sec-title">📍 Puntos de interés (${pois.length})</div>
         ${
@@ -11374,6 +11531,9 @@
             <div class="stats-lbl">PARADO · PUNTOS GPS (${ds.poisCount} POIs)</div>
           </div>
           ${healthSectionHtml}
+          ${advKpisHtml}
+          ${rpeBoxHtml}
+          ${autoSegsBoxHtml}
         </div>
         <div class="stats-full-detail">
           <div class="stats-detail-head-row">
@@ -11399,6 +11559,41 @@
           ${poisSectionHtml}
           ${dirSectionHtml}
         </div>`;
+
+      bodyEl.querySelectorAll('[data-stats-rpe]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = parseInt(btn.dataset.statsRpe, 10);
+          if (!(val >= 1 && val <= 10)) return;
+          const targetObj = exec || route;
+          const curH = targetObj.health && typeof targetObj.health === 'object' ? { ...targetObj.health } : {};
+          if (curH.rpe === val) {
+            delete curH.rpe;
+            delete curH.sRpe;
+          } else {
+            curH.rpe = val;
+            curH.sRpe = Math.max(1, Math.round(val * ((ds.movingSec || ds.totalSec || 60) / 60)));
+          }
+          targetObj.health = Object.keys(curH).length ? curH : null;
+          if (!exec && state.userRouteHealth) {
+            if (targetObj.health) state.userRouteHealth[route.id] = targetObj.health;
+            else delete state.userRouteHealth[route.id];
+          }
+          if (window.SportsAnalytics && typeof window.SportsAnalytics.clearMetricsCache === 'function') {
+            window.SportsAnalytics.clearMetricsCache();
+          }
+          savePersistedState();
+          renderRouteStatsModal(route.id, exec ? exec.id : null);
+          if (state.activeTab === 'activities') renderActivitiesTab();
+          toast(targetObj.health && targetObj.health.rpe ? `RPE guardado: ${val}/10` : 'RPE eliminado.', 1800);
+        });
+      });
+
+      bodyEl.querySelectorAll('[data-stats-seg]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.statsSegMode = btn.dataset.statsSeg || '1000';
+          renderRouteStatsModal(route.id, exec ? exec.id : null);
+        });
+      });
 
       const fitBtn = bodyEl.querySelector('#btnStatsFitMap');
       if (fitBtn) {
@@ -11462,12 +11657,13 @@
   function recomputeAnalyticsSessions() {
     const SA = window.SportsAnalytics;
     if (!SA) return [];
+    const segSpec = analyticsState.segMeters === 'slope' ? 'slope' : (Number(analyticsState.segMeters) || 500);
     if (analyticsState.mode === 'activities') {
       analyticsState.sessions = (analyticsState.customItems || []).map((item, i) =>
         SA.analyzeExecutionMetrics(
           item,
           item.activity || 'senderismo',
-          analyticsState.segMeters,
+          segSpec,
           i,
           state.userProfile
         )
@@ -11478,8 +11674,25 @@
     if (!route) return [];
     const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
     analyticsState.sessions = executions.map((ex, i) =>
-      SA.analyzeExecutionMetrics(ex, route.activity || 'senderismo', analyticsState.segMeters, i, state.userProfile)
+      SA.analyzeExecutionMetrics(ex, route.activity || 'senderismo', segSpec, i, state.userProfile)
     );
+    if (
+      segSpec === 'slope' &&
+      analyticsState.sessions.length >= 2 &&
+      window.GeoDataSegments &&
+      typeof window.GeoDataSegments.alignSegmentsAcrossSessions === 'function'
+    ) {
+      const aligned = window.GeoDataSegments.alignSegmentsAcrossSessions(
+        analyticsState.sessions.map((s) => ({ id: s.id, activity: s.activity || route.activity || 'senderismo', track: s.track || [] })),
+        'slope',
+        500,
+        route.track || null
+      );
+      analyticsState.sessions.forEach((s) => {
+        const hit = aligned.find((a) => a.sessionId === s.id);
+        if (hit && hit.segments.length) s.segments = hit.segments;
+      });
+    }
     return analyticsState.sessions;
   }
 
@@ -11666,7 +11879,7 @@
     const sessions = analyticsState.sessions;
     const ctrlBar = $('analyticsGeoControlsBar');
 
-    if (analyticsState.mode === 'activities') {
+    if (analyticsState.mode === 'activities' || sessions.length === 1) {
       if (ctrlBar) ctrlBar.style.display = 'none';
       const mini = ensureAnalyticsMiniMap();
       if (mini && analyticsDeltaLayer) {
@@ -11676,12 +11889,32 @@
           const coords = (s.track || []).map((p) => [p.lat, p.lon]);
           if (coords.length < 2) return;
           coords.forEach((c) => allCoords.push(c));
-          L.polyline(coords, { color: s.color, weight: 4.5, opacity: 0.9 })
-            .bindTooltip(
-              `<div style="font-size:11px"><strong>${escapeHtml(s.name)}</strong><br/>${s.totalDistKm} km · ${s.avgSpeedKmh} km/h${s.avgHr ? ` · ❤️ ${s.avgHr} lpm` : ''}</div>`,
-              { sticky: true }
-            )
-            .addTo(analyticsDeltaLayer);
+          if (sessions.length === 1 && Array.isArray(s.segments) && s.segments.length >= 2) {
+            const maxSpd = Math.max(1, ...s.segments.map((sg) => sg.speedKmh || 0));
+            const minSpd = Math.min(...s.segments.map((sg) => sg.speedKmh || 0));
+            const span = Math.max(0.5, maxSpd - minSpd);
+            s.segments.forEach((sg) => {
+              const segCoords = (s.track || [])
+                .filter((p) => (p.distKm || 0) >= sg.startKm && (p.distKm || 0) <= sg.endKm)
+                .map((p) => [p.lat, p.lon]);
+              if (segCoords.length < 2) return;
+              const ratio = Math.max(0, Math.min(1, ((sg.speedKmh || 0) - minSpd) / span));
+              const col = ratio >= 0.7 ? '#16a34a' : ratio >= 0.4 ? '#eab308' : '#ef4444';
+              L.polyline(segCoords, { color: col, weight: 5, opacity: 0.92 })
+                .bindTooltip(
+                  `<div style="font-size:11px"><strong>${escapeHtml(sg.label)}</strong><br/>${sg.distKm.toFixed(2)} km · ${sg.speedKmh.toFixed(1)} km/h${sg.avgHr ? ` · ❤️ ${sg.avgHr} lpm` : ''}</div>`,
+                  { sticky: true }
+                )
+                .addTo(analyticsDeltaLayer);
+            });
+          } else {
+            L.polyline(coords, { color: s.color, weight: 4.5, opacity: 0.9 })
+              .bindTooltip(
+                `<div style="font-size:11px"><strong>${escapeHtml(s.name)}</strong><br/>${s.totalDistKm} km · ${s.avgSpeedKmh} km/h${s.avgHr ? ` · ❤️ ${s.avgHr} lpm` : ''}</div>`,
+                { sticky: true }
+              )
+              .addTo(analyticsDeltaLayer);
+          }
         });
         setTimeout(() => {
           if (!analyticsMiniMap) return;
@@ -11693,42 +11926,65 @@
       }
       const legEl = $('analyticsGeoLegend');
       if (legEl) {
-        legEl.innerHTML = `<span><strong>Mapa multi-actividad:</strong> ${sessions.length} recorridos comparados por deporte y esfuerzo.</span>`;
+        legEl.innerHTML = sessions.length === 1
+          ? `<span><strong>Mapa por tramos (sesión individual):</strong> <span style="color:#16a34a">■</span> rápido · <span style="color:#eab308">■</span> medio · <span style="color:#ef4444">■</span> lento</span>`
+          : `<span><strong>Mapa multi-actividad:</strong> ${sessions.length} recorridos comparados por deporte y esfuerzo.</span>`;
       }
       const tblWrap = $('analyticsGeoTable');
       if (tblWrap) {
-        tblWrap.innerHTML = `
-          <table class="analytics-table">
-            <thead>
-              <tr>
-                <th>Actividad</th>
-                <th>Lugar</th>
-                <th>Dist.</th>
-                <th>Vel. med</th>
-                <th>Subida</th>
-                <th>Pulso</th>
-                <th>Kcal/km</th>
-                <th>TRIMP</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${sessions
-                .map(
-                  (s) => `
+        if (sessions.length === 1 && Array.isArray(sessions[0].segments) && sessions[0].segments.length) {
+          const s0 = sessions[0];
+          tblWrap.innerHTML = `
+            <table class="analytics-table">
+              <thead>
+                <tr><th>Tramo</th><th>Dist.</th><th>Vel.</th><th>D+/D-</th><th>Pulso</th><th>GAP</th></tr>
+              </thead>
+              <tbody>
+                ${s0.segments.map((sg) => `
                   <tr>
-                    <td><span class="session-dot" style="background:${s.color};margin-right:5px"></span><strong>${escapeHtml(s.shortLabel)}</strong></td>
-                    <td>${escapeHtml(s.zone || '—')}</td>
-                    <td class="mono">${SA.fmtNum(s.totalDistKm, 2)} km</td>
-                    <td class="mono">${SA.fmtNum(s.avgSpeedKmh, 1)} km/h</td>
-                    <td class="mono">+${s.ascentM} m</td>
-                    <td class="mono">${s.avgHr ? `${s.avgHr} lpm` : '—'}</td>
-                    <td class="mono">${s.kcalPerKm ? `${s.kcalPerKm}` : '—'}</td>
-                    <td class="mono">${s.trimp !== null && s.trimp !== undefined ? s.trimp : '—'}</td>
-                  </tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>`;
+                    <td><strong>${escapeHtml(sg.label)}</strong></td>
+                    <td class="mono">${sg.distKm.toFixed(2)} km</td>
+                    <td class="mono">${sg.speedKmh.toFixed(1)} km/h</td>
+                    <td class="mono">+${sg.gainM}/-${sg.lossM} m</td>
+                    <td class="mono">${sg.avgHr ? `${sg.avgHr} lpm` : '—'}</td>
+                    <td class="mono">${sg.gapKmh ? `${sg.gapKmh.toFixed(1)} km/h` : '—'}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>`;
+        } else {
+          tblWrap.innerHTML = `
+            <table class="analytics-table">
+              <thead>
+                <tr>
+                  <th>Actividad</th>
+                  <th>Lugar</th>
+                  <th>Dist.</th>
+                  <th>Vel. med</th>
+                  <th>Subida</th>
+                  <th>Pulso</th>
+                  <th>Kcal/km</th>
+                  <th>TRIMP</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${sessions
+                  .map(
+                    (s) => `
+                    <tr>
+                      <td><span class="session-dot" style="background:${s.color};margin-right:5px"></span><strong>${escapeHtml(s.shortLabel)}</strong></td>
+                      <td>${escapeHtml(s.zone || '—')}</td>
+                      <td class="mono">${SA.fmtNum(s.totalDistKm, 2)} km</td>
+                      <td class="mono">${SA.fmtNum(s.avgSpeedKmh, 1)} km/h</td>
+                      <td class="mono">+${s.ascentM} m</td>
+                      <td class="mono">${s.avgHr ? `${s.avgHr} lpm` : '—'}</td>
+                      <td class="mono">${s.kcalPerKm ? `${s.kcalPerKm}` : '—'}</td>
+                      <td class="mono">${s.trimp !== null && s.trimp !== undefined ? s.trimp : '—'}</td>
+                    </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>`;
+        }
       }
       return;
     }
@@ -12055,8 +12311,8 @@
     const route = getRouteById(routeId || state.activeRouteId);
     if (!route) return;
     const executions = Array.isArray(state.routeExecutionsByRoute[route.id]) ? state.routeExecutionsByRoute[route.id] : [];
-    if (executions.length < 2) {
-      toast('Necesitas al menos 2 recorridos seguidos en esta ruta para abrir el análisis comparativo.', true);
+    if (executions.length < 1) {
+      toast('Necesitas al menos 1 recorrido seguido en esta ruta para abrir el análisis deportivo.', true);
       return;
     }
 
@@ -12064,7 +12320,7 @@
     analyticsState.routeId = route.id;
     analyticsState.customItems = [];
     const segSel = $('analyticsSegSelect');
-    analyticsState.segMeters = segSel ? Number(segSel.value) || 500 : 500;
+    analyticsState.segMeters = segSel && segSel.value === 'slope' ? 'slope' : (segSel ? Number(segSel.value) || 500 : 500);
     recomputeAnalyticsSessions();
 
     // Default A = previous/older session, B = latest session
@@ -12072,7 +12328,7 @@
     analyticsState.sessAId = analyticsState.sessions[1] ? analyticsState.sessions[1].id : analyticsState.sessBId;
 
     if ($('routeAnalyticsSubtitle')) {
-      $('routeAnalyticsSubtitle').textContent = `${route.name} · ${analyticsState.sessions.length} sesiones`;
+      $('routeAnalyticsSubtitle').textContent = `${route.name} · ${analyticsState.sessions.length} ${analyticsState.sessions.length === 1 ? 'sesión' : 'sesiones'}`;
     }
 
     const modal = $('routeAnalyticsModal');
@@ -12084,22 +12340,22 @@
   }
 
   function openCrossActivityAnalyticsModal(actItems) {
-    if (!Array.isArray(actItems) || actItems.length < 2) {
-      toast('Marca al menos 2 actividades para comparar rendimiento.');
+    if (!Array.isArray(actItems) || actItems.length < 1) {
+      toast('Marca al menos 1 actividad para abrir el análisis de rendimiento.');
       return;
     }
     analyticsState.mode = 'activities';
     analyticsState.routeId = null;
     analyticsState.customItems = actItems;
     const segSel = $('analyticsSegSelect');
-    analyticsState.segMeters = segSel ? Number(segSel.value) || 500 : 500;
+    analyticsState.segMeters = segSel && segSel.value === 'slope' ? 'slope' : (segSel ? Number(segSel.value) || 500 : 500);
     recomputeAnalyticsSessions();
 
     analyticsState.sessBId = analyticsState.sessions[0] ? analyticsState.sessions[0].id : null;
     analyticsState.sessAId = analyticsState.sessions[1] ? analyticsState.sessions[1].id : analyticsState.sessBId;
 
     if ($('routeAnalyticsSubtitle')) {
-      $('routeAnalyticsSubtitle').textContent = `Comparativa deportiva · ${analyticsState.sessions.length} actividades`;
+      $('routeAnalyticsSubtitle').textContent = `Análisis deportivo · ${analyticsState.sessions.length} ${analyticsState.sessions.length === 1 ? 'actividad' : 'actividades'}`;
     }
 
     const modal = $('routeAnalyticsModal');
@@ -12436,9 +12692,11 @@
       });
     }
 
-    // PMC Fitness / Fatigue / ACWR + Personal Records (PRs)
+    // PMC Fitness / Fatigue / ACWR + 42d Chart + Foster/Polarization + Sport-filtered PRs
+    let latestPmc = null;
     if (SA && SA.computeTrainingLoadPMC) {
-      const pmc = SA.computeTrainingLoadPMC(allItems);
+      const pmc = SA.computeTrainingLoadPMC(effActType !== 'all' ? filtered : allItems);
+      latestPmc = pmc;
       const pmcEl = $('actFitnessPmcBar');
       if (pmcEl) {
         pmcEl.innerHTML = `
@@ -12460,29 +12718,67 @@
           </div>
           <span class="pmc-status ${pmc.statusClass}" data-help="Estado de carga deportiva calculado con ACWR (Aguda/Crónica).">${pmc.statusLabel}</span>`;
       }
+      if (SA.drawPmcChart && $('actPmcChart')) {
+        requestAnimationFrame(() => {
+          SA.drawPmcChart($('actPmcChart'), pmc);
+        });
+      }
+      const fpRow = $('actFosterPolRow');
+      if (fpRow) {
+        const zp = Array.isArray(pmc.zonesPct) ? pmc.zonesPct : [0, 0, 0, 0, 0];
+        const zLow = Math.round((zp[0] || 0) + (zp[1] || 0));
+        const zMid = Math.round(zp[2] || 0);
+        const zHigh = Math.round((zp[3] || 0) + (zp[4] || 0));
+        const monoWarn = pmc.monotony > 2.0 ? ' <span class="act-fp-warn">⚠ Alta</span>' : '';
+        fpRow.innerHTML = `
+          <div class="act-fp-card" data-help="Monotonía y Strain de Foster (últimos 7 días). Monotonía > 2.0 indica poco contraste entre días duros y suaves.">
+            <div class="act-fp-title">Foster 7d</div>
+            <div class="mono">Monot.: <strong>${pmc.monotony.toFixed(2)}</strong>${monoWarn}</div>
+            <div class="mono">Strain: <strong>${pmc.strain}</strong> (${pmc.weeklyLoad} TRIMP)</div>
+          </div>
+          <div class="act-fp-card" data-help="Distribución Seiler 80/20 de tus zonas cardíacas Z1–Z2 (suave), Z3 (gris) y Z4–Z5 (alta intensidad).">
+            <div class="act-fp-title">Polarización · ${escapeHtml(pmc.polarizationLabel || '—')}</div>
+            <div class="act-pol-bar">
+              <div style="width:${zLow}%;background:#22c55e" title="Z1–Z2: ${zLow}%"></div>
+              <div style="width:${zMid}%;background:#eab308" title="Z3: ${zMid}%"></div>
+              <div style="width:${zHigh}%;background:#ef4444" title="Z4–Z5: ${zHigh}%"></div>
+            </div>
+            <div class="mono" style="font-size:9.5px">${zLow}% / ${zMid}% / ${zHigh}%${pmc.polarizationIndex !== null ? ` · PI ${pmc.polarizationIndex}` : ''}</div>
+          </div>`;
+      }
+
       const prsEl = $('actPrsGrid');
       const prsBox = $('actPrsBox');
       if (prsEl && prsBox) {
+        const spPrs = effActType !== 'all' && pmc.prsBySport && pmc.prsBySport[effActType] ? pmc.prsBySport[effActType] : pmc.prs;
+        if ($('actPrsTitle')) {
+          const spLbl = effActType !== 'all' ? ` · ${getActivityMeta(effActType).label}` : '';
+          $('actPrsTitle').textContent = `🏆 Récords (PRs)${spLbl}`;
+        }
         const prCards = [];
-        if (pmc.prs.maxDist) {
-          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">📏 Distancia</div><div class="act-pr-val mono">${pmc.prs.maxDist.val.toFixed(1)} km</div><div class="act-pr-name">${escapeHtml(pmc.prs.maxDist.name)}</div></div>`);
+        if (spPrs.maxDist) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">📏 Distancia</div><div class="act-pr-val mono">${spPrs.maxDist.val.toFixed(1)} km</div><div class="act-pr-name">${escapeHtml(spPrs.maxDist.name)}</div></div>`);
         }
-        if (pmc.prs.maxAscent) {
-          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">↗ Desnivel +</div><div class="act-pr-val mono">+${pmc.prs.maxAscent.val} m</div><div class="act-pr-name">${escapeHtml(pmc.prs.maxAscent.name)}</div></div>`);
+        if (spPrs.maxAscent) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">↗ Desnivel +</div><div class="act-pr-val mono">+${spPrs.maxAscent.val} m</div><div class="act-pr-name">${escapeHtml(spPrs.maxAscent.name)}</div></div>`);
         }
-        if (pmc.prs.maxSpeed) {
-          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">⚡ Vel. media</div><div class="act-pr-val mono">${pmc.prs.maxSpeed.val} km/h</div><div class="act-pr-name">${escapeHtml(pmc.prs.maxSpeed.name)}</div></div>`);
+        if (spPrs.maxSpeed) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">⚡ Vel. media</div><div class="act-pr-val mono">${spPrs.maxSpeed.val} km/h</div><div class="act-pr-name">${escapeHtml(spPrs.maxSpeed.name)}</div></div>`);
         }
-        if (pmc.prs.maxTrimp) {
-          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">🔥 Carga TRIMP</div><div class="act-pr-val mono">${pmc.prs.maxTrimp.val}</div><div class="act-pr-name">${escapeHtml(pmc.prs.maxTrimp.name)}</div></div>`);
+        if (spPrs.maxTrimp) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">🔥 Carga TRIMP</div><div class="act-pr-val mono">${spPrs.maxTrimp.val}</div><div class="act-pr-name">${escapeHtml(spPrs.maxTrimp.name)}</div></div>`);
         }
-        if (pmc.prs.bestVo2) {
-          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">🫁 VO₂max est.</div><div class="act-pr-val mono">${pmc.prs.bestVo2.val}</div><div class="act-pr-name">${escapeHtml(pmc.prs.bestVo2.name)}</div></div>`);
+        if (spPrs.bestVo2) {
+          prCards.push(`<div class="act-pr-item"><div class="act-pr-lbl">🫁 VO₂max est.</div><div class="act-pr-val mono">${spPrs.bestVo2.val}</div><div class="act-pr-name">${escapeHtml(spPrs.bestVo2.name)}</div></div>`);
         }
         prsBox.style.display = prCards.length ? '' : 'none';
         prsEl.innerHTML = prCards.join('');
       }
     }
+
+    // Weekly / Monthly Goals card & Daily Recovery card (Health Connect)
+    if (typeof renderGoalsCard === 'function') renderGoalsCard(allItems);
+    if (typeof renderRecoveryCard === 'function') renderRecoveryCard(latestPmc ? latestPmc.tsb : null);
 
     // Count label & Excel button state
     if ($('actCountLabel')) {
@@ -12499,7 +12795,7 @@
       const nSel = ui.selectedIds.size;
       cmpBar.style.display = nSel > 0 ? 'flex' : 'none';
       cmpLbl.textContent = `${nSel} sel.`;
-      if ($('btnCompareSelectedActs')) $('btnCompareSelectedActs').disabled = nSel < 2;
+      if ($('btnCompareSelectedActs')) $('btnCompareSelectedActs').disabled = nSel < 1;
       if ($('btnExportCompareExcel')) $('btnExportCompareExcel').disabled = nSel < 1;
       if ($('btnCompareSelectedActsAi')) $('btnCompareSelectedActsAi').disabled = nSel < 1;
     }
@@ -12630,6 +12926,198 @@
     });
   }
 
+  function getPeriodStartEndMs(period, offsetPeriods = 0) {
+    const now = new Date();
+    if (period === 'month') {
+      const start = new Date(now.getFullYear(), now.getMonth() - offsetPeriods, 1);
+      const end = new Date(now.getFullYear(), now.getMonth() - offsetPeriods + 1, 1);
+      return { startMs: start.getTime(), endMs: end.getTime(), label: 'mes' };
+    }
+    // Week Monday–Sunday
+    const day = now.getDay(); // 0=Sun..6=Sat
+    const diffToMon = (day + 6) % 7;
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMon - offsetPeriods * 7);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
+    return { startMs: start.getTime(), endMs: end.getTime(), label: 'sem.' };
+  }
+
+  function computeGoalPeriodTotals(allItems, g, offset = 0) {
+    const { startMs, endMs, label } = getPeriodStartEndMs(g.period, offset);
+    let km = 0;
+    let ascentM = 0;
+    let hours = 0;
+    let sessions = 0;
+    (allItems || []).forEach((it) => {
+      if (g.sport && g.sport !== 'all' && it.activity !== g.sport) return;
+      const dMs = Number(it.dateMs) || 0;
+      if (dMs >= startMs && dMs < endMs) {
+        const m = it.metrics || {};
+        km += Number(m.totalDistKm) || 0;
+        ascentM += Number(m.ascentM) || 0;
+        hours += (Number(m.movingSec || m.totalSec) || 0) / 3600;
+        sessions += 1;
+      }
+    });
+    return { km, ascentM, hours, sessions, label };
+  }
+
+  function goalMetForTotals(g, tot) {
+    const checks = [];
+    if (g.km > 0) checks.push(tot.km >= g.km);
+    if (g.ascentM > 0) checks.push(tot.ascentM >= g.ascentM);
+    if (g.hours > 0) checks.push(tot.hours >= g.hours);
+    if (g.sessions > 0) checks.push(tot.sessions >= g.sessions);
+    return checks.length > 0 && checks.every(Boolean);
+  }
+
+  function renderGoalsCard(allItems) {
+    const body = $('actGoalsProgressBody');
+    const streakEl = $('actGoalStreakBadge');
+    if (!body) return;
+    const g = state.sportGoals || { period: 'week', sport: 'all', km: 0, ascentM: 0, hours: 0, sessions: 0 };
+    const hasAny = g.km > 0 || g.ascentM > 0 || g.hours > 0 || g.sessions > 0;
+    if (!hasAny) {
+      body.innerHTML = `<div style="font-size:11px;color:var(--ink-muted)">Sin objetivos configurados. Pulsa <strong>⚙</strong> para fijar tu meta semanal o mensual.</div>`;
+      if (streakEl) streakEl.style.display = 'none';
+      return;
+    }
+    const items = Array.isArray(allItems) ? allItems : collectPerformedActivities();
+    const cur = computeGoalPeriodTotals(items, g, 0);
+    const rows = [];
+    const pushRow = (lbl, val, target, unit, dec = 1) => {
+      if (!(target > 0)) return;
+      const pct = Math.min(100, Math.round((val / target) * 100));
+      rows.push(`
+        <div class="act-goal-row">
+          <div class="act-goal-row-head">
+            <span>${lbl}</span>
+            <span class="mono"><strong>${dec === 0 ? Math.round(val) : val.toFixed(dec)}</strong> / ${target} ${unit} (${pct}%)</span>
+          </div>
+          <div class="act-goal-track"><div class="act-goal-fill" style="width:${pct}%"></div></div>
+        </div>`);
+    };
+    pushRow('Distancia', cur.km, g.km, 'km', 1);
+    pushRow('Desnivel +', cur.ascentM, g.ascentM, 'm', 0);
+    pushRow('Tiempo', cur.hours, g.hours, 'h', 1);
+    pushRow('Sesiones', cur.sessions, g.sessions, '', 0);
+    const spName = g.sport === 'all' ? 'Todos' : getActivityMeta(g.sport).label;
+    body.innerHTML = `<div style="font-size:10px;color:var(--ink-muted);margin-bottom:2px">${g.period === 'month' ? 'Mes actual' : 'Semana actual (L–D)'} · ${escapeHtml(spName)}</div>${rows.join('')}`;
+
+    // Compute consecutive streak of met periods
+    let streak = goalMetForTotals(g, cur) ? 1 : 0;
+    for (let off = 1; off <= 24; off++) {
+      const prev = computeGoalPeriodTotals(items, g, off);
+      if (goalMetForTotals(g, prev)) streak++;
+      else break;
+    }
+    if (streakEl) {
+      if (streak > 0) {
+        streakEl.style.display = 'inline-block';
+        streakEl.textContent = `🔥 ${streak} ${g.period === 'month' ? (streak === 1 ? 'mes' : 'meses') : 'sem.'}`;
+      } else {
+        streakEl.style.display = 'none';
+      }
+    }
+  }
+
+  function renderRecoveryCard(tsb = null) {
+    const body = $('actRecoveryBody');
+    if (!body) return;
+    const HE = window.HealthEngine;
+    const log = Array.isArray(state.recoveryLog) ? state.recoveryLog : [];
+    const sorted = log.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const todayIso = getLocalDateKey();
+    const todayEntry = sorted.find((d) => d.date === todayIso) || sorted[0] || {};
+    const rec = HE && typeof HE.computeRecoveryScore === 'function'
+      ? HE.computeRecoveryScore(todayEntry, sorted, tsb)
+      : { score: null, label: 'Sin datos', statusClass: 'rec-neu', recommendation: '' };
+
+    const metricsParts = [];
+    if (Number(todayEntry.sleepHours) > 0) metricsParts.push(`<span>😴 ${Number(todayEntry.sleepHours).toFixed(1)} h</span>`);
+    if (Number(todayEntry.restingHr) > 0) metricsParts.push(`<span>❤️ ${Math.round(Number(todayEntry.restingHr))} lpm</span>`);
+    if (Number(todayEntry.hrvMs) > 0) metricsParts.push(`<span>📈 HRV ${Number(todayEntry.hrvMs).toFixed(0)} ms</span>`);
+    if (Number.isFinite(Number(tsb)) && tsb !== null) metricsParts.push(`<span>⚡ TSB ${Number(tsb) > 0 ? '+' : ''}${Number(tsb).toFixed(1)}</span>`);
+
+    // 14-day recovery sparkline SVG
+    const last14 = [];
+    const now = new Date();
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const hit = sorted.find((x) => x.date === iso);
+      const sc = hit && HE && HE.computeRecoveryScore ? HE.computeRecoveryScore(hit, sorted, null).score : null;
+      last14.push({ iso, sc });
+    }
+    const barsHtml = last14.map((d, idx) => {
+      const x = idx * 14;
+      const h = d.sc !== null ? Math.max(4, Math.round((d.sc / 100) * 22)) : 3;
+      const y = 24 - h;
+      const fill = d.sc === null ? 'rgba(148,163,184,0.2)' : d.sc >= 75 ? '#22c55e' : d.sc >= 50 ? '#eab308' : '#f87171';
+      return `<rect x="${x}" y="${y}" width="10" height="${h}" rx="2" fill="${fill}"><title>${d.iso}: ${d.sc !== null ? d.sc : 'sin datos'}</title></rect>`;
+    }).join('');
+    const sparkSvg = `<svg class="act-rec-spark" viewBox="0 0 194 26" preserveAspectRatio="none">${barsHtml}</svg>`;
+
+    body.innerHTML = `
+      <div class="act-rec-top">
+        <div class="act-rec-score ${rec.statusClass} mono">
+          <strong>${rec.score !== null ? rec.score : '—'}</strong>
+          <span>/ 100</span>
+        </div>
+        <div style="min-width:0;flex:1">
+          <div style="font-size:12px;font-weight:800">${escapeHtml(rec.label)}${todayEntry.date ? ` <span style="font-size:9.5px;color:var(--ink-muted);font-weight:600">(${todayEntry.date === todayIso ? 'hoy' : todayEntry.date.slice(5)})</span>` : ''}</div>
+          <div class="act-rec-metrics mono">${metricsParts.length ? metricsParts.join('') : '<span style="color:var(--ink-muted);font-weight:500">Sin registros aún</span>'}</div>
+          <div class="act-rec-note">${escapeHtml(rec.recommendation || '')}</div>
+        </div>
+      </div>
+      ${log.length ? sparkSvg : ''}`;
+  }
+
+  function mergeRecoveryDays(daysArr) {
+    if (!Array.isArray(daysArr) || !daysArr.length) return 0;
+    const map = new Map();
+    (state.recoveryLog || []).forEach((d) => { if (d && d.date) map.set(d.date, { ...d }); });
+    let count = 0;
+    daysArr.forEach((d) => {
+      if (!d || typeof d.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return;
+      const prev = map.get(d.date) || { date: d.date };
+      map.set(d.date, {
+        ...prev,
+        ...(Number.isFinite(Number(d.sleepHours)) ? { sleepHours: Number(d.sleepHours) } : {}),
+        ...(Number.isFinite(Number(d.sleepDeepMin)) ? { sleepDeepMin: Number(d.sleepDeepMin) } : {}),
+        ...(Number.isFinite(Number(d.sleepRemMin)) ? { sleepRemMin: Number(d.sleepRemMin) } : {}),
+        ...(Number.isFinite(Number(d.restingHr)) ? { restingHr: Math.round(Number(d.restingHr)) } : {}),
+        ...(Number.isFinite(Number(d.hrvMs)) ? { hrvMs: Number(d.hrvMs) } : {}),
+        source: d.source || prev.source || 'Manual'
+      });
+      count++;
+    });
+    state.recoveryLog = Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date)).slice(-180);
+    savePersistedState();
+    return count;
+  }
+
+  async function syncRecoveryFromHealthConnect() {
+    const bridge = getNativeBridge();
+    if (!bridge || typeof bridge.readHealthConnectRecovery !== 'function') {
+      toast('La sincronización con Health Connect solo está disponible en la APK Android. Usa ✏️ para registro manual.', 3800);
+      return;
+    }
+    toast('Leyendo sueño, FC en reposo y HRV de Health Connect...', 2500);
+    const res = await callNativeAsync((cbId) => bridge.readHealthConnectRecovery(30, cbId), 20000);
+    if (!res || !res.ok) {
+      if (res && res.needsPermissions && typeof bridge.requestHealthPermissions === 'function') {
+        await callNativeAsync((cbId) => bridge.requestHealthPermissions(cbId), 60000);
+        toast('Permisos revisados. Pulsa Sync HC de nuevo para leer tus datos.', 3000);
+        return;
+      }
+      toast((res && res.error) || 'No se pudieron leer datos de recuperación.', 3500);
+      return;
+    }
+    const n = mergeRecoveryDays(res.days || []);
+    toast(n > 0 ? `Recuperación sincronizada (${n} días de Health Connect).` : 'No hay registros recientes de sueño/FC rep./HRV en Health Connect.', 3200);
+    if (state.activeTab === 'activities') renderActivitiesTab();
+  }
+
   async function exportActivitiesToExcel(onlySelected = false) {
     if (!window.ExcelExporter || !window.ExcelExporter.generateSportsAnalysisXlsx) {
       toast('Módulo Excel no disponible.', 2500);
@@ -12639,8 +13127,10 @@
     const ui = state.activitiesUi;
     const allItems = collectPerformedActivities();
     const qRaw = (ui.search || '').trim();
+    const lockedAct = getLockedActivityMode();
+    const effActType = lockedAct || ui.type;
     const filtered = allItems.filter((it) => {
-      if (ui.type !== 'all' && it.activity !== ui.type) return false;
+      if (effActType !== 'all' && it.activity !== effActType) return false;
       const mins = (it.metrics.totalSec || 0) / 60;
       if (ui.dur === 'lt30' && !(mins < 30)) return false;
       if (ui.dur === '30to60' && !(mins >= 30 && mins <= 60)) return false;
@@ -12704,7 +13194,7 @@
       const SA = window.SportsAnalytics;
       const pmc = SA && SA.computeTrainingLoadPMC ? SA.computeTrainingLoadPMC(items) : null;
       const buckets = computeActivityProgressBuckets(items, state.activitiesUi.period || 'weeks');
-      const modalTitle = ($('analyticsModalTitle') && $('analyticsModalTitle').textContent.trim()) || 'Análisis Deportivo geoData';
+      const modalTitle = ($('routeAnalyticsTitle') && $('routeAnalyticsTitle').textContent.trim()) || 'Análisis Deportivo geoData';
       const blob = await window.ExcelExporter.generateSportsAnalysisXlsx({
         title: modalTitle,
         activities: items,
@@ -12733,16 +13223,19 @@
     if ($('userGenderSelect')) $('userGenderSelect').value = p.gender || 'M';
     if ($('userHeightInput')) $('userHeightInput').value = String(p.heightCm);
     if ($('userRestHrInput')) $('userRestHrInput').value = String(p.restHr || 60);
+    if ($('userMaxHrManualInput')) $('userMaxHrManualInput').value = p.maxHrManual ? String(p.maxHrManual) : '';
+    if ($('userLthrInput')) $('userLthrInput').value = p.lthr ? String(p.lthr) : '';
+    if ($('userGearWeightInput')) $('userGearWeightInput').value = p.gearWeightKg !== null && p.gearWeightKg !== undefined ? String(p.gearWeightKg) : '';
     if ($('profileComputedBadge') && window.HealthEngine && window.HealthEngine.computeProfileSummary) {
       const sum = window.HealthEngine.computeProfileSummary(p);
-      $('profileComputedBadge').textContent = `FCmáx ${sum.maxHr} · IMC ${sum.bmi}`;
+      $('profileComputedBadge').textContent = `FCmáx ${sum.maxHr}${sum.lthr ? ` · LTHR ${sum.lthr}` : ''} · IMC ${sum.bmi}`;
     }
   }
 
   function updateProfileBadgeOnly() {
     if ($('profileComputedBadge') && window.HealthEngine && window.HealthEngine.computeProfileSummary) {
       const sum = window.HealthEngine.computeProfileSummary(state.userProfile);
-      $('profileComputedBadge').textContent = `FCmáx ${sum.maxHr} · IMC ${sum.bmi}`;
+      $('profileComputedBadge').textContent = `FCmáx ${sum.maxHr}${sum.lthr ? ` · LTHR ${sum.lthr}` : ''} · IMC ${sum.bmi}`;
     }
   }
 
@@ -12754,11 +13247,17 @@
     const rawG = $('userGenderSelect')?.value;
     const rawH = $('userHeightInput')?.value;
     const rawR = $('userRestHrInput')?.value;
+    const rawMaxM = $('userMaxHrManualInput')?.value;
+    const rawLthr = $('userLthrInput')?.value;
+    const rawGear = $('userGearWeightInput')?.value;
 
     const parsedW = parseFloat(rawW);
     const parsedA = parseInt(rawA, 10);
     const parsedH = parseInt(rawH, 10);
     const parsedR = parseInt(rawR, 10);
+    const parsedMaxM = rawMaxM === '' || rawMaxM === undefined ? null : parseInt(rawMaxM, 10);
+    const parsedLthr = rawLthr === '' || rawLthr === undefined ? null : parseInt(rawLthr, 10);
+    const parsedGear = rawGear === '' || rawGear === undefined ? null : parseFloat(rawGear);
 
     if (commit) {
       state.userProfile = {
@@ -12767,14 +13266,19 @@
         age: Number.isFinite(parsedA) ? Math.max(12, Math.min(95, parsedA)) : cur.age,
         gender: rawG === 'F' || rawG === 'O' ? rawG : 'M',
         heightCm: Number.isFinite(parsedH) ? Math.max(120, Math.min(230, parsedH)) : cur.heightCm,
-        restHr: Number.isFinite(parsedR) ? Math.max(38, Math.min(110, parsedR)) : cur.restHr
+        restHr: Number.isFinite(parsedR) ? Math.max(38, Math.min(110, parsedR)) : cur.restHr,
+        maxHrManual: parsedMaxM !== null && Number.isFinite(parsedMaxM) && parsedMaxM >= 120 && parsedMaxM <= 230 ? parsedMaxM : null,
+        lthr: parsedLthr !== null && Number.isFinite(parsedLthr) && parsedLthr >= 100 && parsedLthr <= 215 ? parsedLthr : null,
+        gearWeightKg: parsedGear !== null && Number.isFinite(parsedGear) && parsedGear >= 0 && parsedGear <= 40 ? Number(parsedGear.toFixed(1)) : null
       };
+      if (window.SportsAnalytics && typeof window.SportsAnalytics.clearMetricsCache === 'function') {
+        window.SportsAnalytics.clearMetricsCache();
+      }
       savePersistedState();
       syncUserProfileUI();
       if (state.activeTab === 'activities') renderActivitiesTab();
     } else {
       state.userProfile.name = rawName.trim();
-      // Live keystroke: only update valid in-range numbers without rewriting input.value!
       let changed = false;
       if (Number.isFinite(parsedW) && parsedW >= 30 && parsedW <= 220) {
         state.userProfile.weightKg = parsedW;
@@ -12796,7 +13300,22 @@
         state.userProfile.restHr = parsedR;
         changed = true;
       }
+      if (rawMaxM === '' || (Number.isFinite(parsedMaxM) && parsedMaxM >= 120 && parsedMaxM <= 230)) {
+        state.userProfile.maxHrManual = rawMaxM === '' ? null : parsedMaxM;
+        changed = true;
+      }
+      if (rawLthr === '' || (Number.isFinite(parsedLthr) && parsedLthr >= 100 && parsedLthr <= 215)) {
+        state.userProfile.lthr = rawLthr === '' ? null : parsedLthr;
+        changed = true;
+      }
+      if (rawGear === '' || (Number.isFinite(parsedGear) && parsedGear >= 0 && parsedGear <= 40)) {
+        state.userProfile.gearWeightKg = rawGear === '' ? null : Number(parsedGear.toFixed(1));
+        changed = true;
+      }
       if (changed) {
+        if (window.SportsAnalytics && typeof window.SportsAnalytics.clearMetricsCache === 'function') {
+          window.SportsAnalytics.clearMetricsCache();
+        }
         savePersistedState();
         updateProfileBadgeOnly();
       }
@@ -16478,7 +16997,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.37';
+  const WEB_APP_VERSION = '1.8.38';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -16960,16 +17479,33 @@
     const hideChart = isLive || isGis || isCrono || isFilters;
     const canvas = $('telemetryChart');
     const tip = $('chartTooltip');
+    const ovBar = $('chartOverlayBar');
     const livePanel = $('liveTelemetryPanel');
     const gisPanel = $('gisTelemetryPanel');
     const cronoPanel = $('cronoTelemetryPanel');
     const filtersPanel = $('filtersTelemetryPanel');
     if (canvas) canvas.style.display = hideChart ? 'none' : 'block';
     if (tip) tip.style.display = hideChart ? 'none' : '';
+    if (ovBar) ovBar.style.display = state.chartMode === 'elevation' ? 'flex' : 'none';
     if (livePanel) livePanel.style.display = isLive ? 'grid' : 'none';
     if (gisPanel) gisPanel.style.display = isGis ? 'block' : 'none';
     if (cronoPanel) cronoPanel.style.display = isCrono ? 'block' : 'none';
     if (filtersPanel) filtersPanel.style.display = isFilters ? 'flex' : 'none';
+    if (chart) {
+      const actRoute = getActiveRoute();
+      if (typeof chart.setActivity === 'function') {
+        chart.setActivity((actRoute && actRoute.activity) || 'senderismo');
+      }
+      const hasHrNow = Boolean(chart.analyzed && chart.analyzed.stats && chart.analyzed.stats.hasHr);
+      const ovHrBtn = $('btnOvHr');
+      if (ovHrBtn) {
+        ovHrBtn.disabled = !hasHrNow;
+        if (!hasHrNow && ovHrBtn.classList.contains('active')) {
+          ovHrBtn.classList.remove('active');
+          if (chart.overlays) chart.overlays.hr = false;
+        }
+      }
+    }
     if (window.GisLayersEngine && typeof window.GisLayersEngine.setBottomTabActive === 'function') {
       window.GisLayersEngine.setBottomTabActive(isGis);
     } else if (isGis && window.GisLayersEngine && typeof window.GisLayersEngine.renderGisTelemetryTab === 'function') {
@@ -22514,8 +23050,112 @@
       $('btnCompareSelectedActsAi').addEventListener('click', () => launchAiForActivities(true));
     }
 
+    // Weekly / Monthly Sports Goals inline editor
+    if ($('btnToggleGoalEdit') && $('actGoalsEditForm')) {
+      $('btnToggleGoalEdit').addEventListener('click', () => {
+        const f = $('actGoalsEditForm');
+        const opening = f.style.display === 'none';
+        if (opening) {
+          const g = state.sportGoals || { period: 'week', sport: 'all', km: 0, ascentM: 0, hours: 0, sessions: 0 };
+          if ($('goalPeriodSelect')) $('goalPeriodSelect').value = g.period || 'week';
+          if ($('goalSportSelect')) $('goalSportSelect').value = g.sport || 'all';
+          if ($('goalKmInput')) $('goalKmInput').value = g.km > 0 ? String(g.km) : '';
+          if ($('goalAscentInput')) $('goalAscentInput').value = g.ascentM > 0 ? String(g.ascentM) : '';
+          if ($('goalHoursInput')) $('goalHoursInput').value = g.hours > 0 ? String(g.hours) : '';
+          if ($('goalSessionsInput')) $('goalSessionsInput').value = g.sessions > 0 ? String(g.sessions) : '';
+        }
+        f.style.display = opening ? 'block' : 'none';
+      });
+    }
+    if ($('btnCancelGoalEdit') && $('actGoalsEditForm')) {
+      $('btnCancelGoalEdit').addEventListener('click', () => { $('actGoalsEditForm').style.display = 'none'; });
+    }
+    if ($('btnSaveGoalEdit')) {
+      $('btnSaveGoalEdit').addEventListener('click', () => {
+        state.sportGoals = {
+          period: $('goalPeriodSelect') && $('goalPeriodSelect').value === 'month' ? 'month' : 'week',
+          sport: $('goalSportSelect') ? $('goalSportSelect').value || 'all' : 'all',
+          km: Math.max(0, parseFloat($('goalKmInput')?.value) || 0),
+          ascentM: Math.max(0, parseInt($('goalAscentInput')?.value, 10) || 0),
+          hours: Math.max(0, parseFloat($('goalHoursInput')?.value) || 0),
+          sessions: Math.max(0, parseInt($('goalSessionsInput')?.value, 10) || 0)
+        };
+        savePersistedState();
+        if ($('actGoalsEditForm')) $('actGoalsEditForm').style.display = 'none';
+        renderActivitiesTab();
+        toast('Objetivo deportivo guardado.', 2000);
+      });
+    }
+
+    // Daily Recovery (Health Connect Sync + Manual Editor)
+    if ($('btnSyncRecoveryHc')) {
+      $('btnSyncRecoveryHc').addEventListener('click', syncRecoveryFromHealthConnect);
+    }
+    if ($('btnToggleRecoveryManual') && $('actRecoveryManualForm')) {
+      $('btnToggleRecoveryManual').addEventListener('click', () => {
+        const f = $('actRecoveryManualForm');
+        const opening = f.style.display === 'none';
+        if (opening) {
+          const todayIso = getLocalDateKey();
+          const cur = (state.recoveryLog || []).find((d) => d.date === todayIso) || {};
+          if ($('recDateInput')) $('recDateInput').value = todayIso;
+          if ($('recSleepInput')) $('recSleepInput').value = cur.sleepHours ? String(cur.sleepHours) : '';
+          if ($('recRhrInput')) $('recRhrInput').value = cur.restingHr ? String(cur.restingHr) : '';
+          if ($('recHrvInput')) $('recHrvInput').value = cur.hrvMs ? String(cur.hrvMs) : '';
+        }
+        f.style.display = opening ? 'block' : 'none';
+      });
+    }
+    if ($('btnCancelRecoveryManual') && $('actRecoveryManualForm')) {
+      $('btnCancelRecoveryManual').addEventListener('click', () => { $('actRecoveryManualForm').style.display = 'none'; });
+    }
+    if ($('btnSaveRecoveryManual')) {
+      $('btnSaveRecoveryManual').addEventListener('click', () => {
+        const dateKey = ($('recDateInput')?.value || getLocalDateKey()).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+          toast('Fecha no válida.', 2000);
+          return;
+        }
+        const sleepH = parseFloat($('recSleepInput')?.value);
+        const rhr = parseInt($('recRhrInput')?.value, 10);
+        const hrv = parseFloat($('recHrvInput')?.value);
+        if (!Number.isFinite(sleepH) && !Number.isFinite(rhr) && !Number.isFinite(hrv)) {
+          toast('Introduce al menos un dato (sueño, FC reposo o HRV).', 2500);
+          return;
+        }
+        const recObj = { date: dateKey, source: 'Manual' };
+        if (Number.isFinite(sleepH) && sleepH > 0 && sleepH <= 18) recObj.sleepHours = Number(sleepH.toFixed(1));
+        if (Number.isFinite(rhr) && rhr >= 32 && rhr <= 120) recObj.restingHr = rhr;
+        if (Number.isFinite(hrv) && hrv >= 5 && hrv <= 260) recObj.hrvMs = Number(hrv.toFixed(1));
+        mergeRecoveryDays([recObj]);
+        if ($('actRecoveryManualForm')) $('actRecoveryManualForm').style.display = 'none';
+        renderActivitiesTab();
+        toast(`Recuperación del ${dateKey} guardada.`, 2200);
+      });
+    }
+
+    // Telemetry Chart Multi-Metric Overlay Chips (+Ritmo, +GAP, +FC — max 2 active)
+    document.querySelectorAll('.chart-ov-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (!chart || chip.disabled) return;
+        const key = chip.dataset.ov;
+        if (!key) return;
+        const next = { ...(chart.overlays || { speed: false, gap: false, hr: false }) };
+        next[key] = !next[key];
+        const activeKeys = Object.keys(next).filter((k) => next[k]);
+        if (activeKeys.length > 2) {
+          const drop = activeKeys.find((k) => k !== key);
+          if (drop) next[drop] = false;
+        }
+        chart.setOverlays(next);
+        document.querySelectorAll('.chart-ov-chip').forEach((c) => {
+          c.classList.toggle('active', Boolean(next[c.dataset.ov]));
+        });
+      });
+    });
+
     // Biometric User Profile & Author Name inputs (Ajustes)
-    ['userNameInput', 'userWeightInput', 'userAgeInput', 'userGenderSelect', 'userHeightInput', 'userRestHrInput'].forEach((id) => {
+    ['userNameInput', 'userWeightInput', 'userAgeInput', 'userGenderSelect', 'userHeightInput', 'userRestHrInput', 'userMaxHrManualInput', 'userLthrInput', 'userGearWeightInput'].forEach((id) => {
       const el = $(id);
       if (!el) return;
       el.addEventListener('input', () => updateUserProfileFromInputs(false));
@@ -22862,7 +23502,7 @@
     });
     if ($('analyticsSegSelect')) {
       $('analyticsSegSelect').addEventListener('change', (e) => {
-        analyticsState.segMeters = Number(e.target.value) || 500;
+        analyticsState.segMeters = e.target.value === 'slope' ? 'slope' : (Number(e.target.value) || 500);
         recomputeAnalyticsSessions();
         renderAnalyticsActiveTab();
       });

@@ -64,7 +64,39 @@
     });
   }
 
+  const _metricsCache = new Map();
+  const METRICS_CACHE_MAX = 400;
+
+  function clearMetricsCache() {
+    _metricsCache.clear();
+  }
+
+  function buildMetricsCacheKey(exec, activity, segmentMeters, userProfile) {
+    const raw = Array.isArray(exec && exec.track) ? exec.track : [];
+    const n = raw.length;
+    const lastT = n > 0 && raw[n - 1] ? raw[n - 1].time || '' : '';
+    const firstT = n > 0 && raw[0] ? raw[0].time || '' : '';
+    const id = (exec && (exec.id || exec.uid || exec.name)) || 'anon';
+    const h = (exec && exec.health) || {};
+    const p = userProfile || {};
+    const hKey = `${h.avgHr || ''}|${h.maxHr || ''}|${h.calories || ''}|${h.rpe || ''}|${Array.isArray(h.zonesPct) ? h.zonesPct.join(',') : ''}|${Array.isArray(h.hrSeries) ? h.hrSeries.length : 0}`;
+    const pKey = `${p.weightKg || ''}|${p.age || ''}|${p.gender || ''}|${p.restHr || ''}|${p.maxHrManual || ''}|${p.lthr || ''}|${p.gearWeightKg ?? ''}`;
+    return `${id}|${activity}|${segmentMeters}|${n}|${firstT}|${lastT}|${hKey}|${pKey}`;
+  }
+
   function analyzeExecutionMetrics(exec, activity = 'senderismo', segmentMeters = 500, colorIndex = 0, userProfile = null) {
+    const cacheKey = buildMetricsCacheKey(exec, activity, segmentMeters, userProfile);
+    if (_metricsCache.has(cacheKey)) {
+      const cached = _metricsCache.get(cacheKey);
+      // Touch LRU order and return shallow copy with requested colorIndex/color
+      _metricsCache.delete(cacheKey);
+      _metricsCache.set(cacheKey, cached);
+      return {
+        ...cached,
+        color: SESSION_PALETTE[colorIndex % SESSION_PALETTE.length]
+      };
+    }
+
     const track = prepareExecutionTrack(exec);
     const analyzed = global.GPXEngine.analyzeTrack(track, activity || 'senderismo');
     const pts = analyzed.points || [];
@@ -158,10 +190,14 @@
     const userMaxHr = bio ? bio.userMaxHr : 185;
     const kcalPerKm = totalDistKm > 0.1 && estCalories ? Math.round(estCalories / totalDistKm) : null;
 
-    // Divide track into distance segments (default 500 m)
-    const segKm = Math.max(0.1, (Number(segmentMeters) || 500) / 1000);
+    // Divide track into automatic segments (fixed distance OR deterministic slope-change)
+    const isSlopeMode = segmentMeters === 'slope';
+    const segKm = isSlopeMode ? 0.5 : Math.max(0.1, (Number(segmentMeters) || 500) / 1000);
     const segments = [];
-    if (n >= 2 && totalDistKm > 0.05) {
+    if (isSlopeMode && global.GeoDataSegments && typeof global.GeoDataSegments.buildSlopeChangeSegments === 'function') {
+      const slopeSegs = global.GeoDataSegments.buildSlopeChangeSegments(analyzed, { activity });
+      slopeSegs.forEach((s) => segments.push({ ...s }));
+    } else if (n >= 2 && totalDistKm > 0.05) {
       const segCount = Math.max(1, Math.ceil(totalDistKm / segKm));
       for (let sIdx = 0; sIdx < segCount; sIdx++) {
         const dStart = sIdx * segKm;
@@ -315,7 +351,13 @@
     const weightKg = Math.max(30, Math.min(220, Number(userProfile && userProfile.weightKg) || 85));
     const restHr = Math.max(38, Math.min(110, Number(userProfile && userProfile.restHr) || 60));
     const isBike = activity === 'bici';
-    const totalMassKg = isBike ? weightKg + 10 : weightKg;
+    const rawGearKg = userProfile && userProfile.gearWeightKg !== undefined && userProfile.gearWeightKg !== null && userProfile.gearWeightKg !== ''
+      ? Number(userProfile.gearWeightKg)
+      : NaN;
+    const gearWeightKg = Number.isFinite(rawGearKg) && rawGearKg >= 0 && rawGearKg <= 40
+      ? rawGearKg
+      : (isBike ? 10 : 0);
+    const totalMassKg = weightKg + gearWeightKg;
 
     let climbGainM = 0;
     let climbSec = 0;
@@ -338,7 +380,9 @@
       const g = netGrade;
       const cGrade = 155.4 * Math.pow(g, 5) - 30.4 * Math.pow(g, 4) - 43.3 * Math.pow(g, 3) + 46.3 * Math.pow(g, 2) + 19.5 * g + 3.6;
       const gapFactor = Math.max(0.55, Math.min(3.4, cGrade / 3.6));
-      eqFlatDistKm += seg.distKm * (isBike ? 1 + Math.max(0, g) * 4.5 : gapFactor);
+      const segEqFactor = isBike ? 1 + Math.max(0, g) * 4.5 : gapFactor;
+      eqFlatDistKm += seg.distKm * segEqFactor;
+      seg.gapKmh = Number(Math.min(95, seg.speedKmh * segEqFactor).toFixed(2));
 
       // Mechanical power estimate (gravity + rolling + aero for bike; climb + horizontal cost for foot)
       let segW = 0;
@@ -352,9 +396,36 @@
         const pMove = totalMassKg * 0.98 * vMs;
         segW = Math.max(0, pClimb + pMove);
       }
+      seg.estPowerW = Math.round(segW);
       powerWeightedSum += segW * tSec;
       powerTimeSum += tSec;
     });
+
+    // Recompute Cardiac Drift using grade-adjusted metric (GAP:HR for foot, Power:HR for bike)
+    if (hrSegs.length >= 2) {
+      const half = Math.floor(hrSegs.length / 2);
+      const h1 = hrSegs.slice(0, half);
+      const h2 = hrSegs.slice(half);
+      const hr1Avg = h1.reduce((a, b) => a + b.avgHr, 0) / h1.length;
+      const hr2Avg = h2.reduce((a, b) => a + b.avgHr, 0) / h2.length;
+      if (isBike) {
+        const p1 = h1.reduce((a, b) => a + (b.estPowerW || 0), 0) / h1.length;
+        const p2 = h2.reduce((a, b) => a + (b.estPowerW || 0), 0) / h2.length;
+        if (p1 > 10 && hr1Avg > 30 && hr2Avg > 30) {
+          const ef1 = p1 / hr1Avg;
+          const ef2 = p2 / hr2Avg;
+          if (ef1 > 0) cardiacDriftPct = Number((((ef1 - ef2) / ef1) * 100).toFixed(1));
+        }
+      } else {
+        const g1 = h1.reduce((a, b) => a + (b.gapKmh || b.speedKmh), 0) / h1.length;
+        const g2 = h2.reduce((a, b) => a + (b.gapKmh || b.speedKmh), 0) / h2.length;
+        if (g1 > 0.3 && hr1Avg > 30 && hr2Avg > 30) {
+          const ef1 = g1 / hr1Avg;
+          const ef2 = g2 / hr2Avg;
+          if (ef1 > 0) cardiacDriftPct = Number((((ef1 - ef2) / ef1) * 100).toFixed(1));
+        }
+      }
+    }
 
     const vamMh = climbGainM >= 15 && climbSec >= 30 ? Math.round((climbGainM / climbSec) * 3600) : null;
     const gapSpeedKmh = eqFlatDistKm > 0.05 && movingSec > 10 ? Number(((eqFlatDistKm / movingSec) * 3600).toFixed(1)) : null;
@@ -421,7 +492,7 @@
       ? new Date(exec.date).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })
       : '';
 
-    return {
+    const result = {
       id: exec.id,
       name: exec.name || 'Recorrido',
       shortLabel: dateLabel ? `${(exec.name || 'Sesión').slice(0, 18)} (${dateLabel})` : (exec.name || 'Sesión').slice(0, 22),
@@ -461,6 +532,8 @@
       wPerKg,
       estVo2Max,
       splitPct,
+      rpe: health && Number.isFinite(Number(health.rpe)) ? Number(health.rpe) : null,
+      sRpe: health && Number.isFinite(Number(health.sRpe)) ? Number(health.sRpe) : null,
       activity: activity || 'senderismo',
       zone: exec.zone || '',
       segments,
@@ -487,6 +560,12 @@
         durabilityPct
       }
     };
+    if (_metricsCache.size >= METRICS_CACHE_MAX) {
+      const oldestKey = _metricsCache.keys().next().value;
+      _metricsCache.delete(oldestKey);
+    }
+    _metricsCache.set(cacheKey, result);
+    return result;
   }
 
   function compareTwoExecutionsSpatially(sessA, sessB, segmentMeters = 500) {
@@ -1093,6 +1172,11 @@
     let maxSpeed = null;
     let maxTrimp = null;
     let bestVo2 = null;
+    const prsBySport = {
+      senderismo: { maxDist: null, maxAscent: null, maxSpeed: null, maxTrimp: null, bestVo2: null },
+      correr: { maxDist: null, maxAscent: null, maxSpeed: null, maxTrimp: null, bestVo2: null },
+      bici: { maxDist: null, maxAscent: null, maxSpeed: null, maxTrimp: null, bestVo2: null }
+    };
 
     list.forEach((it) => {
       const m = it.metrics || {};
@@ -1125,6 +1209,26 @@
       }
       if (m.estVo2Max && (!bestVo2 || m.estVo2Max > bestVo2.val)) {
         bestVo2 = { val: m.estVo2Max, name: it.name, uid: it.uid };
+      }
+
+      const spKey = String(it.activity || m.activity || 'senderismo').toLowerCase();
+      const spBucket = prsBySport[spKey];
+      if (spBucket) {
+        if (m.totalDistKm > 0 && (!spBucket.maxDist || m.totalDistKm > spBucket.maxDist.val)) {
+          spBucket.maxDist = { val: m.totalDistKm, name: it.name, uid: it.uid };
+        }
+        if (m.ascentM > 0 && (!spBucket.maxAscent || m.ascentM > spBucket.maxAscent.val)) {
+          spBucket.maxAscent = { val: m.ascentM, name: it.name, uid: it.uid };
+        }
+        if (m.totalDistKm >= 0.5 && m.avgSpeedKmh > 0 && (!spBucket.maxSpeed || m.avgSpeedKmh > spBucket.maxSpeed.val)) {
+          spBucket.maxSpeed = { val: m.avgSpeedKmh, name: it.name, uid: it.uid };
+        }
+        if (tr > 0 && (!spBucket.maxTrimp || tr > spBucket.maxTrimp.val)) {
+          spBucket.maxTrimp = { val: tr, name: it.name, uid: it.uid };
+        }
+        if (m.estVo2Max && (!spBucket.bestVo2 || m.estVo2Max > spBucket.bestVo2.val)) {
+          spBucket.bestVo2 = { val: m.estVo2Max, name: it.name, uid: it.uid };
+        }
       }
     });
 
@@ -1213,8 +1317,165 @@
       polarizationIndex,
       polarizationLabel,
       dailySeries,
-      prs: { maxDist, maxAscent, maxSpeed, maxTrimp, bestVo2 }
+      prs: { maxDist, maxAscent, maxSpeed, maxTrimp, bestVo2 },
+      prsBySport
     };
+  }
+
+  /**
+   * 42-day PMC Chart (CTL Forma, ATL Fatiga, TSB Frescura bars) on HiDPI Canvas.
+   */
+  function drawPmcChart(canvas, pmc, hoverIdx = null) {
+    if (!canvas) return;
+    const series = pmc && Array.isArray(pmc.dailySeries) ? pmc.dailySeries : [];
+    const prep = prepCanvas(canvas, 148);
+    if (!prep) return;
+    const { ctx, w, h } = prep;
+    ctx.clearRect(0, 0, w, h);
+
+    if (series.length < 2) {
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Sin suficientes días de carga para PMC.', w / 2, h / 2);
+      ctx.restore();
+      return;
+    }
+
+    const pad = { top: 20, right: 32, bottom: 22, left: 30 };
+    const plotW = Math.max(40, w - pad.left - pad.right);
+    const plotH = Math.max(40, h - pad.top - pad.bottom);
+
+    const maxLoad = Math.max(10, ...series.map((d) => Math.max(d.ctl || 0, d.atl || 0))) * 1.15;
+    const maxAbsTsb = Math.max(10, ...series.map((d) => Math.abs(d.tsb || 0))) * 1.25;
+
+    const xOf = (i) => pad.left + (i / Math.max(1, series.length - 1)) * plotW;
+    const yLoad = (v) => pad.top + plotH - (Math.max(0, v) / maxLoad) * plotH;
+    const yTsbZero = pad.top + plotH * 0.55;
+    const yTsb = (v) => yTsbZero - (v / maxAbsTsb) * (plotH * 0.4);
+
+    // Background grid
+    ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+    ctx.lineWidth = 1;
+    for (let g = 0; g <= 3; g++) {
+      const gy = pad.top + (plotH * g) / 3;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, gy);
+      ctx.lineTo(pad.left + plotW, gy);
+      ctx.stroke();
+      const val = Math.round(maxLoad * (1 - g / 3));
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '600 9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(val), pad.left - 4, gy);
+    }
+
+    // TSB Bars centered at yTsbZero
+    const barW = Math.max(1.8, (plotW / series.length) * 0.56);
+    series.forEach((d, i) => {
+      const tsb = Number(d.tsb) || 0;
+      const bx = xOf(i) - barW / 2;
+      const by = yTsb(tsb);
+      const topY = Math.min(yTsbZero, by);
+      const bh = Math.max(1, Math.abs(by - yTsbZero));
+      ctx.fillStyle = tsb >= 0 ? 'rgba(52,211,153,0.34)' : 'rgba(244,63,94,0.30)';
+      ctx.fillRect(bx, topY, barW, bh);
+    });
+
+    // Zero TSB dashed reference line
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(148,163,184,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(pad.left, yTsbZero);
+    ctx.lineTo(pad.left + plotW, yTsbZero);
+    ctx.stroke();
+    ctx.restore();
+
+    // Right Y-axis TSB labels
+    ctx.fillStyle = '#6ee7b7';
+    ctx.font = '600 8.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`+${Math.round(maxAbsTsb)}`, pad.left + plotW + 3, yTsb(maxAbsTsb));
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText(`-${Math.round(maxAbsTsb)}`, pad.left + plotW + 3, yTsb(-maxAbsTsb));
+
+    // CTL Area + Line (Forma)
+    ctx.beginPath();
+    ctx.moveTo(xOf(0), pad.top + plotH);
+    series.forEach((d, i) => ctx.lineTo(xOf(i), yLoad(d.ctl || 0)));
+    ctx.lineTo(xOf(series.length - 1), pad.top + plotH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(56,189,248,0.18)';
+    ctx.fill();
+
+    ctx.beginPath();
+    series.forEach((d, i) => {
+      if (i === 0) ctx.moveTo(xOf(i), yLoad(d.ctl || 0));
+      else ctx.lineTo(xOf(i), yLoad(d.ctl || 0));
+    });
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // ATL Line (Fatiga)
+    ctx.beginPath();
+    series.forEach((d, i) => {
+      if (i === 0) ctx.moveTo(xOf(i), yLoad(d.atl || 0));
+      else ctx.lineTo(xOf(i), yLoad(d.atl || 0));
+    });
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 1.75;
+    ctx.stroke();
+
+    // Legend top-left
+    ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText('● CTL Forma', pad.left, 4);
+    ctx.fillStyle = '#f97316';
+    ctx.fillText('● ATL Fatiga', pad.left + 68, 4);
+    ctx.fillStyle = '#34d399';
+    ctx.fillText('▮ TSB Frescura', pad.left + 138, 4);
+
+    // X-axis date ticks (start, mid, end)
+    const tickIdxs = [0, Math.floor((series.length - 1) / 2), series.length - 1];
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '600 9px "JetBrains Mono", monospace';
+    ctx.textBaseline = 'top';
+    tickIdxs.forEach((ti, k) => {
+      const iso = series[ti] && series[ti].date ? series[ti].date.slice(5) : '';
+      const label = iso ? `${iso.slice(3, 5)}/${iso.slice(0, 2)}` : '';
+      ctx.textAlign = k === 0 ? 'left' : k === 2 ? 'right' : 'center';
+      ctx.fillText(label, xOf(ti), pad.top + plotH + 6);
+    });
+
+    // Optional hover indicator
+    if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < series.length) {
+      const d = series[hoverIdx];
+      const hx = xOf(hoverIdx);
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, pad.top);
+      ctx.lineTo(hx, pad.top + plotH);
+      ctx.stroke();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(hx, yLoad(d.ctl || 0), 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(hx, yLoad(d.atl || 0), 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
   }
 
   global.SportsAnalytics = {
@@ -1222,17 +1483,31 @@
     fmtNum,
     fmtDur,
     fmtPace,
+    clearMetricsCache,
     analyzeExecutionMetrics,
     compareTwoExecutionsSpatially,
     computeTrainingLoadPMC,
+    drawPmcChart,
     getDeltaSpeedColor,
     getDeltaHrColor,
     drawTimeComparisonChart,
     drawHrSummaryChart,
     drawSegmentSpeedChart: (canvas, sessions, segM) =>
-      drawSegmentSeriesChart(canvas, sessions, 'speedKmh', `km/h · tramos de ${segM} m`, 'Sin datos de velocidad por tramos.'),
+      drawSegmentSeriesChart(
+        canvas,
+        sessions,
+        'speedKmh',
+        segM === 'slope' ? 'km/h · tramos por pendiente' : `km/h · tramos de ${segM} m`,
+        'Sin datos de velocidad por tramos.'
+      ),
     drawSegmentHrChart: (canvas, sessions, segM) =>
-      drawSegmentSeriesChart(canvas, sessions, 'avgHr', `lpm · tramos de ${segM} m`, 'Sin datos de pulsaciones por tramos.'),
+      drawSegmentSeriesChart(
+        canvas,
+        sessions,
+        'avgHr',
+        segM === 'slope' ? 'lpm · tramos por pendiente' : `lpm · tramos de ${segM} m`,
+        'Sin datos de pulsaciones por tramos.'
+      ),
     drawSpeedVsHrScatterChart,
     drawActivityProgressChart
   };

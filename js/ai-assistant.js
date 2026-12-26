@@ -2855,8 +2855,47 @@
       if (Number.isFinite(pmc.atl)) pmcParts.push(`ATL (Fatiga): ${pmc.atl.toFixed(1)}`);
       if (Number.isFinite(pmc.tsb)) pmcParts.push(`TSB (Forma): ${pmc.tsb.toFixed(1)}`);
       if (Number.isFinite(pmc.acwr)) pmcParts.push(`ACWR: ${pmc.acwr.toFixed(2)}`);
-      if (pmc.status) pmcParts.push(`Estado: ${pmc.status}`);
+      if (pmc.statusLabel || pmc.status) pmcParts.push(`Estado: ${pmc.statusLabel || pmc.status}`);
+      if (Number.isFinite(pmc.monotony)) pmcParts.push(`Monotonía Foster: ${pmc.monotony.toFixed(2)}`);
+      if (pmc.polarizationLabel && pmc.polarizationLabel !== 'Sin pulso') pmcParts.push(`Polarización: ${pmc.polarizationLabel}`);
       lines.push(`- PMC (Carga acumulada): ${pmcParts.join(' | ')}`);
+    }
+
+    // Recovery, Goals & RPE context (v1.8.38)
+    const recLog = Array.isArray(ctx.recoveryLog) ? ctx.recoveryLog.slice(-7) : [];
+    const recSum = ctx.recoverySummary || null;
+    const goals = ctx.sportGoals || null;
+    const rpeVals = activities
+      .map((it) => Number((it.metrics && it.metrics.rpe) || (it.health && it.health.rpe) || 0))
+      .filter((v) => v >= 1 && v <= 10);
+    if (recLog.length || (recSum && recSum.score !== null) || (goals && (goals.km > 0 || goals.ascentM > 0 || goals.hours > 0 || goals.sessions > 0)) || rpeVals.length) {
+      lines.push('', 'RECUPERACIÓN, OBJETIVOS Y ESFUERZO PERCIBIDO');
+      if (recSum && recSum.score !== null) {
+        lines.push(`- Índice de recuperación actual: ${recSum.score}/100 (${recSum.label})`);
+      }
+      if (recLog.length) {
+        const avgNum = (arr) => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length) : null;
+        const avgSlp = avgNum(recLog.map((d) => Number(d.sleepHours)).filter((v) => v > 0));
+        const avgRhr = avgNum(recLog.map((d) => Number(d.restingHr)).filter((v) => v > 0));
+        const avgHrv = avgNum(recLog.map((d) => Number(d.hrvMs)).filter((v) => v > 0));
+        const rParts = [];
+        if (avgSlp !== null) rParts.push(`Sueño medio: ${avgSlp.toFixed(1)} h`);
+        if (avgRhr !== null) rParts.push(`FC rep.: ${Math.round(avgRhr)} lpm`);
+        if (avgHrv !== null) rParts.push(`HRV RMSSD: ${avgHrv.toFixed(1)} ms`);
+        if (rParts.length) lines.push(`- Últimos ${recLog.length} días Health Connect: ${rParts.join(' | ')}`);
+      }
+      if (goals && (goals.km > 0 || goals.ascentM > 0 || goals.hours > 0 || goals.sessions > 0)) {
+        const gp = [];
+        if (goals.km > 0) gp.push(`${goals.km} km`);
+        if (goals.ascentM > 0) gp.push(`+${goals.ascentM} m`);
+        if (goals.hours > 0) gp.push(`${goals.hours} h`);
+        if (goals.sessions > 0) gp.push(`${goals.sessions} ses.`);
+        lines.push(`- Objetivo ${goals.period === 'month' ? 'mensual' : 'semanal'} (${goals.sport || 'all'}): ${gp.join(', ')}`);
+      }
+      if (rpeVals.length) {
+        const rpeAvg = (rpeVals.reduce((a, b) => a + b, 0) / rpeVals.length).toFixed(1);
+        lines.push(`- RPE medio reportado (${rpeVals.length} ses.): ${rpeAvg}/10`);
+      }
     }
 
     const buckets = Array.isArray(ctx.buckets) ? ctx.buckets : [];

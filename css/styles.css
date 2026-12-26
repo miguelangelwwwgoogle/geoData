@@ -1857,22 +1857,23 @@ a:hover {
 
 .chart-tooltip {
   position: absolute;
-  top: -42px;
-  left: 8px;
-  right: 8px;
-  pointer-events: none;
+  top: -48px;
+  left: 6px;
+  right: 6px;
+  pointer-events: auto;
   background: var(--bg-glass);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 5px 10px;
-  font-size: 11.5px;
+  padding: 4px 8px;
+  font-size: 10.5px;
+  line-height: 1.25;
   display: none;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: 10px;
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  overflow: visible;
   white-space: nowrap;
   box-shadow: var(--shadow-md);
   z-index: 680;
@@ -3861,6 +3862,20 @@ a:hover {
   border-bottom: none;
 }
 
+.analytics-table th:first-child,
+.analytics-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #141b22;
+  box-shadow: 2px 0 6px rgba(0, 0, 0, 0.28);
+}
+
+.analytics-table th:first-child {
+  background: #1b242d;
+  z-index: 3;
+}
+
 .analytics-kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
@@ -4723,13 +4738,13 @@ a:hover {
 }
 
 .chart-zoom-btn {
-  width: 24px;
-  height: 22px;
+  width: 32px;
+  height: 30px;
   border: none;
   border-radius: 6px;
   background: var(--bg-surface-alt);
   color: var(--ink-primary);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1;
   display: grid;
@@ -4750,13 +4765,13 @@ a:hover {
 }
 
 .chart-zoom-level {
-  width: 24px;
-  height: 16px;
+  width: 32px;
+  height: 18px;
   border: none;
   border-radius: 4px;
   background: var(--accent-pine-soft);
   color: var(--accent-pine);
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 800;
   padding: 0;
   cursor: pointer;
@@ -6640,6 +6655,384 @@ body.ui-mode-simple .filters-drawer-route-bar {
 .stats-full-detail .cmt-md-code,
 .stats-full-detail .cmt-md-icode {
   background: rgba(0, 0, 0, 0.34);
+}
+
+/* ==========================================================================
+   v1.8.38 Post-Activity Sports Analytics, Recovery, Goals & Auto Segments
+   ========================================================================== */
+
+body.ui-mode-simple .act-pmc-advanced,
+body.ui-mode-simple .act-recovery-card,
+body.ui-mode-simple .chart-overlay-bar,
+body.ui-mode-simple .stats-rpe-box,
+body.ui-mode-simple .stats-segments-box,
+body.ui-mode-simple .stats-adv-kpis {
+  display: none !important;
+}
+
+.act-pmc-advanced {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+#actPmcChart {
+  width: 100%;
+  height: 148px;
+  display: block;
+  border-radius: 8px;
+  background: rgba(15, 23, 30, 0.22);
+}
+
+.act-foster-pol-row {
+  margin-top: 7px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.act-fp-card {
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.act-fp-title {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted);
+  margin-bottom: 3px;
+}
+
+.act-fp-warn {
+  color: #f59e0b;
+  font-weight: 700;
+}
+
+.act-pol-bar {
+  height: 7px;
+  border-radius: 99px;
+  overflow: hidden;
+  display: flex;
+  background: rgba(148, 163, 184, 0.2);
+  margin: 4px 0 3px;
+}
+
+.act-goals-card,
+.act-recovery-card {
+  padding: 9px 10px;
+}
+
+.act-goal-streak {
+  font-size: 10px;
+  font-weight: 800;
+  color: #f97316;
+  background: rgba(249, 115, 22, 0.14);
+  padding: 2px 6px;
+  border-radius: 99px;
+}
+
+.act-goals-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.act-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.act-mini-field .input {
+  padding: 4px 6px;
+  font-size: 11.5px;
+}
+
+.act-goal-row {
+  margin-top: 5px;
+}
+
+.act-goal-row-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.act-goal-track {
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.act-goal-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+  transition: width 200ms ease;
+}
+
+.act-rec-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.act-rec-score {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.act-rec-score strong {
+  font-size: 18px;
+}
+
+.act-rec-score span {
+  font-size: 8px;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+.rec-ok { background: rgba(22, 163, 74, 0.18); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.35); }
+.rec-warn { background: rgba(234, 179, 8, 0.18); color: #eab308; border: 1px solid rgba(234, 179, 8, 0.35); }
+.rec-danger { background: rgba(220, 38, 38, 0.18); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.35); }
+.rec-neu { background: rgba(148, 163, 184, 0.16); color: var(--ink-muted); border: 1px solid var(--border-subtle); }
+
+.act-rec-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.act-rec-note {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  margin-top: 3px;
+}
+
+.act-rec-spark {
+  margin-top: 6px;
+  width: 100%;
+  height: 26px;
+  display: block;
+}
+
+/* Telemetry Chart Multi-Metric Overlay Chips */
+.chart-overlay-bar {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  z-index: 675;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.chart-ov-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-glass);
+  color: var(--ink-secondary);
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 99px;
+  cursor: pointer;
+  line-height: 1.25;
+  backdrop-filter: blur(6px);
+}
+
+.chart-ov-chip:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.chart-ov-chip.active[data-ov="speed"] {
+  background: rgba(14, 116, 144, 0.22);
+  border-color: #0e7490;
+  color: #38bdf8;
+}
+
+.chart-ov-chip.active[data-ov="gap"] {
+  background: rgba(168, 85, 247, 0.22);
+  border-color: #a855f7;
+  color: #d8b4fe;
+}
+
+.chart-ov-chip.active[data-ov="hr"] {
+  background: rgba(225, 29, 72, 0.22);
+  border-color: #e11d48;
+  color: #fb7185;
+}
+
+/* RouteStatsModal: Advanced KPIs, RPE selector, Auto Segments */
+.stats-adv-kpis {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin: 4px 0 6px;
+}
+
+.stats-adv-pill {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  padding: 5px 6px;
+  text-align: center;
+}
+
+.stats-adv-pill strong {
+  display: block;
+  font-size: 12px;
+  color: #f3f4f6;
+}
+
+.stats-adv-pill span {
+  display: block;
+  font-size: 8.5px;
+  color: #9ca3af;
+  text-transform: uppercase;
+}
+
+.stats-rpe-box {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.rpe-chip-row {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.rpe-chip {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+  font-size: 10.5px;
+  font-weight: 800;
+  border-radius: 6px;
+  padding: 5px 0;
+  cursor: pointer;
+}
+
+.rpe-chip.active {
+  background: #f97316;
+  border-color: #fb923c;
+  color: #ffffff;
+}
+
+.stats-segments-box {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.stats-seg-pills {
+  display: flex;
+  gap: 4px;
+  margin: 5px 0 6px;
+  flex-wrap: wrap;
+}
+
+.stats-seg-pill {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+  color: #d1d5db;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.stats-seg-pill.active {
+  background: var(--accent-pine);
+  border-color: var(--accent-pine);
+  color: #ffffff;
+}
+
+.stats-seg-table-wrap {
+  overflow-x: auto;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.stats-seg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5px;
+  color: #e5e7eb;
+}
+
+.stats-seg-table th,
+.stats-seg-table td {
+  padding: 4px 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  white-space: nowrap;
+  text-align: left;
+}
+
+.stats-seg-table th {
+  color: #9ca3af;
+  font-size: 9px;
+  text-transform: uppercase;
+  position: sticky;
+  top: 0;
+  background: #141c24;
+}
+
+.seg-regime-climb { color: #fb923c; font-weight: 700; }
+.seg-regime-descent { color: #38bdf8; font-weight: 700; }
+.seg-regime-flat { color: #9ca3af; font-weight: 600; }
+.seg-pr-badge {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.22);
+  color: #facc15;
+  font-size: 8.5px;
+  font-weight: 800;
+}
+.seg-cat-badge {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(249, 115, 22, 0.24);
+  color: #fdba74;
+  font-size: 8.5px;
+  font-weight: 800;
 }
 
 
