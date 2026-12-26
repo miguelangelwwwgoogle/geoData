@@ -766,20 +766,86 @@
     return copied;
   }
 
-  function launchAiUrl(url, bridge) {
-    const clean = String(url || '').trim() || DEFAULT_AI_URL;
+  const MAX_AI_URL_LENGTH = 3600;
+
+  function buildAiLaunchUrl(baseUrl, promptText, pasteInUrl = true) {
+    const clean = String(baseUrl || '').trim() || DEFAULT_AI_URL;
     const safeUrl = /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
-    if (bridge && typeof bridge.openExternalUrl === 'function') {
+    const cleanPrompt = String(promptText || '').trim();
+    if (!pasteInUrl || !cleanPrompt) {
+      return { url: safeUrl, pastedInUrl: false, reason: 'disabled' };
+    }
+    if (safeUrl.includes('{prompt}')) {
+      const candidate = safeUrl.replace(/\{prompt\}/g, encodeURIComponent(cleanPrompt));
+      if (candidate.length <= MAX_AI_URL_LENGTH) {
+        return { url: candidate, pastedInUrl: true, reason: 'ok' };
+      }
+      const stripped = safeUrl.replace(/[?&][^=&]*=\{prompt\}/g, '').replace(/\{prompt\}/g, '');
+      return { url: stripped || DEFAULT_AI_URL, pastedInUrl: false, reason: 'too_long' };
+    }
+    let parsed;
+    try {
+      parsed = new URL(safeUrl);
+    } catch (_) {
+      return { url: safeUrl, pastedInUrl: false, reason: 'unsupported_host' };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'chatgpt.com' || host === 'www.chatgpt.com' || host === 'chat.openai.com') {
+      parsed.searchParams.set('q', cleanPrompt);
+    } else if (host === 'claude.ai' || host === 'www.claude.ai') {
+      if (!parsed.pathname || parsed.pathname === '/') parsed.pathname = '/new';
+      parsed.searchParams.set('q', cleanPrompt);
+    } else if (host === 'perplexity.ai' || host === 'www.perplexity.ai') {
+      if (!parsed.pathname || parsed.pathname === '/') parsed.pathname = '/search';
+      parsed.searchParams.set('q', cleanPrompt);
+    } else if (host === 'copilot.microsoft.com') {
+      parsed.searchParams.set('q', cleanPrompt);
+    } else {
+      return { url: safeUrl, pastedInUrl: false, reason: 'unsupported_host' };
+    }
+    const candidate = parsed.toString();
+    if (candidate.length <= MAX_AI_URL_LENGTH) {
+      return { url: candidate, pastedInUrl: true, reason: 'ok' };
+    }
+    return { url: safeUrl, pastedInUrl: false, reason: 'too_long' };
+  }
+
+  function formatAiLaunchToast(label, copied, launchRes) {
+    if (!copied) {
+      return '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.';
+    }
+    if (!launchRes || !launchRes.opened) {
+      return '✅ Contexto copiado. Abre tu navegador si no se lanzó automáticamente.';
+    }
+    if (launchRes.pastedInUrl) {
+      return `✅ ${label} copiado y pre-rellenado en la URL de la IA.`;
+    }
+    if (launchRes.reason === 'too_long') {
+      return `✅ ${label} largo copiado al portapapeles (supera el límite de URL). Pégalo en tu IA.`;
+    }
+    return `✅ ${label} copiado al portapapeles. Pégalo en la conversación de tu IA.`;
+  }
+
+  function launchAiUrl(url, bridge, opts = {}) {
+    const { promptText = '', useExternalBrowser = false, pasteInUrl = true } = opts || {};
+    const built = buildAiLaunchUrl(url, promptText, pasteInUrl);
+    const finalUrl = built.url;
+    let opened = false;
+    if (bridge && typeof bridge.openAiBrowser === 'function') {
       try {
-        return Boolean(bridge.openExternalUrl(safeUrl, true));
+        opened = Boolean(bridge.openAiBrowser(finalUrl, Boolean(useExternalBrowser)));
+      } catch (_) {}
+    } else if (bridge && typeof bridge.openExternalUrl === 'function') {
+      try {
+        opened = Boolean(bridge.openExternalUrl(finalUrl, true));
+      } catch (_) {}
+    } else {
+      try {
+        global.open(finalUrl, '_blank', 'noopener,noreferrer');
+        opened = true;
       } catch (_) {}
     }
-    try {
-      global.open(safeUrl, '_blank', 'noopener,noreferrer');
-      return true;
-    } catch (_) {
-      return false;
-    }
+    return { opened, pastedInUrl: built.pastedInUrl, reason: built.reason, finalUrl };
   }
 
   function ensureAiPromptModal() {
@@ -947,15 +1013,12 @@
         return;
       }
       const copied = await copyPromptToClipboard(txt, bridge);
-      const opened = launchAiUrl(targetUrl, bridge);
-      toast(
-        copied
-          ? opened
-            ? '✅ Contexto copiado al portapapeles. Pégalo en la conversación de tu IA.'
-            : '✅ Contexto copiado. Abre tu navegador si no se lanzó automáticamente.'
-          : '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.',
-        3800
-      );
+      const launchRes = launchAiUrl(targetUrl, bridge, {
+        promptText: txt,
+        useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
+        pasteInUrl: settings.aiPasteInUrl !== false
+      });
+      toast(formatAiLaunchToast('Contexto', copied, launchRes), 3800);
     });
 
     body.querySelector('#btnAiCopyAgain').addEventListener('click', async () => {
@@ -1381,15 +1444,12 @@
     body.querySelector('#btnAiLibOpenBrowser').addEventListener('click', async () => {
       const txt = getFinalText();
       const copied = await copyPromptToClipboard(txt, bridge);
-      const opened = launchAiUrl(targetUrl, bridge);
-      toast(
-        copied
-          ? opened
-            ? '✅ Contexto de Biblioteca copiado. Pégalo en tu IA.'
-            : '✅ Contexto copiado. Abre tu navegador si no se lanzó.'
-          : '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.',
-        3600
-      );
+      const launchRes = launchAiUrl(targetUrl, bridge, {
+        promptText: txt,
+        useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
+        pasteInUrl: settings.aiPasteInUrl !== false
+      });
+      toast(formatAiLaunchToast('Contexto de Biblioteca', copied, launchRes), 3600);
     });
 
     body.querySelector('#btnAiLibCopy').addEventListener('click', async () => {
@@ -1710,15 +1770,12 @@
     body.querySelector('#btnAiActOpenBrowser').addEventListener('click', async () => {
       const txt = getFinalText();
       const copied = await copyPromptToClipboard(txt, bridge);
-      const opened = launchAiUrl(targetUrl, bridge);
-      toast(
-        copied
-          ? opened
-            ? '✅ Contexto de Actividades copiado. Pégalo en tu IA.'
-            : '✅ Contexto copiado. Abre tu navegador si no se lanzó.'
-          : '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.',
-        3600
-      );
+      const launchRes = launchAiUrl(targetUrl, bridge, {
+        promptText: txt,
+        useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
+        pasteInUrl: settings.aiPasteInUrl !== false
+      });
+      toast(formatAiLaunchToast('Contexto de Actividades', copied, launchRes), 3600);
     });
     body.querySelector('#btnAiActCopy').addEventListener('click', async () => {
       const ok = await copyPromptToClipboard(getFinalText(), bridge);
@@ -1978,15 +2035,12 @@
     body.querySelector('#btnAiGpsOpenBrowser').addEventListener('click', async () => {
       const txt = getFinalText();
       const copied = await copyPromptToClipboard(txt, bridge);
-      const opened = launchAiUrl(targetUrl, bridge);
-      toast(
-        copied
-          ? opened
-            ? '✅ Contexto GPS en vivo copiado. Pégalo en tu IA.'
-            : '✅ Contexto copiado. Abre tu navegador si no se lanzó.'
-          : '⚠️ No se pudo copiar automáticamente; selecciónalo en la vista previa.',
-        3600
-      );
+      const launchRes = launchAiUrl(targetUrl, bridge, {
+        promptText: txt,
+        useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
+        pasteInUrl: settings.aiPasteInUrl !== false
+      });
+      toast(formatAiLaunchToast('Contexto GPS en vivo', copied, launchRes), 3600);
     });
     body.querySelector('#btnAiGpsCopy').addEventListener('click', async () => {
       const ok = await copyPromptToClipboard(getFinalText(), bridge);
@@ -2035,6 +2089,7 @@
     buildActivitiesPrompt,
     openAiForActivities,
     buildLiveGpsPrompt,
-    openAiForLiveGps
+    openAiForLiveGps,
+    buildAiLaunchUrl
   };
 })(window);

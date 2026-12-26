@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.25 (Última versión)
+          name: geoData GPS · Android APK v1.8.26 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.25`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.26`).
 
-            Novedades en `v1.8.25`:
+            Novedades en `v1.8.26`:
+            - **Navegador integrado (Chrome Custom Tabs) para los modos IA**: nueva opción en **Ajustes → Asistente IA** (**Navegador externo: No / Sí**). Por defecto (`No`) abre la IA en una pestaña integrada dentro de `geoData` con tu sesión de Chrome (sin bloqueos de login ni Cloudflare) y vuelta instantánea al mapa con `✕`; en `Sí` abre el navegador externo completo
+            - **Pre-rellenado automático en URL (`?q=...`)**: nueva opción en **Ajustes → Asistente IA** (**Pegado en URL: Sí / No**). Por defecto (`Sí`), copia siempre el prompt al portapapeles y además lo pre-rellena automáticamente en la URL cuando cabe (~3.600 caracteres) para `chatgpt.com`, `claude.ai`, `perplexity.ai`, `copilot.microsoft.com` o cualquier URL personalizada con `{prompt}`
+
+            Novedades previas en `v1.8.25`:
             - **Corrección de «Limpiar pantalla»**: `clearAllRoutesSelection()` limpia ahora incondicionalmente rutas, POIs, galería, capas temporales/overlay y el estado de selección (`allSelected` / `showAllOnMap` / `selectedMapPoiUids`); además `poiUi.allSelected` pasa a `false` por defecto y el modo Simple ya no auto-selecciona ni redibuja rutas en segundo plano al mover el mapa o renderizar la lista
             - **Checkboxes de rutas y `Todas / Ninguna` visibles en ambos modos**: restaurados los checkboxes individuales de cada ruta (`.route-vis-wrap`) y el checkbox general `Todas / Ninguna` (`#chkSelectAllCategory`) en modo **Simple** y **Experto** (manteniendo ocultos en Simple «En pantalla» y los selectores de tipo/orden)
 

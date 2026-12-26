@@ -388,6 +388,8 @@
       aiUrl: 'https://chatgpt.com/',
       aiGisRadiusM: 1000,
       aiGisMaxItems: 25,
+      aiUseExternalBrowser: false,
+      aiPasteInUrl: true,
       liveVisibility: {}
     },
     chronology: {
@@ -830,6 +832,8 @@
           aiUrl: String(parsed.mapSettings.aiUrl || '').trim() || 'https://chatgpt.com/',
           aiGisRadiusM: Number(parsed.mapSettings.aiGisRadiusM) || 1000,
           aiGisMaxItems: Number(parsed.mapSettings.aiGisMaxItems) || 25,
+          aiUseExternalBrowser: Boolean(parsed.mapSettings.aiUseExternalBrowser),
+          aiPasteInUrl: parsed.mapSettings.aiPasteInUrl !== false,
           liveVisibility:
             parsed.mapSettings.liveVisibility && typeof parsed.mapSettings.liveVisibility === 'object'
               ? { ...parsed.mapSettings.liveVisibility }
@@ -3055,6 +3059,17 @@
     return nextColor;
   }
 
+  function getAiAssistantSettings() {
+    const ms = state.mapSettings || {};
+    return {
+      aiUrl: ms.aiUrl || 'https://chatgpt.com/',
+      aiGisRadiusM: ms.aiGisRadiusM || 1000,
+      aiGisMaxItems: ms.aiGisMaxItems || 25,
+      aiUseExternalBrowser: Boolean(ms.aiUseExternalBrowser),
+      aiPasteInUrl: ms.aiPasteInUrl !== false
+    };
+  }
+
   function launchAiForRoute(route) {
     if (!route) {
       toast('Selecciona primero una ruta para analizar con IA.');
@@ -3089,11 +3104,7 @@
       follow: state.follow || null,
       record: state.record || null,
       cachedForecast,
-      settings: {
-        aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/',
-        aiGisRadiusM: (state.mapSettings && state.mapSettings.aiGisRadiusM) || 1000,
-        aiGisMaxItems: (state.mapSettings && state.mapSettings.aiGisMaxItems) || 25
-      },
+      settings: getAiAssistantSettings(),
       getNativeBridge,
       toast
     });
@@ -3186,9 +3197,7 @@
     window.AiRouteAssistant.openAiForLibrary({
       routes: filtered,
       activeFiltersText: parts.length ? parts.join(' · ') : 'Sin filtros activos (Todas)',
-      settings: {
-        aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/'
-      },
+      settings: getAiAssistantSettings(),
       onApplyFilter: applyAiLibraryFilter,
       getNativeBridge,
       toast
@@ -3233,9 +3242,7 @@
       pmc,
       buckets,
       periodLabel: periodNames[ui.period] || 'Semanas',
-      settings: {
-        aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/'
-      },
+      settings: getAiAssistantSettings(),
       getNativeBridge,
       toast
     });
@@ -3420,9 +3427,7 @@
       returnRoutes,
       nearbyRoutes,
       nearbyPois,
-      settings: {
-        aiUrl: (state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/'
-      },
+      settings: getAiAssistantSettings(),
       onApplyFilter: applyAiLibraryFilter,
       getNativeBridge,
       toast
@@ -15730,7 +15735,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.25';
+  const WEB_APP_VERSION = '1.8.26';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15904,7 +15909,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2050', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2060', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -22353,6 +22358,18 @@
         savePersistedState();
       });
     }
+    if ($('setAiExternalBrowser')) {
+      $('setAiExternalBrowser').addEventListener('change', (e) => {
+        state.mapSettings.aiUseExternalBrowser = e.target.value === 'yes';
+        savePersistedState();
+      });
+    }
+    if ($('setAiPasteInUrl')) {
+      $('setAiPasteInUrl').addEventListener('change', (e) => {
+        state.mapSettings.aiPasteInUrl = e.target.value !== 'no';
+        savePersistedState();
+      });
+    }
 
     const slopeInp = $('settingsSlopePenaltyPct');
     if (slopeInp) {
@@ -25698,6 +25715,12 @@
     if ($('setAiUrl')) $('setAiUrl').value = String((state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/');
     if ($('setAiGisRadiusM')) $('setAiGisRadiusM').value = String((state.mapSettings && state.mapSettings.aiGisRadiusM) || 1000);
     if ($('setAiGisMaxItems')) $('setAiGisMaxItems').value = String((state.mapSettings && state.mapSettings.aiGisMaxItems) || 25);
+    if ($('setAiExternalBrowser')) {
+      $('setAiExternalBrowser').value = state.mapSettings && state.mapSettings.aiUseExternalBrowser ? 'yes' : 'no';
+    }
+    if ($('setAiPasteInUrl')) {
+      $('setAiPasteInUrl').value = state.mapSettings && state.mapSettings.aiPasteInUrl === false ? 'no' : 'yes';
+    }
     const lv = (state.mapSettings && state.mapSettings.liveVisibility) || {};
     document.querySelectorAll('input[data-live-vis]').forEach((chk) => {
       const k = chk.dataset.liveVis;
