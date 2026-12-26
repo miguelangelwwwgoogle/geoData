@@ -15801,7 +15801,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.28';
+  const WEB_APP_VERSION = '1.8.29';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -15975,7 +15975,7 @@
         window.location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=20261226-v2080', { updateViaCache: 'none' })
+        .register('./sw.js?v=20261226-v2090', { updateViaCache: 'none' })
         .then((reg) => {
           try { reg.update(); } catch (_) {}
         })
@@ -16438,7 +16438,7 @@
       <div class="filters-drawer-cats" id="btmPoiCatChks">
         ${catDefs
           .map(
-            (c) => `<label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;opacity:${c.disabled ? '0.45' : '1'}">
+            (c) => `<label class="filters-drawer-cat-item" style="opacity:${c.disabled ? '0.45' : '1'}">
               <input type="checkbox" class="btm-poi-cat-chk" value="${escapeAttr(c.value)}" ${c.checked ? 'checked' : ''} ${c.disabled ? 'disabled' : ''} />
               <span>${escapeHtml(c.label)}</span>
             </label>`

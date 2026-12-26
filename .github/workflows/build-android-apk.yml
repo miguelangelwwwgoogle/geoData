@@ -40,11 +40,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: geoData GPS · Android APK v1.8.28 (Última versión)
+          name: geoData GPS · Android APK v1.8.29 (Última versión)
           body: |
-            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.28`).
+            App Android nativa (Kotlin + WebView, sin Capacitor) compilada automáticamente sobre la última versión de geoData (`v1.8.29`).
 
-            Novedades en `v1.8.28`:
+            Novedades en `v1.8.29`:
+            - **Rejilla alineada `3×3` en la pestaña inferior de Visualización de POI**: los 9 tipos de POI se muestran ahora en filas y columnas (`repeat(3, minmax(0, 1fr))`) con todos los checkboxes alineados vertical y horizontalmente (`colDiffs: 0 px`, `rowDiffs: 0 px`)
+            - **Modo Simple ampliado en Visualización de POI**: aprovechando el espacio libre al ocultar el selector de origen y la barra de filtros de ruta, las celdas (`30 px`), iconos/texto (`12,5 px`) y checkboxes (`18×18 px`) se muestran más grandes y cómodos de pulsar
+
+            Novedades previas en `v1.8.28`:
             - **Pre-rellenado de URL en el asistente IA de Biblioteca**: ampliado `MAX_AI_URL_LENGTH` a `7.600` caracteres, añadido fallback automático compacto en dos niveles cuando el prompt completo supera el límite de URL (manteniendo siempre el prompt completo en el portapapeles) y actualizado el encabezado a `RUTAS SELECCIONADAS`
             - **Icono de ruta y botones superiores dinámicos en el mapa**: sustituido `👁` por un icono SVG de ruta en `#btnShowVisibleAreaRoutes`. Los botones superiores (ruta, limpiar, galería, capas, POI e IA) se redimensionan automáticamente al mayor tamaño que permita el ancho de pantalla —recalculándose al abrir, girar, cambiar tamaño o alternar módulos de visibilidad— hasta el tope de los botones laterales (`40 px` en móvil / `42 px` en escritorio), manteniendo fijos los selectores de **Mapa** y **Rumbo/Brújula**
 
