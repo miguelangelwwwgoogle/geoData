@@ -35,6 +35,33 @@
     return clean.length <= maxLen ? clean : clean.slice(0, maxLen - 1).trim() + '…';
   }
 
+  function limitWords(text, maxWords = 100) {
+    const raw = String(text || '').trim();
+    if (!raw || !maxWords || maxWords <= 0) return '';
+    const tokens = raw.split(/\s+/).filter(Boolean);
+    if (tokens.length <= maxWords) return raw;
+    // Preserve line structure while capping total word count cleanly
+    let count = 0;
+    const outLines = [];
+    const srcLines = raw.split('\n');
+    for (let li = 0; li < srcLines.length; li++) {
+      const words = srcLines[li].trim().split(/\s+/).filter(Boolean);
+      if (!words.length) continue;
+      const rem = maxWords - count;
+      if (rem <= 0) break;
+      if (words.length <= rem) {
+        outLines.push(srcLines[li].trimEnd());
+        count += words.length;
+      } else {
+        const leading = (srcLines[li].match(/^\s*/) || [''])[0];
+        outLines.push(leading + words.slice(0, rem).join(' ') + '…');
+        count = maxWords;
+        break;
+      }
+    }
+    return outLines.join('\n');
+  }
+
   function haversineM(lat1, lon1, lat2, lon2) {
     if (global.GPXEngine && typeof global.GPXEngine.haversineMeters === 'function') {
       return global.GPXEngine.haversineMeters(lat1, lon1, lat2, lon2);
@@ -1630,7 +1657,7 @@
       return `✅ ${label} copiado y pre-rellenado en la URL de la IA.`;
     }
     if (launchRes.reason === 'too_long') {
-      return `✅ ${label} largo copiado al portapapeles (supera el límite de URL). Pégalo en tu IA.`;
+      return `✅ ${label} completo copiado al portapapeles (sin recortar; supera el límite de URL). Pégalo en tu IA.`;
     }
     return `✅ ${label} copiado al portapapeles. Pégalo en la conversación de tu IA.`;
   }
@@ -2367,33 +2394,47 @@
             tramosStr = partsT.join(' · ');
           }
 
+          const catNames = Array.isArray(r._catNames) && r._catNames.length
+            ? r._catNames.filter(Boolean).join(', ')
+            : Array.isArray(r.categories) && r.categories.length
+              ? r.categories.map((c) => (typeof c === 'string' ? c : (c && c.name) || '')).filter(Boolean).join(', ')
+              : '';
+          const execCount = Number(r._execCount || 0) || 0;
+
           const poisArr = Array.isArray(r.pois) ? r.pois : [];
           const poisStr = poisArr.length
             ? `POIs(${poisArr.length}): ${poisArr
-                .slice(0, 7)
+                .slice(0, 12)
                 .map((p) => {
                   const cl = (cats[p.category] && cats[p.category].label) || p.category || '';
-                  return cl ? `${truncate(p.name, 28)}[${cl}]` : truncate(p.name, 28);
+                  return cl ? `${truncate(p.name, 32)}[${cl}]` : truncate(p.name, 32);
                 })
-                .join(', ')}${poisArr.length > 7 ? ` (+${poisArr.length - 7})` : ''}`
+                .join(', ')}${poisArr.length > 12 ? ` (+${poisArr.length - 12})` : ''}`
             : '';
 
           const cmtsArr = Array.isArray(r.comments) ? r.comments : [];
           const cmtsStr = cmtsArr.length
             ? `Comentarios(${cmtsArr.length}): ${cmtsArr
-                .slice(0, 2)
-                .map((c) => truncate(c && c.text, 90))
+                .slice(0, 4)
+                .map((c) => truncate(c && c.text, 120))
                 .filter(Boolean)
                 .join(' | ')}`
             : '';
 
-          const descStr = [truncate(r.description, 140), truncate(r.tips, 90)].filter(Boolean).join(' · ');
-          const metaParts = [dist, `${asc}${desc ? '/' + desc : ''}`, cota ? `Cota ${cota}` : '', dur, vel].filter(Boolean).join(' · ');
+          const descStr = [truncate(r.description, 320), truncate(r.tips, 180)].filter(Boolean).join(' · ');
+          const metaParts = [
+            dist,
+            `${asc}${desc ? '/' + desc : ''}`,
+            cota ? `Cota ${cota}` : '',
+            dur,
+            vel,
+            execCount > 0 ? `${execCount} rec.` : ''
+          ].filter(Boolean).join(' · ');
+          const hdrExtra = [zone || 'Sin zona', catNames ? `Cat:${catNames}` : '', r.activity || 'senderismo', tipo, r.difficulty || 'Media'].filter(Boolean).join(' · ');
           const extraParts = [tramosStr, descStr ? `Info: ${descStr}` : '', poisStr, cmtsStr].filter(Boolean).join(' | ');
 
-          lines.push(
-            `${idx + 1}. [${r.id}] ${truncate(r.name, 56)} (${zone || 'Sin zona'} · ${r.activity || 'senderismo'} · ${tipo} · ${r.difficulty || 'Media'}) — ${metaParts}${extraParts ? `\n   ${extraParts}` : ''}`
-          );
+          const rawRouteBlock = `${idx + 1}. [${r.id}] ${truncate(r.name, 72)} (${hdrExtra}) — ${metaParts}${extraParts ? `\n   ${extraParts}` : ''}`;
+          lines.push(limitWords(rawRouteBlock, 100));
         });
         if (routes.length > MAX_LIB_ROUTES_IN_PROMPT) {
           lines.push(
@@ -2540,10 +2581,9 @@
       emptyModeGuided = true;
     } else if (routes.length > WARN_LIB_ROUTES_THRESHOLD) {
       const msg =
-        `Hay ${routes.length} rutas seleccionadas. Quizás son demasiadas rutas: a partir de ${WARN_LIB_ROUTES_THRESHOLD} puede tardar o tener resultados poco concluyentes (máx. ${MAX_LIB_ROUTES_IN_PROMPT} en el contexto).\n\n` +
-        `Recomendación: ir sin rutas ni filtros para que la IA construya primero un filtro.\n\n` +
-        `• Aceptar: continuar enviando las rutas seleccionadas (hasta ${MAX_LIB_ROUTES_IN_PROMPT}).\n` +
-        `• Cancelar: abrir en vacío para escribir tu criterio de filtro y pegarlo luego en Biblioteca.`;
+        `Hay ${routes.length} rutas seleccionadas. A partir de ${WARN_LIB_ROUTES_THRESHOLD} el texto es largo y se copiará completo al portapapeles (sin recortar, hasta ${MAX_LIB_ROUTES_IN_PROMPT} rutas) para pegarlo en tu IA.\n\n` +
+        `• Aceptar: continuar con las rutas seleccionadas (hasta ${MAX_LIB_ROUTES_IN_PROMPT}, hasta 100 palabras/ruta).\n` +
+        `• Cancelar: abrir en vacío para construir primero un filtro.`;
       const goWithRoutes = typeof global.confirm === 'function' ? global.confirm(msg) : true;
       if (!goWithRoutes) {
         initialIncludeData = false;
@@ -2570,7 +2610,7 @@
           </div>`
         : routes.length > WARN_LIB_ROUTES_THRESHOLD
           ? `<div id="aiLibManyRoutesWarn" style="padding:6px 8px;border-radius:7px;background:rgba(200,90,50,0.14);border:1px solid #c85a32;font-size:11px;margin-bottom:7px">
-              ⚠️ <strong>${routes.length} rutas:</strong> a partir de ${WARN_LIB_ROUTES_THRESHOLD} puede tardar o dar resultados poco concluyentes (límite ${MAX_LIB_ROUTES_IN_PROMPT}).${emptyModeGuided ? ' <strong>Modo en vacío activado:</strong> escribe abajo tu criterio para que la IA genere el filtro y pégalo luego en el cuadro inferior.' : ''}
+              ⚠️ <strong>${routes.length} rutas:</strong> se incluirá el contexto completo (hasta ${MAX_LIB_ROUTES_IN_PROMPT} rutas, máx. 100 palabras/ruta). Si supera el límite de URL se copiará íntegro al portapapeles para pegarlo en la IA.${emptyModeGuided ? ' <strong>Modo en vacío activado:</strong> escribe abajo tu criterio para generar un filtro.' : ''}
             </div>`
           : '';
 
@@ -2702,32 +2742,13 @@
       const txt = getFinalText();
       const copied = await copyPromptToClipboard(txt, bridge);
       const pasteInUrl = settings.aiPasteInUrl !== false;
-      let fallbackPrompts = [];
-      if (pasteInUrl) {
-        if (!wasManualEdit) {
-          const baseOpts = {
-            ...ctx,
-            includeData: chkInclude ? Boolean(chkInclude.checked) : true,
-            selectedSectionIds: getSelectedIds(),
-            customQuestion: qInput ? qInput.value : ''
-          };
-          fallbackPrompts = [
-            buildLibraryPrompt({ ...baseOpts, compactLevel: 1 }).prompt,
-            buildLibraryPrompt({ ...baseOpts, compactLevel: 2 }).prompt,
-            buildCompactTextFallback(txt, 2600)
-          ];
-        } else {
-          fallbackPrompts = [
-            buildCompactTextFallback(txt, 4200),
-            buildCompactTextFallback(txt, 2600)
-          ];
-        }
-      }
+      // Never truncate or degrade multi-route prompts into a partial URL query;
+      // if too long for URL, open clean AI page with full prompt copied to clipboard.
       const launchRes = launchAiUrl(targetUrl, bridge, {
         promptText: txt,
         useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
         pasteInUrl,
-        fallbackPrompts
+        fallbackPrompts: []
       });
       libReturnState.lastSentPrompt = txt.trim();
       libReturnState.lastAutoPasted = '';
@@ -3112,7 +3133,7 @@
         promptText: txt,
         useExternalBrowser: Boolean(settings.aiUseExternalBrowser),
         pasteInUrl,
-        fallbackPrompts: pasteInUrl ? [buildCompactTextFallback(txt, 4200), buildCompactTextFallback(txt, 2600)] : []
+        fallbackPrompts: []
       });
       toast(formatAiLaunchToast('Contexto de Actividades', copied, launchRes), 3600);
     });

@@ -1,3 +1,9 @@
+## Novedades en v1.8.49
+
+- 🧹 Eliminado el botón superior **📖 Informe** en la pestaña Ruta (ya está disponible abajo en Descargar / Compartir); la fila principal queda con **Desactivar** e **IA** a ancho completo.
+- 🤖 Asistente IA de rutas (Biblioteca y Actividades): corregido el recorte tras la primera ruta cuando el contexto supera el límite de URL (ahora nunca se trunca ni degrada en la URL; si es largo se abre la IA limpia con el prompt completo copiado al portapapeles).
+- 📝 Más información por ruta en el contexto IA: **hasta 100 palabras por ruta** (zona, categorías, actividad, dificultad, métricas completas, nº de recorridos, tramos, descripción, consejos, hasta 12 POIs y hasta 4 comentarios).
+
 ## Novedades en v1.8.48
 
 - 🛡️ Eliminación en tiempo real de picos y rebotes GPS urbanos durante la grabación (`pruneRecentRecordingSpikes`): detecta y borra sobre la marcha rebotes en parado, saltos laterales agudos, zig-zags dobles y excursiones de 2 puntos, redibujando la línea y recalculando la distancia al instante sin afectar a cambios de sentido reales.

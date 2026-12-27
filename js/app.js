@@ -3608,8 +3608,14 @@
     if (state.minDistKm > 0 || state.maxDistKm < 50) parts.push(`Distancia: ${state.minDistKm}–${state.maxDistKm} km`);
     (state.advFilters || []).forEach((f) => { if (f && f.label) parts.push(f.label); });
 
+    const enrichedSelectedRoutes = selectedRoutes.map((r) => ({
+      ...r,
+      _catNames: typeof getCategoriesForRoute === 'function' ? getCategoriesForRoute(r).map((c) => c && c.name).filter(Boolean) : [],
+      _execCount: Array.isArray(state.routeExecutionsByRoute && state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id].length : 0
+    }));
+
     window.AiRouteAssistant.openAiForLibrary({
-      routes: selectedRoutes,
+      routes: enrichedSelectedRoutes,
       activeFiltersText: parts.length ? parts.join(' · ') : 'Sin filtros activos (Todas)',
       settings: getAiAssistantSettings(),
       onApplyFilter: applyAiLibraryFilter,
@@ -9531,7 +9537,6 @@
               : `
         <div class="detail-cmd-primary-row" role="toolbar" aria-label="Acciones principales de la ruta">
           <button type="button" class="btn btn-danger detail-cmd-primary-btn" id="btnDetailDeactivate" style="background:#dc2626;color:#fff" title="Desactivar ruta" aria-label="Desactivar ruta" data-help="Desactiva esta ruta para explorar o grabar sin ruta activa.">⏹ Desactivar</button>
-          <button type="button" class="btn btn-secondary detail-cmd-primary-btn" id="btnDetailExportJournalPdf" title="Exportar informe PDF de la ruta" aria-label="Informe PDF" data-help="Genera un informe PDF tipo diario con mapa, POIs, comentarios y fotos redimensionadas.">📖 Informe</button>
           <button type="button" class="btn btn-secondary detail-cmd-primary-btn" id="btnDetailOpenAi" title="Analizar con IA" aria-label="Analizar con IA" data-help="Prepara el contexto de esta ruta para analizarla con IA.">🤖 IA</button>
         </div>
         <div class="detail-cmd-bar" role="toolbar" aria-label="Más acciones de la ruta">
@@ -17996,7 +18001,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.48';
+  const WEB_APP_VERSION = '1.8.49';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
