@@ -4134,6 +4134,7 @@
           <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoHide" style="padding:4px 5px;font-size:10px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Ocultar ruta del mapa">Ocultar</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoSeeLib" style="padding:4px 5px;font-size:10px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Ir a la lista en Biblioteca">Lista</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoAi" style="padding:4px 5px;font-size:10px;white-space:nowrap;flex-shrink:0;border:1px solid var(--border-subtle)" title="Analizar ruta con IA">🤖</button>
+          ${route.track && route.track[0] ? driveBtnHtml(route.track[0].lat, route.track[0].lon, 'drive').replace('white-space:nowrap', 'white-space:nowrap;padding:4px 5px;font-size:10px;flex-shrink:0') : ''}
           ${
             isActive
               ? `<button type="button" class="btn btn-ghost btn-sm" id="btnMapInfoMore" style="width:22px;padding:4px 0;font-size:12px;flex-shrink:0;border:1px solid var(--border-subtle);font-weight:800;justify-content:center" title="Ir a pestaña Ruta activa">⋮</button>`
@@ -4143,6 +4144,7 @@
       </div>
     `;
     card.style.display = 'block';
+    hydrateDriveListKm(card);
 
     if (!hasEleProfile && needsDem && !demTried && window.GeoServices && window.GeoServices.enrichTrackElevation) {
       showMapRouteInfoCard._demTriedIds.add(route.id);
@@ -7981,7 +7983,7 @@
                     ? `<button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-open-active-route-card="${escapeAttr(r.id)}" title="Ir a la pestaña de Ruta activa" data-help="Abre la pestaña Ruta activa para ver y gestionar esta ruta.">★ Ruta activa</button>`
                     : `<button type="button" class="btn btn-danger btn-sm route-card-foot-btn" data-activate-route-card="${escapeAttr(r.id)}" style="background:#dc2626;color:#fff" title="Activar esta ruta" data-help="Establece esta ruta como ruta activa.">★ Activar</button>`
                 }
-                ${r.track && r.track[0] ? `<button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" onclick="event.stopPropagation();window.__openGmapsDrive(${Number(r.track[0].lat)},${Number(r.track[0].lon)})" title="Ir en coche al punto de salida con Google Maps">🗺 <span class="drive-list-km" data-dl-lat="${Number(r.track[0].lat)}" data-dl-lon="${Number(r.track[0].lon)}">Maps</span></button>` : ''}
+                ${r.track && r.track[0] ? driveBtnHtml(r.track[0].lat, r.track[0].lon, 'drive', 'route-card-foot-btn') : ''}
                 ${execCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-acts-route-card="${escapeAttr(r.id)}" title="Ver sus recorridos en Actividades">🏃 Actividades</button>` : ''}
                 <button type="button" class="btn btn-ghost btn-sm route-card-foot-btn" data-ai-route-card="${escapeAttr(r.id)}" title="Analizar ruta con IA" style="border:1px solid var(--border-subtle);padding:2px 6px">🤖 IA</button>
                 <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-stats-route-card="${escapeAttr(r.id)}" data-help="Abre el panel completo de estadísticas de esta ruta.">📋 Ficha</button>
@@ -9442,8 +9444,7 @@
                 : ''
             }
             ${route.track && route.track[0] ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="window.__openGmapsDrive(${Number(route.track[0].lat)},${Number(route.track[0].lon)})" title="Ir en coche al punto de salida con Google Maps">🗺 Maps</button>
-              ${driveInfoHtml(route.track[0].lat, route.track[0].lon).replace('flex-basis:100%', 'flex:1')}
+              ${driveBtnHtml(route.track[0].lat, route.track[0].lon)}
             </div>` : ''}
           </div>
           ${
@@ -10501,55 +10502,43 @@
   };
 
   // Distancia y tiempo en coche desde la posición GPS actual (OSRM driving).
-  let driveOriginCache = null;
+  // Estado en window para evitar TDZ si se renderiza antes de evaluar este bloque.
   function getDriveOrigin() {
-    if (driveOriginCache && Date.now() - driveOriginCache.t < 120000) return Promise.resolve(driveOriginCache);
+    const c = window.__driveOriginCache;
+    if (c && Date.now() - c.t < 120000) return Promise.resolve(c);
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject(new Error('sin GPS'));
       navigator.geolocation.getCurrentPosition(
-        (p) => { driveOriginCache = { lat: p.coords.latitude, lon: p.coords.longitude, t: Date.now() }; resolve(driveOriginCache); },
+        (p) => { window.__driveOriginCache = { lat: p.coords.latitude, lon: p.coords.longitude, t: Date.now() }; resolve(window.__driveOriginCache); },
         reject,
         { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 }
       );
     });
   }
-  function driveInfoHtml(lat, lon) {
-    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return '';
-    return `<div class="drive-info" data-drive-lat="${Number(lat)}" data-drive-lon="${Number(lon)}" style="font-size:11px;color:var(--ink-muted);margin:4px 0;flex-basis:100%">🚗 Calculando distancia en coche…</div>`;
+  // Botón compacto: 🚗 + "km · tiempo" (Maps hasta tener distancia).
+  function driveBtnHtml(lat, lon, mode = 'drive', extraCls = '') {
+    const nLat = Number(lat);
+    const nLon = Number(lon);
+    if (!Number.isFinite(nLat) || !Number.isFinite(nLon)) return '';
+    const fn = mode === 'point' ? '__openPoiInGoogleMaps' : '__openGmapsDrive';
+    return `<button type="button" class="btn btn-secondary btn-sm ${extraCls}" style="white-space:nowrap" onclick="event.stopPropagation();window.${fn}(${nLat},${nLon})" title="Abrir en Google Maps">🚗 <span class="drive-list-km" data-dl-lat="${nLat}" data-dl-lon="${nLon}">Maps</span></button>`;
   }
-  function hydrateDriveInfo(root) {
-    if (!root) return;
-    root.querySelectorAll('.drive-info[data-drive-lat]').forEach((el) => {
-      const lat = Number(el.dataset.driveLat);
-      const lon = Number(el.dataset.driveLon);
-      el.removeAttribute('data-drive-lat');
-      getDriveOrigin()
-        .then((o) => fetch(`https://router.project-osrm.org/route/v1/driving/${o.lon},${o.lat};${lon},${lat}?overview=false`))
-        .then((r) => r.json())
-        .then((j) => {
-          const rt = j && j.routes && j.routes[0];
-          if (!rt) throw new Error('sin ruta');
-          const km = rt.distance / 1000;
-          const min = Math.round(rt.duration / 60);
-          const tTxt = min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
-          el.textContent = `🚗 ${km.toFixed(1)} km · ~${tTxt} en coche desde tu posición`;
-        })
-        .catch(() => { el.textContent = '🚗 Distancia en coche no disponible (GPS o red).'; });
-    });
-  }
-  const driveListCache = new Map();
+  function driveInfoHtml() { return ''; }
+  function hydrateDriveInfo(root) { hydrateDriveListKm(root); }
   function hydrateDriveListKm(root) {
-    if (!root) return;
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    if (!window.__driveListCache) window.__driveListCache = new Map();
+    const cache = window.__driveListCache;
     const els = Array.from(root.querySelectorAll('.drive-list-km[data-dl-lat]'));
     if (!els.length) return;
     const fmt = (v) => {
       const min = Math.round(v.dur / 60);
-      return `${v.km.toFixed(0)} km · ${min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min}'`}`;
+      return `${v.km < 10 ? v.km.toFixed(1) : v.km.toFixed(0)} km · ${min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min}'`}`;
     };
     const pending = [];
     els.forEach((el) => {
       const key = `${el.dataset.dlLat},${el.dataset.dlLon}`;
-      if (driveListCache.has(key)) el.textContent = fmt(driveListCache.get(key));
+      if (cache.has(key)) el.textContent = fmt(cache.get(key));
       else pending.push({ el, key, lat: Number(el.dataset.dlLat), lon: Number(el.dataset.dlLon) });
     });
     if (!pending.length) return;
@@ -10565,8 +10554,8 @@
               const t = j && j.durations && j.durations[0] ? j.durations[0][i + 1] : null;
               if (d == null || t == null) return;
               const v = { km: d / 1000, dur: t };
-              driveListCache.set(p.key, v);
-              if (p.el.isConnected) p.el.textContent = fmt(v);
+              cache.set(p.key, v);
+              document.querySelectorAll(`.drive-list-km[data-dl-lat="${p.lat}"][data-dl-lon="${p.lon}"]`).forEach((e) => { e.textContent = fmt(v); });
             });
           });
       })
@@ -11748,8 +11737,7 @@
             <button type="button" class="btn btn-secondary btn-sm" id="btnStatsFitMap">📍 Encuadrar</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnStatsOpenAi">🤖 IA</button>
             ${executions.length >= 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="btnStatsOpenRouteActivities">🏃 Actividades</button>` : ''}
-            ${route.track && route.track[0] ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.__openGmapsDrive(${Number(route.track[0].lat)},${Number(route.track[0].lon)})" title="Ir en coche al punto de salida con Google Maps">🗺 Maps</button>` : ''}
-          ${route.track && route.track[0] ? driveInfoHtml(route.track[0].lat, route.track[0].lon) : ''}
+            ${route.track && route.track[0] ? driveBtnHtml(route.track[0].lat, route.track[0].lon) : ''}
             ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener noreferrer">🗺 Maps ↗</a>` : ''}
           </div>
           ${decorPhotosHtml}
@@ -17822,7 +17810,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.42';
+  const WEB_APP_VERSION = '1.8.43';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -26222,9 +26210,8 @@
         <button type="button" class="btn btn-primary btn-sm" id="btnPoiCtxEdit" style="flex:1">✏️ Editar</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxSeeList" style="flex:1">📋 Lista</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxFly" style="flex:1">📍 En mapa</button>
-        <button type="button" class="btn btn-secondary btn-sm" style="flex:1" onclick="window.__openPoiInGoogleMaps(${Number(resolved.lat)},${Number(resolved.lon)})" title="Abrir el punto en Google Maps">🗺 Maps</button>
+        ${driveBtnHtml(resolved.lat, resolved.lon, 'point')}
       </div>
-      ${driveInfoHtml(resolved.lat, resolved.lon)}
       ${secondaryActionsHtml}
     </div>`;
     overlay.classList.add('open');

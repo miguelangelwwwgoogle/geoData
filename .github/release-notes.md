@@ -1,3 +1,7 @@
+## Novedades en v1.8.43
+
+- 🚗 Botón compacto de Google Maps con icono de coche + km · tiempo en todas las vistas (lista de rutas, tarjeta al pulsar ruta en el mapa, panel de ruta, ficha y punto).
+
 ## Novedades en v1.8.42
 
 - 🗺 Botón Maps con distancia/tiempo en coche al inicio de la ruta en la cabecera del panel de ruta (siempre visible) y en cada tarjeta de la lista de rutas.
