@@ -1,3 +1,8 @@
+## Novedades en v1.8.44
+
+- 🛡️ Filtro estricto de saltos GPS imposibles por actividad durante la grabación (25 km/h andar, 35 km/h correr, 75 km/h bici), incluso tras recuperación de señal.
+- ⏱ Barra superior HUD: pulsa en **ETE** para alternar a **ETA** (hora estimada de llegada) y volver a **ETE**.
+
 ## Novedades en v1.8.43
 
 - 🚗 Botón compacto de Google Maps con icono de coche + km · tiempo en todas las vistas (lista de rutas, tarjeta al pulsar ruta en el mapa, panel de ruta, ficha y punto).

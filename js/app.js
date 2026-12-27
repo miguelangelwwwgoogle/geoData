@@ -17810,7 +17810,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.43';
+  const WEB_APP_VERSION = '1.8.44';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -19848,6 +19848,14 @@
     const rainBadge = $('hudRainAlertBadge');
     const modeBtn = $('btnToggleHudMode');
     if (!hud) return;
+    const eteMetricEl = $('hudEteMetric');
+    if (eteMetricEl && !eteMetricEl.dataset.etaBound) {
+      eteMetricEl.dataset.etaBound = '1';
+      eteMetricEl.addEventListener('click', () => {
+        state.hudShowEta = !state.hudShowEta;
+        renderMapHud();
+      });
+    }
 
     const f = state.follow;
     const r = state.record;
@@ -19941,8 +19949,21 @@
 
       if (metricPoiEl && lv.hudPoi !== false) metricPoiEl.style.display = '';
       if (metricDplusEl && lv.hudDplus !== false) metricDplusEl.style.display = '';
-      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = 'ETE';
-      if ($('hudEta')) $('hudEta').textContent = eteText;
+      const showEta = Boolean(state.hudShowEta);
+      let etaDisplay = eteText;
+      if (showEta) {
+        if (targetDistKm <= 0.02) {
+          const nowD = new Date();
+          etaDisplay = `${String(nowD.getHours()).padStart(2, '0')}:${String(nowD.getMinutes()).padStart(2, '0')}`;
+        } else if (Number.isFinite(weightedHrsToTarget) && weightedHrsToTarget >= 0) {
+          const arrD = new Date(Date.now() + weightedHrsToTarget * 3600000);
+          etaDisplay = `${String(arrD.getHours()).padStart(2, '0')}:${String(arrD.getMinutes()).padStart(2, '0')}`;
+        } else {
+          etaDisplay = '--:--';
+        }
+      }
+      if ($('hudEtaLbl')) $('hudEtaLbl').textContent = showEta ? 'ETA' : 'ETE';
+      if ($('hudEta')) $('hudEta').textContent = etaDisplay;
       if ($('hudDistRemLbl')) $('hudDistRemLbl').textContent = 'DTW';
       if ($('hudDistRem')) $('hudDistRem').textContent = targetDistKm.toFixed(2);
       if ($('hudPoiNameLbl')) $('hudPoiNameLbl').textContent = 'POI';
@@ -21195,8 +21216,8 @@
       }
     }
 
-    // Protect against spurious GPS jumps / impossible velocities (> 100 km/h)
-    if (!bypassSampling && !r.isDemo && r.lastRawCoord && isSpuriousGpsJump(r.lastRawCoord, lat, lon, nowMs, recActType)) {
+    // Protect against spurious GPS jumps / impossible velocities
+    if (!r.isDemo && r.lastRawCoord && isSpuriousGpsJump(r.lastRawCoord, lat, lon, nowMs, recActType)) {
       return;
     }
 
