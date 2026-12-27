@@ -1,3 +1,9 @@
+## Novedades en v1.8.41
+
+- 🗺 Botón Google Maps en el panel de POI, en la foto de galería y en ruta/ficha (la ruta abre indicaciones en coche al punto de salida).
+- 🚗 Distancia y tiempo estimado en coche desde tu GPS en la ficha de ruta y de punto.
+- 🏃 Botón Actividades en la lista de rutas con recorridos (filtra la pestaña Actividades por esa ruta).
+
 Novedades en `v1.8.40`:
 - **Contraste corregido en campos de texto de IA (Análisis de Actividades y GPS en vivo)**: ahora usan el mismo patrón de colores y bordes que **Ruta** y **Biblioteca** (`var(--bg-surface)`, `var(--bg-surface-alt)`, `var(--ink-primary)`, `var(--border-subtle)`), asegurando perfecta legibilidad tanto en tema oscuro como claro
 - **Nueva gráfica de evolución en panel aparte (`#actMetricsChartModal`)**: accesible desde el botón **`📈`** de la barra de **Actividades** y desde **`📈 Gráfica`** en la barra de selección (`#actCompareBar`); permite elegir **hasta 3 campos** de la tabla de análisis (35 métricas numéricas), alternar escala **Norm.** (independiente por serie) / **Real**, consultar valores exactos al tocar o deslizar sobre la gráfica, ver tarjetas resumen (*Ini → Fin*, Δ%, *Mín/Med/Máx*) y la tabla cronológica de las actividades seleccionadas

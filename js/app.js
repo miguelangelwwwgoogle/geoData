@@ -7981,6 +7981,7 @@
                     ? `<button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-open-active-route-card="${escapeAttr(r.id)}" title="Ir a la pestaña de Ruta activa" data-help="Abre la pestaña Ruta activa para ver y gestionar esta ruta.">★ Ruta activa</button>`
                     : `<button type="button" class="btn btn-danger btn-sm route-card-foot-btn" data-activate-route-card="${escapeAttr(r.id)}" style="background:#dc2626;color:#fff" title="Activar esta ruta" data-help="Establece esta ruta como ruta activa.">★ Activar</button>`
                 }
+                ${execCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-acts-route-card="${escapeAttr(r.id)}" title="Ver sus recorridos en Actividades">🏃 Actividades</button>` : ''}
                 <button type="button" class="btn btn-ghost btn-sm route-card-foot-btn" data-ai-route-card="${escapeAttr(r.id)}" title="Analizar ruta con IA" style="border:1px solid var(--border-subtle);padding:2px 6px">🤖 IA</button>
                 <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-stats-route-card="${escapeAttr(r.id)}" data-help="Abre el panel completo de estadísticas de esta ruta.">📋 Ficha</button>
               </div>
@@ -8021,6 +8022,12 @@
       });
     });
 
+    container.querySelectorAll('button[data-acts-route-card]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openActivitiesForRoute(btn.dataset.actsRouteCard);
+      });
+    });
     container.querySelectorAll('button[data-stats-route-card]').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -9559,6 +9566,8 @@
       <div class="section-head">
         <span class="section-title" data-help="Recorridos seguidos con GPS o importados (GPX/TCX) sobre esta ruta.">🏃 Recorridos (${executions.length})</span>
         <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+          ${route.track && route.track[0] ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.__openGmapsDrive(${Number(route.track[0].lat)},${Number(route.track[0].lon)})" title="Ir en coche al punto de salida con Google Maps">🗺 Maps</button>` : ''}
+          ${route.track && route.track[0] ? driveInfoHtml(route.track[0].lat, route.track[0].lon) : ''}
           ${executions.length >= 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="btnDetailOpenRouteActivities" data-help="Abre la pestaña Actividades filtrada únicamente por esta ruta.">🏃 Actividades</button>` : ''}
           ${executions.length >= 1 ? `<button type="button" class="btn btn-ochre btn-sm expert-only" id="btnDetailOpenAnalytics" data-help="Abre el dashboard de análisis deportivo de los recorridos de esta ruta.">📊 Análisis</button>` : ''}
           <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" data-help="Importa un archivo GPX rico o TCX (Mi Fitness, Garmin, Strava) como recorrido seguido.">⬆ GPX / TCX</button>
@@ -9851,6 +9860,7 @@
       }
     }
 
+    hydrateDriveInfo(document);
     const openRouteActsBtn = $('btnDetailOpenRouteActivities');
     if (openRouteActsBtn) {
       openRouteActsBtn.addEventListener('click', () => openActivitiesForRoute(route.id));
@@ -10449,11 +10459,26 @@
     $('poiAttachPhotoModal').classList.add('open');
   }
 
-  function openLightbox(title, imgSrc, exif) {
+  function openLightbox(title, imgSrc, exif, pt) {
     $('lightboxTitle').textContent = title || 'Foto y metadatos EXIF';
     $('lightboxImg').src = imgSrc;
     $('lightboxExifBody').innerHTML = renderExifFullTableHtml(exif);
+    const src = pt && Number.isFinite(Number(pt.lat)) ? pt : exif;
+    const gm = $('btnLightboxGmaps');
+    if (gm) {
+      const ok = src && Number.isFinite(Number(src.lat)) && Number.isFinite(Number(src.lon)) && src.lat !== null && src.lat !== '';
+      gm.style.display = ok ? '' : 'none';
+      gm.onclick = ok ? () => window.__openPoiInGoogleMaps(src.lat, src.lon) : null;
+    }
     $('lightboxModal').classList.add('open');
+  }
+
+  function openGmapsExternal(url) {
+    const bridge = typeof getNativeBridge === 'function' ? getNativeBridge() : null;
+    if (bridge && typeof bridge.openExternalUrl === 'function') {
+      try { bridge.openExternalUrl(url); return; } catch (_) {}
+    }
+    window.open(url, '_blank', 'noopener');
   }
 
   window.__openPoiComment = (poiId) => openPoiCommentModal(poiId, 'route');
@@ -10462,13 +10487,52 @@
     const nLon = Number(lon);
     if (!Number.isFinite(nLat) || !Number.isFinite(nLon)) return;
     const q = `${nLat.toFixed(6)},${nLon.toFixed(6)}`;
-    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
-    const bridge = typeof getNativeBridge === 'function' ? getNativeBridge() : null;
-    if (bridge && typeof bridge.openExternalUrl === 'function') {
-      try { bridge.openExternalUrl(url); return; } catch (_) {}
-    }
-    window.open(url, '_blank', 'noopener');
+    openGmapsExternal(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`);
   };
+  window.__openGmapsDrive = (lat, lon) => {
+    const nLat = Number(lat);
+    const nLon = Number(lon);
+    if (!Number.isFinite(nLat) || !Number.isFinite(nLon)) return;
+    openGmapsExternal(`https://www.google.com/maps/dir/?api=1&destination=${nLat.toFixed(6)},${nLon.toFixed(6)}&travelmode=driving`);
+  };
+
+  // Distancia y tiempo en coche desde la posición GPS actual (OSRM driving).
+  let driveOriginCache = null;
+  function getDriveOrigin() {
+    if (driveOriginCache && Date.now() - driveOriginCache.t < 120000) return Promise.resolve(driveOriginCache);
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) return reject(new Error('sin GPS'));
+      navigator.geolocation.getCurrentPosition(
+        (p) => { driveOriginCache = { lat: p.coords.latitude, lon: p.coords.longitude, t: Date.now() }; resolve(driveOriginCache); },
+        reject,
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 }
+      );
+    });
+  }
+  function driveInfoHtml(lat, lon) {
+    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return '';
+    return `<div class="drive-info" data-drive-lat="${Number(lat)}" data-drive-lon="${Number(lon)}" style="font-size:11px;color:var(--ink-muted);margin:4px 0;flex-basis:100%">🚗 Calculando distancia en coche…</div>`;
+  }
+  function hydrateDriveInfo(root) {
+    if (!root) return;
+    root.querySelectorAll('.drive-info[data-drive-lat]').forEach((el) => {
+      const lat = Number(el.dataset.driveLat);
+      const lon = Number(el.dataset.driveLon);
+      el.removeAttribute('data-drive-lat');
+      getDriveOrigin()
+        .then((o) => fetch(`https://router.project-osrm.org/route/v1/driving/${o.lon},${o.lat};${lon},${lat}?overview=false`))
+        .then((r) => r.json())
+        .then((j) => {
+          const rt = j && j.routes && j.routes[0];
+          if (!rt) throw new Error('sin ruta');
+          const km = rt.distance / 1000;
+          const min = Math.round(rt.duration / 60);
+          const tTxt = min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
+          el.textContent = `🚗 ${km.toFixed(1)} km · ~${tTxt} en coche desde tu posición`;
+        })
+        .catch(() => { el.textContent = '🚗 Distancia en coche no disponible (GPS o red).'; });
+    });
+  }
   window.__openExternalUrlSafe = (encodedUrl) => {
     let url = '';
     try { url = decodeURIComponent(String(encodedUrl || '')); } catch (_) { url = String(encodedUrl || ''); }
@@ -10493,7 +10557,7 @@
   window.__openExecPoiLightbox = (poiId) => {
     const exec = getActiveExecution();
     const poi = exec && Array.isArray(exec.pois) ? exec.pois.find((p) => p.id === poiId) : null;
-    if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
+    if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif, poi);
   };
   window.__openRecPoiEdit = openRecPoiEditModal;
   window.__openRecPoiAttachPhoto = (poiId) => openPoiAttachPhotoModal(poiId, 'recording');
@@ -10501,7 +10565,7 @@
   window.__deleteRecPoi = (poiId) => deleteRecordingPoi(poiId);
   window.__openRecPoiLightbox = (poiId) => {
     const poi = (state.record.pois || []).find((p) => p.id === poiId);
-    if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
+    if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif, poi);
   };
   window.__openPoiLightbox = (poiId, routeId = null) => {
     let poi = null;
@@ -10518,7 +10582,7 @@
         if (hit) { poi = hit; break; }
       }
     }
-    if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif);
+    if (poi && poi.photo) openLightbox(poi.name, poi.photo, poi.exif, poi);
   };
   window.__openCommentLightbox = (idx, photoIdx = 0) => {
     const activeExec = getActiveExecution();
@@ -11645,6 +11709,8 @@
             <button type="button" class="btn btn-secondary btn-sm" id="btnStatsFitMap">📍 Encuadrar</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnStatsOpenAi">🤖 IA</button>
             ${executions.length >= 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="btnStatsOpenRouteActivities">🏃 Actividades</button>` : ''}
+            ${route.track && route.track[0] ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.__openGmapsDrive(${Number(route.track[0].lat)},${Number(route.track[0].lon)})" title="Ir en coche al punto de salida con Google Maps">🗺 Maps</button>` : ''}
+          ${route.track && route.track[0] ? driveInfoHtml(route.track[0].lat, route.track[0].lon) : ''}
             ${gmapsUrl ? `<a class="btn btn-secondary btn-sm" href="${escapeAttr(gmapsUrl)}" target="_blank" rel="noopener noreferrer">🗺 Maps ↗</a>` : ''}
           </div>
           ${decorPhotosHtml}
@@ -11718,6 +11784,7 @@
           launchAiForRoute(route);
         });
       }
+      hydrateDriveInfo(bodyEl);
       const routeActsBtn = bodyEl.querySelector('#btnStatsOpenRouteActivities');
       if (routeActsBtn) {
         routeActsBtn.addEventListener('click', () => {
@@ -17716,7 +17783,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.40';
+  const WEB_APP_VERSION = '1.8.41';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -26116,16 +26183,19 @@
         <button type="button" class="btn btn-primary btn-sm" id="btnPoiCtxEdit" style="flex:1">✏️ Editar</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxSeeList" style="flex:1">📋 Lista</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxFly" style="flex:1">📍 En mapa</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="flex:1" onclick="window.__openPoiInGoogleMaps(${Number(resolved.lat)},${Number(resolved.lon)})" title="Abrir el punto en Google Maps">🗺 Maps</button>
       </div>
+      ${driveInfoHtml(resolved.lat, resolved.lon)}
       ${secondaryActionsHtml}
     </div>`;
     overlay.classList.add('open');
+    hydrateDriveInfo(overlay);
 
     overlay.querySelectorAll('[data-ctx-photo-idx]').forEach((img) => {
       img.addEventListener('click', () => {
         const idx = Number(img.dataset.ctxPhotoIdx);
         const src = photos[idx];
-        if (src && typeof openLightbox === 'function') openLightbox(resolved.name, src, resolved.exif);
+        if (src && typeof openLightbox === 'function') openLightbox(resolved.name, src, resolved.exif, resolved);
       });
     });
 
