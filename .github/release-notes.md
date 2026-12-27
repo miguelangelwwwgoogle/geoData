@@ -1,3 +1,9 @@
+## Novedades en v1.8.48
+
+- 🛡️ Eliminación en tiempo real de picos y rebotes GPS urbanos durante la grabación (`pruneRecentRecordingSpikes`): detecta y borra sobre la marcha rebotes en parado, saltos laterales agudos, zig-zags dobles y excursiones de 2 puntos, redibujando la línea y recalculando la distancia al instante sin afectar a cambios de sentido reales.
+- 🎯 Filtro de precisión GPS más estricto en grabación en vivo (45 m máx.; 95 m tras recuperación en ahorro).
+- 💾 Limpieza automática de ruido al recuperar un borrador de grabación.
+
 ## Novedades en v1.8.47
 
 - ⚙️ En Ajustes → Visibilidad se añaden **📏 Medir / Polilínea** y **📌 Punto en recorrido** (siguen visibles en modo Simple para poder activarlos a mano, y al cambiar a modo Simple se desactivan automáticamente).

@@ -1179,6 +1179,165 @@ ${trkpts}
     return out;
   }
 
+  function _parsePtTimeMs(p) {
+    if (!p) return NaN;
+    if (typeof p.time === 'number' && Number.isFinite(p.time)) return p.time;
+    if (p.time) {
+      const ms = Date.parse(p.time);
+      if (Number.isFinite(ms)) return ms;
+    }
+    return NaN;
+  }
+
+  function _bearingAbsDiff(b1, b2) {
+    return Math.abs((((b2 - b1) % 360) + 540) % 360 - 180);
+  }
+
+  /**
+   * Real-time tail pruning for urban multipath spikes, stationary ping-pong bounces,
+   * and 2-point lateral glitches during live GPS recording.
+   * Mutates `pts` in place and returns the number of removed points.
+   */
+  function pruneRecentRecordingSpikes(pts) {
+    if (!Array.isArray(pts) || pts.length < 3) return 0;
+    let removedCount = 0;
+    let changed = true;
+
+    while (changed && pts.length >= 3) {
+      changed = false;
+      const n = pts.length;
+      const A = pts[n - 3];
+      const B = pts[n - 2];
+      const C = pts[n - 1];
+      if (!A || !B || !C) break;
+
+      const dAB = haversineMeters(A.lat, A.lon, B.lat, B.lon);
+      const dBC = haversineMeters(B.lat, B.lon, C.lat, C.lon);
+      const dAC = haversineMeters(A.lat, A.lon, C.lat, C.lon);
+      const tA = _parsePtTimeMs(A);
+      const tB = _parsePtTimeMs(B);
+      const tC = _parsePtTimeMs(C);
+      const dtAC = Number.isFinite(tA) && Number.isFinite(tC) ? (tC - tA) / 1000 : 0;
+      const dtAB = Number.isFinite(tA) && Number.isFinite(tB) ? (tB - tA) / 1000 : 0;
+      const dtBC = Number.isFinite(tB) && Number.isFinite(tC) ? (tC - tB) / 1000 : 0;
+
+      const angB = dAB > 0.5 && dBC > 0.5
+        ? _bearingAbsDiff(computeBearingDeg(A.lat, A.lon, B.lat, B.lon), computeBearingDeg(B.lat, B.lon, C.lat, C.lon))
+        : 0;
+      const detour = (dAB + dBC) / Math.max(1.0, dAC);
+      const spdAB = dtAB > 0 ? (dAB / Math.max(0.5, dtAB)) * 3.6 : 0;
+      const spdBC = dtBC > 0 ? (dBC / Math.max(0.5, dtBC)) * 3.6 : 0;
+
+      let angP0B = null;
+      if (n >= 4) {
+        const P0 = pts[n - 4];
+        const dP0A = haversineMeters(P0.lat, P0.lon, A.lat, A.lon);
+        if (dP0A > 1.5 && dAB > 0.5) {
+          angP0B = _bearingAbsDiff(
+            computeBearingDeg(P0.lat, P0.lon, A.lat, A.lon),
+            computeBearingDeg(A.lat, A.lon, B.lat, B.lon)
+          );
+        }
+      }
+      const bWasSmooth = angP0B !== null && angP0B < 28;
+
+      const isSnapBack = (dtBC > 0 && dtBC <= 3.5) || (spdAB > 0 && spdBC >= spdAB * 1.6) || spdBC >= 20;
+      let isSpike = false;
+      // 1) Stationary ping-pong bounce / immediate snap-back to origin (preserves genuine slow out-and-back turns)
+      if (dAB >= 4.0 && dtAC <= 60 && ((dAC <= 2.5 && isSnapBack) || (dAC <= 5.5 && !bWasSmooth && isSnapBack))) {
+        isSpike = true;
+      }
+      // 2) Sharp lateral multipath spike between A and C
+      else if (!bWasSmooth && angB >= 105 && detour >= 1.75 && Math.max(dAB, dBC) <= 120 && dtAC <= 45) {
+        isSpike = true;
+      }
+      // 3) Double zig-zag (jump backward then snap forward along route, e.g. #604)
+      else if (angP0B !== null && angP0B >= 110 && angB >= 110 && detour >= 1.45 && Math.max(dAB, dBC) <= 120 && dtAC <= 30) {
+        isSpike = true;
+      }
+      // 4) Fast lateral snap-back even with moderate angle
+      else if (!bWasSmooth && angB >= 85 && detour >= 1.75 && Math.max(spdAB, spdBC) >= 40 && dtAC <= 15) {
+        isSpike = true;
+      }
+
+      if (isSpike) {
+        pts.splice(n - 2, 1);
+        removedCount += 1;
+        changed = true;
+        // Drop duplicate C right on top of A after a stationary ping-pong bounce
+        if (pts.length >= 2) {
+          const prev = pts[pts.length - 2];
+          const last = pts[pts.length - 1];
+          if (haversineMeters(prev.lat, prev.lon, last.lat, last.lon) < 2.5) {
+            pts.pop();
+            removedCount += 1;
+          }
+        }
+        continue;
+      }
+
+      // 5) Two-point lateral excursion glitch [A, B1, B2, C]
+      if (pts.length >= 4) {
+        const m = pts.length;
+        const A2 = pts[m - 4];
+        const B1 = pts[m - 3];
+        const B2 = pts[m - 2];
+        const C2 = pts[m - 1];
+        const dAB1 = haversineMeters(A2.lat, A2.lon, B1.lat, B1.lon);
+        const dB1B2 = haversineMeters(B1.lat, B1.lon, B2.lat, B2.lon);
+        const dB2C = haversineMeters(B2.lat, B2.lon, C2.lat, C2.lon);
+        const dAC2 = haversineMeters(A2.lat, A2.lon, C2.lat, C2.lon);
+        const tA2 = _parsePtTimeMs(A2);
+        const tC2 = _parsePtTimeMs(C2);
+        const dtAC2 = Number.isFinite(tA2) && Number.isFinite(tC2) ? (tC2 - tA2) / 1000 : 0;
+        let b1WasSmooth = false;
+        if (m >= 5) {
+          const P02 = pts[m - 5];
+          const dP0A2 = haversineMeters(P02.lat, P02.lon, A2.lat, A2.lon);
+          if (dP0A2 > 1.5 && dAB1 > 0.5) {
+            const angP0B1 = _bearingAbsDiff(
+              computeBearingDeg(P02.lat, P02.lon, A2.lat, A2.lon),
+              computeBearingDeg(A2.lat, A2.lon, B1.lat, B1.lon)
+            );
+            b1WasSmooth = angP0B1 < 28;
+          }
+        }
+        const turnAB1_B2C = dAB1 > 0.5 && dB2C > 0.5
+          ? _bearingAbsDiff(
+              computeBearingDeg(A2.lat, A2.lon, B1.lat, B1.lon),
+              computeBearingDeg(B2.lat, B2.lon, C2.lat, C2.lon)
+            )
+          : 0;
+        if (
+          !b1WasSmooth &&
+          dAB1 + dB1B2 + dB2C >= 2.2 * Math.max(1.0, dAC2) &&
+          Math.max(dAB1, dB2C) <= 120 &&
+          dtAC2 <= 35 &&
+          turnAB1_B2C >= 105
+        ) {
+          pts.splice(m - 3, 2);
+          removedCount += 2;
+          changed = true;
+        }
+      }
+    }
+
+    return removedCount;
+  }
+
+  /**
+   * Replay real-time spike pruning over a full track and return a cleaned copy.
+   */
+  function cleanUrbanGpsSpikes(track) {
+    if (!Array.isArray(track) || track.length < 3) return Array.isArray(track) ? track.slice() : [];
+    const out = [];
+    for (let i = 0; i < track.length; i++) {
+      out.push(track[i]);
+      pruneRecentRecordingSpikes(out);
+    }
+    return out;
+  }
+
   global.GPXEngine = {
     haversineMeters,
     computeBearingDeg,
@@ -1188,6 +1347,8 @@ ${trkpts}
     computeCurrentClimbRecorded,
     classifyActivityByMetrics,
     simplifyDouglasPeucker,
+    pruneRecentRecordingSpikes,
+    cleanUrbanGpsSpikes,
     analyzeTrack,
     computeFollowProgress,
     findNearestTrackIndex,

@@ -17947,7 +17947,7 @@
 
   window.__onNativeGpsPoint = (lat, lon, ele, timestampMs, speedMs, accuracyM, isSleepFix) => {
     if (!state.record.active || state.record.isDemo || state.record.paused) return;
-    if (accuracyM && accuracyM > (isSleepFix ? 95 : 65)) return;
+    if (accuracyM && accuracyM > (isSleepFix ? 95 : 45)) return;
     pushRecordedPoint(
       lat,
       lon,
@@ -17996,7 +17996,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.47';
+  const WEB_APP_VERSION = '1.8.48';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -20482,6 +20482,15 @@
     return acc;
   }
 
+  function recomputeRecordingStatsAcc(pts) {
+    const acc = { distanceKm: 0, ascentM: 0, descentM: 0, minEle: Infinity, maxEle: -Infinity, lastPt: null, count: 0 };
+    if (Array.isArray(pts)) {
+      for (let i = 0; i < pts.length; i++) accumulateRecordingPoint(acc, pts[i]);
+    }
+    state.record.statsAcc = acc;
+    return acc;
+  }
+
   function accumulateRecordingPoint(acc, pt) {
     if (!acc || !pt) return;
     const ele = Number.isFinite(Number(pt.ele)) ? Number(pt.ele) : 0;
@@ -20573,7 +20582,10 @@
             chunks.forEach((ch) => {
               if (ch && Array.isArray(ch.pts)) points.push(...ch.pts);
             });
-            resolve({ ...meta, points });
+            const cleanedPts = window.GPXEngine && typeof window.GPXEngine.cleanUrbanGpsSpikes === 'function'
+              ? window.GPXEngine.cleanUrbanGpsSpikes(points)
+              : points;
+            resolve({ ...meta, points: cleanedPts });
           };
           tx.onerror = () => resolve(null);
         } catch (_) {
@@ -21006,7 +21018,7 @@
     } else {
       state.record.watchId = navigator.geolocation.watchPosition(
         (pos) => {
-          if (state.record.paused || (pos.coords.accuracy && pos.coords.accuracy > 55)) return;
+          if (state.record.paused || (pos.coords.accuracy && pos.coords.accuracy > 45)) return;
           pushRecordedPoint(
             pos.coords.latitude,
             pos.coords.longitude,
@@ -21737,11 +21749,32 @@
       ...(liveBleHr ? { hr: liveBleHr } : {})
     };
     pts.push(newPt);
-    if (!r.statsAcc) resetRecordingStatsAcc(pts.slice(0, -1));
-    accumulateRecordingPoint(r.statsAcc, newPt);
     if (!Array.isArray(r.pendingFlushPts)) r.pendingFlushPts = [];
-    r.pendingFlushPts.push(newPt);
-    recordingPolyline.addLatLng([lat, lon]);
+    const prunedCount =
+      !r.isDemo && window.GPXEngine && typeof window.GPXEngine.pruneRecentRecordingSpikes === 'function'
+        ? window.GPXEngine.pruneRecentRecordingSpikes(pts)
+        : 0;
+    if (prunedCount > 0) {
+      recomputeRecordingStatsAcc(pts);
+      const keepSet = new Set(pts);
+      r.pendingFlushPts = r.pendingFlushPts.filter((p) => keepSet.has(p));
+      if (pts.length > 0 && pts[pts.length - 1] === newPt) {
+        r.pendingFlushPts.push(newPt);
+      }
+      if (pts.length > 0) {
+        const tail = pts[pts.length - 1];
+        const tailMs = tail.time ? Date.parse(tail.time) : nowMs;
+        r.lastRawCoord = { lat: tail.lat, lon: tail.lon, time: Number.isFinite(tailMs) ? tailMs : nowMs };
+      }
+      if (recordingPolyline) {
+        recordingPolyline.setLatLngs(pts.map((p) => [p.lat, p.lon]));
+      }
+    } else {
+      if (!r.statsAcc) resetRecordingStatsAcc(pts.slice(0, -1));
+      accumulateRecordingPoint(r.statsAcc, newPt);
+      r.pendingFlushPts.push(newPt);
+      if (recordingPolyline) recordingPolyline.addLatLng([lat, lon]);
+    }
     flushRecordingDraftIncremental(false);
 
     if (!document.hidden) {
@@ -21769,6 +21802,9 @@
     if (state.record.demoTimerId) clearInterval(state.record.demoTimerId);
 
     const recordedPts = [...state.record.points];
+    if (!state.record.isDemo && window.GPXEngine && typeof window.GPXEngine.pruneRecentRecordingSpikes === 'function') {
+      window.GPXEngine.pruneRecentRecordingSpikes(recordedPts);
+    }
     const recordedPois = [...state.record.pois];
     const recordedElapsedMs = Number(state.record.elapsedMs || 0);
     const forceNewRoute = Boolean(state.record.forceNewRoute);
