@@ -216,7 +216,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 0;
   border-left: none;
   pointer-events: none;
@@ -227,13 +227,13 @@ a:hover {
 }
 
 .topbar-gps-btn {
-  width: 42px;
-  height: 42px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
   border: 1.5px solid rgba(255, 255, 255, 0.25);
-  border-radius: 12px;
+  border-radius: 9px;
   padding: 0;
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 800;
   cursor: pointer;
   display: inline-flex;
@@ -242,6 +242,11 @@ a:hover {
   line-height: 1;
   box-shadow: var(--shadow-md);
   transition: transform 110ms ease, filter 110ms ease, background 140ms ease;
+}
+
+.topbar-gps-btn svg {
+  width: 17px;
+  height: 17px;
 }
 
 .topbar-gps-btn:active {
@@ -1993,14 +1998,14 @@ a:hover {
   .map-floating-right.topbar-gps-group {
     top: 46px;
     right: 8px;
-    gap: 7px;
+    gap: 5px;
   }
 
   .topbar-gps-btn {
-    width: 40px;
-    height: 40px;
-    font-size: 19px;
-    border-radius: 11px;
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+    border-radius: 9px;
   }
 
   .topbar-map-btn {
@@ -4868,12 +4873,12 @@ a:hover {
     height: 15px;
   }
   .map-floating-right.topbar-gps-group {
-    gap: 7px;
+    gap: 5px;
   }
   .topbar-gps-btn {
-    width: 40px;
-    height: 40px;
-    font-size: 19px;
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
   }
 }
 
@@ -5674,7 +5679,7 @@ a:hover {
   background: var(--bg-surface);
   color: var(--ink-primary);
   border: 1.5px solid rgba(100, 116, 139, 0.4);
-  font-size: 17px;
+  font-size: 15px;
 }
 
 [data-theme="dark"] .gps-dock-measure {
@@ -5694,7 +5699,7 @@ a:hover {
   background: #dc2626;
   color: #ffffff;
   border: 1.5px solid #ffffff;
-  font-size: 17px;
+  font-size: 15px;
   box-shadow: 0 2px 8px rgba(220, 38, 38, 0.42);
 }
 

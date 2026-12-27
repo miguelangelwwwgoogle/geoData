@@ -1,3 +1,8 @@
+## Novedades en v1.8.46
+
+- 🔘 Botones laterales flotantes de GPS más compactos (34×34 px y menos separación).
+- 📐 En modo **Medir polilínea**, el botón pasa a **✏️ Crear ruta** y crea una ruta manual usando todos los puntos dibujados en el orden exacto (el modo **📏 Medir** mantiene el cálculo automático A→B).
+
 ## Novedades en v1.8.45
 
 - 🧭 GPS centrado con estado activo/inactivo bien visible + botones **Medir** (`📏` desde GPS al punto tocado) y **Medir polilínea** (`📐` suma segmentos), con acceso rápido **🛣 Ruta → B**.

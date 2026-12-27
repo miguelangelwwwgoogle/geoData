@@ -17978,7 +17978,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.45';
+  const WEB_APP_VERSION = '1.8.46';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -21244,7 +21244,13 @@
         : `📐 Total: ${formatMeasureDist(totalM)} (${gm.points.length} tr.)`;
     }
     if (undoBtn) undoBtn.style.display = gm.mode === 'polyline' && gm.points.length > 0 ? 'inline-flex' : 'none';
-    if (routeBtn) routeBtn.style.display = gm.points.length > 0 ? 'inline-flex' : 'none';
+    if (routeBtn) {
+      routeBtn.style.display = gm.points.length > 0 ? 'inline-flex' : 'none';
+      routeBtn.textContent = gm.mode === 'polyline' ? '✏️ Crear ruta' : '🛣 Ruta → B';
+      routeBtn.title = gm.mode === 'polyline'
+        ? 'Crear ruta manual usando todos los puntos dibujados en orden'
+        : 'Crear ruta desde tu GPS hasta el punto medido (B)';
+    }
   }
 
   function handleGpsMeasureClick(lat, lon) {
@@ -21278,10 +21284,48 @@
   function createRouteFromGpsMeasure() {
     const gm = state.gpsMeasure;
     if (!gm || !gm.origin || !gm.points.length) return toast('Marca primero un punto de medición.');
+    const lockedAct = getLockedActivityMode();
+    if (gm.mode === 'polyline') {
+      const track = [gm.origin, ...gm.points].map((p) => ({
+        lat: Number(p.lat),
+        lon: Number(p.lon),
+        ele: 0
+      }));
+      if (track.length < 2) return toast('Añade al menos un segmento para crear la ruta.');
+      const nowDateStr = `${new Date().toLocaleDateString('es-ES')} ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+      const name = prompt('Nombre para la nueva ruta manual:', `Ruta manual ${nowDateStr}`);
+      if (!name || !name.trim()) return;
+      const act = lockedAct || 'senderismo';
+      const analyzed = window.GPXEngine.analyzeTrack(track, act);
+      const newRoute = {
+        id: 'man-' + Date.now().toString(36),
+        name: name.trim(),
+        zone: 'Mis Rutas',
+        recordedAt: new Date().toISOString(),
+        activity: act,
+        difficulty: analyzed.stats.ascentM > 150 || analyzed.stats.distanceKm > 12 ? 'Media' : 'Baja',
+        circular: false,
+        source: 'Polilínea GPS manual',
+        description: `Ruta manual creada desde medición polilínea (${analyzed.stats.distanceKm.toFixed(2)} km, ${track.length} pts).`,
+        tips: 'Puedes activar giros automáticos, editar tramos o añadir puntos de interés.',
+        isUserRoute: true,
+        track,
+        pois: [],
+        comments: []
+      };
+      state.userRoutes.unshift(newRoute);
+      savePersistedState();
+      ensureUserRouteThumbAndPlace(newRoute);
+      renderCategoryChips();
+      renderRoutesList();
+      clearGpsMeasure(true);
+      selectRoute(newRoute.id, true);
+      toast(`✓ Ruta manual «${newRoute.name}» creada (${analyzed.stats.distanceKm.toFixed(2)} km).`, 3000);
+      return;
+    }
     const dest = gm.points[gm.points.length - 1];
     setPointA(gm.origin.lat, gm.origin.lon, 'Mi GPS');
     setPointB(dest.lat, dest.lon, 'Punto medido (B)');
-    const lockedAct = getLockedActivityMode();
     const profile = lockedAct === 'bici' ? 'bike' : 'foot';
     clearGpsMeasure(true);
     handleBuildOsmRoute(profile);
