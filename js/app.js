@@ -7981,6 +7981,7 @@
                     ? `<button type="button" class="btn btn-primary btn-sm route-card-foot-btn" data-open-active-route-card="${escapeAttr(r.id)}" title="Ir a la pestaña de Ruta activa" data-help="Abre la pestaña Ruta activa para ver y gestionar esta ruta.">★ Ruta activa</button>`
                     : `<button type="button" class="btn btn-danger btn-sm route-card-foot-btn" data-activate-route-card="${escapeAttr(r.id)}" style="background:#dc2626;color:#fff" title="Activar esta ruta" data-help="Establece esta ruta como ruta activa.">★ Activar</button>`
                 }
+                ${r.track && r.track[0] ? `<button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" onclick="event.stopPropagation();window.__openGmapsDrive(${Number(r.track[0].lat)},${Number(r.track[0].lon)})" title="Ir en coche al punto de salida con Google Maps">🗺 <span class="drive-list-km" data-dl-lat="${Number(r.track[0].lat)}" data-dl-lon="${Number(r.track[0].lon)}">Maps</span></button>` : ''}
                 ${execCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-acts-route-card="${escapeAttr(r.id)}" title="Ver sus recorridos en Actividades">🏃 Actividades</button>` : ''}
                 <button type="button" class="btn btn-ghost btn-sm route-card-foot-btn" data-ai-route-card="${escapeAttr(r.id)}" title="Analizar ruta con IA" style="border:1px solid var(--border-subtle);padding:2px 6px">🤖 IA</button>
                 <button type="button" class="btn btn-secondary btn-sm route-card-foot-btn" data-stats-route-card="${escapeAttr(r.id)}" data-help="Abre el panel completo de estadísticas de esta ruta.">📋 Ficha</button>
@@ -8022,6 +8023,7 @@
       });
     });
 
+    hydrateDriveListKm(container);
     container.querySelectorAll('button[data-acts-route-card]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -9439,6 +9441,10 @@
                   </div>`
                 : ''
             }
+            ${route.track && route.track[0] ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.__openGmapsDrive(${Number(route.track[0].lat)},${Number(route.track[0].lon)})" title="Ir en coche al punto de salida con Google Maps">🗺 Maps</button>
+              ${driveInfoHtml(route.track[0].lat, route.track[0].lon).replace('flex-basis:100%', 'flex:1')}
+            </div>` : ''}
           </div>
           ${
             detailThumb
@@ -9566,8 +9572,6 @@
       <div class="section-head">
         <span class="section-title" data-help="Recorridos seguidos con GPS o importados (GPX/TCX) sobre esta ruta.">🏃 Recorridos (${executions.length})</span>
         <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
-          ${route.track && route.track[0] ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.__openGmapsDrive(${Number(route.track[0].lat)},${Number(route.track[0].lon)})" title="Ir en coche al punto de salida con Google Maps">🗺 Maps</button>` : ''}
-          ${route.track && route.track[0] ? driveInfoHtml(route.track[0].lat, route.track[0].lon) : ''}
           ${executions.length >= 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="btnDetailOpenRouteActivities" data-help="Abre la pestaña Actividades filtrada únicamente por esta ruta.">🏃 Actividades</button>` : ''}
           ${executions.length >= 1 ? `<button type="button" class="btn btn-ochre btn-sm expert-only" id="btnDetailOpenAnalytics" data-help="Abre el dashboard de análisis deportivo de los recorridos de esta ruta.">📊 Análisis</button>` : ''}
           <button type="button" class="btn btn-primary btn-sm" id="btnImportRouteExecution" data-help="Importa un archivo GPX rico o TCX (Mi Fitness, Garmin, Strava) como recorrido seguido.">⬆ GPX / TCX</button>
@@ -10532,6 +10536,41 @@
         })
         .catch(() => { el.textContent = '🚗 Distancia en coche no disponible (GPS o red).'; });
     });
+  }
+  const driveListCache = new Map();
+  function hydrateDriveListKm(root) {
+    if (!root) return;
+    const els = Array.from(root.querySelectorAll('.drive-list-km[data-dl-lat]'));
+    if (!els.length) return;
+    const fmt = (v) => {
+      const min = Math.round(v.dur / 60);
+      return `${v.km.toFixed(0)} km · ${min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min}'`}`;
+    };
+    const pending = [];
+    els.forEach((el) => {
+      const key = `${el.dataset.dlLat},${el.dataset.dlLon}`;
+      if (driveListCache.has(key)) el.textContent = fmt(driveListCache.get(key));
+      else pending.push({ el, key, lat: Number(el.dataset.dlLat), lon: Number(el.dataset.dlLon) });
+    });
+    if (!pending.length) return;
+    getDriveOrigin()
+      .then((o) => {
+        const batch = pending.slice(0, 90);
+        const coords = [`${o.lon},${o.lat}`, ...batch.map((p) => `${p.lon},${p.lat}`)].join(';');
+        return fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=distance,duration`)
+          .then((r) => r.json())
+          .then((j) => {
+            batch.forEach((p, i) => {
+              const d = j && j.distances && j.distances[0] ? j.distances[0][i + 1] : null;
+              const t = j && j.durations && j.durations[0] ? j.durations[0][i + 1] : null;
+              if (d == null || t == null) return;
+              const v = { km: d / 1000, dur: t };
+              driveListCache.set(p.key, v);
+              if (p.el.isConnected) p.el.textContent = fmt(v);
+            });
+          });
+      })
+      .catch(() => {});
   }
   window.__openExternalUrlSafe = (encodedUrl) => {
     let url = '';
@@ -17783,7 +17822,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.41';
+  const WEB_APP_VERSION = '1.8.42';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();

@@ -1,3 +1,7 @@
+## Novedades en v1.8.42
+
+- 🗺 Botón Maps con distancia/tiempo en coche al inicio de la ruta en la cabecera del panel de ruta (siempre visible) y en cada tarjeta de la lista de rutas.
+
 ## Novedades en v1.8.41
 
 - 🗺 Botón Google Maps en el panel de POI, en la foto de galería y en ruta/ficha (la ruta abre indicaciones en coche al punto de salida).
