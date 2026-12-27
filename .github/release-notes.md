@@ -1,3 +1,9 @@
+## Novedades en v1.8.47
+
+- ⚙️ En Ajustes → Visibilidad se añaden **📏 Medir / Polilínea** y **📌 Punto en recorrido** (siguen visibles en modo Simple para poder activarlos a mano, y al cambiar a modo Simple se desactivan automáticamente).
+- 📄 Acceso directo **Detalles** en el panel de ruta en el mapa y en la ficha de ruta cuando la ruta está activa (abre la pestaña Ruta).
+- 🗂 Botones de ruta reorganizados en 2 filas: primera fila con texto (**Activar/Desactivar ruta**, **Informe**, **IA** y **Detalles** si está activa) y segunda fila con iconos compactos.
+
 ## Novedades en v1.8.46
 
 - 🔘 Botones laterales flotantes de GPS más compactos (34×34 px y menos separación).

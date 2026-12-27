@@ -738,11 +738,39 @@ a:hover {
   gap: 8px;
 }
 
+.detail-cmd-primary-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin: 7px 0 5px;
+}
+
+.detail-cmd-primary-btn {
+  height: 34px;
+  min-width: 0;
+  padding: 0 6px !important;
+  font-size: 12px !important;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  text-decoration: none;
+}
+
+.detail-cmd-primary-btn.btn-primary,
+.detail-cmd-primary-btn.btn-danger {
+  border-color: transparent;
+}
+
 .detail-cmd-bar {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 5px;
-  margin: 7px 0 6px;
+  margin: 5px 0 6px;
 }
 
 .detail-cmd-btn {
