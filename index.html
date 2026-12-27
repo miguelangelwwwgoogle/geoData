@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261227-v2204" />
+  <link rel="stylesheet" href="css/styles.css?v=20261227-v2205" />
 </head>
 <body>
   <div class="app-shell">
@@ -1109,7 +1109,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.44</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.45</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1286,7 +1286,10 @@
                 <line x1="19" y1="12" x2="22" y2="12"></line>
               </svg>
             </button>
+            <button type="button" class="topbar-gps-btn gps-dock-measure" id="btnMapGpsMeasurePoint" style="display:none" aria-label="Medir desde GPS" title="Medir desde tu posición GPS al punto que toques" data-help="Mide distancia y rumbo desde tu GPS hasta cada punto que toques.">📏</button>
+            <button type="button" class="topbar-gps-btn gps-dock-measure" id="btnMapGpsMeasurePoly" style="display:none" aria-label="Medir polilínea desde GPS" title="Medir polilínea incremental desde tu GPS" data-help="Suma segmentos incrementalmente desde tu posición GPS.">📐</button>
             <button type="button" class="topbar-gps-btn gps-dock-rec" id="btnMapRecToggle" aria-label="Grabar GPS" data-help="Inicia la grabación de un nuevo recorrido GPS.">●</button>
+            <button type="button" class="topbar-gps-btn gps-dock-rec-poi" id="btnMapRecAddPoi" style="display:none" aria-label="Añadir punto a grabación" title="Añadir punto solo a la grabación actual" data-help="Añade un punto solo a la grabación GPS actual (sin guardarlo en Biblioteca ni en la ruta base).">📌</button>
             <button type="button" class="topbar-gps-btn gps-dock-pause" id="btnMapRecPause" style="display:none" aria-label="Pausar grabación" data-help="Pausa o reanuda la grabación GPS.">⏸</button>
             <button type="button" class="topbar-gps-btn gps-dock-save" id="btnMapRecSave" style="display:none" aria-label="Guardar grabación" data-help="Termina y guarda el recorrido GPS.">■</button>
           </div>
@@ -1301,6 +1304,14 @@
           <div class="map-pick-banner" id="mapPickBanner">
             <button class="btn btn-primary btn-sm" id="btnUseGpsForPoi" data-help="Crea el punto en tu posición GPS actual.">📍 En GPS</button>
             <button class="btn btn-secondary btn-sm" id="btnCancelPickPoi" data-help="Cancela la selección de punto.">✕ Cancelar</button>
+          </div>
+
+          <!-- Floating GPS Measurement Banner (point / polyline + quick Route A→B) -->
+          <div class="gps-measure-banner" id="gpsMeasureBanner" style="display:none" role="status" aria-live="polite">
+            <span class="gps-measure-text mono" id="gpsMeasureText">Toca el mapa para medir</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnGpsMeasureUndo" style="display:none;padding:3px 7px" title="Deshacer último segmento">↩</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnGpsMeasureRouteB" style="display:none;padding:3px 8px" title="Crear ruta desde tu GPS hasta el punto medido (B)">🛣 Ruta → B</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnGpsMeasureClear" style="padding:3px 7px" title="Cerrar medición">✕</button>
           </div>
 
           <!-- Floating On-Map Route Creator / Editor Toolbar -->
@@ -1406,6 +1417,7 @@
               <button class="chart-tab" data-chart="live" id="tabChartLive" title="GPS en vivo y asistente de giro a 50 m">GPS</button>
               <button class="chart-tab" data-chart="filters" id="tabChartFilters" title="Filtros rápidos de POI y estado de filtros de ruta">👁</button>
               <button class="chart-tab" data-chart="gis" id="tabChartGis" style="display:none" title="Área, perímetro y resumen de capas GIS activas">📐 Capas</button>
+              <button type="button" class="chart-tab chart-tab-gis-edit" id="btnTelemetryGisEdit" style="display:none" title="Activar o salir del modo edición de capas GIS">✏️ Edición</button>
               <button class="chart-tab" data-chart="crono" id="tabChartCrono" style="display:none" title="Control de cronología diaria (mes y día)">🕒 Crono.</button>
             </div>
           </div>
@@ -2237,11 +2249,11 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261222-v1800"></script>
+  <script src="js/gpx.js?v=20261227-v2205"></script>
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261226-v2170"></script>
+  <script src="js/routes-meta.js?v=20261227-v2205"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
   <script src="js/photo-gallery.js?v=20261216-crono1"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
@@ -2252,9 +2264,9 @@
   <script src="js/segments.js?v=20261226-v2180"></script>
   <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261226-v2170"></script>
-  <script src="js/gis-layers.js?v=20261226-v2170"></script>
-  <script src="js/ai-assistant.js?v=20261227-v2204"></script>
-  <script src="js/app.js?v=20261227-v2204"></script>
+  <script src="js/pdf-export.js?v=20261227-v2205"></script>
+  <script src="js/gis-layers.js?v=20261227-v2205"></script>
+  <script src="js/ai-assistant.js?v=20261227-v2205"></script>
+  <script src="js/app.js?v=20261227-v2205"></script>
 </body>
 </html>

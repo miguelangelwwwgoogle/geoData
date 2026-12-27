@@ -208,19 +208,52 @@
    * Project any GPS coordinate (lat, lon) onto the nearest point on a track
    * and calculate remaining distance, remaining elevation gain/loss, and next POI.
    */
-  function computeFollowProgress(analyzed, pois, lat, lon, minIndex = 0) {
+  function computeFollowProgress(analyzed, pois, lat, lon, minIndex = 0, opts = {}) {
     const pts = analyzed.points;
     if (!pts || pts.length === 0) return null;
 
     const minIdx = Math.max(0, Math.min(pts.length - 1, Math.floor(Number(minIndex) || 0)));
+    const dists = new Float32Array(pts.length - minIdx);
     let bestIdx = minIdx;
     let minDistM = Infinity;
     for (let i = minIdx; i < pts.length; i++) {
       const d = haversineMeters(lat, lon, pts[i].lat, pts[i].lon);
+      dists[i - minIdx] = d;
       if (d < minDistM) {
         minDistM = d;
         bestIdx = i;
       }
+    }
+
+    const moveBearing = opts && Number.isFinite(Number(opts.moveBearingDeg)) ? Number(opts.moveBearingDeg) : null;
+    const prevIdx = opts && Number.isFinite(Number(opts.prevIndex)) ? Math.floor(Number(opts.prevIndex)) : null;
+    if (moveBearing !== null && pts.length > 1) {
+      const candTol = Math.max(60, minDistM * 0.3);
+      let bestScore = Infinity;
+      let scoredIdx = bestIdx;
+      for (let i = minIdx; i < pts.length; i++) {
+        const d = dists[i - minIdx];
+        if (d > minDistM + candTol) continue;
+        const j0 = Math.max(minIdx, i - 1);
+        const j1 = Math.min(pts.length - 1, i + 1);
+        let score = d;
+        if (j1 > j0) {
+          const segBearing = computeBearingDeg(pts[j0].lat, pts[j0].lon, pts[j1].lat, pts[j1].lon);
+          let diff = Math.abs(((moveBearing - segBearing) % 360 + 540) % 360 - 180);
+          if (diff > 105) score += 120;
+          else if (diff > 75) score += 35;
+        }
+        // Slight preference for forward continuity when two overlapping tracks tie
+        if (prevIdx !== null && i < prevIdx - 2) {
+          score += 18;
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          scoredIdx = i;
+        }
+      }
+      bestIdx = scoredIdx;
+      minDistM = dists[bestIdx - minIdx];
     }
 
     const currentPt = pts[bestIdx];

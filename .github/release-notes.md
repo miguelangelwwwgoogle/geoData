@@ -1,3 +1,15 @@
+## Novedades en v1.8.45
+
+- 🧭 GPS centrado con estado activo/inactivo bien visible + botones **Medir** (`📏` desde GPS al punto tocado) y **Medir polilínea** (`📐` suma segmentos), con acceso rápido **🛣 Ruta → B**.
+- 📐 Corrección global de coordenadas al tocar/arrastrar con mapa rotado (rumbo ≠ Norte) en modo capas GIS, editor y mediciones.
+- ✏️ Botón compacto **Edición** junto a la pestaña **Capas** en la barra inferior.
+- 🏁 Grabación GPS: al iniciar con ruta activa muestra distancia al punto más cercano con opciones Seguir y grabar / Ruta nueva / Cancelar; al finalizar con <60% de solapamiento pregunta si guardar como recorrido o como ruta aparte (cancelar solo en el nombre descarta).
+- 🔄 Re-sincronización de avance en ruta según el sentido de marcha al volver tras un desvío.
+- ↗️ Botón **Convertir en ruta principal** en el detalle de un recorrido.
+- 📌 Botón **Añadir punto solo a la grabación** separado del botón normal de añadir punto.
+- 🪧 Botón estado **Giros automáticos** (≥50 m, ≥15°): al activar crea giros izq./der. (borrables individualmente desde su popup); al desactivar borra todos los giros de la ruta.
+- 📄 Informe PDF de ruta y recorrido alineado en Web Mercator sobre el mapa base seleccionado, con iconos `S`/`M`, giros y POIs pequeños.
+
 ## Novedades en v1.8.44
 
 - 🛡️ Filtro estricto de saltos GPS imposibles por actividad durante la grabación (25 km/h andar, 35 km/h correr, 75 km/h bici), incluso tras recuperación de señal.

@@ -989,8 +989,7 @@
         }
         ev.preventDefault();
         ev.stopPropagation();
-        const mapRect = gis.map.getContainer().getBoundingClientRect();
-        const pt = L.point(ev.clientX - mapRect.left, ev.clientY - mapRect.top);
+        const pt = gis.map.mouseEventToContainerPoint(ev);
         const ll = gis.map.containerPointToLatLng(pt);
         const nextCoord = [Number(ll.lat.toFixed(6)), Number(ll.lng.toFixed(6))];
         feat.coords[vIdx] = nextCoord;
@@ -2621,6 +2620,19 @@
     const visibleLayers = gis.moduleVisible && gis.layersGlobalVisible ? gis.layers.filter((l) => l.visible) : [];
     const showTab = gis.moduleVisible && (visibleLayers.length > 0 || gis.modeActive);
     if (tabBtn) tabBtn.style.display = showTab ? '' : 'none';
+    const teleEditBtn = document.getElementById('btnTelemetryGisEdit');
+    if (teleEditBtn) {
+      teleEditBtn.style.display = showTab ? '' : 'none';
+      teleEditBtn.classList.toggle('is-active', Boolean(gis.modeActive));
+      teleEditBtn.textContent = gis.modeActive ? '⏹ Salir' : '✏️ Edición';
+      if (!teleEditBtn.dataset.gisBound) {
+        teleEditBtn.dataset.gisBound = '1';
+        teleEditBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          toggleGisMode();
+        });
+      }
+    }
     if (!panel) return;
 
     let totalAreaM2 = 0;

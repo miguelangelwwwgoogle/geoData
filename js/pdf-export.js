@@ -98,119 +98,232 @@
     return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m} min`;
   }
 
-  function drawTrackMapCard(ctx, x, y, w, h, route, analyzed, thumbImgObj, pois) {
+  function mercatorProject(lat, lon, z) {
+    const scale = 256 * Math.pow(2, z);
+    const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+    const sinLat = Math.sin((clampedLat * Math.PI) / 180);
+    const x = ((lon + 180) / 360) * scale;
+    const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+    return { x, y };
+  }
+
+  function getPdfTileUrls(mapLayer, z, x, y) {
+    const layer = String(mapLayer || 'osm').toLowerCase();
+    const urls = [];
+    if (layer === 'topo') {
+      urls.push(`https://a.tile.opentopomap.org/${z}/${x}/${y}.png`);
+    } else if (layer === 'sat') {
+      urls.push(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`);
+    } else if (layer === 'ign') {
+      urls.push(`https://www.ign.es/wmts/mapa-raster?layer=MTN&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image%2Fjpeg&TileMatrix=${z}&TileCol=${x}&TileRow=${y}`);
+    } else if (layer === 'trails') {
+      urls.push(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`);
+      urls.push(`https://tile.waymarkedtrails.org/hiking/${z}/${x}/${y}.png`);
+    } else {
+      urls.push(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`);
+    }
+    return urls;
+  }
+
+  function testTileDrawableCorsSafe(img) {
+    try {
+      const tc = document.createElement('canvas');
+      tc.width = 2;
+      tc.height = 2;
+      const tctx = tc.getContext('2d');
+      tctx.drawImage(img, 0, 0, 2, 2);
+      tc.toDataURL('image/png');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function renderAlignedMapCard(ctx, x, y, w, h, route, analyzed, _thumbImgObj, pois, opts = {}) {
     drawRoundedRect(ctx, x, y, w, h, 14, '#eef4f1', '#cbd5e1', 2);
+
+    const pts = (analyzed && analyzed.points) || (route && route.track) || [];
+    const safePois = Array.isArray(pois) ? pois : [];
+    const safeDirPts = Array.isArray(opts.dirPoints) ? opts.dirPoints : (Array.isArray(route && route.dirPoints) ? route.dirPoints : []);
+    const mapLayer = opts.mapLayer || 'osm';
+    const cats = (global.SanlucarLibrary && global.SanlucarLibrary.POI_CATEGORIES) || {};
+
+    // Compute geographic bounds including route track & POIs
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    for (const p of pts) {
+      if (!p || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lon))) continue;
+      const la = Number(p.lat), lo = Number(p.lon);
+      if (la < minLat) minLat = la;
+      if (la > maxLat) maxLat = la;
+      if (lo < minLon) minLon = lo;
+      if (lo > maxLon) maxLon = lo;
+    }
+    for (const poi of safePois) {
+      if (!poi || !Number.isFinite(Number(poi.lat)) || !Number.isFinite(Number(poi.lon))) continue;
+      const la = Number(poi.lat), lo = Number(poi.lon);
+      if (la < minLat) minLat = la;
+      if (la > maxLat) maxLat = la;
+      if (lo < minLon) minLon = lo;
+      if (lo > maxLon) maxLon = lo;
+    }
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(x + 2, y + 2, w - 4, h - 4);
     ctx.clip();
 
-    if (thumbImgObj && thumbImgObj.width > 0 && thumbImgObj.height > 0) {
-      // Draw stored route thumbnail image cleanly inside frame (cover/contain blend)
-      ctx.drawImage(thumbImgObj, x + 2, y + 2, w - 4, h - 4);
-    } else {
-      // Crisp topographic-style coordinate grid + route trace fallback
-      ctx.fillStyle = '#f2f7f4';
-      ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-      ctx.strokeStyle = 'rgba(27, 94, 75, 0.08)';
-      ctx.lineWidth = 1;
-      for (let gx = x + 48; gx < x + w; gx += 48) {
-        ctx.beginPath();
-        ctx.moveTo(gx, y);
-        ctx.lineTo(gx, y + h);
-        ctx.stroke();
-      }
-      for (let gy = y + 48; gy < y + h; gy += 48) {
-        ctx.beginPath();
-        ctx.moveTo(x, gy);
-        ctx.lineTo(x + w, gy);
-        ctx.stroke();
-      }
+    // Base fallback background + subtle grid
+    ctx.fillStyle = '#f2f7f4';
+    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.strokeStyle = 'rgba(27, 94, 75, 0.08)';
+    ctx.lineWidth = 1;
+    for (let gx = x + 48; gx < x + w; gx += 48) {
+      ctx.beginPath();
+      ctx.moveTo(gx, y);
+      ctx.lineTo(gx, y + h);
+      ctx.stroke();
+    }
+    for (let gy = y + 48; gy < y + h; gy += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, gy);
+      ctx.lineTo(x + w, gy);
+      ctx.stroke();
     }
 
-    const pts = (analyzed && analyzed.points) || route.track || [];
-    if (pts.length >= 2 && !(thumbImgObj && thumbImgObj.width > 240)) {
-      let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
-      for (const p of pts) {
-        if (p.lat < minLat) minLat = p.lat;
-        if (p.lat > maxLat) maxLat = p.lat;
-        if (p.lon < minLon) minLon = p.lon;
-        if (p.lon > maxLon) maxLon = p.lon;
+    if (Number.isFinite(minLat) && Number.isFinite(maxLat) && Number.isFinite(minLon) && Number.isFinite(maxLon)) {
+      const innerW = w - 4;
+      const innerH = h - 4;
+      const pad = 24;
+      const fitW = Math.max(40, innerW - pad * 2);
+      const fitH = Math.max(40, innerH - pad * 2);
+
+      // Choose highest integer Web Mercator zoom where bounds fit comfortably
+      let zoom = 14;
+      const maxZoom = mapLayer === 'topo' || mapLayer === 'ign' ? 16 : 17;
+      for (let z = maxZoom; z >= 4; z--) {
+        const nw = mercatorProject(maxLat, minLon, z);
+        const se = mercatorProject(minLat, maxLon, z);
+        const spanX = Math.max(1, se.x - nw.x);
+        const spanY = Math.max(1, se.y - nw.y);
+        if (spanX <= fitW && spanY <= fitH) {
+          zoom = z;
+          break;
+        }
+        zoom = z;
       }
-      for (const poi of pois || []) {
-        if (!Number.isFinite(poi.lat) || !Number.isFinite(poi.lon)) continue;
-        if (poi.lat < minLat) minLat = poi.lat;
-        if (poi.lat > maxLat) maxLat = poi.lat;
-        if (poi.lon < minLon) minLon = poi.lon;
-        if (poi.lon > maxLon) maxLon = poi.lon;
-      }
-      const midLatRad = (((minLat + maxLat) / 2) * Math.PI) / 180;
-      const lonScale = Math.max(0.2, Math.cos(midLatRad));
-      const spanLat = Math.max(0.002, maxLat - minLat);
-      const spanLon = Math.max(0.002, (maxLon - minLon) * lonScale);
-      const pad = 28;
-      const drawW = w - pad * 2;
-      const drawH = h - pad * 2;
-      const scale = Math.min(drawW / spanLon, drawH / spanLat);
-      const offX = x + pad + (drawW - spanLon * scale) / 2;
-      const offY = y + pad + (drawH - spanLat * scale) / 2;
-      const toXY = (lat, lon) => ({
-        px: offX + (lon - minLon) * lonScale * scale,
-        py: offY + (maxLat - lat) * scale
-      });
 
-      // Outer white casing
-      ctx.beginPath();
-      pts.forEach((p, idx) => {
-        const { px, py } = toXY(p.lat, p.lon);
-        if (idx === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-      ctx.lineWidth = 9;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.stroke();
+      const midLat = (minLat + maxLat) / 2;
+      const midLon = (minLon + maxLon) / 2;
+      const centerPx = mercatorProject(midLat, midLon, zoom);
+      const originX = centerPx.x - innerW / 2;
+      const originY = centerPx.y - innerH / 2;
 
-      // Inner colored track
-      ctx.strokeStyle = '#1b5e4b';
-      ctx.lineWidth = 5;
-      ctx.stroke();
-
-      // Start (S) & End (M) markers
-      const pStart = toXY(pts[0].lat, pts[0].lon);
-      const pEnd = toXY(pts[pts.length - 1].lat, pts[pts.length - 1].lon);
-      const drawPin = (px, py, bg, lbl) => {
-        ctx.beginPath();
-        ctx.arc(px, py, 13, 0, Math.PI * 2);
-        ctx.fillStyle = bg;
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 13px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(lbl, px, py + 0.5);
+      const toXY = (lat, lon) => {
+        const p = mercatorProject(Number(lat), Number(lon), zoom);
+        return {
+          px: x + 2 + (p.x - originX),
+          py: y + 2 + (p.y - originY)
+        };
       };
-      drawPin(pEnd.px, pEnd.py, '#dc2626', 'M');
-      drawPin(pStart.px, pStart.py, '#16a34a', 'S');
 
-      // Numbered POI markers
-      (pois || []).slice(0, 24).forEach((poi, idx) => {
-        if (!Number.isFinite(poi.lat) || !Number.isFinite(poi.lon)) return;
-        const { px, py } = toXY(poi.lat, poi.lon);
-        drawPin(px, py, '#d97706', String(idx + 1));
-      });
+      // Fetch and draw aligned basemap tiles (CORS-safe)
+      const maxTileIdx = Math.pow(2, zoom) - 1;
+      const tx0 = Math.max(0, Math.floor(originX / 256));
+      const tx1 = Math.min(maxTileIdx, Math.floor((originX + innerW) / 256));
+      const ty0 = Math.max(0, Math.floor(originY / 256));
+      const ty1 = Math.min(maxTileIdx, Math.floor((originY + innerH) / 256));
+      const tileJobs = [];
+      for (let tx = tx0; tx <= tx1; tx++) {
+        for (let ty = ty0; ty <= ty1; ty++) {
+          tileJobs.push({ tx, ty });
+        }
+      }
+      if (tileJobs.length <= 24) {
+        const loaded = await Promise.all(
+          tileJobs.map(async ({ tx, ty }) => {
+            const urls = getPdfTileUrls(mapLayer, zoom, tx, ty);
+            const imgs = await Promise.all(urls.map((u) => loadImageFromSrc(u, 2500)));
+            return { tx, ty, imgs };
+          })
+        );
+        let corsAllowed = null;
+        for (const item of loaded) {
+          const dx = x + 2 + (item.tx * 256 - originX);
+          const dy = y + 2 + (item.ty * 256 - originY);
+          for (const img of item.imgs) {
+            if (!img || !img.width) continue;
+            if (corsAllowed === null) corsAllowed = testTileDrawableCorsSafe(img);
+            if (!corsAllowed) break;
+            try {
+              ctx.drawImage(img, dx, dy, 256, 256);
+            } catch (_) {}
+          }
+        }
+      }
+
+      // Draw track using the exact same Web Mercator transform
+      if (pts.length >= 2) {
+        ctx.beginPath();
+        pts.forEach((p, idx) => {
+          const { px, py } = toXY(p.lat, p.lon);
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.lineWidth = 6.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        ctx.strokeStyle = mapLayer === 'sat' ? '#facc15' : '#dc2626';
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+
+        // Compact Start (S) & End (M) markers
+        const drawSmallPin = (px, py, radius, bg, lbl, fontSize) => {
+          ctx.beginPath();
+          ctx.arc(px, py, radius, 0, Math.PI * 2);
+          ctx.fillStyle = bg;
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          if (lbl) {
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `bold ${fontSize}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(lbl, px, py + 0.5);
+          }
+        };
+
+        const pStart = toXY(pts[0].lat, pts[0].lon);
+        const pEnd = toXY(pts[pts.length - 1].lat, pts[pts.length - 1].lon);
+        drawSmallPin(pEnd.px, pEnd.py, 9, '#dc2626', 'M', 10);
+        drawSmallPin(pStart.px, pStart.py, 9, '#16a34a', 'S', 10);
+
+        // Small direction turn markers
+        safeDirPts.slice(0, 40).forEach((dp) => {
+          if (!dp || !Number.isFinite(Number(dp.lat)) || !Number.isFinite(Number(dp.lon))) return;
+          const { px, py } = toXY(dp.lat, dp.lon);
+          const isLeft = String(dp.dirType || '').includes('left');
+          drawSmallPin(px, py, 5.5, isLeft ? '#2563eb' : '#16a34a', isLeft ? '↖' : '↗', 7);
+        });
+
+        // Small POI icons (compact radius 7px so long routes stay legible)
+        safePois.slice(0, 60).forEach((poi, idx) => {
+          if (!poi || !Number.isFinite(Number(poi.lat)) || !Number.isFinite(Number(poi.lon))) return;
+          const { px, py } = toXY(poi.lat, poi.lon);
+          const cat = cats[poi.category] || {};
+          drawSmallPin(px, py, 7, cat.color || '#d97706', idx < 99 ? String(idx + 1) : '', 8);
+        });
+      }
     }
 
     ctx.restore();
 
     // Subtle badge overlay bottom-left
     const s = (analyzed && analyzed.stats) || {};
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
     drawRoundedRect(ctx, x + 12, y + h - 38, 250, 26, 7, 'rgba(15,23,42,0.78)', null);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 13px sans-serif';
@@ -452,7 +565,10 @@
     // Map Preview + Stats Grid
     const mapW = 540;
     const mapH = 310;
-    drawTrackMapCard(ctx, MARGIN, cursorY, mapW, mapH, route, analyzed, thumbImgObj, pois);
+    await renderAlignedMapCard(ctx, MARGIN, cursorY, mapW, mapH, route, analyzed, thumbImgObj, pois, {
+      mapLayer: options.mapLayer || 'osm',
+      dirPoints
+    });
 
     const statsX = MARGIN + mapW + 24;
     const statsW = CONTENT_W - mapW - 24;
@@ -775,7 +891,10 @@
     // 2. Static map preview (offline-safe vector + optional safe thumb)
     const mapH = 380;
     ensureSpace(mapH + 20);
-    drawTrackMapCard(ctx, MARGIN, cursorY, CONTENT_W, mapH, { track, name: title }, analyzed, safeThumb, pois);
+    await renderAlignedMapCard(ctx, MARGIN, cursorY, CONTENT_W, mapH, { track, name: title, dirPoints: journalData.dirPoints || [] }, analyzed, safeThumb, pois, {
+      mapLayer: options.mapLayer || journalData.mapLayer || 'osm',
+      dirPoints: journalData.dirPoints || []
+    });
     cursorY += mapH + 24;
 
     // 3. Description and/or Trips
