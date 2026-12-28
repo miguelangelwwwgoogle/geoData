@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingHealthPermCallbackId: String? = null
     private var pendingLargeJsonCallbackId: String? = null
     private var pendingIncomingGpxJson: String? = null
+    private var pendingIncomingGeoJson: String? = null
     private var webPageFinished: Boolean = false
     private var lastBackPressAt: Long = 0L
 
@@ -283,6 +284,15 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
+                    val geoPayload = pendingIncomingGeoJson
+                    if (!geoPayload.isNullOrBlank()) {
+                        val jsGeo = "window.__onAndroidExternalGeo && window.__onAndroidExternalGeo(${JSONObject.quote(geoPayload)});"
+                        view.evaluateJavascript(jsGeo) { res ->
+                            if (res == "true") {
+                                pendingIncomingGeoJson = null
+                            }
+                        }
+                    }
                 }
             }
 
@@ -475,7 +485,52 @@ class MainActivity : AppCompatActivity() {
         }
 
         val extraText = if (action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
+        val extraSubject = if (action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_SUBJECT) else null
         if (streamUri == null && extraText.isNullOrBlank()) return
+
+        val uriScheme = streamUri?.scheme?.lowercase(Locale.US) ?: ""
+        val isGeoOrWebUri = uriScheme == "geo" || uriScheme == "http" || uriScheme == "https"
+        val isTextGeoShare = streamUri == null && !extraText.isNullOrBlank() && !extraText.contains("<gpx", ignoreCase = true)
+
+        if (isGeoOrWebUri || isTextGeoShare) {
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val rawUriStr = streamUri?.toString() ?: ""
+                    val rawTextStr = extraText ?: rawUriStr
+                    val urlRegex = Regex("""https?://[^\s<>"']+""")
+                    val candidateUrl = when {
+                        uriScheme == "http" || uriScheme == "https" -> rawUriStr
+                        else -> urlRegex.find(rawTextStr)?.value ?: ""
+                    }
+                    val resolvedInfo = if (candidateUrl.isNotBlank()) resolveUrlAndMeta(candidateUrl) else null
+                    val payload = JSONObject().apply {
+                        put("rawText", rawTextStr)
+                        put("subject", extraSubject ?: "")
+                        put("rawUrl", candidateUrl.ifBlank { rawUriStr })
+                        put("resolvedUrl", resolvedInfo?.optString("resolvedUrl", "") ?: candidateUrl.ifBlank { rawUriStr })
+                        put("pageTitle", resolvedInfo?.optString("pageTitle", "") ?: "")
+                        put("pageDesc", resolvedInfo?.optString("pageDesc", "") ?: "")
+                        put("pageImage", resolvedInfo?.optString("pageImage", "") ?: "")
+                    }.toString()
+                    pendingIncomingGeoJson = payload
+                    if (webPageFinished) {
+                        runOnUiThread {
+                            val js = "window.__onAndroidExternalGeo && window.__onAndroidExternalGeo(${JSONObject.quote(payload)});"
+                            webView.evaluateJavascript(js) { res ->
+                                if (res == "true") {
+                                    pendingIncomingGeoJson = null
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Error procesando ubicación compartida: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
 
         mainScope.launch(Dispatchers.IO) {
             try {
@@ -531,6 +586,82 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun resolveUrlAndMeta(startUrl: String): JSONObject {
+        val out = JSONObject()
+        var currentUrl = startUrl.trim()
+        out.put("resolvedUrl", currentUrl)
+        if (!currentUrl.startsWith("http://", true) && !currentUrl.startsWith("https://", true)) {
+            return out
+        }
+        try {
+            var hops = 0
+            var finalConn: HttpURLConnection? = null
+            while (hops < 8) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 9000
+                    readTimeout = 9000
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                    setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+                }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (loc.isNullOrBlank()) break
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    out.put("resolvedUrl", currentUrl)
+                    hops++
+                    continue
+                }
+                finalConn = conn
+                break
+            }
+            if (finalConn != null) {
+                try {
+                    val ct = finalConn.contentType ?: ""
+                    if (ct.contains("text/html", ignoreCase = true)) {
+                        val html = finalConn.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
+                            val sb = StringBuilder()
+                            val buf = CharArray(4096)
+                            var total = 0
+                            while (total < 65536) {
+                                val n = br.read(buf)
+                                if (n <= 0) break
+                                sb.append(buf, 0, n)
+                                total += n
+                            }
+                            sb.toString()
+                        }
+                        fun extractMeta(prop: String): String {
+                            val r1 = Regex("""<meta[^>]+(?:property|name)=["']$prop["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                            val r2 = Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']$prop["']""", RegexOption.IGNORE_CASE)
+                            return (r1.find(html)?.groupValues?.getOrNull(1) ?: r2.find(html)?.groupValues?.getOrNull(1) ?: "").trim()
+                        }
+                        val titleTag = Regex("""<title[^>]*>([^<]+)</title>""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)?.trim() ?: ""
+                        val ogTitle = extractMeta("og:title")
+                        val ogDesc = extractMeta("og:description")
+                        val ogImg = extractMeta("og:image")
+                        out.put("pageTitle", ogTitle.ifBlank { titleTag })
+                        out.put("pageDesc", ogDesc)
+                        if (ogImg.startsWith("http", ignoreCase = true) && !ogImg.contains("maps.gstatic.com/tactile/basepage", true)) {
+                            out.put("pageImage", ogImg)
+                        }
+                        // Also check canonical link if resolvedUrl was still short/consent
+                        val canon = Regex("""<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)
+                        if (!canon.isNullOrBlank() && canon.contains("/maps/", true) && !currentUrl.contains("/dir/", true)) {
+                            out.put("resolvedUrl", canon)
+                        }
+                    }
+                } finally {
+                    finalConn.disconnect()
+                }
+            }
+        } catch (_: Exception) {}
+        return out
     }
 
     override fun onResume() {
@@ -1371,6 +1502,22 @@ class MainActivity : AppCompatActivity() {
             val payload = pendingIncomingGpxJson
             pendingIncomingGpxJson = null
             return payload
+        }
+
+        @JavascriptInterface
+        fun consumePendingExternalGeo(): String? {
+            val payload = pendingIncomingGeoJson
+            pendingIncomingGeoJson = null
+            return payload
+        }
+
+        @JavascriptInterface
+        fun resolveRedirectUrl(url: String): String {
+            return try {
+                resolveUrlAndMeta(url).toString()
+            } catch (_: Exception) {
+                JSONObject().put("resolvedUrl", url).toString()
+            }
         }
 
         @JavascriptInterface

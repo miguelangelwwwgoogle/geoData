@@ -2230,6 +2230,542 @@ out center 250;`;
     };
   }
 
+  /* ========================================================================
+     7. Multi-Waypoint Ordered Routing (2..N stops, 1 direct or 2–3 compare)
+     ======================================================================== */
+
+  async function fetchOsrmMultiCandidates(waypoints, isBike, allowAlts = true) {
+    if (!Array.isArray(waypoints) || waypoints.length < 2) return [];
+    const coords = waypoints.map((p) => `${Number(p.lon).toFixed(6)},${Number(p.lat).toFixed(6)}`).join(';');
+    const altParam = allowAlts && waypoints.length === 2 ? '&alternatives=3' : '&alternatives=false';
+    const endpoints = isBike
+      ? [
+          { url: `https://routing.openstreetmap.de/routed-bike/route/v1/bike/${coords}?overview=full&geometries=geojson&steps=true${altParam}`, engine: 'OSM Bici (OSRM FOSSGIS)' },
+          { url: `https://router.project-osrm.org/route/v1/cycling/${coords}?overview=full&geometries=geojson&steps=true${altParam}`, engine: 'OSRM Bici' }
+        ]
+      : [
+          { url: `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${coords}?overview=full&geometries=geojson&steps=true${altParam}`, engine: 'OSM A pie (OSRM FOSSGIS)' },
+          { url: `https://router.project-osrm.org/route/v1/foot/${coords}?overview=full&geometries=geojson&steps=true${altParam}`, engine: 'OSRM A pie' }
+        ];
+    for (let i = 0; i < endpoints.length; i++) {
+      try {
+        const res = await fetchWithTimeout(endpoints[i].url, {}, 14000);
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (data.code === 'Ok' && Array.isArray(data.routes) && data.routes.length > 0) {
+          return data.routes
+            .filter((r) => r && r.geometry && Array.isArray(r.geometry.coordinates) && r.geometry.coordinates.length >= 2)
+            .slice(0, allowAlts ? 3 : 1)
+            .map((r, idx) => {
+              const streetNames = [];
+              for (const leg of r.legs || []) {
+                for (const st of leg.steps || []) {
+                  if (st.name && st.name.trim() && !streetNames.includes(st.name.trim())) {
+                    streetNames.push(st.name.trim());
+                  }
+                }
+              }
+              return {
+                track: r.geometry.coordinates.map(([lon, lat]) => ({
+                  lat: Number(lat.toFixed(6)),
+                  lon: Number(lon.toFixed(6)),
+                  ele: 0
+                })),
+                engine: endpoints[i].engine,
+                profileHint: idx === 0 ? 'standard' : 'alt',
+                profileLabel: idx === 0 ? 'Directa OSM' : `Alternativa ${idx + 1}`,
+                streetNames,
+                durationMin: Number.isFinite(Number(r.duration)) ? Math.max(1, Math.round(Number(r.duration) / 60)) : null
+              };
+            });
+        }
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  async function fetchBrouterMultiCandidate(waypoints, brouterProfile, profileHint, profileLabel) {
+    if (!Array.isArray(waypoints) || waypoints.length < 2) return null;
+    const lonlats = waypoints.map((p) => `${Number(p.lon).toFixed(6)},${Number(p.lat).toFixed(6)}`).join('|');
+    const url = `https://brouter.de/brouter?lonlats=${encodeURIComponent(lonlats)}&profile=${encodeURIComponent(brouterProfile)}&alternativeidx=0&format=geojson`;
+    try {
+      const res = await fetchWithTimeout(url, {}, 15000);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const feat = data && Array.isArray(data.features) ? data.features[0] : null;
+      const coords = feat && feat.geometry && Array.isArray(feat.geometry.coordinates) ? feat.geometry.coordinates : [];
+      if (coords.length < 2) return null;
+      const track = coords.map((c) => ({
+        lat: Number(Number(c[1]).toFixed(6)),
+        lon: Number(Number(c[0]).toFixed(6)),
+        ele: Number.isFinite(Number(c[2])) ? Number(Number(c[2]).toFixed(1)) : 0
+      }));
+      const props = feat.properties || {};
+      const totalTimeSec = Number(props['total-time']);
+      const filteredAsc = Number(props['filtered ascend']);
+      return {
+        track,
+        engine: `BRouter (${brouterProfile})`,
+        profileHint,
+        profileLabel,
+        streetNames: [],
+        brouterAscentM: Number.isFinite(filteredAsc) ? Math.round(filteredAsc) : null,
+        durationMin: Number.isFinite(totalTimeSec) && totalTimeSec > 0 ? Math.max(1, Math.round(totalTimeSec / 60)) : null
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function buildMultiWaypointRoutes(waypoints, profile = 'foot', pref = 'all', options = {}) {
+    const cleanWps = (Array.isArray(waypoints) ? waypoints : []).filter(
+      (p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))
+    );
+    if (cleanWps.length < 2) {
+      throw new Error('Se necesitan al menos 2 puntos válidos para calcular la ruta.');
+    }
+    // Cap waypoints to 25 for routing APIs while preserving start and end
+    let routedWps = cleanWps;
+    if (routedWps.length > 25) {
+      const step = (routedWps.length - 1) / 24;
+      const sampled = [];
+      for (let i = 0; i < 24; i++) sampled.push(routedWps[Math.round(i * step)]);
+      sampled.push(routedWps[routedWps.length - 1]);
+      routedWps = sampled;
+    }
+    const isBike = profile === 'bike';
+    const activity = isBike ? 'bici' : 'senderismo';
+    const compare = options.compare !== undefined ? Boolean(options.compare) : pref === 'all';
+    const maxOptions = compare ? Math.max(2, Math.min(3, Number(options.maxOptions) || 3)) : 1;
+
+    let brouterProfiles = [];
+    if (compare) {
+      brouterProfiles = isBike
+        ? [
+            { id: 'shortest', hint: 'shortest', label: 'Más corta' },
+            { id: 'trekking', hint: 'flat', label: 'Suave / menos pendiente' },
+            { id: 'mtb', hint: 'no_roads', label: 'Caminos / evita carretera' }
+          ]
+        : [
+            { id: 'shortest', hint: 'shortest', label: 'Más corta' },
+            { id: 'hiking-mountain', hint: 'no_roads', label: 'Senderos / evita carretera' },
+            { id: 'trekking', hint: 'flat', label: 'Suave / menos pendiente' }
+          ];
+    } else if (pref === 'shortest') {
+      brouterProfiles = [{ id: 'shortest', hint: 'shortest', label: 'Más corta' }];
+    } else if (pref === 'flat') {
+      brouterProfiles = [{ id: 'trekking', hint: 'flat', label: 'Menos pendiente / suave' }];
+    } else if (pref === 'no_roads' || pref === 'trails') {
+      brouterProfiles = [
+        isBike
+          ? { id: 'mtb', hint: 'no_roads', label: 'Caminos / evita carretera' }
+          : { id: 'hiking-mountain', hint: 'no_roads', label: 'Senderos / evita carretera' }
+      ];
+    } else {
+      brouterProfiles = [{ id: 'shortest', hint: 'shortest', label: 'Más corta' }];
+    }
+
+    const tasks = [
+      fetchOsrmMultiCandidates(routedWps, isBike, compare),
+      ...brouterProfiles.map((bp) =>
+        fetchBrouterMultiCandidate(routedWps, bp.id, bp.hint, bp.label).then((r) => (r ? [r] : []))
+      )
+    ];
+
+    const settled = await Promise.allSettled(tasks);
+    const rawCandidates = [];
+    for (const st of settled) {
+      if (st.status === 'fulfilled' && Array.isArray(st.value)) {
+        for (const c of st.value) {
+          if (c && Array.isArray(c.track) && c.track.length >= 2) rawCandidates.push(c);
+        }
+      }
+    }
+    if (rawCandidates.length === 0) {
+      throw new Error('No se pudo calcular la ruta pasando por los puntos indicados.');
+    }
+
+    const analyzedCandidates = [];
+    for (const c of rawCandidates) {
+      const hasEle = c.track.some((p) => Number.isFinite(p.ele) && Math.abs(p.ele) > 0.01);
+      const track = hasEle ? c.track : await enrichTrackElevation(c.track);
+      const analyzed = global.GPXEngine.analyzeTrack(track, activity);
+      const obj = {
+        ...c,
+        track,
+        analyzed,
+        distanceKm: analyzed.stats.distanceKm,
+        ascentM: Number.isFinite(c.brouterAscentM) && c.brouterAscentM > 0 && hasEle ? c.brouterAscentM : analyzed.stats.ascentM,
+        descentM: analyzed.stats.descentM,
+        durationMin: c.durationMin || analyzed.stats.durationMin
+      };
+      if (!isCandidateNearDuplicate(obj, analyzedCandidates)) {
+        analyzedCandidates.push(obj);
+      }
+    }
+    if (analyzedCandidates.length === 0) {
+      throw new Error('No se obtuvieron trazados válidos.');
+    }
+
+    const minDist = Math.min(...analyzedCandidates.map((c) => c.distanceKm));
+    const minAsc = Math.min(...analyzedCandidates.map((c) => c.ascentM));
+    const minDur = Math.min(...analyzedCandidates.map((c) => c.durationMin || Infinity));
+    analyzedCandidates.forEach((c) => {
+      const tags = [];
+      if (c.distanceKm <= minDist + 0.05) tags.push('📏 Más corta');
+      if (c.ascentM <= minAsc + 5) tags.push('📉 Menos pendiente');
+      if (c.profileHint === 'no_roads' || c.profileHint === 'trails') tags.push('🌲 Evita carretera / pistas');
+      if (c.durationMin && c.durationMin <= minDur + 1) tags.push('⚡ Más rápida');
+      if (tags.length === 0 && c.profileLabel) tags.push(`🧭 ${c.profileLabel}`);
+      c.buildTags = tags;
+    });
+
+    const prefScore = (c) => {
+      if (compare || pref === 'shortest' || pref === 'all') return c.distanceKm;
+      if (pref === 'flat') return c.ascentM * 10 + c.distanceKm;
+      if (pref === 'no_roads' || pref === 'trails') {
+        const isOffRoad = c.profileHint === 'no_roads' || c.profileHint === 'trails';
+        return (isOffRoad ? 0 : 1000) + c.distanceKm;
+      }
+      return c.distanceKm;
+    };
+    analyzedCandidates.sort((a, b) => prefScore(a) - prefScore(b));
+
+    return analyzedCandidates.slice(0, maxOptions).map((c, idx) => {
+      const tagsShort = c.buildTags.slice(0, 2).map((t) => t.replace(/^[^\wÁÉÍÓÚáéíóúÑñ]+/u, '').trim()).join(' · ');
+      return {
+        index: idx,
+        label: tagsShort || c.profileLabel || `Opción ${idx + 1}`,
+        engine: c.engine,
+        activity,
+        track: c.track,
+        analyzed: c.analyzed,
+        distanceKm: c.distanceKm,
+        ascentM: c.ascentM,
+        descentM: c.descentM,
+        durationMin: c.durationMin,
+        buildTags: c.buildTags,
+        streetNames: c.streetNames || []
+      };
+    });
+  }
+
+  /* ========================================================================
+     8. Google Maps / geo: Share Parser (Single POI & /dir/ Multi-Stop Routes)
+        + OSM/Wikipedia Enrichment (zero API keys)
+     ======================================================================== */
+
+  function parseLatLonPair(str) {
+    const m = String(str || '').trim().match(/^(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})$/);
+    if (!m) return null;
+    const lat = Number(m[1]);
+    const lon = Number(m[2]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    return { lat, lon };
+  }
+
+  function cleanMapsSegmentText(seg) {
+    let s = String(seg || '');
+    try { s = decodeURIComponent(s.replace(/\+/g, ' ')); } catch (_) { s = s.replace(/\+/g, ' '); }
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function escapeXmlBasic(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function buildWaypointsGpxXml(routeName, waypoints) {
+    const wptsXml = (waypoints || [])
+      .map((w, idx) => {
+        const name = escapeXmlBasic(w.name || `Parada ${idx + 1}`);
+        const desc = w.address ? `<desc>${escapeXmlBasic(w.address)}</desc>` : '';
+        return `  <wpt lat="${Number(w.lat).toFixed(6)}" lon="${Number(w.lon).toFixed(6)}"><name>${name}</name>${desc}</wpt>`;
+      })
+      .join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="geoData GPS">\n  <metadata><name>${escapeXmlBasic(routeName || 'Ruta Google Maps')}</name></metadata>\n${wptsXml}\n</gpx>`;
+  }
+
+  async function parseSharedGeoOrMapsPayload(payload, options = {}) {
+    const rawText = String((payload && payload.rawText) || '').trim();
+    const subject = String((payload && payload.subject) || '').trim();
+    const rawUrl = String((payload && payload.rawUrl) || '').trim();
+    let resolvedUrl = String((payload && payload.resolvedUrl) || rawUrl || '').trim();
+    let pageTitle = String((payload && payload.pageTitle) || '').trim();
+    let pageDesc = String((payload && payload.pageDesc) || '').trim();
+    let pageImage = String((payload && payload.pageImage) || '').trim();
+
+    if (
+      typeof options.resolveUrlFn === 'function' &&
+      resolvedUrl &&
+      /maps\.app\.goo\.gl|goo\.gl\/maps/i.test(resolvedUrl)
+    ) {
+      try {
+        const resObj = await options.resolveUrlFn(resolvedUrl);
+        if (resObj && resObj.resolvedUrl) resolvedUrl = resObj.resolvedUrl;
+        if (resObj && resObj.pageTitle && !pageTitle) pageTitle = resObj.pageTitle;
+        if (resObj && resObj.pageDesc && !pageDesc) pageDesc = resObj.pageDesc;
+        if (resObj && resObj.pageImage && !pageImage) pageImage = resObj.pageImage;
+      } catch (_) {}
+    }
+
+    const urlToParse = resolvedUrl || rawUrl;
+
+    // 1. Check for Google Maps multi-stop /dir/ route
+    const dirMatch = urlToParse.match(/\/maps\/dir\/([^?#]+)/i);
+    if (dirMatch) {
+      const rawSegs = dirMatch[1].split('/').filter((seg) => seg && !seg.startsWith('@') && !seg.startsWith('data='));
+      // Also inspect embedded !1d<lon>!2d<lat> coordinates inside data= as backup
+      const dataCoords = [];
+      const dataPart = urlToParse.match(/data=([^&]+)/i);
+      if (dataPart) {
+        const reD = /!1d(-?\d+\.\d+)!2d(-?\d+\.\d+)/g;
+        let md;
+        while ((md = reD.exec(dataPart[1])) !== null) {
+          const lon = Number(md[1]);
+          const lat = Number(md[2]);
+          if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) dataCoords.push({ lat, lon });
+        }
+      }
+
+      const waypoints = [];
+      for (let i = 0; i < rawSegs.length; i++) {
+        const seg = cleanMapsSegmentText(rawSegs[i]);
+        if (!seg || /^am=|^entry=/i.test(seg)) continue;
+        const directPair = parseLatLonPair(seg);
+        if (directPair) {
+          waypoints.push({
+            lat: directPair.lat,
+            lon: directPair.lon,
+            name: `Parada ${waypoints.length + 1}`,
+            address: `${directPair.lat.toFixed(5)}, ${directPair.lon.toFixed(5)}`
+          });
+          continue;
+        }
+        // Try geocoding via geoData searchPlace
+        let geoHit = null;
+        try {
+          const hits = await searchPlace(seg);
+          if (Array.isArray(hits) && hits.length > 0) geoHit = hits[0];
+        } catch (_) {}
+        if (geoHit && Number.isFinite(geoHit.lat) && Number.isFinite(geoHit.lon)) {
+          waypoints.push({
+            lat: geoHit.lat,
+            lon: geoHit.lon,
+            name: seg.split(',')[0].trim() || geoHit.name || `Parada ${waypoints.length + 1}`,
+            address: geoHit.fullName || seg
+          });
+        } else if (dataCoords[waypoints.length]) {
+          waypoints.push({
+            lat: dataCoords[waypoints.length].lat,
+            lon: dataCoords[waypoints.length].lon,
+            name: seg.split(',')[0].trim() || `Parada ${waypoints.length + 1}`,
+            address: seg
+          });
+        }
+      }
+      // Fallback: if /dir/ had empty segments but query params saddr/daddr/destination/waypoints exist
+      if (waypoints.length < 2) {
+        try {
+          const u = new URL(urlToParse);
+          const qpStops = [];
+          const origin = u.searchParams.get('origin') || u.searchParams.get('saddr');
+          const wpsParam = u.searchParams.get('waypoints');
+          const dest = u.searchParams.get('destination') || u.searchParams.get('daddr');
+          if (origin) qpStops.push(origin);
+          if (wpsParam) wpsParam.split('|').forEach((w) => { if (w.trim()) qpStops.push(w.trim()); });
+          if (dest) qpStops.push(dest);
+          for (const st of qpStops) {
+            const pair = parseLatLonPair(st);
+            if (pair) {
+              waypoints.push({ lat: pair.lat, lon: pair.lon, name: `Parada ${waypoints.length + 1}`, address: st });
+            } else {
+              const hits = await searchPlace(st).catch(() => []);
+              if (hits && hits[0]) {
+                waypoints.push({ lat: hits[0].lat, lon: hits[0].lon, name: st.split(',')[0].trim(), address: hits[0].fullName || st });
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if (waypoints.length >= 2) {
+        const routeName = `Maps: ${waypoints[0].name} → ${waypoints[waypoints.length - 1].name}`;
+        return {
+          kind: 'route',
+          name: routeName,
+          waypoints,
+          gpxXml: buildWaypointsGpxXml(routeName, waypoints),
+          sourceUrl: urlToParse
+        };
+      }
+    }
+
+    // 2. Single Point / POI extraction (geo:, /place/, !3d!4d, @lat,lon, ?q=, or text)
+    let lat = null;
+    let lon = null;
+    let name = '';
+    let address = '';
+
+    // geo:lat,lon?q=lat,lon(Label)
+    const geoScheme = (urlToParse || rawText).match(/^geo:(-?\d+\.\d+),(-?\d+\.\d+)(?:\?([^#]+))?/i);
+    if (geoScheme) {
+      const gLat = Number(geoScheme[1]);
+      const gLon = Number(geoScheme[2]);
+      if (Math.abs(gLat) <= 90 && Math.abs(gLon) <= 180 && (Math.abs(gLat) > 0.001 || Math.abs(gLon) > 0.001)) {
+        lat = gLat;
+        lon = gLon;
+      }
+      if (geoScheme[3]) {
+        const qp = new URLSearchParams(geoScheme[3]);
+        const qVal = qp.get('q') || '';
+        const parenM = qVal.match(/\(([^)]+)\)/);
+        if (parenM) name = cleanMapsSegmentText(parenM[1]);
+        const qCoords = qVal.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+        if (qCoords) {
+          lat = Number(qCoords[1]);
+          lon = Number(qCoords[2]);
+        } else if (!name && qVal) {
+          name = cleanMapsSegmentText(qVal);
+        }
+      }
+    }
+
+    // Google Maps !3d<lat>!4d<lon> (exact pin coords, higher priority than @viewport!)
+    if (lat === null && urlToParse) {
+      const m34 = urlToParse.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+      if (m34) {
+        lat = Number(m34[1]);
+        lon = Number(m34[2]);
+      }
+    }
+    // Google Maps /place/<Name>/
+    if (urlToParse) {
+      const placeM = urlToParse.match(/\/maps\/place\/([^/@?#]+)/i);
+      if (placeM) {
+        const cleaned = cleanMapsSegmentText(placeM[1]);
+        if (cleaned && !parseLatLonPair(cleaned)) name = name || cleaned;
+      }
+    }
+    // Query params q / query / ll / destination
+    if (lat === null && urlToParse && /^https?:\/\//i.test(urlToParse)) {
+      try {
+        const u = new URL(urlToParse);
+        const qCand = u.searchParams.get('q') || u.searchParams.get('query') || u.searchParams.get('ll') || u.searchParams.get('destination') || '';
+        const pair = parseLatLonPair(qCand);
+        if (pair) {
+          lat = pair.lat;
+          lon = pair.lon;
+        } else if (qCand && !name) {
+          name = cleanMapsSegmentText(qCand);
+        }
+      } catch (_) {}
+    }
+    // @lat,lon fallback
+    if (lat === null) {
+      const direct = parseDirectCoordsOrGoogleUrl(urlToParse) || parseDirectCoordsOrGoogleUrl(rawText);
+      if (direct) {
+        lat = direct.lat;
+        lon = direct.lon;
+      }
+    }
+
+    // Extract clean name / address from shared text & page metadata
+    const cleanedPageTitle = pageTitle.replace(/\s*[-·|]\s*Google\s*Maps.*$/i, '').trim();
+    const textLines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !/^https?:\/\//i.test(l) && !/^geo:/i.test(l));
+    if (!name) {
+      name = subject || cleanedPageTitle || textLines[0] || '';
+    }
+    if (textLines.length >= 2) {
+      address = textLines.slice(1).join(' · ');
+    } else if (pageDesc && pageDesc !== name) {
+      address = pageDesc;
+    }
+
+    // If still no coords, geocode the name/text
+    if ((lat === null || lon === null) && (name || textLines[0])) {
+      const qGeo = [name, address].filter(Boolean).join(', ');
+      const hits = await searchPlace(qGeo || textLines[0]).catch(() => []);
+      if (hits && hits[0]) {
+        lat = hits[0].lat;
+        lon = hits[0].lon;
+        if (!name) name = hits[0].name;
+        if (!address) address = hits[0].fullName || '';
+      }
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      return null;
+    }
+    return {
+      kind: 'point',
+      lat,
+      lon,
+      name: name || `Ubicación (${lat.toFixed(5)}, ${lon.toFixed(5)})`,
+      address,
+      description: [address, pageDesc && pageDesc !== address ? pageDesc : ''].filter(Boolean).join('\n'),
+      googleMapsUrl: /^https?:\/\//i.test(urlToParse) ? urlToParse : `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`,
+      imageUrl: pageImage || ''
+    };
+  }
+
+  async function enrichSharedPointWithOsmAndWiki(lat, lon, hintName = '') {
+    const out = { description: '', photo: '', wikiUrl: '', website: '', openingHours: '', category: '' };
+    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return out;
+    const tasks = [
+      fetchWikipediaGeosearch(lat, lon, 0.25, 'es').catch(() => []),
+      (async () => {
+        const ql = `[out:json][timeout:8];(node(around:90,${Number(lat).toFixed(6)},${Number(lon).toFixed(6)})["name"];way(around:90,${Number(lat).toFixed(6)},${Number(lon).toFixed(6)})["name"];);out center tags 8;`;
+        const json = await queryOverpass(ql, null, 1, 8000);
+        return (json && Array.isArray(json.elements)) ? json.elements : [];
+      })().catch(() => [])
+    ];
+    const [wikiRes, osmEls] = await Promise.all(tasks);
+    const normHint = String(hintName || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    if (Array.isArray(osmEls) && osmEls.length > 0) {
+      let best = osmEls[0];
+      if (normHint) {
+        const hit = osmEls.find((el) => {
+          const n = String((el.tags && el.tags.name) || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          return n && (n.includes(normHint) || normHint.includes(n));
+        });
+        if (hit) best = hit;
+      }
+      const tags = (best && best.tags) || {};
+      const cls = classifyOsmPoi(tags);
+      if (cls && cls.category) out.category = cls.category;
+      if (tags.opening_hours) out.openingHours = formatOpeningHoursEs(tags.opening_hours);
+      if (tags.website || tags['contact:website']) out.website = tags.website || tags['contact:website'];
+      if (tags.description) out.description = tags.description;
+    }
+
+    if (Array.isArray(wikiRes) && wikiRes.length > 0) {
+      let bestW = wikiRes[0];
+      if (normHint) {
+        const hit = wikiRes.find((w) => {
+          const n = String(w.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          return n && (n.includes(normHint) || normHint.includes(n));
+        });
+        if (hit) bestW = hit;
+      }
+      if (bestW) {
+        if (bestW.description && (!out.description || bestW.description.length > out.description.length)) {
+          out.description = bestW.description;
+        }
+        if (bestW.photo) out.photo = bestW.photo;
+        if (bestW.wikiUrl) out.wikiUrl = bestW.wikiUrl;
+        if (!out.category && bestW.category) out.category = bestW.category;
+      }
+    }
+    return out;
+  }
+
   global.GeoServices = {
     SIGHT_GROUP_META,
     searchPlace,
@@ -2242,6 +2778,9 @@ out center 250;`;
     getExternalLibraryLinks,
     buildOsmRoute,
     buildOsmRoutesMulti,
+    buildMultiWaypointRoutes,
+    parseSharedGeoOrMapsPayload,
+    enrichSharedPointWithOsmAndWiki,
     discoverNearbySightseeingPois,
     optimizeWaypointOrder,
     buildOptimizedWalkingTour

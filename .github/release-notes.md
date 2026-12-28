@@ -1,3 +1,15 @@
+## Novedades en v1.8.57
+
+- 👁 **Botones Rutas y POIs simétricos e independientes:** el botón de Rutas ahora activa/desactiva las rutas en pantalla sin alterar filtros ni selección (y al activarse marca los POIs de esas rutas que cumplan los filtros de POI); el botón de POIs busca/muestra POIs del área visible según filtros y zoom (con «En pantalla») sin quitar los ya seleccionados ni los de rutas. Con origen «Todos» y sin rutas muestra todos los puntos tengan o no ruta.
+- 🔄 **Filtro de origen POI sincronizado** en doble sentido entre la pestaña POI y la tarjeta inferior de visualización.
+- 🚶 **Ruta corta sin cambiar origen a Biblioteca:** añadir POIs o fotos de galería a una ruta corta mantiene intacto su origen (públicos y fotos pasan a ser propios de la ruta corta, salvo que antes se guarden en Biblioteca).
+- 🔗 **Unificación de POIs compartidos (Biblioteca + Ruta):** se muestran como POI de ruta con todos los comentarios y fotos unificados; al editar o borrar pregunta si actuar sobre el punto unificado (recomendado por defecto) o solo en la ruta/Biblioteca.
+- 📍 **Receptor nativo desde Google Maps y apps de geolocalización (`geo:`, `maps.app.goo.gl`, `/dir/...`):** geoData aparece como destino al compartir o abrir ubicaciones/rutas. Sitúa el mapa, busca coincidencias para enriquecer con Maps + OSM/Wikipedia o crear en Biblioteca; en rutas `/dir/...` resuelve redirecciones, extrae/geocodifica cada parada en `<wpt>` y permite calcular el trazado a pie/bici.
+- 🧭 **Recálculo multi-parada y comparación en Recorridos:** cualquier ruta o ruta corta tiene botón **🔄 Recalcular** (pie/bici, criterio, comparar 2–3 opciones como recorridos o aplicar directo). En A→B con «Comparar» la más corta queda como ruta madre y el resto como recorridos.
+- ⭐ **Ruta madre como recorrido destacado (no borrable):** cuando una ruta tiene recorridos, la ruta madre aparece destacada al principio de Recorridos y en Análisis para comparar distancia/velocidad/rendimiento (y `Tracks` exige ≥ 2 recorridos contando la madre). Botón **⭐ Convertir en ruta** en cualquier recorrido para sustituir a la ruta madre (conservando la anterior como recorrido).
+- 🤖 **Asistente IA para POIs** (cuando no hay ruta activa y hay POIs seleccionados/visibles): 3 modos (*Asistente de POIs*, *Ruta con POIs activos*, *Búsqueda de sitios públicos*), 3 acciones de vuelta (*Aplicar filtro*, *Añadir a ruta corta*, *Crear ruta con todos*), aviso si hay puntos ocultos por filtros activos y auto-zoom si quedan fuera de pantalla.
+- 🕒 **Cronología:** desplazamiento unificado de toda la parte visible del panel de detalle para ver más líneas de golpe.
+
 ## Novedades en v1.8.56
 
 - 🔎 Barra superior única en la tarjeta de visualización para buscar **Ruta** o **POI**, con desplegable al lado (por defecto en **Ruta**), eliminando las dos barras separadas anteriores.

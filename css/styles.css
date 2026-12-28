@@ -5292,8 +5292,9 @@ a:hover {
 .crono-telemetry-panel {
   position: absolute;
   inset: 0;
-  padding: 8px 10px;
+  padding: 8px 10px 14px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: var(--bg-surface);
   z-index: 15;
 }

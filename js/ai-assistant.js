@@ -3533,6 +3533,435 @@
     modal.classList.add('open');
   }
 
+  /* ========================================================================
+     11. AI Assistant for POIs (Visible POIs, Active Short-Route POIs,
+         and Public Place Search) with 3 Return Actions
+     ======================================================================== */
+
+  const poiReturnState = {
+    awaitingReturn: false,
+    onAutoFill: null,
+    watcherInstalled: false
+  };
+
+  function installPoiReturnWatcher() {
+    if (poiReturnState.watcherInstalled) return;
+    poiReturnState.watcherInstalled = true;
+    const onReturn = () => {
+      if (!poiReturnState.awaitingReturn) return;
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (typeof poiReturnState.onAutoFill === 'function') {
+        setTimeout(() => {
+          if (poiReturnState.awaitingReturn && typeof poiReturnState.onAutoFill === 'function') {
+            poiReturnState.onAutoFill();
+          }
+        }, 350);
+      }
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    global.addEventListener('focus', onReturn);
+  }
+
+  function parseAiPoiResponse(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return null;
+    const blockMatch =
+      text.match(/GEODATA_POI_FILTER([\s\S]*?)END_GEODATA_POI_FILTER/i) ||
+      text.match(/GEODATA_FILTER([\s\S]*?)END_GEODATA_FILTER/i);
+    const body = blockMatch ? blockMatch[1] : text;
+    const out = { ids: [], publicPois: [], texto: '', categoria: '' };
+    let foundAny = false;
+    let inPublicBlock = false;
+
+    const tryParsePublicPoiLine = (lineStr) => {
+      const cleaned = lineStr.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim();
+      if (!cleaned) return null;
+      // Format: Nombre | lat, lon | categoria | descripcion
+      const parts = cleaned.split('|').map((s) => s.trim());
+      if (parts.length >= 2) {
+        const coordM = parts[1].match(/(-?\d{1,2}\.\d{3,})\s*[,;\s]\s*(-?\d{1,3}\.\d{3,})/);
+        if (coordM) {
+          const lat = Number(coordM[1]);
+          const lon = Number(coordM[2]);
+          if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+            return {
+              name: parts[0] || 'Sitio IA',
+              lat,
+              lon,
+              category: (parts[2] || 'historia').toLowerCase().trim(),
+              description: parts.slice(3).join(' · ').trim()
+            };
+          }
+        }
+      }
+      // Fallback inline coords anywhere in line: Name (lat, lon) - desc
+      const anyCoord = cleaned.match(/(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/);
+      if (anyCoord) {
+        const lat = Number(anyCoord[1]);
+        const lon = Number(anyCoord[2]);
+        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+          const before = cleaned.slice(0, anyCoord.index).replace(/[\(\[\-:,]+$/, '').trim();
+          const after = cleaned.slice(anyCoord.index + anyCoord[0].length).replace(/^[\)\]\-:,]+/, '').trim();
+          return {
+            name: before || 'Sitio IA',
+            lat,
+            lon,
+            category: 'historia',
+            description: after
+          };
+        }
+      }
+      return null;
+    };
+
+    body.split(/\r?\n/).forEach((rawLine) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      const kv = line.match(/^\s*[-*]?\s*([a-zA-Z_]+)\s*:\s*(.*)$/);
+      if (kv) {
+        const key = kv[1].toLowerCase();
+        const val = (kv[2] || '').trim();
+        if (key === 'public_pois' || key === 'sitios_publicos' || key === 'nuevos_pois' || key === 'pois') {
+          inPublicBlock = true;
+          if (val) {
+            val.split(/\s*;;\s*/).forEach((chunk) => {
+              const p = tryParsePublicPoiLine(chunk);
+              if (p) { out.publicPois.push(p); foundAny = true; }
+            });
+          }
+          return;
+        }
+        inPublicBlock = false;
+        if (!val || /^ningun|ninguna|n\/a|opcional|-$/i.test(val)) return;
+        if (key === 'ids' || key === 'poi_ids' || key === 'orden') {
+          const arr = val
+            .split(/[,\s;]+/)
+            .map((s) => s.trim().replace(/^[\[\("'`]+|[\]\)"'`\.]+$/g, ''))
+            .filter((s) => s.length >= 2 && !/^id_poi_/i.test(s));
+          arr.forEach((id) => {
+            if (!out.ids.includes(id)) out.ids.push(id);
+          });
+          if (arr.length > 0) foundAny = true;
+        } else if (key === 'texto' || key === 'buscar') {
+          out.texto = val;
+          foundAny = true;
+        } else if (key === 'categoria' || key === 'category') {
+          out.categoria = val.toLowerCase();
+          foundAny = true;
+        }
+        return;
+      }
+      if (inPublicBlock || line.includes('|')) {
+        const p = tryParsePublicPoiLine(line);
+        if (p) {
+          out.publicPois.push(p);
+          foundAny = true;
+        }
+      }
+    });
+    return foundAny ? out : null;
+  }
+
+  function buildPoisPrompt(ctx = {}) {
+    const mode = ctx.mode || 'pois_filter';
+    const visiblePois = Array.isArray(ctx.visiblePois) ? ctx.visiblePois.slice(0, 60) : [];
+    const shortRoutePois = Array.isArray(ctx.shortRoutePois) ? ctx.shortRoutePois.slice(0, 40) : [];
+    const publicPois = Array.isArray(ctx.publicPois) ? ctx.publicPois.slice(0, 40) : [];
+    const selectedRoute = ctx.selectedRoute || null;
+    const bounds = ctx.bounds || null;
+    const center = ctx.center || null;
+    const customQuestion = String(ctx.customQuestion || '').trim();
+    const activeFiltersText = String(ctx.activeFiltersText || '').trim();
+
+    const fmtPoiLine = (p, i) => {
+      const desc = limitWords(String(p.description || '').replace(/\s+/g, ' ').trim(), 28);
+      const cmts = Array.isArray(p.comments) && p.comments.length
+        ? ' | Cmt: ' + limitWords(p.comments.slice(0, 2).map((c) => c.text || '').join(' / '), 18)
+        : '';
+      return `${i + 1}. [id=${p.uid || p.id}] ${p.name || 'POI'} (${p.category || 'otro'}, ${p.origin || p.source || 'poi'}) @ ${Number(p.lat).toFixed(5)},${Number(p.lon).toFixed(5)}${desc ? ` — ${desc}` : ''}${cmts}`;
+    };
+
+    const lines = [];
+    if (mode === 'pois_filter') {
+      lines.push('Eres un asistente experto en puntos de interés (POI) de geoData GPS.');
+      lines.push('Analiza los POIs visibles en pantalla, responde a la pregunta del usuario y filtra devolviendo los IDs exactos que cumplan la condición.');
+    } else if (mode === 'pois_short_route') {
+      lines.push('Eres un planificador de rutas cortas / visitas culturales de geoData GPS.');
+      lines.push('Tienes tanto los POIs visibles en pantalla como las paradas actuales de la ruta corta. Propón qué puntos seleccionar, filtrar o en qué orden visitarlos.');
+    } else {
+      lines.push('Eres un guía experto en sitios públicos de interés turístico, natural, gastronómico e histórico.');
+      lines.push('Busca y recomienda sitios públicos reales (con coordenadas lat, lon precisas) en la zona indicada. Si ya hay puntos públicos o ruta seleccionada, tenlos en cuenta para completar, filtrar o reordenar.');
+    }
+
+    if (center && Number.isFinite(center.lat) && Number.isFinite(center.lon)) {
+      lines.push(`Centro del mapa: ${center.lat.toFixed(5)}, ${center.lon.toFixed(5)}${bounds ? ` (área visible: S ${bounds.south.toFixed(4)}, N ${bounds.north.toFixed(4)}, O ${bounds.west.toFixed(4)}, E ${bounds.east.toFixed(4)})` : ''}`);
+    }
+    if (activeFiltersText) lines.push(`Filtros activos de POI: ${activeFiltersText}`);
+    if (selectedRoute) {
+      lines.push(`Ruta seleccionada de referencia: "${selectedRoute.name}" (${selectedRoute.distanceKm || '?'} km, ${selectedRoute.activity || 'senderismo'}).`);
+    }
+
+    if (mode !== 'pois_public_search' || visiblePois.length > 0) {
+      if (visiblePois.length > 0) {
+        lines.push(`\n=== POIs VISIBLES / SELECCIONADOS EN PANTALLA (${visiblePois.length}) ===`);
+        visiblePois.forEach((p, i) => lines.push(fmtPoiLine(p, i)));
+      }
+    }
+    if ((mode === 'pois_short_route' || shortRoutePois.length > 0) && shortRoutePois.length > 0) {
+      lines.push(`\n=== POIs ACTUALES EN RUTA CORTA (${shortRoutePois.length}) ===`);
+      shortRoutePois.forEach((p, i) => lines.push(fmtPoiLine(p, i)));
+    }
+    if (publicPois.length > 0) {
+      lines.push(`\n=== PUNTOS PÚBLICOS YA SELECCIONADOS (${publicPois.length}) ===`);
+      publicPois.forEach((p, i) => lines.push(fmtPoiLine(p, i)));
+    }
+
+    lines.push('\n=== PETICIÓN DEL USUARIO ===');
+    lines.push(
+      customQuestion ||
+        (mode === 'pois_filter'
+          ? 'Selecciona los puntos más interesantes de la lista y explica brevemente por qué.'
+          : mode === 'pois_short_route'
+            ? 'Propón el mejor conjunto y orden de paradas para una ruta corta equilibrada.'
+            : 'Sugiere entre 5 y 10 sitios públicos interesantes reales en esta zona (historia, miradores, gastronomía, naturaleza).')
+    );
+
+    lines.push('\n=== FORMATO DE RESPUESTA PARA PEGAR EN GEODATA ===');
+    lines.push('Al final de tu respuesta incluye SIEMPRE este bloque exacto (no inventes IDs existentes; usa los [id=...] de arriba en orden recomendado):');
+    lines.push('GEODATA_POI_FILTER');
+    lines.push('ids: id1, id2, id3');
+    if (mode === 'pois_public_search' || mode === 'pois_short_route') {
+      lines.push('public_pois:');
+      lines.push('- Nombre real del sitio | 36.77820, -6.35430 | historia | Descripción breve de 1 línea');
+    }
+    lines.push('END_GEODATA_POI_FILTER');
+    lines.push('Categorías válidas para public_pois: historia, mirador, naturaleza, fauna, fuente, gastronomia, bodega, playa, parking, otro.');
+
+    return { text: lines.join('\n') };
+  }
+
+  function ensureAiPoisModal() {
+    let modal = document.getElementById('aiPoisModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'aiPoisModal';
+    modal.className = 'modal-backdrop';
+    modal.style.zIndex = '9858';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:520px;width:calc(100% - 20px);max-height:90vh;overflow-y:auto">
+        <div class="modal-header">
+          <span class="modal-title">🤖 Asistente IA · POIs y Rutas Cortas</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAiPoisModal" aria-label="Cerrar">✕</button>
+        </div>
+        <div id="aiPoisModalBody" style="font-size:12px;line-height:1.45"></div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#btnCloseAiPoisModal').addEventListener('click', () => {
+      modal.classList.remove('open');
+    });
+    modal.addEventListener('click', (ev) => {
+      if (ev.target === modal) modal.classList.remove('open');
+    });
+    return modal;
+  }
+
+  function openAiForPois(ctx = {}) {
+    const toast = typeof ctx.toast === 'function' ? ctx.toast : () => {};
+    const bridge = typeof ctx.getNativeBridge === 'function' ? ctx.getNativeBridge() : global.GeoDataAndroid || null;
+    const settings = ctx.settings || {};
+    const targetUrl = String(settings.aiUrl || DEFAULT_AI_URL).trim() || DEFAULT_AI_URL;
+    const visiblePois = Array.isArray(ctx.visiblePois) ? ctx.visiblePois : [];
+    const shortRoutePois = Array.isArray(ctx.shortRoutePois) ? ctx.shortRoutePois : [];
+    const publicPois = Array.isArray(ctx.publicPois) ? ctx.publicPois : [];
+
+    let curMode = ctx.initialMode || (shortRoutePois.length > 0 ? 'pois_short_route' : visiblePois.length > 0 ? 'pois_filter' : 'pois_public_search');
+    const modal = ensureAiPoisModal();
+    const body = modal.querySelector('#aiPoisModalBody');
+    if (!body) return;
+
+    body.innerHTML = `
+      <div class="mono" style="font-size:11px;color:var(--ink-secondary);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+        <span>POIs pantalla: <strong>${visiblePois.length}</strong> · Ruta corta: <strong>${shortRoutePois.length}</strong> · Públicos: <strong>${publicPois.length}</strong></span>
+        ${typeof ctx.onSwitchToLiveGps === 'function' ? `<button type="button" class="btn btn-ghost btn-sm" id="btnAiPoiSwitchLive" style="padding:2px 7px;font-size:10.5px;border:1px solid var(--border-subtle)">🧭 Modo GPS en vivo</button>` : ''}
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:5px;padding:7px 9px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:8px">
+        <strong style="font-size:11.5px">Elige asistente:</strong>
+        <label class="check-row" style="margin:0;font-size:11.5px;cursor:pointer">
+          <input type="radio" name="aiPoiMode" value="pois_filter" ${curMode === 'pois_filter' ? 'checked' : ''} />
+          <span><strong>📍 Asistente de POIs</strong> — Preguntar y filtrar POIs visibles en pantalla por IDs</span>
+        </label>
+        <label class="check-row" style="margin:0;font-size:11.5px;cursor:pointer">
+          <input type="radio" name="aiPoiMode" value="pois_short_route" ${curMode === 'pois_short_route' ? 'checked' : ''} />
+          <span><strong>🚶 Asistente de ruta con POIs activos</strong> — Incluye los POIs de la ruta corta para filtrar o reordenar</span>
+        </label>
+        <label class="check-row" style="margin:0;font-size:11.5px;cursor:pointer">
+          <input type="radio" name="aiPoiMode" value="pois_public_search" ${curMode === 'pois_public_search' ? 'checked' : ''} />
+          <span><strong>🏛 Búsqueda de sitios públicos</strong> — Busca nuevos sitios públicos con la IA (teniendo en cuenta los actuales)</span>
+        </label>
+      </div>
+
+      <div style="margin-bottom:8px">
+        <label for="aiPoiCustomQuestion" style="display:block;font-weight:700;font-size:11.5px;margin-bottom:3px">Tu pregunta o criterio</label>
+        <textarea id="aiPoiCustomQuestion" class="ai-custom-q-input" rows="2" placeholder="Ej.: Dime cuáles tienen buenas vistas o restaurantes cerca y ordénalos para un paseo de 1 hora..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <button type="button" class="btn btn-primary btn-sm" id="btnAiPoiOpenBrowser" style="flex:1;min-width:140px">🚀 Abrir IA</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiPoiCopy">📋 Copiar</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiPoiShare">↗️ Compartir</button>
+      </div>
+
+      <details style="margin-bottom:8px">
+        <summary style="cursor:pointer;font-size:11px;color:var(--ink-secondary)">👁 Ver vista previa del prompt (<span id="aiPoiCharCount">0</span> car.)</summary>
+        <textarea id="aiPoiPromptPreview" readonly rows="5" style="width:100%;margin-top:4px;font-size:10.5px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);color:var(--ink-primary)"></textarea>
+      </details>
+
+      <div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px">
+          <strong style="font-size:11.5px">📥 Respuesta de la IA (GEODATA_POI_FILTER)</strong>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnAiPoiPaste" style="padding:2px 7px;font-size:10.5px;border:1px solid var(--border-subtle)">📋 Pegar</button>
+        </div>
+        <textarea id="aiPoiReturnInput" rows="3" placeholder="Pega aquí el bloque GEODATA_POI_FILTER devuelto por la IA..." style="width:100%;font-size:11px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);margin-bottom:6px"></textarea>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary btn-sm" id="btnAiPoiApplyFilter" style="flex:1;min-width:110px">🎯 Aplicar filtro</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnAiPoiAddShortRoute" style="flex:1;min-width:125px">🚶 Añadir a ruta corta</button>
+          <button type="button" class="btn btn-ochre btn-sm" id="btnAiPoiCreateRoute" style="flex:1;min-width:125px">🗺 Crear ruta con todos</button>
+        </div>
+      </div>
+    `;
+
+    const qInput = body.querySelector('#aiPoiCustomQuestion');
+    const previewEl = body.querySelector('#aiPoiPromptPreview');
+    const charCntEl = body.querySelector('#aiPoiCharCount');
+    const returnInput = body.querySelector('#aiPoiReturnInput');
+
+    const getFinalText = () =>
+      buildPoisPrompt({
+        ...ctx,
+        mode: curMode,
+        customQuestion: qInput ? qInput.value : ''
+      }).text;
+
+    const refreshPreview = () => {
+      const txt = getFinalText();
+      if (previewEl) previewEl.value = txt;
+      if (charCntEl) charCntEl.textContent = String(txt.length);
+    };
+    refreshPreview();
+
+    body.querySelectorAll('input[name="aiPoiMode"]').forEach((rad) => {
+      rad.addEventListener('change', (ev) => {
+        if (ev.target.checked) {
+          curMode = ev.target.value;
+          refreshPreview();
+        }
+      });
+    });
+    if (qInput) qInput.addEventListener('input', refreshPreview);
+
+    const swLiveBtn = body.querySelector('#btnAiPoiSwitchLive');
+    if (swLiveBtn && typeof ctx.onSwitchToLiveGps === 'function') {
+      swLiveBtn.addEventListener('click', () => {
+        modal.classList.remove('open');
+        ctx.onSwitchToLiveGps();
+      });
+    }
+
+    installPoiReturnWatcher();
+    const tryAutoPaste = async () => {
+      try {
+        let clip = '';
+        if (bridge && typeof bridge.readClipboardText === 'function') clip = String(bridge.readClipboardText() || '');
+        else if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.readText) {
+          clip = await global.navigator.clipboard.readText();
+        }
+        if (clip && (/GEODATA_POI_FILTER|GEODATA_FILTER|public_pois:|ids:/i.test(clip))) {
+          if (returnInput) returnInput.value = clip;
+          toast('📋 Bloque de respuesta IA pegado automáticamente. Elige qué acción aplicar.', 2800);
+        }
+      } catch (_) {}
+    };
+
+    body.querySelector('#btnAiPoiOpenBrowser').addEventListener('click', async () => {
+      const fullText = getFinalText();
+      await copyPromptToClipboard(fullText, bridge);
+      const launch = buildAiLaunchUrl(targetUrl, fullText, {
+        pasteInUrl: settings.aiPasteInUrl !== false
+      });
+      poiReturnState.awaitingReturn = true;
+      poiReturnState.onAutoFill = tryAutoPaste;
+      if (bridge && typeof bridge.openExternalUrl === 'function') {
+        try { bridge.openExternalUrl(launch.url, Boolean(settings.aiUseExternalBrowser)); } catch (_) { global.open(launch.url, '_blank', 'noopener'); }
+      } else {
+        global.open(launch.url, '_blank', 'noopener');
+      }
+      toast(
+        launch.mode === 'query'
+          ? '🚀 IA abierta con la consulta lista (y copiada al portapapeles).'
+          : '📋 Consulta completa copiada al portapapeles. Pégala en la IA y vuelve con la respuesta.',
+        3400
+      );
+    });
+
+    body.querySelector('#btnAiPoiCopy').addEventListener('click', async () => {
+      const ok = await copyPromptToClipboard(getFinalText(), bridge);
+      toast(ok ? '📋 Prompt de POIs copiado.' : 'No se pudo copiar.');
+    });
+
+    body.querySelector('#btnAiPoiShare').addEventListener('click', async () => {
+      const txt = getFinalText();
+      if (bridge && typeof bridge.shareText === 'function') {
+        try { bridge.shareText(txt, 'Asistente IA · POIs geoData'); return; } catch (_) {}
+      }
+      if (global.navigator && typeof global.navigator.share === 'function') {
+        try { await global.navigator.share({ title: 'Asistente IA · POIs geoData', text: txt }); return; } catch (_) {}
+      }
+      const ok = await copyPromptToClipboard(txt, bridge);
+      toast(ok ? '📋 Copiado para compartir manualmente.' : 'Copia el texto desde la vista previa.');
+    });
+
+    body.querySelector('#btnAiPoiPaste').addEventListener('click', async () => {
+      try {
+        let clip = '';
+        if (bridge && typeof bridge.readClipboardText === 'function') clip = String(bridge.readClipboardText() || '');
+        else if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.readText) {
+          clip = await global.navigator.clipboard.readText();
+        }
+        if (clip && returnInput) {
+          returnInput.value = clip;
+          toast('📋 Pegado desde el portapapeles.', 1800);
+        } else {
+          toast('Portapapeles vacío o sin permiso. Mantén pulsado el cuadro para pegar manualmente.');
+        }
+      } catch (_) {
+        toast('Mantén pulsado el cuadro para pegar manualmente.');
+      }
+    });
+
+    const handleReturnAction = (actionKind) => {
+      const raw = returnInput ? returnInput.value : '';
+      const parsed = parseAiPoiResponse(raw);
+      if (!parsed) {
+        toast('No se encontraron IDs ni public_pois válidos (bloque GEODATA_POI_FILTER).', 3400);
+        return;
+      }
+      poiReturnState.awaitingReturn = false;
+      modal.classList.remove('open');
+      if (typeof ctx.onApplyPoiResult === 'function') {
+        ctx.onApplyPoiResult(parsed, actionKind);
+      }
+    };
+
+    body.querySelector('#btnAiPoiApplyFilter').addEventListener('click', () => handleReturnAction('filter'));
+    body.querySelector('#btnAiPoiAddShortRoute').addEventListener('click', () => handleReturnAction('add_short_route'));
+    body.querySelector('#btnAiPoiCreateRoute').addEventListener('click', () => handleReturnAction('create_route'));
+
+    modal.classList.add('open');
+  }
+
   global.AiRouteAssistant = {
     DEFAULT_AI_URL,
     DEFAULT_GIS_RADIUS_M,
@@ -3550,6 +3979,9 @@
     openAiForActivities,
     buildLiveGpsPrompt,
     openAiForLiveGps,
+    parseAiPoiResponse,
+    buildPoisPrompt,
+    openAiForPois,
     buildAiLaunchUrl,
     parseAiMultimediaReply,
     cleanAiArtifacts,
