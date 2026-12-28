@@ -1,3 +1,7 @@
+## Novedades en v2.0.1
+- **Corrección crítica en el puente nativo de Google Drive y fotos entre dispositivos**: las respuestas asíncronas de Android (`window.__onNativeCallback`) ahora se entregan correctamente al motor de Google Drive (`drive-sync.js`) y al buscador inteligente de galería (`openGalleryPhotoSmart`), evitando que la solicitud de permisos o sincronización quedara en espera sin mostrar respuesta ni error.
+- **Acceso directo a la carpeta `Mi unidad / geodata`**: una vez conectada la copia en Google Drive, el panel de Ajustes incluye un botón **📂 Abrir carpeta en Drive** para abrir directamente tu carpeta `geodata` y ver los archivos de copia.
+
 ## Novedades en v2.0.0
 - **Copia de seguridad incremental automática en Google Drive (carpeta `geodata`)**: solicita permisos con tu cuenta de Google por defecto la primera vez y sincroniza cada 24 horas o al arrancar la aplicación. La primera copia es completa y las siguientes guardan únicamente cambios incrementales, con botón para lanzar una **copia completa manual** en cualquier momento.
 - **Sincronización bidireccional multidispositivo al arrancar**: al iniciar la app comprueba si hay cambios nuevos en Drive y los integra automáticamente en la base de datos local: ajustes, filtros activos de Biblioteca y POIs, cronología, categorías y asignaciones, nuevas rutas, ediciones de comentarios y POIs, recorridos, capas GIS y miniaturas de galería.

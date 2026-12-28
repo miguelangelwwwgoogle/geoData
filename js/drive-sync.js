@@ -188,17 +188,33 @@
      ======================================================================== */
 
   let cbSeq = 1;
-  function callNativeAsync(invoker) {
+  function callNativeAsync(invoker, timeoutMs = 45000) {
+    if (typeof global.__callNativeAsync === 'function') {
+      return global.__callNativeAsync(invoker, timeoutMs);
+    }
     return new Promise((resolve) => {
       const cbId = 'drv_' + Date.now() + '_' + (cbSeq++);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { if (global.__geoNativeCallbacks) delete global.__geoNativeCallbacks[cbId]; } catch (_) {}
+        resolve({ ok: false, error: 'Tiempo de espera agotado comunicando con Google Drive.' });
+      }, timeoutMs);
       if (!global.__geoNativeCallbacks) global.__geoNativeCallbacks = {};
       global.__geoNativeCallbacks[cbId] = (payload) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         try { delete global.__geoNativeCallbacks[cbId]; } catch (_) {}
         resolve(payload || { ok: false, error: 'Respuesta vacía' });
       };
       try {
         invoker(cbId);
       } catch (err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         try { delete global.__geoNativeCallbacks[cbId]; } catch (_) {}
         resolve({ ok: false, error: err && err.message ? err.message : 'Error puente nativo' });
       }
@@ -215,7 +231,7 @@
         if (!interactive && cachedToken && Date.now() - cachedTokenAt < 45 * 60 * 1000) {
           return { ok: true, accessToken: cachedToken, cached: true };
         }
-        const res = await callNativeAsync((cbId) => bridge.driveAuthorize(Boolean(interactive), cbId));
+        const res = await callNativeAsync((cbId) => bridge.driveAuthorize(Boolean(interactive), cbId), interactive ? 120000 : 30000);
         if (res && res.ok && res.accessToken) {
           cachedToken = res.accessToken;
           cachedTokenAt = Date.now();
@@ -226,16 +242,16 @@
         const tok = cachedToken || '';
         cachedToken = null;
         cachedTokenAt = 0;
-        return callNativeAsync((cbId) => bridge.driveRevoke(tok, cbId));
+        return callNativeAsync((cbId) => bridge.driveRevoke(tok, cbId), 20000);
       },
       async ensureFolder(token) {
-        return callNativeAsync((cbId) => bridge.driveEnsureFolder(token, cbId));
+        return callNativeAsync((cbId) => bridge.driveEnsureFolder(token, cbId), 30000);
       },
       async listFiles(token, folderId) {
-        return callNativeAsync((cbId) => bridge.driveListFiles(token, folderId, cbId));
+        return callNativeAsync((cbId) => bridge.driveListFiles(token, folderId, cbId), 30000);
       },
       async downloadJson(token, fileId, cacheKey) {
-        const res = await callNativeAsync((cbId) => bridge.driveDownloadFile(token, fileId, cacheKey || fileId, cbId));
+        const res = await callNativeAsync((cbId) => bridge.driveDownloadFile(token, fileId, cacheKey || fileId, cbId), 90000);
         if (!res || !res.ok || !res.url) return res || { ok: false, error: 'Error descargando archivo' };
         try {
           const resp = await fetch(res.url, { cache: 'no-store' });
@@ -259,11 +275,12 @@
           }
         }
         return callNativeAsync((cbId) =>
-          bridge.driveUploadStaged(token, folderId, fileName, existingFileId || '', stageKey, cbId)
+          bridge.driveUploadStaged(token, folderId, fileName, existingFileId || '', stageKey, cbId),
+          120000
         );
       },
       async deleteFile(token, fileId) {
-        return callNativeAsync((cbId) => bridge.driveDeleteFile(token, fileId, cbId));
+        return callNativeAsync((cbId) => bridge.driveDeleteFile(token, fileId, cbId), 25000);
       }
     };
   }

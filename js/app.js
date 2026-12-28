@@ -19493,12 +19493,23 @@
 
   window.__onNativeCallback = (cbId, jsonStr) => {
     const entry = nativeAsyncCallbacks.get(cbId);
-    if (!entry) return;
-    nativeAsyncCallbacks.delete(cbId);
-    try {
-      entry.resolve(JSON.parse(jsonStr || '{}'));
-    } catch (err) {
-      entry.resolve({ ok: false, error: 'Respuesta nativa inválida: ' + err.message });
+    if (entry) {
+      nativeAsyncCallbacks.delete(cbId);
+      try {
+        entry.resolve(JSON.parse(jsonStr || '{}'));
+      } catch (err) {
+        entry.resolve({ ok: false, error: 'Respuesta nativa inválida: ' + err.message });
+      }
+      return;
+    }
+    const extCb = window.__geoNativeCallbacks && window.__geoNativeCallbacks[cbId];
+    if (typeof extCb === 'function') {
+      try { delete window.__geoNativeCallbacks[cbId]; } catch (_) {}
+      try {
+        extCb(JSON.parse(jsonStr || '{}'));
+      } catch (err) {
+        extCb({ ok: false, error: 'Respuesta nativa inválida: ' + err.message });
+      }
     }
   };
 
@@ -19522,10 +19533,11 @@
       } catch (err) {
         clearTimeout(timer);
         nativeAsyncCallbacks.delete(cbId);
-        resolve({ ok: false, error: err.message || String(err) });
+        resolve({ ok: false, error: err && err.message ? err.message : 'Error puente nativo Android.' });
       }
     });
   }
+  window.__callNativeAsync = callNativeAsync;
 
   function getRouteHealthTimeWindow(route) {
     const pts = (route && route.track) || [];
@@ -19755,7 +19767,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.0.0';
+  const WEB_APP_VERSION = '2.0.1';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -34444,6 +34456,8 @@
       const m = meta || {};
       const chk = $('chkDriveAutoSync');
       if (chk) chk.checked = Boolean(m.enabled);
+      const openBtn = $('btnDriveOpenFolder');
+      if (openBtn) openBtn.style.display = m.folderId ? 'inline-flex' : 'none';
       const discBtn = $('btnDriveDisconnect');
       if (discBtn) discBtn.style.display = (m.enabled || m.accountEmail) ? 'inline-flex' : 'none';
       const sigEl = $('driveSigningInfoText');
@@ -34863,6 +34877,24 @@
           toast(`☁️ Drive: ${res.error}`, 5000);
         } else if (res.ok) {
           toast('☁️ Permisos de Google Drive verificados.');
+        }
+      });
+    }
+
+    const btnOpenFolder = $('btnDriveOpenFolder');
+    if (btnOpenFolder) {
+      btnOpenFolder.addEventListener('click', async () => {
+        const m = await window.GeoDataDriveSync.loadMeta();
+        if (!m || !m.folderId) {
+          toast('Sincroniza primero para crear la carpeta geodata en Drive.');
+          return;
+        }
+        const url = `https://drive.google.com/drive/folders/${encodeURIComponent(m.folderId)}`;
+        const bridge = getNativeBridge();
+        if (bridge && typeof bridge.openExternalUrl === 'function') {
+          bridge.openExternalUrl(url, false);
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer');
         }
       });
     }
