@@ -1,3 +1,7 @@
+## Novedades en v1.9.6
+- **Todos los POIs (incluidos los de rutas) gobernados por la lista y radio de POIs**: las rutas fuera del radio configurado ya no dibujan sus POIs ni los muestran en la lista; reducir el radio o aplicar el límite de POIs filtra de forma uniforme tanto los POIs independientes como los de cualquier ruta visible o activa.
+- **Ampliación automática de radio al refinar filtros**: si el límite de POIs había acortado el radio, al aplicar un filtro adicional (categoría, texto, origen o ruta activa) se recupera automáticamente el radio previo para mostrar más POIs coincidentes hasta el límite configurado.
+
 ## Novedades en v1.9.5
 - **Límite de POIs en pantalla configurable en Ajustes (por defecto 100)**: nuevo campo **📍 Límite POIs en pantalla** en **Ajustes → Visibilidad** (rango `20–1000`, valor por defecto `100`) que ajusta dinámicamente el tope de POIs visibles, el radio automático y el aviso flotante a la derecha.
 

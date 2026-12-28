@@ -2827,12 +2827,36 @@
     }
   }
 
+  function getCurrentPoiFilterSignature() {
+    const ui = state.poiUi || {};
+    const cats = getSelectedPoiCategories().slice().sort().join(',');
+    return [
+      ui.source || 'all',
+      (ui.search || '').trim().toLowerCase(),
+      cats,
+      ui.dateField || 'createdAt',
+      ui.dateFrom || '',
+      ui.dateTo || '',
+      Boolean(ui.onlyVisible),
+      Boolean(state.poiOnlyActiveRoute),
+      state.activeRouteId || ''
+    ].join('|');
+  }
+
   function applyPoiLimit200(items, { updateSlider = true, showBanner = true } = {}) {
     const maxPois = getMaxVisiblePois();
     const list = Array.isArray(items) ? items : [];
     if (list.length <= maxPois) {
+      state.poiRadiusCappedByLimit = false;
+      state.lastPoiLimitFilterSig = null;
       if (showBanner) updatePoiLimitBanner(null);
       return { items: list, limited: false, total: list.length, shown: list.length, radiusKm: null };
+    }
+    const curSliderKm = Number($('tourRadiusRange') ? $('tourRadiusRange').value : 2.5) || 2.5;
+    if (!state.poiRadiusCappedByLimit) {
+      state.poiUncappedRadiusKm = curSliderKm;
+    } else if (!Number.isFinite(state.poiUncappedRadiusKm) || curSliderKm > state.poiUncappedRadiusKm) {
+      state.poiUncappedRadiusKm = curSliderKm;
     }
     const startPt = getEffectiveTourStart();
     const withDist = list.map((it) => {
@@ -2848,6 +2872,8 @@
     if (updateSlider) {
       setPoiRadiusSliderValue(cappedRadiusKm);
     }
+    state.poiRadiusCappedByLimit = true;
+    state.lastPoiLimitFilterSig = getCurrentPoiFilterSignature();
     const keptSet = new Set(closest.map((x) => x.it.uid));
     const keptInOrder = list.filter((it) => keptSet.has(it.uid)).slice(0, maxPois);
     const res = {
@@ -5474,16 +5500,15 @@
       if ($('btnRouteSortDir')) $('btnRouteSortDir').textContent = '↑';
     }
 
-    // Add and check in POI list all POIs of the matched routes that satisfy active POI filters
+    // Add and check in POI list all POIs of the matched routes that satisfy active POI filters (including radius)
     const displayedRoutes = Array.from(state.selectedMapRouteIds).map((id) => getRouteById(id)).filter(Boolean);
     const addedPois = selectMatchingPoisOfRoutes(displayedRoutes);
 
+    renderPoisTab();
     renderMultiRoutesOnMap();
-    if (state.poisScreenVisible !== false) renderUnifiedPoisOnMap();
     updateMapSelectionBar();
     renderRoutesList();
     syncSelectAllCategoryCheckbox();
-    renderPoisTab();
     if (state.chartMode === 'filters') renderBottomFiltersPanel();
     syncRoutesVisibilityBtn();
 
@@ -19354,7 +19379,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.9.5';
+  const WEB_APP_VERSION = '1.9.6';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -25003,7 +25028,10 @@
     if ($('tourRadiusRange')) {
       $('tourRadiusRange').addEventListener('input', (e) => {
         if ($('tourRadiusVal')) $('tourRadiusVal').textContent = `${e.target.value} km`;
-        if (state.activeTab === 'pois') renderPoisTab();
+        state.poiRadiusCappedByLimit = false;
+        state.poiUncappedRadiusKm = Number(e.target.value) || 2.5;
+        state.lastPoiLimitFilterSig = null;
+        renderPoisTab();
       });
     }
     if ($('tourMaxStops')) {
@@ -28240,11 +28268,15 @@
     if (!poi) return false;
     if (state.poisScreenVisible === false) return false;
     if (route && !route.isChronology && !isRouteAllowedByGlobalCategoryFilter(route)) return false;
-    if (state.poiScreenFilterActive) {
-      const sel = state.selectedMapPoiUids || new Set();
-      if (!sel.has(`route:${route.id}:${poi.id}`) && !(poi.libraryPoiId && sel.has(`lib:${poi.libraryPoiId}`))) {
-        return false;
-      }
+    if (state.poiOnlyActiveRoute && state.activeRouteId && route && route.id !== state.activeRouteId) {
+      return false;
+    }
+    const sel = state.selectedMapPoiUids || new Set();
+    const rUid = route ? `route:${route.id}:${poi.id}` : '';
+    const lUid = poi.libraryPoiId ? `lib:${poi.libraryPoiId}` : '';
+    const isExplicitlySelected = Boolean((rUid && sel.has(rUid)) || (lUid && sel.has(lUid)));
+    if (state.poiScreenFilterActive && !isExplicitlySelected) {
+      return false;
     }
     const ui = state.poiUi || { search: '', source: 'all' };
     if (ui.source === 'public' || ui.source === 'photos') return false;
@@ -28261,6 +28293,26 @@
     if (ui.source === 'routes' && isChronoPoi) return false;
     const selectedCats = new Set(getSelectedPoiCategories());
     if (!selectedCats.has(poi.category || 'naturaleza')) return false;
+
+    // Enforce the EXACT same radius & viewport bounds as the POI list (unless explicitly AI screen-filtered)
+    if (!state.poiScreenFilterActive && Number.isFinite(Number(poi.lat)) && Number.isFinite(Number(poi.lon))) {
+      const startPt = getEffectiveTourStart();
+      const radiusKm = Number($('tourRadiusRange') ? $('tourRadiusRange').value : 2.5) || 2.5;
+      const distKm = window.GPXEngine.haversineMeters(startPt.lat, startPt.lon, Number(poi.lat), Number(poi.lon)) / 1000;
+      if (Number.isFinite(distKm) && distKm > radiusKm + 0.05) {
+        return false;
+      }
+      if (ui.onlyVisible && map && !map.getBounds().contains([Number(poi.lat), Number(poi.lon)])) {
+        return false;
+      }
+      if (state.lastPoiLimitInfo && state.lastPoiLimitInfo.limited && Array.isArray(lastFilteredUnifiedPois)) {
+        const allowedUids = new Set(lastFilteredUnifiedPois.map((x) => x && x.uid).filter(Boolean));
+        if (allowedUids.size > 0 && !(rUid && allowedUids.has(rUid)) && !(lUid && allowedUids.has(lUid))) {
+          return false;
+        }
+      }
+    }
+
     const q = (ui.search || '').trim();
     if (q) {
       const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
@@ -28315,13 +28367,9 @@
         return false;
       }
       const isSelOnMap = Boolean(state.selectedMapPoiUids && state.selectedMapPoiUids.has(it.uid));
-      const isVisibleSelInMap = Boolean(
-        isSelOnMap &&
-        (state.poiScreenFilterActive ||
-          (state.poisScreenVisible !== false && map && map.getBounds().contains([it.lat, it.lon])))
-      );
-      if (!ignoreRadius && !bounds && it.uid !== pinnedUid && !isVisibleSelInMap && Number.isFinite(it.distKm) && it.distKm > radiusKm) return false;
-      if (bounds && it.uid !== pinnedUid && !(state.poiScreenFilterActive && isSelOnMap) && !bounds.contains([it.lat, it.lon])) return false;
+      const isAiExplicit = Boolean(state.poiScreenFilterActive && isSelOnMap);
+      if (!ignoreRadius && it.uid !== pinnedUid && !isAiExplicit && Number.isFinite(it.distKm) && it.distKm > radiusKm + 0.05) return false;
+      if (bounds && it.uid !== pinnedUid && !isAiExplicit && !bounds.contains([it.lat, it.lon])) return false;
       if (hasDateFilter) {
         const ts = Number(it[dateField]) || 0;
         if (ts <= 0) return false;
@@ -28935,6 +28983,22 @@
     if (!listEl) return;
     updateTourStartIndicator();
     updateTourSummaryAndButtons();
+
+    // If a previous POI limit had tightened the radius and the user changed filters,
+    // restore the uncapped radius first so stricter filters can reveal more matching POIs up to the limit!
+    const curFilterSig = getCurrentPoiFilterSignature();
+    let restoredFromCap = false;
+    if (!externalCapInfo && state.poiRadiusCappedByLimit && state.lastPoiLimitFilterSig && curFilterSig !== state.lastPoiLimitFilterSig) {
+      restoredFromCap = true;
+      state.poiRadiusCappedByLimit = false;
+      state.lastPoiLimitFilterSig = null;
+      if (state.poiZoneLiveSync && map) {
+        syncPoiRadiusFromMapViewport();
+      } else if (Number.isFinite(state.poiUncappedRadiusKm) && state.poiUncappedRadiusKm > 0) {
+        setPoiRadiusSliderValue(state.poiUncappedRadiusKm);
+      }
+    }
+
     const rawItems = getFilteredUnifiedPois();
     let capped;
     const maxPois = getMaxVisiblePois();
@@ -28946,12 +29010,17 @@
     } else if (externalCapInfo && externalCapInfo.limited) {
       capped = { ...externalCapInfo, items: rawItems, shown: rawItems.length };
       updatePoiLimitBanner(capped);
-    } else if (rawItems.length >= maxPois && state.lastPoiLimitInfo && state.lastPoiLimitInfo.limited) {
+    } else if (!restoredFromCap && rawItems.length >= maxPois && state.lastPoiLimitInfo && state.lastPoiLimitInfo.limited) {
       capped = { ...state.lastPoiLimitInfo, items: rawItems, shown: rawItems.length };
       updatePoiLimitBanner(capped);
     } else {
+      state.poiRadiusCappedByLimit = false;
+      state.lastPoiLimitFilterSig = null;
       capped = { items: rawItems, limited: false, total: rawItems.length, shown: rawItems.length, radiusKm: null };
       updatePoiLimitBanner(null);
+    }
+    if (restoredFromCap && state.poisScreenVisible !== false && state.poiZoneLiveSync && !state.poiScreenFilterActive) {
+      state.selectedMapPoiUids = new Set(capped.items.map((x) => x && x.uid).filter(Boolean));
     }
     const items = capped.items;
     lastFilteredUnifiedPois = items;
@@ -29363,7 +29432,7 @@
       return;
     }
 
-    const allItems = preFiltered || getFilteredUnifiedPois({ ignoreRadius: Boolean(selSet.size > 0 || state.poiZoneLiveSync || state.poiScreenFilterActive) });
+    const allItems = preFiltered || getFilteredUnifiedPois({ ignoreRadius: Boolean(state.poiScreenFilterActive) });
     lastUnifiedPoisByUid = new Map(allItems.map((x) => [x.uid, x]));
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
     const rawCandidates = showAll ? allItems : allItems.filter((it) => selSet.has(it.uid));
