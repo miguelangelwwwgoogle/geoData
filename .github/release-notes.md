@@ -1,3 +1,9 @@
+## Novedades en v1.8.50
+
+- 🤖 Botón IA de la pantalla principal: si hay varias rutas visibles en pantalla abre el asistente de rutas (como en Biblioteca) para filtrarlas; con 0 o 1 ruta entra en modo en vivo.
+- 🧭 Apartados dinámicos en IA en vivo: al **seguir ruta** muestra los apartados de ruta en vivo; **sin seguir ruta** muestra apartados de **exploración** (*qué hay de interés cerca*, entorno, rutas cercanas, regreso y meteo); y si estás **grabando con GPS** añade el apartado de **rendimiento** (con datos reales de distancia, desnivel y pulso).
+- 👁 Pestaña inferior de visualización/filtros: muestra los filtros duros establecidos desde Biblioteca con **desplazamiento vertical** si el texto es largo y botón **↺ Reset filtros** directo.
+
 ## Novedades en v1.8.49
 
 - 🧹 Eliminado el botón superior **📖 Informe** en la pestaña Ruta (ya está disponible abajo en Descargar / Compartir); la fila principal queda con **Desactivar** e **IA** a ancho completo.

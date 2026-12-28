@@ -3667,6 +3667,32 @@
   }
 
   function launchAiForLiveGps() {
+    const screenIds = new Set(state.selectedMapRouteIds || []);
+    if (state.activeRouteId && !screenIds.has(state.activeRouteId)) {
+      const ar = getRouteById(state.activeRouteId);
+      if (ar && !ar.isChronology) screenIds.add(ar.id);
+    }
+    if (screenIds.size > 1 && window.AiRouteAssistant && typeof window.AiRouteAssistant.openAiForLibrary === 'function') {
+      const screenRoutes = Array.from(screenIds)
+        .map((id) => getRouteById(id))
+        .filter((r) => r && !r.isChronology)
+        .map((r) => ({
+          ...r,
+          _catNames: typeof getCategoriesForRoute === 'function' ? getCategoriesForRoute(r).map((c) => c && c.name).filter(Boolean) : [],
+          _execCount: Array.isArray(state.routeExecutionsByRoute && state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id].length : 0
+        }));
+      if (screenRoutes.length > 1) {
+        window.AiRouteAssistant.openAiForLibrary({
+          routes: screenRoutes,
+          activeFiltersText: `Rutas visibles en pantalla (${screenRoutes.length})`,
+          settings: getAiAssistantSettings(),
+          onApplyFilter: applyAiLibraryFilter,
+          getNativeBridge,
+          toast
+        });
+        return;
+      }
+    }
     if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForLiveGps !== 'function') {
       toast('El asistente de IA aún no se ha cargado. Recarga la aplicación.');
       return;
@@ -3716,17 +3742,18 @@
       const pts = state.record.points;
       startCoord = { lat: pts[0].lat, lon: pts[0].lon };
       const elapsedSec = Math.max(1, Math.round(((state.record.elapsedMs || 0) + (state.record.paused ? 0 : (Date.now() - (state.record.segmentStartMs || Date.now())))) / 1000));
-      const inc = state.record.incStats || {};
-      const distKm = Number(inc.distKm || 0);
+      const acc = state.record.statsAcc || {};
+      const distKm = Number(acc.distanceKm || 0);
       const avgSpeedKmh = elapsedSec > 10 && distKm > 0 ? distKm / (elapsedSec / 3600) : 0;
+      const liveHr = state.bleHr && state.bleHr.connected && Number.isFinite(state.bleHr.currentBpm) ? state.bleHr.currentBpm : 0;
       recordSummary = {
         active: true,
         distKm,
         elapsedSec,
         avgSpeedKmh,
-        ascentM: Number(inc.ascentM || 0),
-        descentM: Number(inc.descentM || 0),
-        avgHr: Number(inc.avgHr || 0),
+        ascentM: Number(acc.ascentM || 0),
+        descentM: Number(acc.descentM || 0),
+        avgHr: Number(liveHr || 0),
         startCoord
       };
     }
@@ -3838,6 +3865,8 @@
     }
 
     window.AiRouteAssistant.openAiForLiveGps({
+      isFollowing: Boolean(state.follow && state.follow.active && activeRoute),
+      isRecording: Boolean(state.record && state.record.active),
       currentPos,
       recordSummary,
       followSummary,
@@ -18001,7 +18030,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.49';
+  const WEB_APP_VERSION = '1.8.50';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -18662,11 +18691,11 @@
           )
           .join('')}
       </div>
-      <div class="filters-drawer-route-bar expert-only">
-        <div style="min-width:0;flex:1;line-height:1.3"><strong>Rutas:</strong> ${escapeHtml(routeSummaryText)}</div>
-        <div style="display:flex;gap:4px;flex-shrink:0">
-          <button type="button" class="btn btn-secondary btn-sm" id="btnBtmGoLibrary" style="padding:3px 7px;font-size:10.5px">📚 Biblioteca</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:3px 7px;font-size:10.5px;border:1px solid var(--border-subtle)">↺ Reset rutas</button>
+      <div class="filters-drawer-route-bar ${parts.length === 0 ? 'is-empty-simple' : ''}">
+        <div class="filters-drawer-route-text"><strong>Filtros Biblioteca:</strong> ${escapeHtml(routeSummaryText)}</div>
+        <div style="display:flex;gap:4px;flex-shrink:0;align-items:center">
+          <button type="button" class="btn btn-secondary btn-sm expert-only" id="btnBtmGoLibrary" style="padding:3px 7px;font-size:10.5px">📚 Biblioteca</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:3px 7px;font-size:10.5px;border:1px solid var(--border-subtle)" title="Resetear filtros duros de Biblioteca">↺ Reset filtros</button>
         </div>
       </div>
     `;

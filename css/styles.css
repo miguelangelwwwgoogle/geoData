@@ -6221,7 +6221,7 @@ a:hover {
 
 .filters-drawer-route-bar {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
   flex-wrap: wrap;
@@ -6231,6 +6231,17 @@ a:hover {
   border: 1px solid var(--border-subtle);
   font-size: 10.5px;
   color: var(--ink-secondary);
+}
+
+.filters-drawer-route-text {
+  min-width: 0;
+  flex: 1 1 160px;
+  line-height: 1.35;
+  max-height: 58px;
+  overflow-y: auto;
+  padding-right: 3px;
+  word-break: break-word;
+  -webkit-overflow-scrolling: touch;
 }
 
 .map-info-ele-svg {
@@ -6309,7 +6320,7 @@ body.ui-mode-simple .filters-drawer-cat-item input[type="checkbox"] {
   height: 18px;
 }
 body.ui-mode-simple #btmPoiSourceFilter,
-body.ui-mode-simple .filters-drawer-route-bar {
+body.ui-mode-simple .filters-drawer-route-bar.is-empty-simple {
   display: none !important;
 }
 

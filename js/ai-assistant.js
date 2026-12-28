@@ -3189,26 +3189,76 @@
     }
   ];
 
+  const GPS_EXPLORE_SECTIONS = [
+    {
+      id: 'explore_nearby_interest',
+      label: 'Qué hay de interés cerca (POIs, miradores, fuentes, historia)',
+      text: '1. Qué hay de interés cerca: resume los puntos de interés, miradores, fuentes, monumentos o lugares llamativos próximos a mi posición actual y qué merece más la pena visitar.'
+    },
+    {
+      id: 'local_spot',
+      label: 'Vegetación, paisaje, historia y geología del punto actual',
+      text: '2. Entorno del punto actual: describe de forma breve y concreta la vegetación típica, paisaje, fauna/geología o elementos históricos/naturales interesantes justo donde estoy ahora.'
+    },
+    {
+      id: 'nearby_routes',
+      label: 'Rutas cercanas recomendadas para explorar desde aquí',
+      text: '3. Rutas cercanas recomendadas: destaca qué rutas de las listadas cerca merece la pena iniciar o enlazar desde mi posición actual.'
+    },
+    {
+      id: 'explore_return',
+      label: 'Orientación y opciones seguras para volver al inicio',
+      text: '4. Orientación y regreso: indica opciones prácticas y seguras para volver hacia el punto de partida o zona urbana más cercana si hiciera falta.'
+    },
+    {
+      id: 'weather',
+      label: 'Meteorología concisa (próximas horas y puesta de sol)',
+      text: '5. Meteorología concisa: consulta el tiempo actualizado justo para estas coordenadas en las próximas horas (temperatura, viento, probabilidad de lluvia y hora de puesta de sol).'
+    }
+  ];
+
+  const GPS_RECORDING_PERF_SECTION = {
+    id: 'recording_perf',
+    label: 'Rendimiento de la grabación GPS (ritmo, desnivel, pulso y esfuerzo)',
+    text: 'Rendimiento de la grabación actual: analiza mi ritmo/velocidad media, distancia, desnivel acumulado y pulso (si hay datos) y dame consejos prácticos para dosificar el esfuerzo.'
+  };
+
+  function getLiveGpsSections(ctx = {}) {
+    const isFollowing = Boolean(ctx.isFollowing || (ctx.followSummary && ctx.followSummary.hasProgress));
+    const isRecording = Boolean(ctx.isRecording || (ctx.recordSummary && ctx.recordSummary.active));
+    const base = isFollowing ? GPS_PROMPT_SECTIONS : GPS_EXPLORE_SECTIONS;
+    return isRecording ? [...base, GPS_RECORDING_PERF_SECTION] : [...base];
+  }
+
   function buildLiveGpsPrompt(ctx = {}) {
     const pos = ctx.currentPos || null;
     const rec = ctx.recordSummary || null;
     const follow = ctx.followSummary || null;
     const activeRoute = ctx.activeRoute || null;
+    const isFollowing = Boolean(ctx.isFollowing || (follow && follow.hasProgress));
+    const isRecording = Boolean(ctx.isRecording || (rec && rec.active));
     const returnRoutes = Array.isArray(ctx.returnRoutes) ? ctx.returnRoutes : [];
     const nearbyRoutes = Array.isArray(ctx.nearbyRoutes) ? ctx.nearbyRoutes : [];
     const nearbyPois = Array.isArray(ctx.nearbyPois) ? ctx.nearbyPois : [];
     const weatherRef = ctx.weatherRef || null;
+    const activeSections = getLiveGpsSections(ctx);
     const selectedIds = Array.isArray(ctx.selectedSectionIds) && ctx.selectedSectionIds.length
       ? new Set(ctx.selectedSectionIds)
-      : new Set(GPS_PROMPT_SECTIONS.map((s) => s.id));
+      : new Set(activeSections.map((s) => s.id));
     const customQuestion = String(ctx.customQuestion || '').trim();
     const nowStr = new Date().toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
 
     const lines = [
-      'ASISTENTE GPS EN VIVO — geoData GPS',
+      isFollowing
+        ? 'ASISTENTE GPS EN VIVO (SEGUIMIENTO DE RUTA) — geoData GPS'
+        : isRecording
+          ? 'ASISTENTE GPS EN VIVO (EXPLORACIÓN Y GRABACIÓN) — geoData GPS'
+          : 'ASISTENTE GPS EN VIVO (EXPLORACIÓN) — geoData GPS',
       '',
       'Actúa como un guía de montaña, meteorólogo y experto en navegación y botánica sobre el terreno.',
-      'Estoy actualmente en ruta (o consultando mi posición GPS). Dame respuestas directas, prácticas y concisas para leer rápido en el móvil.',
+      isFollowing
+        ? 'Estoy actualmente siguiendo una ruta. Dame respuestas directas, prácticas y concisas para leer rápido en el móvil.'
+        : 'Estoy explorando la zona con el GPS (sin seguir una ruta fija). Dame respuestas directas, prácticas y concisas sobre el entorno, qué hay de interés cerca y opciones para moverme.',
       '',
       `FECHA Y HORA ACTUAL: ${nowStr}`,
       pos
@@ -3264,7 +3314,7 @@
       });
     }
 
-    const chosenSecs = GPS_PROMPT_SECTIONS.filter((s) => selectedIds.has(s.id));
+    const chosenSecs = activeSections.filter((s) => selectedIds.has(s.id));
     if (chosenSecs.length) {
       lines.push('', 'ANÁLISIS SOLICITADO');
       chosenSecs.forEach((s) => lines.push(s.text));
@@ -3292,18 +3342,25 @@
     const bridge = typeof ctx.getNativeBridge === 'function' ? ctx.getNativeBridge() : null;
     const settings = ctx.settings || {};
     const targetUrl = (settings.aiUrl && /^https?:\/\//i.test(String(settings.aiUrl).trim())) ? String(settings.aiUrl).trim() : DEFAULT_AI_URL;
+    const isFollowing = Boolean(ctx.isFollowing || (ctx.followSummary && ctx.followSummary.hasProgress));
+    const isRecording = Boolean(ctx.isRecording || (ctx.recordSummary && ctx.recordSummary.active));
+    const activeSections = getLiveGpsSections(ctx);
 
     const modal = ensureAiPromptModal();
     const titleEl = modal.querySelector('.modal-title');
     const body = modal.querySelector('#aiPromptModalBody');
     if (titleEl) {
-      titleEl.textContent = '🤖 Asistente IA · GPS en vivo';
+      titleEl.textContent = isFollowing
+        ? '🤖 Asistente IA · GPS en ruta'
+        : isRecording
+          ? '🤖 Asistente IA · Exploración y grabación'
+          : '🤖 Asistente IA · Exploración en vivo';
     }
 
     const pos = ctx.currentPos;
     const posLabel = pos ? `${Number(pos.lat).toFixed(4)}, ${Number(pos.lon).toFixed(4)} (${pos.source || 'GPS'})` : 'Sin fijación GPS';
     const initial = buildLiveGpsPrompt(ctx);
-    const secHtml = GPS_PROMPT_SECTIONS.map((s) => `
+    const secHtml = activeSections.map((s) => `
       <label class="ai-sec-item">
         <input type="checkbox" class="ai-gps-sec-chk" value="${escHtml(s.id)}" checked />
         <span>${escHtml(s.label)}</span>
