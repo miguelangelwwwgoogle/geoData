@@ -1,3 +1,7 @@
+## Novedades en v1.9.7
+- **Movimiento y zoom mucho más fluidos con POIs**: al desplazar o hacer zoom en el mapa, se conservan los POIs ya mostrados mientras sigan en pantalla hasta el límite configurado y no se recalculan ni buscan nuevos hasta que el número de visibles baje de ese límite. Añadida además caché de catálogo unificado de POIs (`getUnifiedPoisList`) y búsqueda O(1) de UIDs para eliminar bloqueos al mover el mapa.
+- **POIs de Cronología excluidos de `Todos`**: los puntos de cronología ya no saturan el filtro `Todos`; únicamente aparecen al seleccionar expresamente el origen **🕒 Cronología**.
+
 ## Novedades en v1.9.6
 - **Todos los POIs (incluidos los de rutas) gobernados por la lista y radio de POIs**: las rutas fuera del radio configurado ya no dibujan sus POIs ni los muestran en la lista; reducir el radio o aplicar el límite de POIs filtra de forma uniforme tanto los POIs independientes como los de cualquier ruta visible o activa.
 - **Ampliación automática de radio al refinar filtros**: si el límite de POIs había acortado el radio, al aplicar un filtro adicional (categoría, texto, origen o ruta activa) se recupera automáticamente el radio previo para mostrar más POIs coincidentes hasta el límite configurado.
