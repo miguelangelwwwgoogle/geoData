@@ -888,6 +888,7 @@ class MainActivity : AppCompatActivity() {
                         put("installedVersionCode", installedCode)
                         put("remoteVersionName", remoteVersion)
                         put("releaseName", relName)
+                        put("releaseBody", relBody)
                         put("publishedAt", publishedAt)
                         put("updatedAt", updatedAt)
                         put("assetName", assetName)

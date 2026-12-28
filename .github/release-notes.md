@@ -1,3 +1,8 @@
+## Novedades en v1.9.2
+- **Intercambio limpio de nombres al convertir recorrido en ruta madre**: al promover un recorrido a ruta madre, la ruta adopta el nombre del itinerario promovido y la ruta madre anterior pasa a la lista de Recorridos conservando su nombre original (sin el sufijo `(madre anterior)`).
+- **Informe de novedades en actualización y Ajustes**: al pulsar **🚀 Actualizar app** y haber una nueva versión disponible, el panel de actualización incluye el botón **✨ Novedades** que abre el informe formateado de la release (con vista de última versión o historial completo); tras actualizar, el botón **✨ Novedades** queda disponible junto a **🚀 Actualizar app** en Ajustes.
+- **Asistente IA en vivo sin opciones de vuelta al inicio cuando no se sigue ruta**: tanto en exploración libre como durante una grabación GPS sin seguimiento de ruta, se eliminan las opciones y listados de «volver al inicio» (manteniendo los datos de grabación, distancia, tiempo, velocidad media y rendimiento) y se muestran las rutas cercanas reales de la biblioteca.
+
 ## Novedades en v1.9.1
 - **Selector rápido entre asistentes IA (`🗺 Rutas | 📍 POIs | 🧭 En vivo`)**: el botón IA de la pantalla principal abre por defecto **🗺 Rutas** e incluye pestañas superiores en los tres paneles para cambiar al instante entre Rutas, POIs y GPS en vivo.
 - **Checkboxes combinables en Asistente IA de POIs**: sustituidos los botones excluyentes por 3 casillas independientes (`POIs visibles en pantalla`, `POIs de ruta corta activa`, `Búsqueda de sitios públicos`).

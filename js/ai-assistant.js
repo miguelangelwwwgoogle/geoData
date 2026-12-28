@@ -3235,14 +3235,9 @@
       text: '3. Rutas cercanas recomendadas: destaca qué rutas de las listadas cerca merece la pena iniciar o enlazar desde mi posición actual.'
     },
     {
-      id: 'explore_return',
-      label: 'Orientación y opciones seguras para volver al inicio',
-      text: '4. Orientación y regreso: indica opciones prácticas y seguras para volver hacia el punto de partida o zona urbana más cercana si hiciera falta.'
-    },
-    {
       id: 'weather',
       label: 'Meteorología concisa (próximas horas y puesta de sol)',
-      text: '5. Meteorología concisa: consulta el tiempo actualizado justo para estas coordenadas en las próximas horas (temperatura, viento, probabilidad de lluvia y hora de puesta de sol).'
+      text: '4. Meteorología concisa: consulta el tiempo actualizado justo para estas coordenadas en las próximas horas (temperatura, viento, probabilidad de lluvia y hora de puesta de sol).'
     }
   ];
 
@@ -3266,7 +3261,7 @@
     const activeRoute = ctx.activeRoute || null;
     const isFollowing = Boolean(ctx.isFollowing || (follow && follow.hasProgress));
     const isRecording = Boolean(ctx.isRecording || (rec && rec.active));
-    const returnRoutes = Array.isArray(ctx.returnRoutes) ? ctx.returnRoutes : [];
+    const returnRoutes = isFollowing && Array.isArray(ctx.returnRoutes) ? ctx.returnRoutes : [];
     const nearbyRoutes = Array.isArray(ctx.nearbyRoutes) ? ctx.nearbyRoutes : [];
     const nearbyPois = Array.isArray(ctx.nearbyPois) ? ctx.nearbyPois : [];
     const weatherRef = ctx.weatherRef || null;
@@ -3307,7 +3302,9 @@
 
     if (activeRoute) {
       const st = (activeRoute.analyzed && activeRoute.analyzed.stats) || {};
-      lines.push('', `RUTA ACTIVA: "${activeRoute.name || 'Ruta'}" (${activeRoute.activity || 'senderismo'}, ${Number(st.distKm || 0).toFixed(2)} km, D+${Math.round(st.ascent || 0)}m)`);
+      const rDistKm = Number(st.distanceKm || st.distKm || 0);
+      const rAscentM = Math.round(Number(st.ascentM || st.ascent || 0));
+      lines.push('', `RUTA ACTIVA: "${activeRoute.name || 'Ruta'}" (${activeRoute.activity || 'senderismo'}, ${rDistKm.toFixed(2)} km, D+${rAscentM}m)`);
       if (follow && follow.hasProgress) {
         lines.push(
           `- Progreso: ${Number(follow.doneKm || 0).toFixed(2)} km hechos (${Math.round(follow.pct || 0)}%) | Restante: ${Number(follow.remKm || 0).toFixed(2)} km`,
@@ -3329,7 +3326,7 @@
       });
     }
 
-    if (returnRoutes.length) {
+    if (isFollowing && returnRoutes.length) {
       lines.push('', `RUTAS CERCANAS PARA VOLVER AL INICIO (${returnRoutes.length})`);
       returnRoutes.slice(0, 8).forEach((r) => {
         lines.push(`- [id:${r.id}] "${r.name}" | a ${r.distFromMeKm.toFixed(1)} km | ${r.distKm.toFixed(1)} km, D+${Math.round(r.ascent)}m | ${r.activity || 'senderismo'}${r.zone ? ' | ' + r.zone : ''}`);
@@ -3337,7 +3334,7 @@
     }
 
     if (nearbyRoutes.length) {
-      lines.push('', `OTRAS RUTAS CERCANAS HACIA OTROS SITIOS (${nearbyRoutes.length})`);
+      lines.push('', `${isFollowing ? 'OTRAS RUTAS CERCANAS HACIA OTROS SITIOS' : 'RUTAS CERCANAS EN LA ZONA'} (${nearbyRoutes.length})`);
       nearbyRoutes.slice(0, 12).forEach((r) => {
         lines.push(`- [id:${r.id}] "${r.name}" | a ${r.distFromMeKm.toFixed(1)} km | ${r.distKm.toFixed(1)} km, D+${Math.round(r.ascent)}m | ${r.activity || 'senderismo'}${r.zone ? ' | ' + r.zone : ''}`);
       });
@@ -3406,7 +3403,7 @@
       ${renderAiModeSwitcherHtml(ctx)}
       <div class="ai-modal-meta">
         <div class="ai-meta-line"><strong>Posición:</strong> <span class="mono">${escHtml(posLabel)}</span></div>
-        <div class="ai-meta-line"><strong>Cercanas:</strong> ${(ctx.returnRoutes || []).length} de vuelta · ${(ctx.nearbyRoutes || []).length} hacia otros sitios</div>
+        <div class="ai-meta-line"><strong>Cercanas:</strong> ${isFollowing ? `${(ctx.returnRoutes || []).length} de vuelta · ${(ctx.nearbyRoutes || []).length} hacia otros sitios` : `${(ctx.nearbyRoutes || []).length} rutas cercanas`}</div>
         <div class="ai-meta-line"><strong>Destino IA:</strong> <span class="mono">${escHtml(targetUrl)}</span></div>
       </div>
 

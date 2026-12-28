@@ -1262,7 +1262,8 @@
 
   function getAllRoutes() {
     const deletedSet = new Set(state.deletedRouteIds || []);
-    const builtIns = window.SanlucarLibrary.ROUTES.filter((r) => !deletedSet.has(r.id));
+    const userIds = new Set((state.userRoutes || []).map((r) => r && r.id).filter(Boolean));
+    const builtIns = window.SanlucarLibrary.ROUTES.filter((r) => !deletedSet.has(r.id) && !userIds.has(r.id));
     return [...state.userRoutes, ...builtIns].map(hydrateRoute);
   }
 
@@ -4309,13 +4310,14 @@
 
     // Active route & follow progress
     const activeRoute = state.activeRouteId ? getRouteById(state.activeRouteId) : null;
+    const isFollowingNow = Boolean(state.follow && state.follow.active && activeRoute);
     let followSummary = null;
-    if (activeRoute) {
+    if (activeRoute && isFollowingNow) {
       const pts = (activeRoute.analyzed && activeRoute.analyzed.points) || [];
       if (!startCoord && pts.length) startCoord = { lat: pts[0].lat, lon: pts[0].lon };
       const prog = state.follow && state.follow.progress ? state.follow.progress : null;
       if (prog && Number.isFinite(prog.remainingKm)) {
-        const totalKm = (activeRoute.analyzed && activeRoute.analyzed.stats && activeRoute.analyzed.stats.distKm) || 0;
+        const totalKm = (activeRoute.analyzed && activeRoute.analyzed.stats && (activeRoute.analyzed.stats.distanceKm || activeRoute.analyzed.stats.distKm)) || 0;
         const doneKm = Math.max(0, totalKm - prog.remainingKm);
         const pct = totalKm > 0 ? Math.min(100, (doneKm / totalKm) * 100) : 0;
         const effSpeed = (recordSummary && recordSummary.avgSpeedKmh > 0.8)
@@ -4346,11 +4348,11 @@
       }
     }
 
-    // Nearby routes (return vs other destinations)
+    // Nearby routes (only split return-to-start routes when actively following a route)
     const returnRoutes = [];
     const nearbyRoutes = [];
     if (currentPos) {
-      const allRoutes = (state.allRoutes || []).filter((r) => !isChronologyRoute(r) && (!activeRoute || r.id !== activeRoute.id));
+      const allRoutes = getAllRoutes().filter((r) => r && !r.isChronology && (!activeRoute || r.id !== activeRoute.id));
       const scored = [];
       allRoutes.forEach((r) => {
         const pts = (r.analyzed && r.analyzed.points) || [];
@@ -4361,7 +4363,7 @@
         for (let i = 0; i < pts.length; i += step) {
           const d = hav(currentPos.lat, currentPos.lon, pts[i].lat, pts[i].lon);
           if (d < minDist) minDist = d;
-          if (startCoord) {
+          if (isFollowingNow && startCoord) {
             const ds = hav(startCoord.lat, startCoord.lon, pts[i].lat, pts[i].lon);
             if (ds < minToStart) minToStart = ds;
           }
@@ -4373,8 +4375,8 @@
             name: r.name,
             distFromMeKm: minDist,
             distToStartKm: minToStart,
-            distKm: Number(st.distKm || 0),
-            ascent: Number(st.ascent || 0),
+            distKm: Number(st.distanceKm || st.distKm || 0),
+            ascent: Number(st.ascentM || st.ascent || 0),
             activity: r.activity || 'senderismo',
             zone: r.zone || ''
           });
@@ -4382,7 +4384,7 @@
       });
       scored.sort((a, b) => a.distFromMeKm - b.distFromMeKm);
       scored.forEach((item) => {
-        if (startCoord && item.distToStartKm <= 1.5 && returnRoutes.length < 8) {
+        if (isFollowingNow && startCoord && item.distToStartKm <= 1.5 && returnRoutes.length < 8) {
           returnRoutes.push(item);
         } else if (nearbyRoutes.length < 12) {
           nearbyRoutes.push(item);
@@ -15351,9 +15353,11 @@
     if (!Array.isArray(exec.track) || exec.track.length < 2) {
       return toast('El recorrido seleccionado no tiene trazado válido.');
     }
+    const nextMotherName = String(exec.name || '').trim() || route.name;
+    const prevMotherName = String(route.name || '').trim() || 'Ruta';
     if (
       !confirm(
-        `¿Convertir «${exec.name || 'este recorrido'}» en la ruta madre «${route.name}»?\n\nLa ruta madre actual se conservará automáticamente como un recorrido más dentro de la lista.`
+        `¿Convertir «${nextMotherName}» en la ruta madre?\n\nLa ruta pasará a llamarse «${nextMotherName}» y «${prevMotherName}» se conservará con su nombre como un recorrido más dentro de la lista.`
       )
     ) {
       return;
@@ -15382,15 +15386,15 @@
       state.userRoutes.unshift(rawUser);
     }
 
-    // Save old mother route as a recorrido so nothing is lost
+    // Save old mother route as a recorrido keeping its original name (without suffix)
     const oldAnalyzed = window.GPXEngine.analyzeTrack(rawUser.track || route.track || [], rawUser.activity || route.activity || 'senderismo');
     const oldStats = oldAnalyzed.stats || {};
     const oldMotherExec = {
       id: 'exec-old-mother-' + Date.now().toString(36),
-      name: `${rawUser.name || route.name} (madre anterior)`,
+      name: rawUser.name || route.name,
       date: rawUser.recordedAt || new Date().toISOString(),
       recordedAt: rawUser.recordedAt || new Date().toISOString(),
-      source: rawUser.source || 'Ruta madre anterior',
+      source: rawUser.source || 'geoData',
       activity: rawUser.activity || route.activity || 'senderismo',
       track: (rawUser.track || route.track || []).map((p) => ({ ...p })),
       pois: Array.isArray(rawUser.pois) ? rawUser.pois.map((p) => ({ ...p })) : [],
@@ -15405,7 +15409,8 @@
       }
     };
 
-    // Replace mother route track & metadata with the promoted execution
+    // Replace mother route name, track & metadata with the promoted execution
+    if (exec.name && String(exec.name).trim()) rawUser.name = String(exec.name).trim();
     rawUser.track = exec.track.map((p) => ({ ...p }));
     if (exec.activity) rawUser.activity = exec.activity;
     if (exec.recordedAt || exec.date) rawUser.recordedAt = exec.recordedAt || exec.date;
@@ -15433,7 +15438,7 @@
     renderRoutesList();
     renderActivitiesTab();
     selectRoute(targetRouteId, true);
-    toast(`⭐ «${exec.name || 'Recorrido'}» ahora es la ruta madre (la anterior se guardó en Recorridos).`, 3400);
+    toast(`⭐ «${rawUser.name}» ahora es la ruta madre («${oldMotherExec.name}» pasó a Recorridos).`, 3400);
   }
 
   function openRecalculateRouteModal(route) {
@@ -19165,7 +19170,284 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.9.1';
+  const WEB_APP_VERSION = '1.9.2';
+  const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
+
+  function saveLastReleaseNotesMeta(meta) {
+    if (!meta || typeof meta !== 'object') return;
+    try {
+      const payload = {
+        version: String(meta.version || '').replace(/^v/i, ''),
+        releaseName: String(meta.releaseName || ''),
+        body: String(meta.body || ''),
+        updatedAt: String(meta.updatedAt || ''),
+        savedAt: Date.now()
+      };
+      localStorage.setItem(RELEASE_NOTES_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function loadLastReleaseNotesMeta() {
+    try {
+      const raw = localStorage.getItem(RELEASE_NOTES_STORAGE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return obj && typeof obj === 'object' ? obj : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function syncReleaseNotesSettingsButton() {
+    const btn = $('btnShowReleaseNotes');
+    if (!btn) return;
+    const saved = loadLastReleaseNotesMeta();
+    const show = Boolean(saved && (saved.body || saved.version));
+    btn.style.display = show ? 'inline-flex' : 'none';
+    if (show && saved.version) {
+      btn.title = `Ver informe de novedades de v${saved.version}`;
+    }
+  }
+
+  function extractLatestReleaseNotesSection(rawBody) {
+    const text = String(rawBody || '').trim();
+    if (!text) return '';
+    const lines = text.split(/\r?\n/);
+    const out = [];
+    let started = false;
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      const isHeading = /^#{1,3}\s*Novedades\b/i.test(ln) || /^Novedades\s+previas\s+en\b/i.test(ln);
+      if (isHeading) {
+        if (started) break;
+        started = true;
+        out.push(ln);
+        continue;
+      }
+      if (started) {
+        out.push(ln);
+      } else if (!started && out.length < 30) {
+        out.push(ln);
+      }
+    }
+    return (out.join('\n').trim() || text);
+  }
+
+  function renderReleaseNotesHtml(rawBody, onlyLatest = true) {
+    const srcText = onlyLatest ? extractLatestReleaseNotesSection(rawBody) : String(rawBody || '').trim();
+    if (!srcText) {
+      return '<div style="font-size:12px;color:var(--ink-muted)">No hay notas de la release disponibles todavía.</div>';
+    }
+    const fmtInline = (t) => escapeHtml(t)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code style="font-size:11px;padding:1px 4px;border-radius:4px;background:var(--bg-surface-alt)">$1</code>');
+    const lines = srcText.split(/\r?\n/);
+    const html = [];
+    let inList = false;
+    const closeList = () => { if (inList) { html.push('</ul>'); inList = false; } };
+    lines.forEach((rawLine) => {
+      const ln = rawLine.trim();
+      if (!ln) {
+        closeList();
+        return;
+      }
+      if (/^#{1,3}\s+/.test(ln)) {
+        closeList();
+        const heading = ln.replace(/^#{1,3}\s+/, '');
+        html.push(`<div style="font-weight:800;font-size:13px;color:var(--ink-primary);margin:10px 0 4px;padding-bottom:3px;border-bottom:1px solid var(--border-subtle)">${fmtInline(heading)}</div>`);
+        return;
+      }
+      if (/^Novedades\s+previas\s+en\b/i.test(ln)) {
+        closeList();
+        html.push(`<div style="font-weight:700;font-size:12px;color:var(--ink-secondary);margin:10px 0 3px">${fmtInline(ln)}</div>`);
+        return;
+      }
+      if (/^[-*•]\s+/.test(ln)) {
+        if (!inList) {
+          html.push('<ul style="margin:4px 0 6px;padding-left:18px;display:flex;flex-direction:column;gap:5px">');
+          inList = true;
+        }
+        html.push(`<li style="line-height:1.42">${fmtInline(ln.replace(/^[-*•]\s+/, ''))}</li>`);
+        return;
+      }
+      closeList();
+      html.push(`<p style="margin:4px 0;line-height:1.42">${fmtInline(ln)}</p>`);
+    });
+    closeList();
+    return html.join('');
+  }
+
+  async function openReleaseNotesReportModal(meta = null) {
+    let info = meta && (meta.body || meta.version) ? { ...meta } : (loadLastReleaseNotesMeta() || {});
+    if (!info.body) {
+      try {
+        const resp = await fetch('https://api.github.com/repos/miguelangelwwwgoogle/geoData/releases/tags/android-latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+          cache: 'no-store'
+        });
+        if (resp.ok) {
+          const rel = await resp.json();
+          const m = String((rel.name || '') + ' ' + (rel.body || '')).match(/v(\d+\.\d+\.\d+)/);
+          info = {
+            version: m ? m[1] : (info.version || WEB_APP_VERSION),
+            releaseName: rel.name || '',
+            body: rel.body || '',
+            updatedAt: rel.published_at || ''
+          };
+          if (info.body) {
+            saveLastReleaseNotesMeta(info);
+            syncReleaseNotesSettingsButton();
+          }
+        }
+      } catch (_) {}
+    }
+
+    let modal = $('releaseNotesModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'releaseNotesModal';
+      modal.className = 'modal-backdrop';
+      modal.style.zIndex = '9890';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.innerHTML = `
+        <div class="modal-card" style="max-width:520px;width:94vw;max-height:86vh;display:flex;flex-direction:column;overflow:hidden">
+          <div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border-subtle)">
+            <div id="releaseNotesModalTitle" style="font-weight:800;font-size:14px;color:var(--ink-primary)">✨ Informe de novedades</div>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCloseReleaseNotesModal" aria-label="Cerrar" style="padding:3px 8px">✕</button>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;background:var(--bg-surface-alt);border-bottom:1px solid var(--border-subtle);font-size:11px">
+            <span id="releaseNotesModalMeta" class="mono" style="color:var(--ink-secondary)"></span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnToggleReleaseNotesScope" style="padding:2px 8px;font-size:11px;border:1px solid var(--border-subtle)">📜 Ver historial completo</button>
+          </div>
+          <div id="releaseNotesModalBody" style="padding:12px 14px;overflow-y:auto;font-size:12.5px;color:var(--ink-primary)"></div>
+          <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--border-subtle)">
+            <button type="button" class="btn btn-primary btn-sm" id="btnReleaseNotesDone">Cerrar</button>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+      modal.addEventListener('click', (ev) => {
+        if (ev.target === modal) modal.classList.remove('open');
+      });
+    }
+
+    const verStr = info.version ? `v${String(info.version).replace(/^v/i, '')}` : `v${WEB_APP_VERSION}`;
+    const dateStr = info.updatedAt ? new Date(info.updatedAt).toLocaleDateString('es-ES') : '';
+    const titleEl = modal.querySelector('#releaseNotesModalTitle');
+    const metaEl = modal.querySelector('#releaseNotesModalMeta');
+    const bodyEl = modal.querySelector('#releaseNotesModalBody');
+    const toggleBtn = modal.querySelector('#btnToggleReleaseNotesScope');
+    const closeBtn = modal.querySelector('#btnCloseReleaseNotesModal');
+    const doneBtn = modal.querySelector('#btnReleaseNotesDone');
+    let onlyLatest = true;
+
+    const renderBody = () => {
+      if (bodyEl) bodyEl.innerHTML = renderReleaseNotesHtml(info.body, onlyLatest);
+      if (toggleBtn) toggleBtn.textContent = onlyLatest ? '📜 Ver historial completo' : '✨ Solo última versión';
+    };
+
+    if (titleEl) titleEl.textContent = `✨ Novedades de la release ${verStr}`;
+    if (metaEl) metaEl.textContent = `${verStr}${dateStr ? ` · ${dateStr}` : ''}`;
+    renderBody();
+    if (toggleBtn) {
+      toggleBtn.onclick = () => {
+        onlyLatest = !onlyLatest;
+        renderBody();
+      };
+    }
+    const closeFn = () => modal.classList.remove('open');
+    if (closeBtn) closeBtn.onclick = closeFn;
+    if (doneBtn) doneBtn.onclick = closeFn;
+    modal.classList.add('open');
+  }
+
+  function openAppUpdateDialog({ hasUpdate = false, installedVersion = WEB_APP_VERSION, remoteVersion = '', assetName = '', sizeLabel = '', dateStr = '', releaseBody = '', releaseName = '', updatedAt = '', isNative = false } = {}) {
+    return new Promise((resolve) => {
+      let modal = $('appUpdateModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'appUpdateModal';
+        modal.className = 'modal-backdrop';
+        modal.style.zIndex = '9880';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.innerHTML = `
+          <div class="modal-card" style="max-width:450px;width:92vw;display:flex;flex-direction:column;overflow:hidden">
+            <div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border-subtle)">
+              <div id="appUpdateModalTitle" style="font-weight:800;font-size:14px;color:var(--ink-primary)">🚀 Actualizar geoData GPS</div>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAppUpdateModal" aria-label="Cerrar" style="padding:3px 8px">✕</button>
+            </div>
+            <div id="appUpdateModalBody" style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:12.5px;line-height:1.45;color:var(--ink-primary)"></div>
+            <div class="modal-footer" id="appUpdateModalFooter" style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--border-subtle)"></div>
+          </div>`;
+        document.body.appendChild(modal);
+      }
+
+      const titleEl = modal.querySelector('#appUpdateModalTitle');
+      const bodyEl = modal.querySelector('#appUpdateModalBody');
+      const footerEl = modal.querySelector('#appUpdateModalFooter');
+      const closeBtn = modal.querySelector('#btnCloseAppUpdateModal');
+
+      const remoteLabel = remoteVersion ? `v${String(remoteVersion).replace(/^v/i, '')}` : 'última versión';
+      const installedLabel = `v${String(installedVersion || WEB_APP_VERSION).replace(/^v/i, '')}`;
+      if (titleEl) {
+        titleEl.textContent = hasUpdate ? `🚀 Nueva versión disponible (${remoteLabel})` : `✅ App actualizada (${installedLabel})`;
+      }
+      const metaParts = [assetName || (isNative ? 'geoData-gps-android.apk' : 'PWA Web'), sizeLabel, dateStr].filter(Boolean);
+      if (bodyEl) {
+        bodyEl.innerHTML = `
+          <div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+            <div style="font-weight:700">${hasUpdate ? `Disponible ${escapeHtml(remoteLabel)} (instalada: ${escapeHtml(installedLabel)})` : `Ya tienes instalada la última versión (${escapeHtml(installedLabel)}).`}</div>
+            ${metaParts.length ? `<div class="mono" style="font-size:11px;color:var(--ink-muted);margin-top:3px">${escapeHtml(metaParts.join(' · '))}</div>` : ''}
+          </div>
+          <div>
+            ${hasUpdate
+              ? (isNative
+                  ? 'Se descargará e instalará desde el repositorio conservando todos tus datos (POIs, fotos, indexación de la galería, rutas, capas y ajustes) y los permisos concedidos.'
+                  : 'Se recargará la última versión desde el repositorio conservando todos tus datos (POIs, fotos, galería, rutas, capas y ajustes) y permisos.')
+              : '¿Quieres reinstalar esta misma versión desde el repositorio? Se conservarán todos tus datos (POIs, fotos, galería, rutas, capas y ajustes) y permisos.'}
+          </div>
+        `;
+      }
+
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        modal.classList.remove('open');
+        resolve(val);
+      };
+
+      if (footerEl) {
+        footerEl.innerHTML = `
+          ${hasUpdate ? `<button type="button" class="btn btn-secondary btn-sm" id="btnAppUpdateNews" style="margin-right:auto">✨ Novedades</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" id="btnAppUpdateCancel">Cancelar</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAppUpdateConfirm">${hasUpdate ? (isNative ? '⬇ Descargar e instalar' : '🚀 Actualizar ahora') : '🔄 Reinstalar'}</button>
+        `;
+        const newsBtn = footerEl.querySelector('#btnAppUpdateNews');
+        if (newsBtn) {
+          newsBtn.onclick = () => {
+            openReleaseNotesReportModal({
+              version: remoteVersion || installedVersion,
+              releaseName,
+              body: releaseBody,
+              updatedAt
+            });
+          };
+        }
+        const cancelBtn = footerEl.querySelector('#btnAppUpdateCancel');
+        if (cancelBtn) cancelBtn.onclick = () => finish(false);
+        const confirmBtn = footerEl.querySelector('#btnAppUpdateConfirm');
+        if (confirmBtn) confirmBtn.onclick = () => finish(true);
+      }
+
+      if (closeBtn) closeBtn.onclick = () => finish(false);
+      modal.onclick = (ev) => {
+        if (ev.target === modal) finish(false);
+      };
+      modal.classList.add('open');
+    });
+  }
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -19187,19 +19469,41 @@
         const dateStr = res.updatedAt || res.publishedAt
           ? new Date(res.updatedAt || res.publishedAt).toLocaleDateString('es-ES')
           : '';
-        const titleLine = res.hasUpdate
-          ? `Nueva versión disponible en GitHub: v${remote} (instalada: v${installed})`
-          : `Ya tienes instalada la última versión (v${installed}).`;
-        const msg = res.hasUpdate
-          ? `${titleLine}\n` +
-            `${res.assetName || 'geoData-gps-android.apk'} · ${sizeMb}${dateStr ? ` · ${dateStr}` : ''}\n\n` +
-            `Se descargará y reinstalará desde el repositorio conservando todos tus datos (POIs, fotos, indexación de la galería, rutas, capas y ajustes) y todos los permisos concedidos.\n\n` +
-            `¿Descargar e instalar ahora?`
-          : `${titleLine}\n` +
-            `${res.assetName || 'geoData-gps-android.apk'} · ${sizeMb}${dateStr ? ` · ${dateStr}` : ''}\n\n` +
-            `¿Quieres reinstalar esta misma versión desde el repositorio?\n` +
-            `Se conservarán todos tus datos (POIs, fotos, indexación de galería, rutas, capas y ajustes) y todos los permisos concedidos.`;
-        if (!confirm(msg)) return;
+        let relBody = res.releaseBody || '';
+        if (!relBody) {
+          try {
+            const resp = await fetch('https://api.github.com/repos/miguelangelwwwgoogle/geoData/releases/tags/android-latest', {
+              headers: { Accept: 'application/vnd.github+json' },
+              cache: 'no-store'
+            });
+            if (resp.ok) {
+              const relJson = await resp.json();
+              relBody = relJson.body || '';
+            }
+          } catch (_) {}
+        }
+        const okNative = await openAppUpdateDialog({
+          hasUpdate: Boolean(res.hasUpdate),
+          installedVersion: installed,
+          remoteVersion: remote,
+          assetName: res.assetName || 'geoData-gps-android.apk',
+          sizeLabel: sizeMb,
+          dateStr,
+          releaseBody: relBody,
+          releaseName: res.releaseName || '',
+          updatedAt: res.updatedAt || res.publishedAt || '',
+          isNative: true
+        });
+        if (!okNative) return;
+        if (relBody || remote) {
+          saveLastReleaseNotesMeta({
+            version: remote,
+            releaseName: res.releaseName || '',
+            body: relBody,
+            updatedAt: res.updatedAt || res.publishedAt || ''
+          });
+        }
+        syncReleaseNotesSettingsButton();
 
         // Extra safety snapshot in Download/geoData (never alters live localStorage/IndexedDB)
         try {
@@ -19232,6 +19536,9 @@
       // (explicitly preserves localStorage & IndexedDB photo gallery database)
       let repoLabel = 'última versión del repositorio';
       let repoVer = '';
+      let relBody = '';
+      let relName = '';
+      let relDate = '';
       let apkDownloadUrl = '';
       try {
         const resp = await fetch('https://api.github.com/repos/miguelangelwwwgoogle/geoData/releases/tags/android-latest', {
@@ -19240,7 +19547,10 @@
         });
         if (resp.ok) {
           const rel = await resp.json();
-          const m = String((rel.name || '') + ' ' + (rel.body || '')).match(/v(\d+\.\d+\.\d+)/);
+          relName = rel.name || '';
+          relBody = rel.body || '';
+          relDate = rel.published_at || '';
+          const m = String(relName + ' ' + relBody).match(/v(\d+\.\d+\.\d+)/);
           if (m) {
             repoVer = m[1];
             repoLabel = `v${m[1]}`;
@@ -19250,17 +19560,30 @@
         }
       } catch (_) {}
 
-      const isSameWebVer = repoVer && repoVer === WEB_APP_VERSION;
-      const okWeb = confirm(
-        isSameWebVer
-          ? `Ya tienes instalada la última versión (v${WEB_APP_VERSION}).\n\n` +
-            `¿Quieres reinstalar esta misma versión desde el repositorio?\n` +
-            `Se conservarán todos tus datos (POIs, fotos, indexación de galería, rutas, capas y ajustes) y permisos.`
-          : `Actualizar desde el repositorio (${repoLabel} · actual web v${WEB_APP_VERSION}).\n\n` +
-            `Se recargará la última versión conservando todos tus datos (POIs, fotos, indexación de galería, rutas y ajustes) y permisos.\n\n` +
-            `¿Actualizar ahora?`
-      );
+      const isSameWebVer = Boolean(repoVer && repoVer === WEB_APP_VERSION);
+      const hasWebUpdate = Boolean(repoVer && !isSameWebVer);
+      const okWeb = await openAppUpdateDialog({
+        hasUpdate: hasWebUpdate,
+        installedVersion: WEB_APP_VERSION,
+        remoteVersion: repoVer || WEB_APP_VERSION,
+        assetName: 'geoData Web / PWA',
+        sizeLabel: '',
+        dateStr: relDate ? new Date(relDate).toLocaleDateString('es-ES') : '',
+        releaseBody: relBody,
+        releaseName: relName,
+        updatedAt: relDate,
+        isNative: false
+      });
       if (!okWeb) return;
+      if (relBody || repoVer) {
+        saveLastReleaseNotesMeta({
+          version: repoVer || WEB_APP_VERSION,
+          releaseName: relName,
+          body: relBody,
+          updatedAt: relDate
+        });
+      }
+      syncReleaseNotesSettingsButton();
 
       if ('caches' in window) {
         const keys = await caches.keys();
@@ -19308,6 +19631,11 @@
     if (repoUpdateBtn) {
       repoUpdateBtn.addEventListener('click', () => checkAndInstallRepoUpdate(repoUpdateBtn));
     }
+    const releaseNotesBtn = $('btnShowReleaseNotes');
+    if (releaseNotesBtn) {
+      releaseNotesBtn.addEventListener('click', () => openReleaseNotesReportModal());
+    }
+    syncReleaseNotesSettingsButton();
 
     const refreshCacheBtn = $('btnForceRefreshCache');
     if (refreshCacheBtn) {
