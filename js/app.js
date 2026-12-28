@@ -2401,7 +2401,7 @@
       if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
       if (state.activeTab === 'pois' && state.poiUi && state.poiUi.onlyVisible) renderPoisTab();
       if (state.activeTab === 'library' && (state.routesOnlyVisibleMap || isSimpleUiMode())) renderRoutesList();
-      if (state.zoneRoutesLiveSync) {
+      if (state.zoneRoutesLiveSync && state.routesOnlyVisibleMap) {
         if (zoneSyncTimer) clearTimeout(zoneSyncTimer);
         zoneSyncTimer = setTimeout(() => {
           zoneSyncTimer = null;
@@ -18097,7 +18097,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.51';
+  const WEB_APP_VERSION = '1.8.52';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();

@@ -4,24 +4,24 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v133';
+const CACHE_NAME = 'geodata-pwa-v134';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './ayuda.html',
   './manifest.json?v=20261210-zoomble',
-  './css/styles.css?v=20261227-v2211',
+  './css/styles.css?v=20261227-v2212',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/jszip.min.js',
   './vendor/exifr.umd.js',
   './vendor/piexif.min.js',
-  './js/gpx.js?v=20261227-v2211',
+  './js/gpx.js?v=20261227-v2212',
   './js/routes-sanlucar.js?v=20261222-v1720',
   './js/routes-cadiz.js?v=20261210-zoomble',
   './js/routes-huelva-portugal.js?v=20261210-zoomble',
-  './js/routes-meta.js?v=20261227-v2211',
+  './js/routes-meta.js?v=20261227-v2212',
   './js/photo-exif.js?v=20261210-zoomble',
   './js/photo-gallery.js?v=20261216-crono1',
   './js/kmz.js?v=20261210-zoomble',
@@ -32,10 +32,10 @@ const APP_SHELL_ASSETS = [
   './js/segments.js?v=20261226-v2180',
   './js/analytics.js?v=20261226-v2180',
   './js/excel-export.js?v=20261210-zoomble',
-  './js/pdf-export.js?v=20261227-v2211',
-  './js/gis-layers.js?v=20261227-v2211',
-  './js/ai-assistant.js?v=20261227-v2211',
-  './js/app.js?v=20261227-v2211',
+  './js/pdf-export.js?v=20261227-v2212',
+  './js/gis-layers.js?v=20261227-v2212',
+  './js/ai-assistant.js?v=20261227-v2212',
+  './js/app.js?v=20261227-v2212',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

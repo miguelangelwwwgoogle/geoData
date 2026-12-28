@@ -1,3 +1,7 @@
+## Novedades en v1.8.52
+
+- 🗺 Actualización dinámica de rutas al hacer zoom o mover el mapa **solo** cuando está marcada la casilla **En pantalla**. Si **En pantalla** está desmarcada, las rutas visibles se mantienen fijas hasta que cambies algún filtro o pulses de nuevo el botón **🗺 Rutas**.
+
 ## Novedades en v1.8.51
 
 - 🗺 Botón **Rutas** (zona visible en vivo): ahora respeta estrictamente **todos** los filtros de Biblioteca (incl. proximidad, reglas avanzadas, búsqueda, tipo y categoría) y al hacer zoom o mover el mapa añade las rutas que entran y quita las que salen. Ocultar una ruta la mantiene oculta aunque siga en la lista; **🧹 Limpiar** desmarca todas sin borrar filtros.
