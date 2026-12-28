@@ -423,6 +423,7 @@
       showRecAddPoiBtn: true,
       uiMode: 'expert',
       expertModuleVisibility: null,
+      routesOnlyVisibleMap: null,
       lockedActivityMode: 'all',
       globalCategoryFilterIds: [],
       showDirPoints: true,
@@ -868,6 +869,10 @@
           expertModuleVisibility:
             parsed.mapSettings.expertModuleVisibility && typeof parsed.mapSettings.expertModuleVisibility === 'object'
               ? { ...parsed.mapSettings.expertModuleVisibility }
+              : null,
+          routesOnlyVisibleMap:
+            typeof parsed.mapSettings.routesOnlyVisibleMap === 'boolean'
+              ? parsed.mapSettings.routesOnlyVisibleMap
               : null,
           lockedActivityMode: ['senderismo', 'bici', 'correr'].includes(parsed.mapSettings.lockedActivityMode)
             ? parsed.mapSettings.lockedActivityMode
@@ -2400,7 +2405,7 @@
       updateTourStartIndicator();
       if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
       if (state.activeTab === 'pois' && state.poiUi && state.poiUi.onlyVisible) renderPoisTab();
-      if (state.activeTab === 'library' && (state.routesOnlyVisibleMap || isSimpleUiMode())) renderRoutesList();
+      if (state.activeTab === 'library' && state.routesOnlyVisibleMap) renderRoutesList();
       if (state.zoneRoutesLiveSync && state.routesOnlyVisibleMap) {
         if (zoneSyncTimer) clearTimeout(zoneSyncTimer);
         zoneSyncTimer = setTimeout(() => {
@@ -6215,7 +6220,9 @@
     state.activeCategoryGroup = 'general';
     state.activeFilter = 'Todas';
     state.routesOnlyVisibleMap = false;
+    if (state.mapSettings) state.mapSettings.routesOnlyVisibleMap = false;
     if ($('chkRoutesOnlyVisibleMap')) $('chkRoutesOnlyVisibleMap').checked = false;
+    savePersistedState();
     state.sortBy = 'default';
     state.sortDir = 'asc';
     if ($('routeSortBy')) $('routeSortBy').value = 'default';
@@ -7992,7 +7999,7 @@
       if (!matchesAdvFilters(r)) {
         return false;
       }
-      if ((state.routesOnlyVisibleMap || isSimpleUiMode()) && map && typeof routeIntersectsBounds === 'function') {
+      if (state.routesOnlyVisibleMap && map && typeof routeIntersectsBounds === 'function') {
         if (!routeIntersectsBounds(r, map.getBounds())) return false;
       }
       return true;
@@ -18107,7 +18114,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.53';
+  const WEB_APP_VERSION = '1.8.54';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -18805,32 +18812,30 @@
         const advChipsHtml = (state.advFilters || []).map((f) =>
           `<span class="adv-filter-chip"><span>${escapeHtml(f.label)}</span><button type="button" data-btm-rm-adv="${escapeAttr(f.id)}" aria-label="Quitar regla">✕</button></span>`
         ).join('');
-        const hideInSimple = isSimple && parts.length === 0;
-        if (hideInSimple) return '';
         return `
       <div class="btm-route-filters-box" id="btmRouteFiltersBox">
         <div class="btm-route-head">
           <div class="filters-drawer-route-text"><strong>🗺 Rutas:</strong> ${escapeHtml(routeSummaryText)}</div>
-          <div style="display:flex;gap:4px;flex-shrink:0">
-            <button type="button" class="btn btn-secondary btn-sm expert-only" id="btnBtmGoLibrary" style="padding:2px 6px;font-size:10px">📚 Bib.</button>
+          <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBtmGoLibrary" style="padding:5px 11px;font-size:11.5px;font-weight:600">📚 Biblioteca</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:2px 6px;font-size:10px;border:1px solid var(--border-subtle)" title="Resetear filtros de Biblioteca">↺ Reset</button>
           </div>
         </div>
-        <div class="btm-route-search-row expert-only">
-          <input class="input" id="btmRouteSearchInput" type="search" placeholder="Buscar rutas..." value="${escapeAttr(state.searchQuery || '')}" style="flex:1;min-width:95px;font-size:10.5px;padding:3px 6px" aria-label="Buscar rutas" />
+        <div class="btm-route-search-row">
+          <input class="input" id="btmRouteSearchInput" type="search" placeholder="Buscar ruta por nombre..." value="${escapeAttr(state.searchQuery || '')}" style="flex:1;min-width:95px;font-size:10.5px;padding:3px 6px" aria-label="Buscar rutas" />
           <button type="button" class="btn btn-primary btn-sm" id="btnBtmRouteSearchGo" style="padding:3px 7px;font-size:10.5px" aria-label="Buscar rutas">🔍</button>
-          <select class="select" id="btmRouteActivityFilter" style="font-size:10.5px;padding:3px 4px;width:82px" ${lockedAct ? 'disabled' : ''} aria-label="Tipo de actividad">
+          <select class="select expert-only" id="btmRouteActivityFilter" style="font-size:10.5px;padding:3px 4px;width:82px" ${lockedAct ? 'disabled' : ''} aria-label="Tipo de actividad">
             <option value="all" ${actVal === 'all' ? 'selected' : ''}>Tipo</option>
             <option value="senderismo" ${actVal === 'senderismo' ? 'selected' : ''}>🥾 Andar</option>
             <option value="correr" ${actVal === 'correr' ? 'selected' : ''}>🏃 Correr</option>
             <option value="bici" ${actVal === 'bici' ? 'selected' : ''}>🚴 Bici</option>
             <option value="otros" ${actVal === 'otros' ? 'selected' : ''}>🚗 Otros</option>
           </select>
-          <label class="filters-drawer-cat-item" style="font-weight:600;flex-shrink:0">
+          <label class="filters-drawer-cat-item expert-only" style="font-weight:600;flex-shrink:0">
             <input type="checkbox" id="chkBtmRoutesOnlyVisibleMap" ${state.routesOnlyVisibleMap ? 'checked' : ''} />
             <span>En pantalla</span>
           </label>
-          <button type="button" class="btn ${advOpen || advCnt ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnBtmToggleAdvFilters" style="padding:3px 6px;font-size:10px;flex-shrink:0">🎛 ${advCnt ? advCnt : 'Filtros'}</button>
+          <button type="button" class="btn ${advOpen || advCnt ? 'btn-primary' : 'btn-secondary'} btn-sm expert-only" id="btnBtmToggleAdvFilters" style="padding:3px 6px;font-size:10px;flex-shrink:0">🎛 ${advCnt ? advCnt : 'Filtros'}</button>
         </div>
         ${advOpen ? `
         <div class="btm-adv-builder expert-only" id="btmAdvFilterPanel">
@@ -18948,7 +18953,9 @@
     if ($('chkBtmRoutesOnlyVisibleMap')) {
       $('chkBtmRoutesOnlyVisibleMap').addEventListener('change', (e) => {
         state.routesOnlyVisibleMap = Boolean(e.target.checked);
+        if (state.mapSettings) state.mapSettings.routesOnlyVisibleMap = state.routesOnlyVisibleMap;
         if ($('chkRoutesOnlyVisibleMap')) $('chkRoutesOnlyVisibleMap').checked = state.routesOnlyVisibleMap;
+        savePersistedState();
         renderRoutesList();
         syncZoneRoutesWithViewportIfActive();
         renderBottomFiltersPanel();
@@ -23564,6 +23571,8 @@
     if ($('chkRoutesOnlyVisibleMap')) {
       $('chkRoutesOnlyVisibleMap').addEventListener('change', (e) => {
         state.routesOnlyVisibleMap = Boolean(e.target.checked);
+        if (state.mapSettings) state.mapSettings.routesOnlyVisibleMap = state.routesOnlyVisibleMap;
+        savePersistedState();
         renderRoutesList();
         syncZoneRoutesWithViewportIfActive();
         if (state.chartMode === 'filters') renderBottomFiltersPanel();
@@ -28923,6 +28932,13 @@
     const simple = isSimpleUiMode();
     if ($('settingsUiMode')) $('settingsUiMode').value = simple ? 'simple' : 'expert';
     document.body.classList.toggle('ui-mode-simple', simple);
+    if (typeof ms.routesOnlyVisibleMap === 'boolean') {
+      state.routesOnlyVisibleMap = ms.routesOnlyVisibleMap;
+    } else if (simple) {
+      ms.routesOnlyVisibleMap = true;
+      state.routesOnlyVisibleMap = true;
+    }
+    if ($('chkRoutesOnlyVisibleMap')) $('chkRoutesOnlyVisibleMap').checked = Boolean(state.routesOnlyVisibleMap);
 
     if (changedByUser) {
       if (simple) {

@@ -1,3 +1,10 @@
+## Novedades en v1.8.54
+
+- 👁 Casillas de categorías **POI** más compactas verticalmente (en modo Experto y Simple) para dejar más espacio a la descripción del filtro de rutas.
+- 🔍 Búsqueda de **ruta por nombre** visible también en **modo Simple** (tanto en la pestaña inferior de visualización como en Biblioteca).
+- 📚 Botón **Biblioteca** visible y más grande tanto en **modo Simple** como en **modo Experto**.
+- 🗺 Casilla **En pantalla**: activada por defecto la primera vez que se entra en modo Simple, pero si se cambia en modo Experto se guarda y se mantiene al volver a modo Simple.
+
 ## Novedades en v1.8.53
 
 - 🤖 Corregido el filtro de IA (`GEODATA_FILTER`) cuando devuelve `ids` concretos: desactiva la sincronización de zona (`zoneRoutesLiveSync`) y evita que la lista de rutas visibles en pantalla sobrescriba la selección explícita de la IA (ahora solo quedan marcadas y dibujadas en el mapa las rutas indicadas en `ids`).

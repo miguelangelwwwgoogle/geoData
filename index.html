@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261227-v2213" />
+  <link rel="stylesheet" href="css/styles.css?v=20261227-v2214" />
 </head>
 <body>
   <div class="app-shell">
@@ -146,10 +146,10 @@
             </div>
 
             <!-- Local Library Search + Explicit Search Button + Advanced Rule Filter Toggle -->
-            <div class="search-row expert-only" style="gap:4px;margin-bottom:6px">
+            <div class="search-row" style="gap:4px;margin-bottom:6px">
               <input class="input" id="routeSearch" type="search" placeholder="Buscar rutas o &quot;frase&quot;..." aria-label="Filtrar rutas" data-help="Busca en título, zona, descripción, puntos, descripción de puntos y comentarios. Usa &quot;comillas&quot; para frase íntegra y pulsa 🔍 o Enter." />
               <button type="button" class="btn btn-primary btn-sm" id="btnRouteSearchGo" style="padding:5px 9px;flex-shrink:0" data-help="Ejecutar la búsqueda textual en la biblioteca." aria-label="Buscar">🔍</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnToggleAdvFilters" style="flex-shrink:0" data-help="Abre el panel de filtros por características (distancia mayor/menor, circular sí/no, desnivel, POIs, tracks, pulso, dificultad).">
+              <button type="button" class="btn btn-secondary btn-sm expert-only" id="btnToggleAdvFilters" style="flex-shrink:0" data-help="Abre el panel de filtros por características (distancia mayor/menor, circular sí/no, desnivel, POIs, tracks, pulso, dificultad).">
                 🎛 Filtros <span id="advFilterCountBadge" class="adv-count-pill" style="display:none">0</span>
               </button>
             </div>
@@ -1117,7 +1117,7 @@
               </div>
               <div class="form-row" style="align-items:center">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.53</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v1.8.54</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2257,11 +2257,11 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261227-v2213"></script>
+  <script src="js/gpx.js?v=20261227-v2214"></script>
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261227-v2213"></script>
+  <script src="js/routes-meta.js?v=20261227-v2214"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
   <script src="js/photo-gallery.js?v=20261216-crono1"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
@@ -2272,9 +2272,9 @@
   <script src="js/segments.js?v=20261226-v2180"></script>
   <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261227-v2213"></script>
-  <script src="js/gis-layers.js?v=20261227-v2213"></script>
-  <script src="js/ai-assistant.js?v=20261227-v2213"></script>
-  <script src="js/app.js?v=20261227-v2213"></script>
+  <script src="js/pdf-export.js?v=20261227-v2214"></script>
+  <script src="js/gis-layers.js?v=20261227-v2214"></script>
+  <script src="js/ai-assistant.js?v=20261227-v2214"></script>
+  <script src="js/app.js?v=20261227-v2214"></script>
 </body>
 </html>
