@@ -1,3 +1,8 @@
+## Novedades en v1.8.55
+
+- 👁 Tarjeta inferior de visualización simplificada: se eliminan las pestañas de zona y el resto de categorías no generales, dejando solo los botones **Tracks**, **Mis rutas**, **Actividades** y **Recientes** (con toggle al volver a pulsar).
+- 📍 Si hay una categoría de zona (p. ej. **Cádiz**, **Huelva**, **Portugal**) u otra categoría marcada desde Biblioteca, se muestra su nombre como texto informativo (`📍 ...` y en el resumen `Cat: ...`).
+
 ## Novedades en v1.8.54
 
 - 👁 Casillas de categorías **POI** más compactas verticalmente (en modo Experto y Simple) para dejar más espacio a la descripción del filtro de rutas.

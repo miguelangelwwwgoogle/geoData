@@ -18114,7 +18114,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.54';
+  const WEB_APP_VERSION = '1.8.55';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -18718,7 +18718,7 @@
               : state.activeFilter === '__cronologia'
                 ? 'Cronología'
                 : typeof state.activeFilter === 'string' && state.activeFilter.startsWith('__group_')
-                  ? state.activeFilter.replace('__group_', '').toUpperCase()
+                  ? ({ cadiz: 'Cádiz', huelva: 'Huelva', portugal: 'Portugal' }[state.activeFilter.replace('__group_', '')] || state.activeFilter.replace('__group_', '').toUpperCase())
                   : ((state.categories || []).find((c) => c.id === state.activeFilter) || {}).name || state.activeFilter;
     if (catLabel && catLabel !== 'Todas') parts.push(`Cat: ${catLabel}`);
     const globalFilterCats = getGlobalCategoryFilterCats();
@@ -18779,33 +18779,23 @@
         const allR = getAllRoutes().filter((r) => !r.isChronology && isRouteAllowedByGlobalCategoryFilter(r));
         const gCats = getGlobalCategoryFilterCats();
         const gCatSet = new Set(gCats.map((c) => c.id));
-        const grp = state.activeCategoryGroup || 'general';
-        const showChronoChip = isChronologyModuleVisible();
-        const cronoCount = getAllRoutes().filter((r) => r.isChronology).length;
         const userCount = allR.filter((r) => r.isUserRoute).length;
         const tracksCount = allR.filter((r) => Array.isArray(state.routeExecutionsByRoute[r.id]) && state.routeExecutionsByRoute[r.id].length > 0).length;
         const normalById = new Set(allR.map((r) => r.id));
         const recentCount = (state.recentRouteIds || []).filter((id) => normalById.has(id)).length;
-        const sourceCats = gCats.length > 1 ? gCats : (state.categories || []);
-        const grpCats = sourceCats.filter((c) => (c.group || 'general') === grp && (gCats.length === 0 || gCatSet.has(c.id)));
-        let btmChips = [];
-        if (grp === 'general') {
-          btmChips = [
-            { id: 'Todas', label: `Todas (${allR.length})` },
-            { id: '__recent', label: `🕒 Rec. (${recentCount})` },
-            { id: '__tracks', label: `🏃 Tracks (${tracksCount})` },
-            { id: 'Mis Rutas', label: `⭐ Mías (${userCount})` },
-            ...(showChronoChip ? [{ id: '__cronologia', label: `🕒 Crono (${cronoCount})` }] : []),
-            ...grpCats.map((c) => ({ id: c.id, label: `${c.name} (${getRoutesInCategory(c, allR).length})` }))
-          ];
-        } else {
-          const grpLbl = { cadiz: 'Cádiz', huelva: 'Huelva', portugal: 'Portugal' }[grp] || grp;
-          const grpCnt = allR.filter((r) => isRouteInRegionGroup(r, grp)).length;
-          btmChips = [
-            { id: `__group_${grp}`, label: `Todas ${grpLbl} (${grpCnt})` },
-            ...grpCats.map((c) => ({ id: c.id, label: `${c.name} (${getRoutesInCategory(c, allR).length})` }))
-          ];
-        }
+        const actCat = (state.categories || []).find((c) => c && (c.id === 'cat-actividades' || normText(c.name || '') === 'actividades'));
+        const actCatId = actCat ? actCat.id : 'cat-actividades';
+        const actCount = actCat ? getRoutesInCategory(actCat, allR).length : 0;
+        const btmChips = [
+          { id: '__tracks', label: `🏃 Tracks (${tracksCount})` },
+          { id: 'Mis Rutas', label: `⭐ Mis rutas (${userCount})` },
+          { id: actCatId, label: `🏅 Actividades (${actCount})` },
+          { id: '__recent', label: `🕒 Recientes (${recentCount})` }
+        ];
+        const isZoneOrOtherCat = Boolean(
+          state.activeFilter &&
+          !['Todas', '__tracks', 'Mis Rutas', actCatId, '__recent'].includes(state.activeFilter)
+        );
         const advCnt = Array.isArray(state.advFilters) ? state.advFilters.length : 0;
         const actVal = lockedAct || state.routeActivityFilter || 'all';
         const advOpen = Boolean(state.btmAdvPanelOpen);
@@ -18857,13 +18847,9 @@
           </div>
           ${advChipsHtml ? `<div class="adv-filter-chips" style="margin-top:2px">${advChipsHtml}</div>` : ''}
         </div>` : (advChipsHtml ? `<div class="adv-filter-chips expert-only">${advChipsHtml}</div>` : '')}
-        <div class="btm-cat-tabs expert-only">
-          ${[['general','🌐 General'],['cadiz','🌊 Cádiz'],['huelva','🌲 Huelva'],['portugal','🇵🇹 Portugal']].map(([k,lbl]) =>
-            `<button type="button" class="cat-group-tab ${grp === k ? 'active' : ''}" data-btm-cat-group="${k}">${lbl}</button>`
-          ).join('')}
-        </div>
         <div class="btm-cat-chips expert-only">
           ${btmChips.map((ch) => `<button type="button" class="chip ${state.activeFilter === ch.id ? 'active' : ''}" data-btm-cat-id="${escapeAttr(ch.id)}">${escapeHtml(ch.label)}</button>`).join('')}
+          ${isZoneOrOtherCat ? `<span class="btm-active-zone-note" style="font-size:10px;color:var(--ink-secondary);padding:2px 4px">📍 ${escapeHtml(catLabel)}</span>` : ''}
         </div>
       </div>`;
       })()}
@@ -19040,16 +19026,16 @@
         renderBottomFiltersPanel();
       });
     });
-    panel.querySelectorAll('[data-btm-cat-group]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        switchCategoryGroup(btn.dataset.btmCatGroup);
-        syncZoneRoutesWithViewportIfActive();
-        renderBottomFiltersPanel();
-      });
-    });
     panel.querySelectorAll('[data-btm-cat-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.activeFilter = btn.dataset.btmCatId;
+        const nextId = btn.dataset.btmCatId;
+        state.activeFilter = state.activeFilter === nextId ? 'Todas' : nextId;
+        if (state.activeCategoryGroup !== 'general') {
+          state.activeCategoryGroup = 'general';
+          document.querySelectorAll('#categoryGroupTabs .cat-group-tab').forEach((t) => {
+            t.classList.toggle('active', t.dataset.catGroup === 'general');
+          });
+        }
         renderCategoryChips();
         renderRoutesList();
         syncZoneRoutesWithViewportIfActive();
