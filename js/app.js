@@ -482,18 +482,22 @@
   };
 
   const MULTI_ROUTE_COLORS = [
-    '#2563eb', // Azul
-    '#059669', // Esmeralda
+    '#2563eb', // Azul vivo
+    '#d97706', // Ámbar dorado
     '#7c3aed', // Violeta
-    '#d97706', // Ámbar
-    '#0891b2', // Cian
+    '#059669', // Esmeralda
     '#db2777', // Magenta
-    '#4f46e5', // Índigo
-    '#65a30d', // Lima
-    '#0d9488', // Turquesa
+    '#0891b2', // Cian
     '#ea580c', // Naranja
+    '#65a30d', // Lima
+    '#4f46e5', // Índigo
+    '#c026d3', // Fucsia
+    '#0f766e', // Verde azulado
+    '#a16207', // Bronce / Ocre
     '#0284c7', // Celeste
-    '#9333ea'  // Púrpura
+    '#15803d', // Verde bosque
+    '#9333ea', // Púrpura
+    '#475569'  // Pizarra oscuro
   ];
 
   // Map & Chart references
@@ -2813,41 +2817,15 @@
     if (!el) return;
     if (!info || !info.limited) {
       el.style.display = 'none';
-      el.innerHTML = '';
+      el.textContent = '';
       return;
     }
     const maxPois = getMaxVisiblePois();
     const shown = Number(info.shown) || maxPois;
     const total = Number(info.total) || shown;
-    const radTxt = Number.isFinite(info.radiusKm) ? ` · radio ajustado a ${info.radiusKm} km` : '';
-    el.innerHTML = `
-      <div class="poi-limit-banner-body">
-        <div class="poi-limit-banner-title">⚡ Límite de ${shown} POIs (de ${total})${escapeHtml(radTxt)}</div>
-        <div>Filtra por categoría, texto, origen o ruta activa para ver otros puntos manteniendo el rendimiento.</div>
-        <div class="poi-limit-banner-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="btnPoiLimitOpenFilters" style="padding:2px 8px;font-size:10.5px">🎛 Filtrar</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnPoiLimitDismiss" style="padding:2px 7px;font-size:10.5px;color:#cbd5e1;border:1px solid rgba(255,255,255,0.2)">Cerrar</button>
-        </div>
-      </div>`;
-    el.style.display = 'flex';
-    const fBtn = el.querySelector('#btnPoiLimitOpenFilters');
-    if (fBtn) {
-      fBtn.onclick = () => {
-        const filtersTab = document.querySelector('button.chart-tab[data-chart="filters"]');
-        if (filtersTab) filtersTab.click();
-        const drawer = $('telemetryDrawer');
-        if (drawer && drawer.classList.contains('collapsed')) {
-          const tBtn = $('btnToggleTelemetry');
-          if (tBtn) tBtn.click();
-        }
-      };
-    }
-    const cBtn = el.querySelector('#btnPoiLimitDismiss');
-    if (cBtn) {
-      cBtn.onclick = () => {
-        el.style.display = 'none';
-      };
-    }
+    const radTxt = Number.isFinite(info.radiusKm) ? ` · ${info.radiusKm} km` : '';
+    el.textContent = `⚡ Máx. ${shown}/${total} POIs${radTxt}`;
+    el.style.display = 'inline-flex';
   }
 
   function getCurrentPoiFilterSignature() {
@@ -3687,6 +3665,213 @@
   /* ========================================================================
      Multi-Route Visual Exploration, Bold Red Active Route & Clear All
      ======================================================================== */
+
+  const ROUTE_ADJ_CELL_DEG = 0.0014; // ~155 m lat / ~122 m lon; catches touching, crossing & adjacent parallel trails
+  const ROUTE_ADJ_NEIGHBOR_OFFSETS = [-1000001, -1000000, -999999, -1, 0, 1, 999999, 1000000, 1000001];
+
+  function getRouteSpatialCells(route) {
+    if (!route) return [];
+    const rawPts =
+      route.analyzed && Array.isArray(route.analyzed.points) && route.analyzed.points.length >= 2
+        ? route.analyzed.points
+        : Array.isArray(route.track) && route.track.length >= 2
+        ? route.track
+        : null;
+    if (!rawPts) return [];
+
+    const first = rawPts[0];
+    const last = rawPts[rawPts.length - 1];
+    const cacheKey = `${rawPts.length}:${first.lat.toFixed(4)},${first.lon.toFixed(4)}:${last.lat.toFixed(4)},${last.lon.toFixed(4)}`;
+    if (route._spatialCellsCache && route._spatialCellsCache.key === cacheKey) {
+      return route._spatialCellsCache.cells;
+    }
+
+    const cellSet = new Set();
+    const stride = Math.max(1, Math.floor(rawPts.length / 400));
+    const sampled = [];
+    for (let i = 0; i < rawPts.length; i += stride) sampled.push(rawPts[i]);
+    if (sampled[sampled.length - 1] !== last) sampled.push(last);
+
+    const stepSize = ROUTE_ADJ_CELL_DEG * 0.75;
+    for (let i = 0; i < sampled.length - 1; i++) {
+      const p0 = sampled[i];
+      const p1 = sampled[i + 1];
+      if (!Number.isFinite(p0.lat) || !Number.isFinite(p0.lon) || !Number.isFinite(p1.lat) || !Number.isFinite(p1.lon)) {
+        continue;
+      }
+      const dLat = p1.lat - p0.lat;
+      const dLon = p1.lon - p0.lon;
+      const steps = Math.max(1, Math.min(80, Math.ceil(Math.max(Math.abs(dLat), Math.abs(dLon)) / stepSize)));
+      for (let s = 0; s <= steps; s++) {
+        const lat = p0.lat + (dLat * s) / steps;
+        const lon = p0.lon + (dLon * s) / steps;
+        const cy = Math.floor(lat / ROUTE_ADJ_CELL_DEG) + 200000;
+        const cx = Math.floor(lon / ROUTE_ADJ_CELL_DEG) + 300000;
+        cellSet.add(cy * 1000000 + cx);
+      }
+    }
+
+    const cells = Array.from(cellSet);
+    route._spatialCellsCache = { key: cacheKey, cells };
+    return cells;
+  }
+
+  function computeDistinctRouteColors(entries, existingColorMap = null) {
+    const result = new Map();
+    const n = Array.isArray(entries) ? entries.length : 0;
+    if (n === 0) return result;
+
+    const palette = MULTI_ROUTE_COLORS;
+    const paletteSet = new Set(palette);
+    const adj = Array.from({ length: n }, () => new Set());
+    const cellOwners = new Map();
+
+    for (let i = 0; i < n; i++) {
+      const cells = getRouteSpatialCells(entries[i].route);
+      for (let c = 0; c < cells.length; c++) {
+        const ck = cells[c];
+        for (let o = 0; o < 9; o++) {
+          const owners = cellOwners.get(ck + ROUTE_ADJ_NEIGHBOR_OFFSETS[o]);
+          if (!owners) continue;
+          for (let k = 0; k < owners.length; k++) {
+            const j = owners[k];
+            adj[i].add(j);
+            adj[j].add(i);
+          }
+        }
+      }
+      for (let c = 0; c < cells.length; c++) {
+        const ck = cells[c];
+        let owners = cellOwners.get(ck);
+        if (!owners) {
+          owners = [];
+          cellOwners.set(ck, owners);
+        }
+        owners.push(i);
+      }
+    }
+
+    const assigned = new Array(n).fill(null);
+    const satColors = Array.from({ length: n }, () => new Set());
+    const globalCount = new Map(palette.map((c) => [c, 0]));
+
+    for (let step = 0; step < n; step++) {
+      let u = -1;
+      for (let i = 0; i < n; i++) {
+        if (assigned[i] !== null) continue;
+        if (u === -1) {
+          u = i;
+          continue;
+        }
+        const satDiff = satColors[i].size - satColors[u].size;
+        if (satDiff > 0) {
+          u = i;
+        } else if (satDiff === 0) {
+          const degDiff = adj[i].size - adj[u].size;
+          if (degDiff > 0 || (degDiff === 0 && String(entries[i].id) < String(entries[u].id))) {
+            u = i;
+          }
+        }
+      }
+      if (u === -1) break;
+
+      const n1 = new Map();
+      const n2 = new Map();
+      for (const v of adj[u]) {
+        const cv = assigned[v];
+        if (cv) n1.set(cv, (n1.get(cv) || 0) + 1);
+        for (const w of adj[v]) {
+          if (w === u || adj[u].has(w)) continue;
+          const cw = assigned[w];
+          if (cw) n2.set(cw, (n2.get(cw) || 0) + 1);
+        }
+      }
+
+      let minN1 = Infinity;
+      for (let p = 0; p < palette.length; p++) {
+        const cnt = n1.get(palette[p]) || 0;
+        if (cnt < minN1) minN1 = cnt;
+      }
+      const cands = palette.filter((c) => (n1.get(c) || 0) === minN1);
+
+      let minN2 = Infinity;
+      let minGlob = Infinity;
+      for (let k = 0; k < cands.length; k++) {
+        const c = cands[k];
+        const c2 = n2.get(c) || 0;
+        const cg = globalCount.get(c) || 0;
+        if (c2 < minN2) minN2 = c2;
+        if (cg < minGlob) minGlob = cg;
+      }
+
+      const prev = existingColorMap ? existingColorMap.get(entries[u].id) : null;
+      let chosen = null;
+      if (
+        prev &&
+        paletteSet.has(prev) &&
+        cands.includes(prev) &&
+        (n2.get(prev) || 0) === minN2 &&
+        (globalCount.get(prev) || 0) <= minGlob + 1
+      ) {
+        chosen = prev;
+      } else {
+        let best = cands[0];
+        let bestN2 = n2.get(best) || 0;
+        let bestGlob = globalCount.get(best) || 0;
+        for (let k = 1; k < cands.length; k++) {
+          const c = cands[k];
+          const c2 = n2.get(c) || 0;
+          const cg = globalCount.get(c) || 0;
+          if (c2 < bestN2 || (c2 === bestN2 && cg < bestGlob)) {
+            best = c;
+            bestN2 = c2;
+            bestGlob = cg;
+          }
+        }
+        chosen = best;
+      }
+
+      assigned[u] = chosen;
+      globalCount.set(chosen, (globalCount.get(chosen) || 0) + 1);
+      for (const v of adj[u]) {
+        if (assigned[v] === null) satColors[v].add(chosen);
+      }
+    }
+
+    for (let i = 0; i < n; i++) {
+      result.set(entries[i].id, assigned[i] || palette[i % palette.length]);
+    }
+    return result;
+  }
+
+  function assignDistinctMultiRouteColors() {
+    const entries = [];
+    for (const rid of state.selectedMapRouteIds) {
+      if (rid === state.activeRouteId) continue;
+      const route = getRouteById(rid);
+      if (!route || !route.analyzed || !Array.isArray(route.analyzed.points) || route.analyzed.points.length < 2) {
+        continue;
+      }
+      entries.push({ id: rid, route });
+    }
+    if (entries.length === 0) return;
+    const assigned = computeDistinctRouteColors(entries, state.routeColorMap);
+    assigned.forEach((col, rid) => {
+      state.routeColorMap.set(rid, col);
+    });
+  }
+
+  function syncVisibleRouteCardColors() {
+    document.querySelectorAll('.route-card.is-multi-visible[data-route-id]').forEach((card) => {
+      const rid = card.getAttribute('data-route-id');
+      if (!rid || rid === state.activeRouteId) return;
+      const col = state.routeColorMap.get(rid);
+      if (!col) return;
+      card.style.setProperty('--route-multi-color', col);
+      const dot = card.querySelector('.route-color-dot');
+      if (dot) dot.style.background = col;
+    });
+  }
 
   function getMultiRouteColor(routeId) {
     if (state.routeColorMap.has(routeId)) return state.routeColorMap.get(routeId);
@@ -5214,6 +5399,9 @@
     multiRouteLayerGroup.clearLayers();
     if (state.routesScreenVisible === false) return;
 
+    assignDistinctMultiRouteColors();
+    syncVisibleRouteCardColors();
+
     const cats = window.SanlucarLibrary.POI_CATEGORIES;
 
     for (const rid of state.selectedMapRouteIds) {
@@ -6465,6 +6653,8 @@
   }
 
   function getPublicRouteColor(idx) {
+    const r = state.publicResults && state.publicResults[idx];
+    if (r && r._mapColor) return r._mapColor;
     return MULTI_ROUTE_COLORS[idx % MULTI_ROUTE_COLORS.length];
   }
 
@@ -6620,6 +6810,14 @@
       updatePublicRoutesSummaryAndBar();
       return;
     }
+
+    const pubEntries = items
+      .map((r, idx) => ({ id: `pub:${idx}`, route: r, idx }))
+      .filter((e) => Array.isArray(e.route && e.route.track) && e.route.track.length >= 2);
+    const pubColors = computeDistinctRouteColors(pubEntries, null);
+    pubEntries.forEach((e) => {
+      e.route._mapColor = pubColors.get(e.id) || MULTI_ROUTE_COLORS[e.idx % MULTI_ROUTE_COLORS.length];
+    });
 
     const boundsPts = [];
 
@@ -19453,7 +19651,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.9.7';
+  const WEB_APP_VERSION = '1.9.8';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {

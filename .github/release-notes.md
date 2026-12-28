@@ -1,3 +1,7 @@
+## Novedades en v1.9.8
+- **Indicador fijo y no intrusivo de límite de POIs**: el aviso de límite máximo de POIs pasa a mostrarse como una etiqueta fija y compacta en la esquina inferior izquierda del mapa (`pointer-events: none`), sin botones ni necesidad de cerrarlo manualmente; desaparece automáticamente al bajar del límite.
+- **Colores distintos para rutas adyacentes o que se tocan**: algoritmo espacial de coloreado de grafos (DSATUR sobre rejilla espacial con detección de cruces y contactos) para que las rutas visibles (tanto de biblioteca como públicas) que se tocan o cruzan en algún punto se dibujen siempre con colores distintos y bien diferenciados.
+
 ## Novedades en v1.9.7
 - **Movimiento y zoom mucho más fluidos con POIs**: al desplazar o hacer zoom en el mapa, se conservan los POIs ya mostrados mientras sigan en pantalla hasta el límite configurado y no se recalculan ni buscan nuevos hasta que el número de visibles baje de ese límite. Añadida además caché de catálogo unificado de POIs (`getUnifiedPoisList`) y búsqueda O(1) de UIDs para eliminar bloqueos al mover el mapa.
 - **POIs de Cronología excluidos de `Todos`**: los puntos de cronología ya no saturan el filtro `Todos`; únicamente aparecen al seleccionar expresamente el origen **🕒 Cronología**.
