@@ -1,3 +1,7 @@
+## Novedades en v1.9.4
+- **Límite inteligente de 200 POIs con ajuste automático de radio**: cuando el número de POIs visibles o filtrados supera los **200**, se limita automáticamente el radio hasta los 200 puntos más cercanos para mantener el rendimiento fluido del mapa y la lista.
+- **Aviso flotante claro a la derecha**: al activarse el límite de 200 POIs, aparece un aviso visible en la parte derecha del mapa indicando cuántos POIs hay, el radio ajustado y un acceso directo **🎛 Filtrar** para acotar por categoría, texto, origen o ruta activa.
+
 ## Novedades en v1.9.3
 - **Visualización de POIs independiente de las rutas**: pulsar **📍 Ver POIs** sin rutas seleccionadas muestra en pantalla y marca en la lista todos los POIs del área visible (incluidos los de rutas, Biblioteca y públicos) según los filtros activos.
 - **Radio de POIs coherente con el zoom (`Filtro dinámico`)**: renombrado el checkbox **En pantalla** a **Filtro dinámico**; al hacer zoom o encuadrar desde IA/POIs, el radio de la pestaña POI se recalcula automáticamente a partir de la altura vertical visible del mapa para mantener 100 % sincronizados el mapa y la lista de POIs.
