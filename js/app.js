@@ -381,6 +381,9 @@
 
     // Multi-route map exploration (visual-only thin colored tracks alongside bold active route)
     selectedMapRouteIds: new Set(),
+    zoneRoutesLiveSync: false,
+    hiddenZoneRouteIds: new Set(),
+    btmAdvPanelOpen: false,
     routeColorMap: new Map(),
 
     // Active route styling, per-route colors, activity overrides, place/thumb overrides, distance markers, Gemelo & DEM cache
@@ -2390,6 +2393,7 @@
     });
     map.on('dragend', () => { isUserDraggingMap = false; lastUserMapDragAt = Date.now(); });
     map.on('popupopen', () => { syncUprightPopups(); });
+    let zoneSyncTimer = null;
     map.on('zoomend moveend', () => {
       updateCompassHeadingLine();
       syncUprightPopups();
@@ -2397,6 +2401,13 @@
       if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
       if (state.activeTab === 'pois' && state.poiUi && state.poiUi.onlyVisible) renderPoisTab();
       if (state.activeTab === 'library' && (state.routesOnlyVisibleMap || isSimpleUiMode())) renderRoutesList();
+      if (state.zoneRoutesLiveSync) {
+        if (zoneSyncTimer) clearTimeout(zoneSyncTimer);
+        zoneSyncTimer = setTimeout(() => {
+          zoneSyncTimer = null;
+          syncZoneRoutesWithViewportIfActive();
+        }, 220);
+      }
     });
     if (L.Popup && L.Popup.prototype && !L.Popup.prototype._geodataUprightPatched) {
       const origPopupUpdate = L.Popup.prototype._updatePosition;
@@ -3528,10 +3539,30 @@
     if (Number.isFinite(parsed.distMin)) {
       state.minDistKm = parsed.distMin;
       if ($('distMinInput')) $('distMinInput').value = String(parsed.distMin);
+      state.advFilters = (state.advFilters || []).filter((f) => !(f.field === 'distance' && (f.op === 'gte' || f.op === 'gt')));
+      if (parsed.distMin > 0) {
+        state.advFilters.push({
+          id: 'af-ai-dmin-' + Date.now().toString(36),
+          field: 'distance',
+          op: 'gte',
+          value: parsed.distMin,
+          label: `Distancia ≥ ${parsed.distMin} km`
+        });
+      }
     }
     if (Number.isFinite(parsed.distMax)) {
       state.maxDistKm = parsed.distMax;
       if ($('distMaxInput')) $('distMaxInput').value = String(parsed.distMax);
+      state.advFilters = (state.advFilters || []).filter((f) => !(f.field === 'distance' && (f.op === 'lte' || f.op === 'lt')));
+      if (parsed.distMax < 50) {
+        state.advFilters.push({
+          id: 'af-ai-dmax-' + Date.now().toString(36),
+          field: 'distance',
+          op: 'lte',
+          value: parsed.distMax,
+          label: `Distancia ≤ ${parsed.distMax} km`
+        });
+      }
     }
     if (typeof parsed.circular === 'boolean') {
       state.advFilters = (state.advFilters || []).filter((f) => f.field !== 'circular');
@@ -3580,6 +3611,7 @@
     }
 
     renderRoutesList();
+    syncZoneRoutesWithViewportIfActive();
     if (state.chartMode === 'filters') renderBottomFiltersPanel();
     const count = Array.isArray(state.lastFilteredRouteIds) ? state.lastFilteredRouteIds.length : 0;
     toast(`🤖 Filtro de IA aplicado (${count} rutas en Biblioteca${parsed.ids && parsed.ids.length ? ` · ${parsed.ids.length} marcadas en mapa` : ''}).`, 3600);
@@ -4252,6 +4284,8 @@
     }
     if ($('btnMapInfoHide')) {
       $('btnMapInfoHide').addEventListener('click', () => {
+        if (!state.hiddenZoneRouteIds) state.hiddenZoneRouteIds = new Set();
+        state.hiddenZoneRouteIds.add(route.id);
         if (isActive) {
           deactivateActiveRoute(false);
         } else {
@@ -4587,10 +4621,30 @@
     return !(maxLat < south || minLat > north || maxLon < west || minLon > east);
   }
 
+  function syncZoneRoutesWithViewportIfActive() {
+    if (!state.zoneRoutesLiveSync || !map) return;
+    const bounds = map.getBounds();
+    if (!state.hiddenZoneRouteIds) state.hiddenZoneRouteIds = new Set();
+    const filteredRoutes = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route);
+    const matches = filteredRoutes.filter(
+      (r) => routeIntersectsBounds(r, bounds) && !state.hiddenZoneRouteIds.has(r.id)
+    );
+    state.selectedMapRouteIds = new Set(matches.map((r) => r.id));
+    matches.forEach((r) => getMultiRouteColor(r.id));
+    renderMultiRoutesOnMap();
+    updateMapSelectionBar();
+    renderRoutesList();
+    syncSelectAllCategoryCheckbox();
+    const zoneBtn = $('btnShowVisibleAreaRoutes');
+    if (zoneBtn) zoneBtn.classList.toggle('has-zone-routes', matches.length > 0);
+  }
+
   function showRoutesInVisibleMapArea() {
     if (!map) return;
     const bounds = map.getBounds();
-    const filteredRoutes = getFilteredRoutes({ ignoreProximity: true }).map((x) => x.route);
+    state.zoneRoutesLiveSync = true;
+    state.hiddenZoneRouteIds = new Set();
+    const filteredRoutes = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route);
     const matches = filteredRoutes.filter((r) => routeIntersectsBounds(r, bounds));
     const visiblePoiMatches = getFilteredUnifiedPois({ ignoreRadius: true, boundsOverride: bounds });
 
@@ -4640,10 +4694,13 @@
     const isNowSelected =
       explicitChecked !== null ? Boolean(explicitChecked) : !state.selectedMapRouteIds.has(routeId);
 
+    if (!state.hiddenZoneRouteIds) state.hiddenZoneRouteIds = new Set();
     if (isNowSelected) {
+      state.hiddenZoneRouteIds.delete(routeId);
       state.selectedMapRouteIds.add(routeId);
       getMultiRouteColor(routeId);
     } else {
+      state.hiddenZoneRouteIds.add(routeId);
       state.selectedMapRouteIds.delete(routeId);
     }
 
@@ -4763,6 +4820,8 @@
   }
 
   function clearAllRoutesSelection() {
+    state.zoneRoutesLiveSync = false;
+    if (state.hiddenZoneRouteIds) state.hiddenZoneRouteIds.clear();
     state.selectedMapRouteIds.clear();
     state.nearbyLibRouteIds.clear();
     state.poiScreenFilterActive = false;
@@ -6986,6 +7045,8 @@
     }
     renderCategoryChips();
     renderRoutesList();
+    syncZoneRoutesWithViewportIfActive();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
   }
 
   function renderCategoryChips() {
@@ -7112,6 +7173,8 @@
         state.activeFilter = chip.dataset.catId;
         renderCategoryChips();
         renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
       });
     });
 
@@ -7763,6 +7826,8 @@
         state.advFilters = state.advFilters.filter((x) => x.id !== btn.dataset.rmAdvFilter);
         renderAdvFilterChips();
         renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
       });
     });
   }
@@ -7821,6 +7886,8 @@
     });
     renderAdvFilterChips();
     renderRoutesList();
+    syncZoneRoutesWithViewportIfActive();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
   }
 
   function matchesAdvFilters(r) {
@@ -18030,7 +18097,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.50';
+  const WEB_APP_VERSION = '1.8.51';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -18691,13 +18758,100 @@
           )
           .join('')}
       </div>
-      <div class="filters-drawer-route-bar ${parts.length === 0 ? 'is-empty-simple' : ''}">
-        <div class="filters-drawer-route-text"><strong>Filtros Biblioteca:</strong> ${escapeHtml(routeSummaryText)}</div>
-        <div style="display:flex;gap:4px;flex-shrink:0;align-items:center">
-          <button type="button" class="btn btn-secondary btn-sm expert-only" id="btnBtmGoLibrary" style="padding:3px 7px;font-size:10.5px">📚 Biblioteca</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:3px 7px;font-size:10.5px;border:1px solid var(--border-subtle)" title="Resetear filtros duros de Biblioteca">↺ Reset filtros</button>
+      ${(() => {
+        const allR = getAllRoutes().filter((r) => !r.isChronology && isRouteAllowedByGlobalCategoryFilter(r));
+        const gCats = getGlobalCategoryFilterCats();
+        const gCatSet = new Set(gCats.map((c) => c.id));
+        const grp = state.activeCategoryGroup || 'general';
+        const showChronoChip = isChronologyModuleVisible();
+        const cronoCount = getAllRoutes().filter((r) => r.isChronology).length;
+        const userCount = allR.filter((r) => r.isUserRoute).length;
+        const tracksCount = allR.filter((r) => Array.isArray(state.routeExecutionsByRoute[r.id]) && state.routeExecutionsByRoute[r.id].length > 0).length;
+        const normalById = new Set(allR.map((r) => r.id));
+        const recentCount = (state.recentRouteIds || []).filter((id) => normalById.has(id)).length;
+        const sourceCats = gCats.length > 1 ? gCats : (state.categories || []);
+        const grpCats = sourceCats.filter((c) => (c.group || 'general') === grp && (gCats.length === 0 || gCatSet.has(c.id)));
+        let btmChips = [];
+        if (grp === 'general') {
+          btmChips = [
+            { id: 'Todas', label: `Todas (${allR.length})` },
+            { id: '__recent', label: `🕒 Rec. (${recentCount})` },
+            { id: '__tracks', label: `🏃 Tracks (${tracksCount})` },
+            { id: 'Mis Rutas', label: `⭐ Mías (${userCount})` },
+            ...(showChronoChip ? [{ id: '__cronologia', label: `🕒 Crono (${cronoCount})` }] : []),
+            ...grpCats.map((c) => ({ id: c.id, label: `${c.name} (${getRoutesInCategory(c, allR).length})` }))
+          ];
+        } else {
+          const grpLbl = { cadiz: 'Cádiz', huelva: 'Huelva', portugal: 'Portugal' }[grp] || grp;
+          const grpCnt = allR.filter((r) => isRouteInRegionGroup(r, grp)).length;
+          btmChips = [
+            { id: `__group_${grp}`, label: `Todas ${grpLbl} (${grpCnt})` },
+            ...grpCats.map((c) => ({ id: c.id, label: `${c.name} (${getRoutesInCategory(c, allR).length})` }))
+          ];
+        }
+        const advCnt = Array.isArray(state.advFilters) ? state.advFilters.length : 0;
+        const actVal = lockedAct || state.routeActivityFilter || 'all';
+        const advOpen = Boolean(state.btmAdvPanelOpen);
+        const advChipsHtml = (state.advFilters || []).map((f) =>
+          `<span class="adv-filter-chip"><span>${escapeHtml(f.label)}</span><button type="button" data-btm-rm-adv="${escapeAttr(f.id)}" aria-label="Quitar regla">✕</button></span>`
+        ).join('');
+        const hideInSimple = isSimple && parts.length === 0;
+        if (hideInSimple) return '';
+        return `
+      <div class="btm-route-filters-box" id="btmRouteFiltersBox">
+        <div class="btm-route-head">
+          <div class="filters-drawer-route-text"><strong>🗺 Rutas:</strong> ${escapeHtml(routeSummaryText)}</div>
+          <div style="display:flex;gap:4px;flex-shrink:0">
+            <button type="button" class="btn btn-secondary btn-sm expert-only" id="btnBtmGoLibrary" style="padding:2px 6px;font-size:10px">📚 Bib.</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:2px 6px;font-size:10px;border:1px solid var(--border-subtle)" title="Resetear filtros de Biblioteca">↺ Reset</button>
+          </div>
         </div>
-      </div>
+        <div class="btm-route-search-row expert-only">
+          <input class="input" id="btmRouteSearchInput" type="search" placeholder="Buscar rutas..." value="${escapeAttr(state.searchQuery || '')}" style="flex:1;min-width:95px;font-size:10.5px;padding:3px 6px" aria-label="Buscar rutas" />
+          <button type="button" class="btn btn-primary btn-sm" id="btnBtmRouteSearchGo" style="padding:3px 7px;font-size:10.5px" aria-label="Buscar rutas">🔍</button>
+          <select class="select" id="btmRouteActivityFilter" style="font-size:10.5px;padding:3px 4px;width:82px" ${lockedAct ? 'disabled' : ''} aria-label="Tipo de actividad">
+            <option value="all" ${actVal === 'all' ? 'selected' : ''}>Tipo</option>
+            <option value="senderismo" ${actVal === 'senderismo' ? 'selected' : ''}>🥾 Andar</option>
+            <option value="correr" ${actVal === 'correr' ? 'selected' : ''}>🏃 Correr</option>
+            <option value="bici" ${actVal === 'bici' ? 'selected' : ''}>🚴 Bici</option>
+            <option value="otros" ${actVal === 'otros' ? 'selected' : ''}>🚗 Otros</option>
+          </select>
+          <label class="filters-drawer-cat-item" style="font-weight:600;flex-shrink:0">
+            <input type="checkbox" id="chkBtmRoutesOnlyVisibleMap" ${state.routesOnlyVisibleMap ? 'checked' : ''} />
+            <span>En pantalla</span>
+          </label>
+          <button type="button" class="btn ${advOpen || advCnt ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnBtmToggleAdvFilters" style="padding:3px 6px;font-size:10px;flex-shrink:0">🎛 ${advCnt ? advCnt : 'Filtros'}</button>
+        </div>
+        ${advOpen ? `
+        <div class="btm-adv-builder expert-only" id="btmAdvFilterPanel">
+          <div class="btm-adv-row">
+            <select class="select" id="btmAdvField" style="font-size:10px;padding:2px 4px;flex:1;min-width:85px">
+              ${Object.entries(ADV_FILTER_FIELDS).map(([k, v]) => `<option value="${escapeAttr(k)}">${escapeHtml(v.label)}</option>`).join('')}
+            </select>
+            <select class="select" id="btmAdvOp" style="font-size:10px;padding:2px 4px;width:46px">
+              <option value="gt">&gt;</option>
+              <option value="gte">≥</option>
+              <option value="lt">&lt;</option>
+              <option value="lte">≤</option>
+              <option value="eq">=</option>
+            </select>
+            <input class="input mono" id="btmAdvValNum" type="number" step="1" placeholder="Valor" style="font-size:10px;padding:2px 5px;width:62px" />
+            <select class="select" id="btmAdvValSelect" style="font-size:10px;padding:2px 4px;display:none;width:78px"></select>
+            <input class="input mono" id="btmAdvValDate" type="date" style="font-size:10px;padding:2px 4px;display:none;width:110px" />
+            <button type="button" class="btn btn-primary btn-sm" id="btnBtmAddAdvFilter" style="padding:2px 7px;font-size:10px">+ Añadir</button>
+          </div>
+          ${advChipsHtml ? `<div class="adv-filter-chips" style="margin-top:2px">${advChipsHtml}</div>` : ''}
+        </div>` : (advChipsHtml ? `<div class="adv-filter-chips expert-only">${advChipsHtml}</div>` : '')}
+        <div class="btm-cat-tabs expert-only">
+          ${[['general','🌐 General'],['cadiz','🌊 Cádiz'],['huelva','🌲 Huelva'],['portugal','🇵🇹 Portugal']].map(([k,lbl]) =>
+            `<button type="button" class="cat-group-tab ${grp === k ? 'active' : ''}" data-btm-cat-group="${k}">${lbl}</button>`
+          ).join('')}
+        </div>
+        <div class="btm-cat-chips expert-only">
+          ${btmChips.map((ch) => `<button type="button" class="chip ${state.activeFilter === ch.id ? 'active' : ''}" data-btm-cat-id="${escapeAttr(ch.id)}">${escapeHtml(ch.label)}</button>`).join('')}
+        </div>
+      </div>`;
+      })()}
     `;
 
     const btmSearch = $('btmPoiSearchInput');
@@ -18749,9 +18903,142 @@
     if ($('btnBtmResetRoutes')) {
       $('btnBtmResetRoutes').addEventListener('click', () => {
         resetLibrarySearchAndFilters();
+        syncZoneRoutesWithViewportIfActive();
         renderBottomFiltersPanel();
       });
     }
+    const btmRSearch = $('btmRouteSearchInput');
+    const runBtmRouteSearch = () => {
+      if (!btmRSearch) return;
+      state.searchQuery = btmRSearch.value.trim();
+      if ($('routeSearch')) $('routeSearch').value = state.searchQuery;
+      renderRoutesList();
+      syncZoneRoutesWithViewportIfActive();
+      renderBottomFiltersPanel();
+    };
+    if ($('btnBtmRouteSearchGo')) $('btnBtmRouteSearchGo').addEventListener('click', runBtmRouteSearch);
+    if (btmRSearch) {
+      btmRSearch.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); runBtmRouteSearch(); }
+      });
+      btmRSearch.addEventListener('search', runBtmRouteSearch);
+      btmRSearch.addEventListener('input', (e) => {
+        if (e.target.value === '' && state.searchQuery !== '') runBtmRouteSearch();
+      });
+    }
+    if ($('btmRouteActivityFilter')) {
+      $('btmRouteActivityFilter').addEventListener('change', (e) => {
+        state.routeActivityFilter = e.target.value || 'all';
+        if ($('routeActivityFilter')) $('routeActivityFilter').value = state.routeActivityFilter;
+        renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        renderBottomFiltersPanel();
+      });
+    }
+    if ($('chkBtmRoutesOnlyVisibleMap')) {
+      $('chkBtmRoutesOnlyVisibleMap').addEventListener('change', (e) => {
+        state.routesOnlyVisibleMap = Boolean(e.target.checked);
+        if ($('chkRoutesOnlyVisibleMap')) $('chkRoutesOnlyVisibleMap').checked = state.routesOnlyVisibleMap;
+        renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        renderBottomFiltersPanel();
+      });
+    }
+    if ($('btnBtmToggleAdvFilters')) {
+      $('btnBtmToggleAdvFilters').addEventListener('click', () => {
+        state.btmAdvPanelOpen = !state.btmAdvPanelOpen;
+        renderBottomFiltersPanel();
+      });
+    }
+    const syncBtmAdvInputs = () => {
+      const fSel = $('btmAdvField');
+      const oSel = $('btmAdvOp');
+      const vNum = $('btmAdvValNum');
+      const vSel = $('btmAdvValSelect');
+      const vDate = $('btmAdvValDate');
+      if (!fSel || !oSel || !vNum || !vSel || !vDate) return;
+      const meta = ADV_FILTER_FIELDS[fSel.value];
+      if (!meta) return;
+      if (meta.type === 'number') {
+        oSel.innerHTML = '<option value="gt">&gt;</option><option value="gte">≥</option><option value="lt">&lt;</option><option value="lte">≤</option><option value="eq">=</option>';
+        vNum.style.display = ''; vNum.placeholder = meta.placeholder || 'Valor';
+        vSel.style.display = 'none'; vDate.style.display = 'none';
+      } else if (meta.type === 'bool') {
+        oSel.innerHTML = '<option value="eq">=</option>';
+        vNum.style.display = 'none'; vDate.style.display = 'none'; vSel.style.display = '';
+        vSel.innerHTML = '<option value="true">Sí</option><option value="false">No</option>';
+      } else if (meta.type === 'enum') {
+        oSel.innerHTML = '<option value="eq">=</option><option value="neq">≠</option>';
+        vNum.style.display = 'none'; vDate.style.display = 'none'; vSel.style.display = '';
+        vSel.innerHTML = (meta.options || []).map((o) => `<option value="${escapeAttr(o.v)}">${escapeHtml(o.l)}</option>`).join('');
+      } else if (meta.type === 'date') {
+        oSel.innerHTML = '<option value="gte">Desde</option><option value="lte">Hasta</option><option value="eq">=</option>';
+        vNum.style.display = 'none'; vSel.style.display = 'none'; vDate.style.display = '';
+      }
+    };
+    if ($('btmAdvField')) {
+      syncBtmAdvInputs();
+      $('btmAdvField').addEventListener('change', syncBtmAdvInputs);
+    }
+    if ($('btnBtmAddAdvFilter')) {
+      $('btnBtmAddAdvFilter').addEventListener('click', () => {
+        const fKey = $('btmAdvField') ? $('btmAdvField').value : 'distance';
+        const op = $('btmAdvOp') ? $('btmAdvOp').value : 'gt';
+        const meta = ADV_FILTER_FIELDS[fKey];
+        if (!meta) return;
+        let value, label;
+        const opLbl = { gt: '>', gte: '≥', lt: '<', lte: '≤', eq: '=', neq: '≠' }[op] || op;
+        if (meta.type === 'number') {
+          const n = Number($('btmAdvValNum') ? $('btmAdvValNum').value : '');
+          if (!Number.isFinite(n)) return toast('Introduce un número válido.');
+          value = n;
+          label = `${meta.label} ${opLbl} ${n}${meta.unit ? ' ' + meta.unit : ''}`;
+        } else if (meta.type === 'bool') {
+          value = $('btmAdvValSelect') && $('btmAdvValSelect').value === 'true';
+          label = `${meta.label}: ${value ? 'Sí' : 'No'}`;
+        } else if (meta.type === 'enum') {
+          value = $('btmAdvValSelect') ? $('btmAdvValSelect').value : '';
+          const optObj = (meta.options || []).find((o) => o.v === value);
+          label = `${meta.label} ${opLbl} ${optObj ? optObj.l : value}`;
+        } else if (meta.type === 'date') {
+          value = $('btmAdvValDate') ? $('btmAdvValDate').value : '';
+          if (!value) return toast('Elige una fecha.');
+          label = `${meta.label} ${op === 'gte' ? '≥' : op === 'lte' ? '≤' : '='} ${value}`;
+        }
+        if (!Array.isArray(state.advFilters)) state.advFilters = [];
+        state.advFilters.push({ id: 'af-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5), field: fKey, op, value, label });
+        renderAdvFilterChips();
+        renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        renderBottomFiltersPanel();
+      });
+    }
+    panel.querySelectorAll('[data-btm-rm-adv]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.btmRmAdv;
+        state.advFilters = (state.advFilters || []).filter((x) => x.id !== id);
+        renderAdvFilterChips();
+        renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        renderBottomFiltersPanel();
+      });
+    });
+    panel.querySelectorAll('[data-btm-cat-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchCategoryGroup(btn.dataset.btmCatGroup);
+        syncZoneRoutesWithViewportIfActive();
+        renderBottomFiltersPanel();
+      });
+    });
+    panel.querySelectorAll('[data-btm-cat-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeFilter = btn.dataset.btmCatId;
+        renderCategoryChips();
+        renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        renderBottomFiltersPanel();
+      });
+    });
   }
 
   /* ========================================================================
@@ -23124,6 +23411,8 @@
       const inp = $('routeSearch');
       state.searchQuery = inp ? inp.value : '';
       renderRoutesList();
+      syncZoneRoutesWithViewportIfActive();
+      if (state.chartMode === 'filters') renderBottomFiltersPanel();
     };
     if ($('btnRouteSearchGo')) {
       $('btnRouteSearchGo').addEventListener('click', () => {
@@ -23173,6 +23462,8 @@
       actFilterSel.addEventListener('change', (e) => {
         state.routeActivityFilter = e.target.value || 'all';
         renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
       });
     }
     const sortSel = $('routeSortBy');
@@ -23264,6 +23555,7 @@
       $('chkRoutesOnlyVisibleMap').addEventListener('change', (e) => {
         state.routesOnlyVisibleMap = Boolean(e.target.checked);
         renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
         if (state.chartMode === 'filters') renderBottomFiltersPanel();
       });
     }
@@ -24351,6 +24643,8 @@
         if ($('routeActivityFilter')) $('routeActivityFilter').value = state.routeActivityFilter;
         renderAdvFilterChips();
         renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
       });
     }
 

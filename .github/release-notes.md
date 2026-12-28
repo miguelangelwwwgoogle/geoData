@@ -1,3 +1,9 @@
+## Novedades en v1.8.51
+
+- 🗺 Botón **Rutas** (zona visible en vivo): ahora respeta estrictamente **todos** los filtros de Biblioteca (incl. proximidad, reglas avanzadas, búsqueda, tipo y categoría) y al hacer zoom o mover el mapa añade las rutas que entran y quita las que salen. Ocultar una ruta la mantiene oculta aunque siga en la lista; **🧹 Limpiar** desmarca todas sin borrar filtros.
+- 🤖 Filtros de IA convertidos en reglas y controles reales (`Distancia ≥/≤ X km`, `Circular`, `Dificultad`, `Subida`, `Tipo`, `Texto` y checkboxes).
+- 👁 Pestaña inferior de visualización: POIs más compactos verticalmente para que se vea debajo el bloque desplazable completo de filtros de **Rutas** (resumen en texto plano desplazable, búsqueda, tipo, *En pantalla*, constructor avanzado de reglas con chips, agrupaciones y categorías), sincronizado en doble sentido con Biblioteca.
+
 ## Novedades en v1.8.50
 
 - 🤖 Botón IA de la pantalla principal: si hay varias rutas visibles en pantalla abre el asistente de rutas (como en Biblioteca) para filtrarlas; con 0 o 1 ruta entra en modo en vivo.
