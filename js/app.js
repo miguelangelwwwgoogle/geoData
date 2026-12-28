@@ -425,6 +425,7 @@
       showChronologyTab: true,
       showGalleryBtn: false,
       showGpsMeasureBtns: true,
+      maxVisiblePois: 100,
       showRecAddPoiBtn: true,
       uiMode: 'expert',
       expertModuleVisibility: null,
@@ -870,6 +871,7 @@
           showGalleryBtn: parsed.mapSettings.showGalleryBtn !== undefined ? Boolean(parsed.mapSettings.showGalleryBtn) : false,
           showGpsMeasureBtns: parsed.mapSettings.showGpsMeasureBtns !== undefined ? Boolean(parsed.mapSettings.showGpsMeasureBtns) : parsed.mapSettings.uiMode !== 'simple',
           showRecAddPoiBtn: parsed.mapSettings.showRecAddPoiBtn !== undefined ? Boolean(parsed.mapSettings.showRecAddPoiBtn) : parsed.mapSettings.uiMode !== 'simple',
+          maxVisiblePois: Number.isFinite(Number(parsed.mapSettings.maxVisiblePois)) ? Math.min(1000, Math.max(20, Math.round(Number(parsed.mapSettings.maxVisiblePois)))) : 100,
           uiMode: parsed.mapSettings.uiMode === 'simple' ? 'simple' : 'expert',
           expertModuleVisibility:
             parsed.mapSettings.expertModuleVisibility && typeof parsed.mapSettings.expertModuleVisibility === 'object'
@@ -2760,7 +2762,12 @@
     return halfVertKm;
   }
 
-  const MAX_VISIBLE_POIS = 200;
+  const DEFAULT_MAX_VISIBLE_POIS = 100;
+
+  function getMaxVisiblePois() {
+    const raw = Number(state.mapSettings && state.mapSettings.maxVisiblePois);
+    return Number.isFinite(raw) && raw >= 20 ? Math.min(1000, Math.round(raw)) : DEFAULT_MAX_VISIBLE_POIS;
+  }
 
   function setPoiRadiusSliderValue(km) {
     if (!Number.isFinite(km) || km <= 0) return null;
@@ -2786,7 +2793,8 @@
       el.innerHTML = '';
       return;
     }
-    const shown = Number(info.shown) || MAX_VISIBLE_POIS;
+    const maxPois = getMaxVisiblePois();
+    const shown = Number(info.shown) || maxPois;
     const total = Number(info.total) || shown;
     const radTxt = Number.isFinite(info.radiusKm) ? ` · radio ajustado a ${info.radiusKm} km` : '';
     el.innerHTML = `
@@ -2820,8 +2828,9 @@
   }
 
   function applyPoiLimit200(items, { updateSlider = true, showBanner = true } = {}) {
+    const maxPois = getMaxVisiblePois();
     const list = Array.isArray(items) ? items : [];
-    if (list.length <= MAX_VISIBLE_POIS) {
+    if (list.length <= maxPois) {
       if (showBanner) updatePoiLimitBanner(null);
       return { items: list, limited: false, total: list.length, shown: list.length, radiusKm: null };
     }
@@ -2833,14 +2842,14 @@
       return { it, d };
     });
     withDist.sort((a, b) => a.d - b.d);
-    const closest = withDist.slice(0, MAX_VISIBLE_POIS);
+    const closest = withDist.slice(0, maxPois);
     const maxDistKm = closest.length ? closest[closest.length - 1].d : 0.5;
     const cappedRadiusKm = Math.max(0.5, Math.round(maxDistKm * 10) / 10);
     if (updateSlider) {
       setPoiRadiusSliderValue(cappedRadiusKm);
     }
     const keptSet = new Set(closest.map((x) => x.it.uid));
-    const keptInOrder = list.filter((it) => keptSet.has(it.uid)).slice(0, MAX_VISIBLE_POIS);
+    const keptInOrder = list.filter((it) => keptSet.has(it.uid)).slice(0, maxPois);
     const res = {
       items: keptInOrder,
       limited: true,
@@ -19345,7 +19354,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.9.4';
+  const WEB_APP_VERSION = '1.9.5';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -27026,6 +27035,22 @@
       });
     });
 
+    if ($('settingsMaxVisiblePois')) {
+      $('settingsMaxVisiblePois').addEventListener('change', (e) => {
+        const raw = Number(e.target.value);
+        const val = Number.isFinite(raw) ? Math.min(1000, Math.max(20, Math.round(raw))) : DEFAULT_MAX_VISIBLE_POIS;
+        e.target.value = String(val);
+        state.mapSettings.maxVisiblePois = val;
+        savePersistedState();
+        if (state.poisScreenVisible !== false && state.poiZoneLiveSync) {
+          syncZonePoisWithViewportIfActive();
+        } else {
+          renderPoisTab();
+        }
+        toast(`📍 Límite de POIs en pantalla ajustado a ${val}.`, 2400);
+      });
+    }
+
     if ($('settingsLockedActivityMode')) {
       $('settingsLockedActivityMode').addEventListener('change', (e) => {
         const val = String(e.target.value || 'all');
@@ -28912,7 +28937,8 @@
     updateTourSummaryAndButtons();
     const rawItems = getFilteredUnifiedPois();
     let capped;
-    if (rawItems.length > MAX_VISIBLE_POIS) {
+    const maxPois = getMaxVisiblePois();
+    if (rawItems.length > maxPois) {
       capped = applyPoiLimit200(rawItems, {
         updateSlider: true,
         showBanner: Boolean(state.poisScreenVisible !== false || state.activeTab === 'pois')
@@ -28920,7 +28946,7 @@
     } else if (externalCapInfo && externalCapInfo.limited) {
       capped = { ...externalCapInfo, items: rawItems, shown: rawItems.length };
       updatePoiLimitBanner(capped);
-    } else if (rawItems.length >= MAX_VISIBLE_POIS && state.lastPoiLimitInfo && state.lastPoiLimitInfo.limited) {
+    } else if (rawItems.length >= maxPois && state.lastPoiLimitInfo && state.lastPoiLimitInfo.limited) {
       capped = { ...state.lastPoiLimitInfo, items: rawItems, shown: rawItems.length };
       updatePoiLimitBanner(capped);
     } else {
@@ -29342,7 +29368,7 @@
     const cats = (window.SanlucarLibrary && window.SanlucarLibrary.POI_CATEGORIES) || {};
     const rawCandidates = showAll ? allItems : allItems.filter((it) => selSet.has(it.uid));
     let toDraw = rawCandidates;
-    if (rawCandidates.length > MAX_VISIBLE_POIS) {
+    if (rawCandidates.length > getMaxVisiblePois()) {
       const capped = applyPoiLimit200(rawCandidates, { updateSlider: true, showBanner: true });
       toDraw = capped.items;
       if ($('poiTabCountLabel')) {
@@ -30663,6 +30689,7 @@
     if ($('chkVisGallery')) $('chkVisGallery').checked = state.mapSettings.showGalleryBtn !== false;
     if ($('chkVisMeasureBtns')) $('chkVisMeasureBtns').checked = state.mapSettings.showGpsMeasureBtns !== false;
     if ($('chkVisRecAddPoi')) $('chkVisRecAddPoi').checked = state.mapSettings.showRecAddPoiBtn !== false;
+    if ($('settingsMaxVisiblePois')) $('settingsMaxVisiblePois').value = String(getMaxVisiblePois());
     if ($('settingsLockedActivityMode')) {
       $('settingsLockedActivityMode').value = getLockedActivityMode() || 'all';
     }

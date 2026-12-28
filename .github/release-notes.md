@@ -1,3 +1,6 @@
+## Novedades en v1.9.5
+- **Límite de POIs en pantalla configurable en Ajustes (por defecto 100)**: nuevo campo **📍 Límite POIs en pantalla** en **Ajustes → Visibilidad** (rango `20–1000`, valor por defecto `100`) que ajusta dinámicamente el tope de POIs visibles, el radio automático y el aviso flotante a la derecha.
+
 ## Novedades en v1.9.4
 - **Límite inteligente de 200 POIs con ajuste automático de radio**: cuando el número de POIs visibles o filtrados supera los **200**, se limita automáticamente el radio hasta los 200 puntos más cercanos para mantener el rendimiento fluido del mapa y la lista.
 - **Aviso flotante claro a la derecha**: al activarse el límite de 200 POIs, aparece un aviso visible en la parte derecha del mapa indicando cuántos POIs hay, el radio ajustado y un acceso directo **🎛 Filtrar** para acotar por categoría, texto, origen o ruta activa.
