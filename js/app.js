@@ -408,6 +408,8 @@
     routesScreenVisible: true,
     poisScreenVisible: true,
     poiZoneLiveSync: false,
+    poiOnlyActiveRoute: false,
+    knownFilteredRouteIds: null,
     shortRouteTempStops: [],
     mapSettings: {
       defaultActiveRouteColor: '#dc2626',
@@ -2413,7 +2415,7 @@
         if (zoneSyncTimer) clearTimeout(zoneSyncTimer);
         zoneSyncTimer = setTimeout(() => {
           zoneSyncTimer = null;
-          syncZoneRoutesWithViewportIfActive();
+          syncZoneRoutesWithViewportIfActive(true);
         }, 220);
       }
       if (state.poisScreenVisible !== false && state.poiZoneLiveSync && state.poiUi && state.poiUi.onlyVisible) {
@@ -3563,8 +3565,84 @@
     return true;
   }
 
-  function applyAiLibraryFilter(parsed) {
-    if (!parsed || typeof parsed !== 'object') return;
+  function showAiActionSummaryModal({ title = 'Resumen de acción IA', actionLabel = '', stats = [], items = [], warnings = [], onViewMap = null } = {}) {
+    let modal = $('aiActionSummaryModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'aiActionSummaryModal';
+      modal.className = 'modal-backdrop';
+      modal.style.zIndex = '9870';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.innerHTML = `
+        <div class="modal-card" style="max-width:460px;width:92vw;max-height:84vh;display:flex;flex-direction:column;overflow:hidden">
+          <div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border-subtle)">
+            <div id="aiSummaryModalTitle" style="font-weight:800;font-size:14px;color:var(--ink-primary)"></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAiSummaryModal" aria-label="Cerrar" style="padding:3px 8px">✕</button>
+          </div>
+          <div id="aiSummaryModalBody" style="padding:12px 14px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;font-size:12.5px;color:var(--ink-primary)"></div>
+          <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--border-subtle)">
+            <button type="button" class="btn btn-primary btn-sm" id="btnAiSummaryOk">🗺 Ver en mapa</button>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+      modal.addEventListener('click', (ev) => {
+        if (ev.target === modal) modal.classList.remove('open');
+      });
+    }
+    const titleEl = modal.querySelector('#aiSummaryModalTitle');
+    const bodyEl = modal.querySelector('#aiSummaryModalBody');
+    const closeBtn = modal.querySelector('#btnCloseAiSummaryModal');
+    const okBtn = modal.querySelector('#btnAiSummaryOk');
+    if (titleEl) titleEl.textContent = title;
+    const statsHtml = (Array.isArray(stats) && stats.length)
+      ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px">
+          ${stats.map((st) => `
+            <div style="padding:7px 9px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+              <div style="font-size:10px;color:var(--ink-muted);text-transform:uppercase;letter-spacing:.3px">${escapeHtml(st.label || '')}</div>
+              <div class="mono" style="font-size:13.5px;font-weight:800;color:var(--ink-primary);margin-top:2px">${escapeHtml(String(st.value ?? ''))}</div>
+            </div>`).join('')}
+        </div>`
+      : '';
+    const itemsHtml = (Array.isArray(items) && items.length)
+      ? `<div style="display:flex;flex-direction:column;gap:4px">
+          <div style="font-size:11px;font-weight:700;color:var(--ink-secondary)">Elementos aplicados (${items.length})</div>
+          <div style="max-height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding-right:2px">
+            ${items.slice(0, 25).map((it) => `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;background:var(--bg-surface-alt);font-size:11.5px">
+                <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(it.name || '')}</span>
+                ${it.meta ? `<span class="mono" style="font-size:10.5px;color:var(--ink-muted);flex-shrink:0">${escapeHtml(it.meta)}</span>` : ''}
+              </div>`).join('')}
+            ${items.length > 25 ? `<div style="font-size:10.5px;color:var(--ink-muted);text-align:center">… y ${items.length - 25} más</div>` : ''}
+          </div>
+        </div>`
+      : '';
+    const warnHtml = (Array.isArray(warnings) && warnings.length)
+      ? `<div style="display:flex;flex-direction:column;gap:4px">
+          ${warnings.map((w) => `<div style="padding:7px 9px;border-radius:7px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);font-size:11.5px;color:var(--ink-primary)">⚠️ ${escapeHtml(w)}</div>`).join('')}
+        </div>`
+      : '';
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        ${actionLabel ? `<div style="font-size:12.5px;line-height:1.4;color:var(--ink-primary)">${escapeHtml(actionLabel)}</div>` : ''}
+        ${statsHtml}
+        ${itemsHtml}
+        ${warnHtml}
+      `;
+    }
+    if (closeBtn) closeBtn.onclick = () => modal.classList.remove('open');
+    if (okBtn) {
+      okBtn.onclick = () => {
+        modal.classList.remove('open');
+        if (typeof onViewMap === 'function') onViewMap();
+        else if (window.innerWidth <= 920) closeSidebarPanel();
+      };
+    }
+    modal.classList.add('open');
+  }
+
+  function applyAiLibraryFilter(parsed, opts = {}) {
+    if (!parsed || typeof parsed !== 'object') return null;
     if (typeof parsed.texto === 'string') {
       state.searchQuery = parsed.texto;
       if ($('routeSearch')) $('routeSearch').value = parsed.texto;
@@ -3635,6 +3713,8 @@
 
     let appliedExplicitIds = false;
     let appliedIdsCount = 0;
+    let appliedRoutes = [];
+    state.routesScreenVisible = true;
     if (Array.isArray(parsed.ids) && parsed.ids.length > 0) {
       const validIds = parsed.ids.filter((id) => Boolean(getRouteById(id)));
       if (validIds.length > 0) {
@@ -3642,26 +3722,96 @@
         appliedIdsCount = validIds.length;
         state.zoneRoutesLiveSync = false;
         state.hiddenZoneRouteIds = new Set();
-        const zoneBtn = $('btnShowVisibleAreaRoutes');
-        if (zoneBtn) zoneBtn.classList.remove('has-zone-routes');
         state.selectedMapRouteIds = new Set(validIds);
         validIds.forEach((id) => getMultiRouteColor(id));
+        appliedRoutes = validIds.map((id) => getRouteById(id)).filter(Boolean);
+        selectMatchingPoisOfRoutes(appliedRoutes);
         state.sortBy = 'selected';
         state.sortDir = 'asc';
         if ($('routeSortBy')) $('routeSortBy').value = 'selected';
         if ($('btnRouteSortDir')) $('btnRouteSortDir').textContent = '↑';
         renderMultiRoutesOnMap();
+        if (state.poisScreenVisible !== false) renderUnifiedPoisOnMap();
         updateMapSelectionBar();
         syncSelectAllCategoryCheckbox();
+        syncRoutesVisibilityBtn();
+        if (map) {
+          const allPts = [];
+          appliedRoutes.forEach((r) => {
+            const pts = (r.analyzed && r.analyzed.points) || r.track || [];
+            pts.forEach((p) => { if (Number.isFinite(p.lat) && Number.isFinite(p.lon)) allPts.push([p.lat, p.lon]); });
+          });
+          if (allPts.length >= 2) map.fitBounds(L.latLngBounds(allPts), { padding: [36, 36], maxZoom: 15 });
+        }
       }
     }
 
     renderRoutesList();
-    if (!appliedExplicitIds) syncZoneRoutesWithViewportIfActive();
+    if (!appliedExplicitIds) {
+      const filteredNow = (state.lastFilteredRouteIds || []).map((id) => getRouteById(id)).filter(Boolean);
+      appliedRoutes = filteredNow;
+      state.hiddenZoneRouteIds = new Set();
+      state.selectedMapRouteIds = new Set(filteredNow.map((r) => r.id));
+      filteredNow.forEach((r) => getMultiRouteColor(r.id));
+      state.knownFilteredRouteIds = new Set(filteredNow.map((r) => r.id));
+      selectMatchingPoisOfRoutes(filteredNow);
+      renderMultiRoutesOnMap();
+      if (state.poisScreenVisible !== false) renderUnifiedPoisOnMap();
+      updateMapSelectionBar();
+      renderRoutesList();
+      syncSelectAllCategoryCheckbox();
+      syncRoutesVisibilityBtn();
+    } else {
+      state.knownFilteredRouteIds = new Set(state.lastFilteredRouteIds || []);
+    }
     if (state.chartMode === 'filters') renderBottomFiltersPanel();
     const count = Array.isArray(state.lastFilteredRouteIds) ? state.lastFilteredRouteIds.length : 0;
     const markedLabel = appliedIdsCount > 0 ? ` · ${appliedIdsCount} ${appliedIdsCount === 1 ? 'marcada' : 'marcadas'} en mapa` : '';
-    toast(`🤖 Filtro de IA aplicado (${count} rutas en Biblioteca${markedLabel}).`, 3600);
+    const totalDistKm = appliedRoutes.reduce((acc, r) => acc + Number((r.analyzed && r.analyzed.stats && r.analyzed.stats.distanceKm) || 0), 0);
+    const totalAscM = appliedRoutes.reduce((acc, r) => acc + Number((r.analyzed && r.analyzed.stats && r.analyzed.stats.ascentM) || 0), 0);
+    const totalPois = appliedRoutes.reduce((acc, r) => acc + (Array.isArray(r.pois) ? r.pois.length : 0), 0);
+    const resultInfo = {
+      appliedExplicitIds,
+      appliedIdsCount,
+      filteredCount: count,
+      routes: appliedRoutes,
+      totalDistKm,
+      totalAscM,
+      totalPois
+    };
+    if (opts.showSummary !== false) {
+      const criteria = [];
+      if (parsed.actividad) criteria.push(`Actividad: ${parsed.actividad}`);
+      if (Number.isFinite(parsed.distMin)) criteria.push(`Dist ≥ ${parsed.distMin} km`);
+      if (Number.isFinite(parsed.distMax)) criteria.push(`Dist ≤ ${parsed.distMax} km`);
+      if (typeof parsed.circular === 'boolean') criteria.push(parsed.circular ? 'Circular' : 'Lineal');
+      if (Number.isFinite(parsed.subidaMax)) criteria.push(`Subida ≤ ${parsed.subidaMax} m`);
+      if (parsed.dificultad) criteria.push(`Dificultad: ${parsed.dificultad}`);
+      if (parsed.texto) criteria.push(`Texto: "${parsed.texto}"`);
+      showAiActionSummaryModal({
+        title: '🤖 Filtro de rutas IA aplicado',
+        actionLabel: appliedExplicitIds
+          ? `Se han seleccionado ${appliedRoutes.length} ruta(s) recomendadas por la IA en el mapa.${criteria.length ? ` Criterios: ${criteria.join(' · ')}.` : ''}`
+          : `Filtro aplicado sobre la biblioteca: ${appliedRoutes.length} ruta(s) visibles.${criteria.length ? ` Criterios: ${criteria.join(' · ')}.` : ''}`,
+        stats: [
+          { label: 'Rutas visibles', value: String(appliedRoutes.length) },
+          { label: 'Dist. total', value: `${totalDistKm.toFixed(1)} km` },
+          { label: 'Desnivel +', value: `+${Math.round(totalAscM)} m` },
+          { label: 'POIs en rutas', value: String(totalPois) }
+        ],
+        items: appliedRoutes.map((r) => {
+          const st = (r.analyzed && r.analyzed.stats) || {};
+          return {
+            name: `🗺 ${r.name}`,
+            meta: `${Number(st.distanceKm || 0).toFixed(1)} km · +${Math.round(Number(st.ascentM || 0))} m`
+          };
+        }),
+        warnings: appliedRoutes.length === 0 ? ['Ninguna ruta cumple los filtros aplicados.'] : []
+      });
+    } else {
+      toast(`🤖 Filtro de IA aplicado (${count} rutas en Biblioteca${markedLabel}).`, 3600);
+    }
+    return resultInfo;
   }
 
   function launchAiForLibrary() {
@@ -3745,8 +3895,8 @@
     });
   }
 
-  function applyAiPoiResult(parsed, actionKind = 'filter') {
-    if (!parsed || typeof parsed !== 'object') return;
+  async function applyAiPoiResult(parsed, actionKind = 'filter', opts = {}) {
+    if (!parsed || typeof parsed !== 'object') return null;
     const addedPubUids = [];
     if (Array.isArray(parsed.publicPois) && parsed.publicPois.length > 0) {
       if (!Array.isArray(state.tourCandidates)) state.tourCandidates = [];
@@ -3799,8 +3949,10 @@
     });
 
     if (matchedUids.length === 0) {
-      toast('La IA no devolvió puntos coincidentes ni sitios públicos válidos.', 3200);
-      return;
+      if (opts.showSummary !== false) {
+        toast('La IA no devolvió puntos coincidentes ni sitios públicos válidos.', 3200);
+      }
+      return { matchedCount: 0, addedPubCount: 0, items: [], warnings: ['No se encontraron POIs coincidentes.'] };
     }
 
     const returnedItems = matchedUids.map((u) => byUid.get(u)).filter(Boolean);
@@ -3849,29 +4001,90 @@
     } else if (actionKind === 'create_route') {
       state.routePlanPoiUids = new Set(matchedUids);
       updateTourSummaryAndButtons();
-      handleTourBuildShort();
-      return;
+      const built = await handleTourBuildShort();
+      if (built && built.route && opts.showSummary !== false) {
+        const s = built.stats || {};
+        showAiActionSummaryModal({
+          title: '🤖 Ruta creada desde IA',
+          actionLabel: `Se ha creado y activado la ruta «${built.route.name}» conectando los ${built.stopCount || returnedItems.length} puntos seleccionados por la IA.`,
+          stats: [
+            { label: 'Distancia', value: `${Number(s.distanceKm || 0).toFixed(2)} km` },
+            { label: 'Desnivel +', value: `+${Math.round(Number(s.ascentM || 0))} m` },
+            { label: 'Paradas', value: String(built.stopCount || returnedItems.length) },
+            { label: 'Públicos +', value: String(addedPubUids.length) }
+          ],
+          items: returnedItems.map((it) => ({
+            name: `📍 ${it.name}`,
+            meta: it.category || it.source || ''
+          })),
+          warnings: []
+        });
+      }
+      return {
+        matchedCount: matchedUids.length,
+        addedPubCount: addedPubUids.length,
+        items: returnedItems,
+        builtRoute: built ? built.route : null,
+        warnings: []
+      };
     }
 
     // Warn if some returned points do not match active POI filters (they remain in list/selection but aren't visible)
     const filteredNow = getFilteredUnifiedPois({ ignoreRadius: true });
     const visibleUidSet = new Set(filteredNow.map((x) => x.uid));
     const hiddenByFilters = matchedUids.filter((u) => !visibleUidSet.has(u));
-    const notes = [];
-    if (addedPubUids.length) notes.push(`+${addedPubUids.length} público(s) añadidos`);
-    if (zoomedToFit) notes.push('mapa encuadrado para incluir todos los puntos');
+    const warnings = [];
     if (hiddenByFilters.length > 0) {
-      toast(
-        `⚠️ ${matchedUids.length} punto(s) de la IA aplicados (${notes.join(' · ') || 'OK'}), pero ${hiddenByFilters.length} no son visibles por los filtros activos de POI (origen/categoría/texto).`,
-        5200
-      );
-    } else {
-      const actLabel = actionKind === 'add_short_route' ? 'añadidos a ruta corta' : 'filtrados en pantalla';
-      toast(`🤖 ${matchedUids.length} punto(s) de la IA ${actLabel}${notes.length ? ` (${notes.join(' · ')})` : ''}.`, 3600);
+      warnings.push(`${hiddenByFilters.length} punto(s) no son visibles ahora por los filtros activos de POI (origen/categoría/texto), aunque siguen en la lista.`);
     }
+    if (zoomedToFit) {
+      warnings.push('Se ha ajustado el zoom del mapa para encuadrar todos los puntos devueltos por la IA.');
+    }
+    const refCenter = (map && typeof map.getCenter === 'function') ? map.getCenter() : null;
+    let totalSpanKm = 0;
+    for (let i = 1; i < returnedItems.length; i++) {
+      totalSpanKm += window.GPXEngine.haversineMeters(
+        returnedItems[i - 1].lat, returnedItems[i - 1].lon,
+        returnedItems[i].lat, returnedItems[i].lon
+      ) / 1000;
+    }
+    if (opts.showSummary !== false) {
+      const actTitle = actionKind === 'add_short_route' ? '🤖 POIs añadidos a ruta corta' : '🤖 Filtro de POIs IA aplicado';
+      const actDesc = actionKind === 'add_short_route'
+        ? `Se han añadido ${matchedUids.length} punto(s) a la ruta corta activa y marcado en el mapa.`
+        : `Se han filtrado y marcado ${matchedUids.length} punto(s) en pantalla según la respuesta de la IA.`;
+      showAiActionSummaryModal({
+        title: actTitle,
+        actionLabel: actDesc,
+        stats: [
+          { label: 'POIs aplicados', value: String(matchedUids.length) },
+          { label: 'Públicos nuevos', value: String(addedPubUids.length) },
+          { label: 'Visibles ahora', value: String(matchedUids.length - hiddenByFilters.length) },
+          { label: 'Recorrido aprox.', value: returnedItems.length > 1 ? `${totalSpanKm.toFixed(1)} km` : '—' }
+        ],
+        items: returnedItems.map((it) => {
+          const dKm = refCenter ? (window.GPXEngine.haversineMeters(refCenter.lat, refCenter.lng, it.lat, it.lon) / 1000) : null;
+          return {
+            name: `📍 ${it.name}`,
+            meta: `${it.category || it.source || ''}${Number.isFinite(dKm) ? ` · ${dKm.toFixed(1)} km` : ''}`
+          };
+        }),
+        warnings
+      });
+    } else if (hiddenByFilters.length > 0) {
+      toast(`⚠️ ${matchedUids.length} POI(s) IA aplicados (${hiddenByFilters.length} ocultos por filtros activos).`, 4200);
+    }
+    return {
+      matchedCount: matchedUids.length,
+      addedPubCount: addedPubUids.length,
+      hiddenByFiltersCount: hiddenByFilters.length,
+      items: returnedItems,
+      totalSpanKm,
+      warnings
+    };
   }
 
-  function launchAiForPois(onSwitchToLiveGps = null) {
+  function launchAiForPois(onSwitchToLiveGps = null, aiModeSwitcher = null) {
     if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForPois !== 'function') {
       return false;
     }
@@ -3923,55 +4136,111 @@
       settings: getAiAssistantSettings(),
       onApplyPoiResult: applyAiPoiResult,
       onSwitchToLiveGps,
+      aiModeSwitcher,
       getNativeBridge,
       toast
     });
     return true;
   }
 
-  function launchAiForLiveGps(forceLiveOnly = false) {
+  function makeMainAiSwitcher(activeMode) {
+    return {
+      active: activeMode,
+      onSwitch: (nextMode) => openMainScreenAiMode(nextMode)
+    };
+  }
+
+  async function applyAiLiveCombined({ routeFilter = null, poiFilter = null } = {}) {
+    let routeRes = null;
+    let poiRes = null;
+    if (routeFilter) {
+      routeRes = applyAiLibraryFilter(routeFilter, { showSummary: false });
+    }
+    if (poiFilter) {
+      poiRes = await applyAiPoiResult(poiFilter, 'filter', { showSummary: false });
+    }
+    const stats = [];
+    const items = [];
+    const warnings = [];
+    const parts = [];
+    if (routeRes) {
+      parts.push(`${routeRes.routes.length} ruta(s)`);
+      stats.push({ label: 'Rutas filtradas', value: String(routeRes.routes.length) });
+      stats.push({ label: 'Dist. rutas', value: `${Number(routeRes.totalDistKm || 0).toFixed(1)} km` });
+      routeRes.routes.forEach((r) => {
+        const st = (r.analyzed && r.analyzed.stats) || {};
+        items.push({ name: `🗺 ${r.name}`, meta: `${Number(st.distanceKm || 0).toFixed(1)} km · +${Math.round(Number(st.ascentM || 0))} m` });
+      });
+    }
+    if (poiRes) {
+      parts.push(`${poiRes.matchedCount} POI(s)`);
+      stats.push({ label: 'POIs filtrados', value: String(poiRes.matchedCount) });
+      if (poiRes.addedPubCount > 0) stats.push({ label: 'Públicos +', value: String(poiRes.addedPubCount) });
+      (poiRes.items || []).forEach((it) => {
+        items.push({ name: `📍 ${it.name}`, meta: it.category || it.source || '' });
+      });
+      if (Array.isArray(poiRes.warnings)) warnings.push(...poiRes.warnings);
+    }
+    showAiActionSummaryModal({
+      title: '🧭 Resultado de Exploración IA aplicado',
+      actionLabel: parts.length
+        ? `Se han aplicado automáticamente ${parts.join(' y ')} devueltos por el asistente de exploración en vivo.`
+        : 'Filtro de exploración en vivo procesado.',
+      stats,
+      items,
+      warnings
+    });
+  }
+
+  function openMainScreenAiMode(mode = 'routes') {
+    const switcher = makeMainAiSwitcher(mode);
+    if (mode === 'pois') {
+      launchAiForPois(() => openMainScreenAiMode('live'), switcher);
+      return;
+    }
+    if (mode === 'live') {
+      launchAiForLiveGps(true, switcher);
+      return;
+    }
+    if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForLibrary !== 'function') {
+      toast('El asistente de IA aún no se ha cargado. Recarga la aplicación.');
+      return;
+    }
     const screenIds = new Set(state.selectedMapRouteIds || []);
     if (state.activeRouteId && !screenIds.has(state.activeRouteId)) {
       const ar = getRouteById(state.activeRouteId);
       if (ar && !ar.isChronology) screenIds.add(ar.id);
     }
-    if (!forceLiveOnly && screenIds.size > 1 && window.AiRouteAssistant && typeof window.AiRouteAssistant.openAiForLibrary === 'function') {
-      const screenRoutes = Array.from(screenIds)
-        .map((id) => getRouteById(id))
-        .filter((r) => r && !r.isChronology)
-        .map((r) => ({
-          ...r,
-          _catNames: typeof getCategoriesForRoute === 'function' ? getCategoriesForRoute(r).map((c) => c && c.name).filter(Boolean) : [],
-          _execCount: Array.isArray(state.routeExecutionsByRoute && state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id].length : 0
-        }));
-      if (screenRoutes.length > 1) {
-        window.AiRouteAssistant.openAiForLibrary({
-          routes: screenRoutes,
-          activeFiltersText: `Rutas visibles en pantalla (${screenRoutes.length})`,
-          settings: getAiAssistantSettings(),
-          onApplyFilter: applyAiLibraryFilter,
-          getNativeBridge,
-          toast
-        });
-        return;
-      }
+    let routeList = Array.from(screenIds)
+      .map((id) => getRouteById(id))
+      .filter((r) => r && !r.isChronology);
+    let activeFiltersText = `Rutas visibles en pantalla (${routeList.length})`;
+    if (routeList.length === 0) {
+      routeList = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route).filter((r) => r && !r.isChronology);
+      activeFiltersText = routeList.length
+        ? `Rutas filtradas en Biblioteca (${routeList.length})`
+        : 'Sin rutas seleccionadas (búsqueda guiada)';
     }
-    if (
-      !forceLiveOnly &&
-      !state.activeRouteId &&
-      state.poisScreenVisible !== false &&
-      window.AiRouteAssistant &&
-      typeof window.AiRouteAssistant.openAiForPois === 'function'
-    ) {
-      const hasSelectedOrVisiblePois =
-        (state.selectedMapPoiUids && state.selectedMapPoiUids.size > 0) ||
-        (state.routePlanPoiUids && state.routePlanPoiUids.size > 0) ||
-        (Array.isArray(state.tourCandidates) && state.tourCandidates.length > 0) ||
-        Boolean(unifiedPoiLayerGroup && unifiedPoiLayerGroup.getLayers().length > 0);
-      if (hasSelectedOrVisiblePois) {
-        launchAiForPois(() => launchAiForLiveGps(true));
-        return;
-      }
+    const enriched = routeList.map((r) => ({
+      ...r,
+      _catNames: typeof getCategoriesForRoute === 'function' ? getCategoriesForRoute(r).map((c) => c && c.name).filter(Boolean) : [],
+      _execCount: Array.isArray(state.routeExecutionsByRoute && state.routeExecutionsByRoute[r.id]) ? state.routeExecutionsByRoute[r.id].length : 0
+    }));
+    window.AiRouteAssistant.openAiForLibrary({
+      routes: enriched,
+      activeFiltersText,
+      settings: getAiAssistantSettings(),
+      onApplyFilter: applyAiLibraryFilter,
+      aiModeSwitcher: switcher,
+      getNativeBridge,
+      toast
+    });
+  }
+
+  function launchAiForLiveGps(forceLiveOnly = false, explicitSwitcher = null) {
+    if (!forceLiveOnly) {
+      openMainScreenAiMode('routes');
+      return;
     }
     if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForLiveGps !== 'function') {
       toast('El asistente de IA aún no se ha cargado. Recarga la aplicación.');
@@ -4139,7 +4408,7 @@
           comment: p.comment || ''
         });
       };
-      (state.poiLibrary || []).forEach(pushPoi);
+      (state.libraryPois || []).forEach(pushPoi);
       if (activeRoute && Array.isArray(activeRoute.pois)) activeRoute.pois.forEach(pushPoi);
       nearbyPois.sort((a, b) => a.distM - b.distM);
     }
@@ -4156,6 +4425,8 @@
       nearbyPois,
       settings: getAiAssistantSettings(),
       onApplyFilter: applyAiLibraryFilter,
+      onApplyLiveCombined: applyAiLiveCombined,
+      aiModeSwitcher: explicitSwitcher || makeMainAiSwitcher('live'),
       getNativeBridge,
       toast
     });
@@ -4605,6 +4876,7 @@
 
     state.activeRouteId = null;
     state.activeExecutionId = null;
+    state.poiOnlyActiveRoute = false;
     hideMapRouteInfoCard();
     if (routeLayerGroup) routeLayerGroup.clearLayers();
     if (poiLayerGroup) poiLayerGroup.clearLayers();
@@ -4642,6 +4914,7 @@
     if ($('shareUrlInput')) $('shareUrlInput').value = '';
     updateMapSelectionBar();
     renderMapHud();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
 
     const recSuffix = state.record.active ? ' (la grabación GPS continúa activa)' : '';
     toast(
@@ -4901,24 +5174,73 @@
   function syncRoutesVisibilityBtn() {
     const zoneBtn = $('btnShowVisibleAreaRoutes');
     if (!zoneBtn) return;
-    const on = state.routesScreenVisible !== false && (state.zoneRoutesLiveSync || (state.selectedMapRouteIds && state.selectedMapRouteIds.size > 0));
+    const on = state.routesScreenVisible !== false && (state.zoneRoutesLiveSync || (state.selectedMapRouteIds && state.selectedMapRouteIds.size > 0) || Boolean(state.activeRouteId));
     zoneBtn.classList.toggle('has-zone-routes', Boolean(on));
     zoneBtn.classList.toggle('is-active', Boolean(on));
     zoneBtn.style.opacity = state.routesScreenVisible === false ? '0.52' : '';
     zoneBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
-  function syncZoneRoutesWithViewportIfActive() {
-    if (state.routesScreenVisible === false || !state.zoneRoutesLiveSync || !map) return;
-    const bounds = map.getBounds();
-    if (!state.hiddenZoneRouteIds) state.hiddenZoneRouteIds = new Set();
+  function ensureRouteVisibleAndSelected(routeId) {
+    if (!routeId) return;
+    if (state.knownFilteredRouteIds === null) {
+      const curFiltered = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route.id);
+      state.knownFilteredRouteIds = new Set(curFiltered);
+    }
+    state.routesScreenVisible = true;
+    if (!state.selectedMapRouteIds) state.selectedMapRouteIds = new Set();
+    if (state.hiddenZoneRouteIds) state.hiddenZoneRouteIds.delete(routeId);
+    state.selectedMapRouteIds.add(routeId);
+    getMultiRouteColor(routeId);
+    const rObj = getRouteById(routeId);
+    if (rObj) selectMatchingPoisOfRoutes([rObj]);
+    syncRoutesVisibilityBtn();
+  }
+
+  function syncZoneRoutesWithViewportIfActive(fromViewport = false) {
+    if (!map) return;
     const filteredRoutes = getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route);
-    const matches = filteredRoutes.filter(
-      (r) => routeIntersectsBounds(r, bounds) && !state.hiddenZoneRouteIds.has(r.id)
-    );
-    state.selectedMapRouteIds = new Set(matches.map((r) => r.id));
-    matches.forEach((r) => getMultiRouteColor(r.id));
-    selectMatchingPoisOfRoutes(matches);
+    const bounds = map.getBounds();
+    const candidates = (fromViewport || state.routesOnlyVisibleMap)
+      ? filteredRoutes.filter((r) => routeIntersectsBounds(r, bounds))
+      : filteredRoutes;
+
+    if (fromViewport) {
+      if (state.routesScreenVisible === false || !state.zoneRoutesLiveSync || !state.routesOnlyVisibleMap) return;
+    } else if (state.routesScreenVisible === false) {
+      state.knownFilteredRouteIds = new Set(candidates.map((r) => r.id));
+      return;
+    }
+
+    if (!state.hiddenZoneRouteIds) state.hiddenZoneRouteIds = new Set();
+    if (!state.selectedMapRouteIds) state.selectedMapRouteIds = new Set();
+
+    const prevKnown = state.knownFilteredRouteIds;
+    const nextSelected = new Set();
+    if (state.activeRouteId && state.selectedMapRouteIds.has(state.activeRouteId)) {
+      nextSelected.add(state.activeRouteId);
+    }
+    const newlyAddedRoutes = [];
+    candidates.forEach((r) => {
+      const wasKnown = Boolean(prevKnown && prevKnown.has(r.id));
+      if (wasKnown) {
+        if (state.selectedMapRouteIds.has(r.id)) {
+          nextSelected.add(r.id);
+        }
+      } else if (!state.hiddenZoneRouteIds.has(r.id)) {
+        if (prevKnown !== null || state.zoneRoutesLiveSync) {
+          nextSelected.add(r.id);
+          getMultiRouteColor(r.id);
+          newlyAddedRoutes.push(r);
+        } else if (state.selectedMapRouteIds.has(r.id)) {
+          nextSelected.add(r.id);
+        }
+      }
+    });
+
+    state.selectedMapRouteIds = nextSelected;
+    state.knownFilteredRouteIds = new Set(candidates.map((r) => r.id));
+    if (newlyAddedRoutes.length > 0) selectMatchingPoisOfRoutes(newlyAddedRoutes);
     renderMultiRoutesOnMap();
     if (state.poisScreenVisible !== false) renderUnifiedPoisOnMap();
     updateMapSelectionBar();
@@ -4959,6 +5281,9 @@
       state.selectedMapRouteIds.add(r.id);
       getMultiRouteColor(r.id);
     });
+    state.knownFilteredRouteIds = new Set(
+      filteredRoutes.filter((r) => routeIntersectsBounds(r, bounds)).map((r) => r.id)
+    );
     if (matches.length > 0 && !isSimpleUiMode()) {
       state.sortBy = 'selected';
       state.sortDir = 'asc';
@@ -5158,10 +5483,22 @@
     const activeRouteBeforeClear = state.activeRouteId ? getActiveRoute() : null;
     let deactivatedActive = false;
     if (activeRouteBeforeClear && confirm(`¿Desactivar también la ruta activa «${activeRouteBeforeClear.name}»?`)) {
+      state.poiOnlyActiveRoute = false;
+      state.knownFilteredRouteIds = null;
       deactivateActiveRoute(false);
       deactivatedActive = true;
-    } else if (activeRouteBeforeClear && !(state.editor && state.editor.active)) {
-      renderRouteOnMap(activeRouteBeforeClear, false);
+    } else if (activeRouteBeforeClear) {
+      state.poiOnlyActiveRoute = true;
+      ensureRouteVisibleAndSelected(activeRouteBeforeClear.id);
+      state.knownFilteredRouteIds = new Set(getFilteredRoutes({ ignoreProximity: false }).map((x) => x.route.id));
+      selectMatchingPoisOfRoutes([activeRouteBeforeClear]);
+      if (!(state.editor && state.editor.active)) {
+        renderRouteOnMap(activeRouteBeforeClear, false);
+      }
+      if (state.poisScreenVisible !== false) renderUnifiedPoisOnMap();
+    } else {
+      state.poiOnlyActiveRoute = false;
+      state.knownFilteredRouteIds = null;
     }
     if (!state.activeRouteId) {
       if (routeLayerGroup) routeLayerGroup.clearLayers();
@@ -5174,11 +5511,12 @@
     updateMapSelectionBar();
     renderMapHud();
     if (state.activeTab === 'pois') renderPoisTab();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
     toast(
       deactivatedActive
         ? '🧹 Mapa limpiado y ruta activa desactivada.'
         : state.activeRouteId
-          ? '🧹 Limpiadas rutas y puntos no activos (ruta activa mantenida).'
+          ? '🧹 Limpiado mapa (ruta activa y sus POIs mantenidos según filtros).'
           : '🧹 Mapa limpiado.'
     );
   }
@@ -5201,6 +5539,7 @@
     if (executionLayerGroup) executionLayerGroup.clearLayers();
     const route = getActiveRoute();
     if (!route) return;
+    ensureRouteVisibleAndSelected(routeId);
 
     // Automatically track the 10 most recent non-chronology active routes
     if (!route.isChronology) {
@@ -5223,6 +5562,7 @@
     updateSharePreview(route);
     updateMapSelectionBar();
     syncTelemetryExecutionControls();
+    if (state.chartMode === 'filters') renderBottomFiltersPanel();
 
     // Always auto-download DEM altitude profile if missing/flat on the active route
     if (routeNeedsDem(route)) {
@@ -5233,13 +5573,11 @@
   function focusRouteOnMapWithoutActivating(routeId) {
     const route = getRouteById(routeId);
     if (!route) return;
-    if (state.activeRouteId !== route.id && !state.selectedMapRouteIds.has(route.id)) {
-      state.selectedMapRouteIds.add(route.id);
-      getMultiRouteColor(route.id);
-      renderMultiRoutesOnMap();
-      renderRoutesList();
-      updateMapSelectionBar();
-    }
+    ensureRouteVisibleAndSelected(route.id);
+    renderMultiRoutesOnMap();
+    if (state.poisScreenVisible !== false) renderUnifiedPoisOnMap();
+    renderRoutesList();
+    updateMapSelectionBar();
     const rawPts = (Array.isArray(route.track) && route.track.length)
       ? route.track
       : (route.analyzed && Array.isArray(route.analyzed.points) ? route.analyzed.points : []);
@@ -7357,8 +7695,10 @@
       selectRoute(newRoute.id, true);
       switchTab('detail');
       if (window.innerWidth <= 920) closeMobileSidebar();
+      return { route: newRoute, stats: s, stopCount: selectedItems.length };
     } catch (err) {
       if (box) box.innerHTML = `<div class="status-banner status-err" style="margin-top:0;font-size:11px">Error creando ruta: ${escapeHtml(err.message)}</div>`;
+      return null;
     }
   }
 
@@ -18793,36 +19133,39 @@
   };
 
   window.__handleAndroidBack = () => {
-    const modals = [
-      'routeAnalyticsModal',
-      'routeStatsModal',
-      'editorStartChoiceModal',
-      'editorSaveModal',
-      'lightboxModal',
-      'poiModal',
-      'poiCommentModal',
-      'poiAttachPhotoModal',
-      'healthModal',
-      'recoverRecordingModal',
-      'categoryModal',
-      'deleteCategoryModal',
-      'assignCategoryModal'
-    ];
-    for (const id of modals) {
-      const m = $(id);
-      if (m && m.classList.contains('open')) {
-        m.classList.remove('open');
-        return true;
-      }
+    const openModals = Array.from(
+      document.querySelectorAll('.modal-backdrop.open, .modal-overlay.open, [role="dialog"].open')
+    ).filter((el) => {
+      if (!el || !el.isConnected) return false;
+      const st = window.getComputedStyle(el);
+      return st.display !== 'none' && st.visibility !== 'hidden';
+    });
+    if (openModals.length > 0) {
+      openModals.sort((a, b) => {
+        const za = parseInt(window.getComputedStyle(a).zIndex, 10) || 0;
+        const zb = parseInt(window.getComputedStyle(b).zIndex, 10) || 0;
+        return zb - za;
+      });
+      openModals[0].classList.remove('open');
+      return true;
     }
-    if (isSidebarOpen() && window.innerWidth <= 920) {
+    const routeCard = $('mapRouteInfoCard');
+    if (routeCard && routeCard.style.display !== 'none' && routeCard.innerHTML.trim()) {
+      hideMapRouteInfoCard();
+      return true;
+    }
+    if (map && map._popup && map.hasLayer(map._popup)) {
+      map.closePopup();
+      return true;
+    }
+    if (isSidebarOpen()) {
       closeSidebarPanel();
       return true;
     }
     return false;
   };
 
-  const WEB_APP_VERSION = '1.9.0';
+  const WEB_APP_VERSION = '1.9.1';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -19479,6 +19822,13 @@
         </select>
         <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetPois" style="padding:4px 7px;font-size:10.5px;border:1px solid var(--border-subtle);flex-shrink:0" title="Reiniciar filtros de POI">↺ POI</button>
       </div>
+      ${state.activeRouteId && getActiveRoute() ? `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin:2px 0 3px;padding:3px 6px;border-radius:6px;background:rgba(220,38,38,0.08);border:1px solid rgba(220,38,38,0.28)">
+        <label class="filters-drawer-cat-item" style="font-weight:700;color:var(--ink-primary);margin:0">
+          <input type="checkbox" id="chkBtmPoiOnlyActiveRoute" ${state.poiOnlyActiveRoute ? 'checked' : ''} />
+          <span>🎯 Ruta activa (solo POIs de esta ruta)</span>
+        </label>
+      </div>` : ''}
       <div class="filters-drawer-cats" id="btmPoiCatChks">
         ${catDefs
           .map(
@@ -19623,6 +19973,36 @@
         renderBottomFiltersPanel();
       });
     }
+    if ($('chkBtmPoiOnlyActiveRoute')) {
+      $('chkBtmPoiOnlyActiveRoute').addEventListener('change', (e) => {
+        const onlyAct = Boolean(e.target.checked);
+        state.poiOnlyActiveRoute = onlyAct;
+        const actR = getActiveRoute();
+        if (onlyAct && actR) {
+          if (state.poiUi) {
+            state.poiUi.showAllOnMap = false;
+            state.poiUi.allSelected = false;
+          }
+          state.selectedMapPoiUids = new Set();
+          selectMatchingPoisOfRoutes([actR]);
+          if (!(state.editor && state.editor.active)) renderRouteOnMap(actR, false);
+        } else {
+          state.poiScreenFilterActive = false;
+          if (state.poisScreenVisible !== false && map) {
+            state.poiZoneLiveSync = true;
+            if (state.poiUi) state.poiUi.showAllOnMap = true;
+            const useBounds = state.poiUi && state.poiUi.onlyVisible ? map.getBounds() : null;
+            const matched = getFilteredUnifiedPois({ ignoreRadius: true, boundsOverride: useBounds || map.getBounds() });
+            if (!state.selectedMapPoiUids) state.selectedMapPoiUids = new Set();
+            matched.forEach((it) => { if (it && it.uid) state.selectedMapPoiUids.add(it.uid); });
+          }
+          if (actR && !(state.editor && state.editor.active)) renderRouteOnMap(actR, false);
+        }
+        renderPoisTab();
+        renderUnifiedPoisOnMap();
+        renderBottomFiltersPanel();
+      });
+    }
     if ($('btnBtmResetPois')) {
       $('btnBtmResetPois').addEventListener('click', () => {
         if (typeof window.__resetPoiFilters === 'function') window.__resetPoiFilters();
@@ -19633,6 +20013,13 @@
         state.poiPinnedFocusUid = null;
         const sideChk = Array.from(document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk')).find((x) => x.value === bChk.value);
         if (sideChk) sideChk.checked = bChk.checked;
+        if (state.poiOnlyActiveRoute && state.activeRouteId) {
+          const actR = getActiveRoute();
+          if (actR) {
+            state.selectedMapPoiUids = new Set();
+            selectMatchingPoisOfRoutes([actR]);
+          }
+        }
         renderPoisTab();
       });
     });
@@ -27376,7 +27763,14 @@
     const radiusKm = Number($('tourRadiusRange') ? $('tourRadiusRange').value : 2.5) || 2.5;
     const pinnedUid = state.poiPinnedFocusUid || '';
     const showChronoMod = isChronologyModuleVisible();
+    const onlyActRid = state.poiOnlyActiveRoute && state.activeRouteId ? state.activeRouteId : null;
     list = list.filter((it) => {
+      if (onlyActRid) {
+        const belongsToAct =
+          it.routeId === onlyActRid ||
+          (Array.isArray(it.linkedRoutes) && it.linkedRoutes.some((lr) => lr && lr.id === onlyActRid));
+        if (!belongsToAct) return false;
+      }
       const effOrigin = it.origin || it.source;
       const isChronoItem = Boolean(it.isChronologyPoi || effOrigin === 'chronology');
       if (!showChronoMod && isChronoItem) return false;
@@ -27443,13 +27837,11 @@
     if (!rid) return;
     const route = getRouteById(rid);
     if (!route) return;
-    if (rid !== state.activeRouteId) {
-      state.selectedMapRouteIds.add(rid);
-      getMultiRouteColor(rid);
-      renderMultiRoutesOnMap();
-      renderRoutesList();
-      updateMapSelectionBar();
-    }
+    ensureRouteVisibleAndSelected(rid);
+    renderMultiRoutesOnMap();
+    if (state.poisScreenVisible !== false) renderUnifiedPoisOnMap();
+    renderRoutesList();
+    updateMapSelectionBar();
     if (map && route.analyzed && route.analyzed.points && route.analyzed.points.length >= 2) {
       const b = L.latLngBounds(route.analyzed.points.map((p) => [p.lat, p.lon]));
       map.fitBounds(b, { padding: [36, 36], maxZoom: 15 });
@@ -31265,6 +31657,7 @@
     const key = dateKey || (state.chronology && state.chronology.selectedDate) || getLocalDateKey();
     const route = getRouteById(`cronologia-${key}`);
     if (!route || (!(route.track && route.track.length) && !(route.stays && route.stays.length) && !(route.pois && route.pois.length))) return;
+    ensureRouteVisibleAndSelected(route.id);
 
     const boundsPts = [];
     if (route.track.length >= 2) {

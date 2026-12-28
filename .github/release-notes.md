@@ -1,3 +1,12 @@
+## Novedades en v1.9.1
+- **Selector rápido entre asistentes IA (`🗺 Rutas | 📍 POIs | 🧭 En vivo`)**: el botón IA de la pantalla principal abre por defecto **🗺 Rutas** e incluye pestañas superiores en los tres paneles para cambiar al instante entre Rutas, POIs y GPS en vivo.
+- **Checkboxes combinables en Asistente IA de POIs**: sustituidos los botones excluyentes por 3 casillas independientes (`POIs visibles en pantalla`, `POIs de ruta corta activa`, `Búsqueda de sitios públicos`).
+- **Panel resumen tras acciones de IA**: al aplicar cualquier filtro o acción a la vuelta de un asistente IA, se cierra el asistente y se abre un resumen con la acción realizada, distancias, desnivel, número de rutas/POIs/paradas y avisos.
+- **Detección dual en Exploración IA en vivo**: si el asistente de exploración devuelve filtros de rutas, POIs/sitios públicos o ambos a la vez, aplica automáticamente todo y muestra el resumen combinado.
+- **Botón Atrás / gesto lateral universal en Android**: cerrar cualquier panel modal (incluidos los de IA y resumen), tarjeta de ruta, popup o panel de pestañas superior antes de preguntar si salir de la app.
+- **Limpiar manteniendo ruta activa + filtro `🎯 Ruta activa`**: al limpiar mapa conservando la ruta activa, se mantienen sus POIs según filtros y estado de visibilidad, y aparece el check **`🎯 Ruta activa`** en Visualización (solo con ruta activa) para filtrar solo los POIs de esa ruta o abrir los filtros a toda la zona visible según `En pantalla`.
+- **Visualizador de rutas coherente y filtros aditivos**: ver ruta, abrir desde POI/cronología o crear/filtrar desde IA habilita automáticamente el visualizador de rutas y marca la ruta en lista; cambiar un filtro conserva el estado marcado/desmarcado de las rutas ya listadas y marca automáticamente las que entran nuevas.
+
 ## Novedades en v1.9.0
 
 - ✅ **Versión 1.9.0 verificada E2E con Playwright (14/14 pruebas en verde, 0 errores JS en escritorio y móvil 390×844):** consolida el nuevo visualizador simétrico de Rutas y POIs, sincronización del origen POI, ruta corta sin forzar Biblioteca, unificación Biblioteca+Ruta, receptor nativo de Google Maps (`/dir/` y `geo:`), recálculo multi-parada con ruta madre destacada en Recorridos/Análisis/Tracks, Asistente IA para POIs y scroll unificado en Cronología.
