@@ -3596,9 +3596,17 @@
     }
     renderAdvFilterChips();
 
+    let appliedExplicitIds = false;
+    let appliedIdsCount = 0;
     if (Array.isArray(parsed.ids) && parsed.ids.length > 0) {
       const validIds = parsed.ids.filter((id) => Boolean(getRouteById(id)));
       if (validIds.length > 0) {
+        appliedExplicitIds = true;
+        appliedIdsCount = validIds.length;
+        state.zoneRoutesLiveSync = false;
+        state.hiddenZoneRouteIds = new Set();
+        const zoneBtn = $('btnShowVisibleAreaRoutes');
+        if (zoneBtn) zoneBtn.classList.remove('has-zone-routes');
         state.selectedMapRouteIds = new Set(validIds);
         validIds.forEach((id) => getMultiRouteColor(id));
         state.sortBy = 'selected';
@@ -3607,14 +3615,16 @@
         if ($('btnRouteSortDir')) $('btnRouteSortDir').textContent = '↑';
         renderMultiRoutesOnMap();
         updateMapSelectionBar();
+        syncSelectAllCategoryCheckbox();
       }
     }
 
     renderRoutesList();
-    syncZoneRoutesWithViewportIfActive();
+    if (!appliedExplicitIds) syncZoneRoutesWithViewportIfActive();
     if (state.chartMode === 'filters') renderBottomFiltersPanel();
     const count = Array.isArray(state.lastFilteredRouteIds) ? state.lastFilteredRouteIds.length : 0;
-    toast(`🤖 Filtro de IA aplicado (${count} rutas en Biblioteca${parsed.ids && parsed.ids.length ? ` · ${parsed.ids.length} marcadas en mapa` : ''}).`, 3600);
+    const markedLabel = appliedIdsCount > 0 ? ` · ${appliedIdsCount} ${appliedIdsCount === 1 ? 'marcada' : 'marcadas'} en mapa` : '';
+    toast(`🤖 Filtro de IA aplicado (${count} rutas en Biblioteca${markedLabel}).`, 3600);
   }
 
   function launchAiForLibrary() {
@@ -18097,7 +18107,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.52';
+  const WEB_APP_VERSION = '1.8.53';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();

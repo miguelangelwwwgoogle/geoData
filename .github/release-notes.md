@@ -1,3 +1,8 @@
+## Novedades en v1.8.53
+
+- 🤖 Corregido el filtro de IA (`GEODATA_FILTER`) cuando devuelve `ids` concretos: desactiva la sincronización de zona (`zoneRoutesLiveSync`) y evita que la lista de rutas visibles en pantalla sobrescriba la selección explícita de la IA (ahora solo quedan marcadas y dibujadas en el mapa las rutas indicadas en `ids`).
+- 🧹 Limpieza defensiva de comillas, corchetes o puntos alrededor de los `ids` devueltos por la IA.
+
 ## Novedades en v1.8.52
 
 - 🗺 Actualización dinámica de rutas al hacer zoom o mover el mapa **solo** cuando está marcada la casilla **En pantalla**. Si **En pantalla** está desmarcada, las rutas visibles se mantienen fijas hasta que cambies algún filtro o pulses de nuevo el botón **🗺 Rutas**.

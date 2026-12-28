@@ -2533,7 +2533,7 @@
         else if (low.includes('alta')) { out.dificultad = 'Alta'; foundAny = true; }
         else if (low.includes('media')) { out.dificultad = 'Media'; foundAny = true; }
       } else if (key === 'ids' || key === 'rutas') {
-        const arr = val.split(/[,\s;]+/).map((s) => s.trim()).filter((s) => s.length >= 2 && !/^id_ruta_/i.test(s));
+        const arr = val.split(/[,\s;]+/).map((s) => s.trim().replace(/^[\[\("'`]+|[\]\)"'`\.]+$/g, '')).filter((s) => s.length >= 2 && !/^id_ruta_/i.test(s));
         if (arr.length > 0) { out.ids = arr; foundAny = true; }
       }
     });
