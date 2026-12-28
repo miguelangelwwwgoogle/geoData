@@ -6506,7 +6506,9 @@
     state.activeCategoryGroup = 'general';
     state.activeFilter = 'Todas';
     state.routesOnlyVisibleMap = false;
-    if (state.mapSettings) state.mapSettings.routesOnlyVisibleMap = false;
+    if (state.mapSettings && typeof state.mapSettings.routesOnlyVisibleMap === 'boolean') {
+      state.mapSettings.routesOnlyVisibleMap = false;
+    }
     if ($('chkRoutesOnlyVisibleMap')) $('chkRoutesOnlyVisibleMap').checked = false;
     savePersistedState();
     state.sortBy = 'default';
@@ -18820,7 +18822,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.57';
+  const WEB_APP_VERSION = '1.9.0';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();

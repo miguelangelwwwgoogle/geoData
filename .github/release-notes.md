@@ -1,3 +1,8 @@
+## Novedades en v1.9.0
+
+- ✅ **Versión 1.9.0 verificada E2E con Playwright (14/14 pruebas en verde, 0 errores JS en escritorio y móvil 390×844):** consolida el nuevo visualizador simétrico de Rutas y POIs, sincronización del origen POI, ruta corta sin forzar Biblioteca, unificación Biblioteca+Ruta, receptor nativo de Google Maps (`/dir/` y `geo:`), recálculo multi-parada con ruta madre destacada en Recorridos/Análisis/Tracks, Asistente IA para POIs y scroll unificado en Cronología.
+- 🐛 Corregido en `resetLibrarySearchAndFilters`: pulsar **↺ Reset** antes de estrenar el modo Simple ya no impide que «En pantalla» arranque activado por defecto la primera vez que se entra en modo Simple.
+
 ## Novedades en v1.8.57
 
 - 👁 **Botones Rutas y POIs simétricos e independientes:** el botón de Rutas ahora activa/desactiva las rutas en pantalla sin alterar filtros ni selección (y al activarse marca los POIs de esas rutas que cumplan los filtros de POI); el botón de POIs busca/muestra POIs del área visible según filtros y zoom (con «En pantalla») sin quitar los ya seleccionados ni los de rutas. Con origen «Todos» y sin rutas muestra todos los puntos tengan o no ruta.
