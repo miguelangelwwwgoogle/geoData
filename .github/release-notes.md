@@ -1,3 +1,10 @@
+## Novedades en v1.9.3
+- **Visualización de POIs independiente de las rutas**: pulsar **📍 Ver POIs** sin rutas seleccionadas muestra en pantalla y marca en la lista todos los POIs del área visible (incluidos los de rutas, Biblioteca y públicos) según los filtros activos.
+- **Radio de POIs coherente con el zoom (`Filtro dinámico`)**: renombrado el checkbox **En pantalla** a **Filtro dinámico**; al hacer zoom o encuadrar desde IA/POIs, el radio de la pestaña POI se recalcula automáticamente a partir de la altura vertical visible del mapa para mantener 100 % sincronizados el mapa y la lista de POIs.
+- **Retorno filtrado estricto desde asistentes IA**: al volver de la IA con POIs o rutas filtradas, solo se muestran en mapa los POIs filtrados y todos los visibles aparecen activos y marcados en la pestaña POI si cumplen el filtro actual.
+- **Check `🎯 Ruta activa` sin auto-activación**: mantiene el estado elegido por el usuario al limpiar o cambiar filtros, sin activarse solo.
+- **Barra de pestañas inferior más compacta**: ajustada a la altura de sus etiquetas (`28 px`) para dar más espacio útil al contenido inferior.
+
 ## Novedades en v1.9.2
 - **Intercambio limpio de nombres al convertir recorrido en ruta madre**: al promover un recorrido a ruta madre, la ruta adopta el nombre del itinerario promovido y la ruta madre anterior pasa a la lista de Recorridos conservando su nombre original (sin el sufijo `(madre anterior)`).
 - **Informe de novedades en actualización y Ajustes**: al pulsar **🚀 Actualizar app** y haber una nueva versión disponible, el panel de actualización incluye el botón **✨ Novedades** que abre el informe formateado de la release (con vista de última versión o historial completo); tras actualizar, el botón **✨ Novedades** queda disponible junto a **🚀 Actualizar app** en Ajustes.
