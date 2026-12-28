@@ -1,3 +1,8 @@
+## Novedades en v2.0.0
+- **Copia de seguridad incremental automática en Google Drive (carpeta `geodata`)**: solicita permisos con tu cuenta de Google por defecto la primera vez y sincroniza cada 24 horas o al arrancar la aplicación. La primera copia es completa y las siguientes guardan únicamente cambios incrementales, con botón para lanzar una **copia completa manual** en cualquier momento.
+- **Sincronización bidireccional multidispositivo al arrancar**: al iniciar la app comprueba si hay cambios nuevos en Drive y los integra automáticamente en la base de datos local: ajustes, filtros activos de Biblioteca y POIs, cronología, categorías y asignaciones, nuevas rutas, ediciones de comentarios y POIs, recorridos, capas GIS y miniaturas de galería.
+- **Búsqueda inteligente de fotos entre dispositivos y Google Fotos**: las fotos se sincronizan en miniatura ligera; al pulsar **🖼 Ir a galería** en otro dispositivo, geoData busca la foto original en toda la memoria local del teléfono y, si no la encuentra, ofrece buscarla directamente en **Google Fotos** (con acceso directo **☁️ G.Fotos**).
+
 ## Novedades en v1.9.8
 - **Indicador fijo y no intrusivo de límite de POIs**: el aviso de límite máximo de POIs pasa a mostrarse como una etiqueta fija y compacta en la esquina inferior izquierda del mapa (`pointer-events: none`), sin botones ni necesidad de cerrarlo manualmente; desaparece automáticamente al bajar del límite.
 - **Colores distintos para rutas adyacentes o que se tocan**: algoritmo espacial de coloreado de grafos (DSATUR sobre rejilla espacial con detección de cruces y contactos) para que las rutas visibles (tanto de biblioteca como públicas) que se tocan o cruzan en algún punto se dibujen siempre con colores distintos y bien diferenciados.

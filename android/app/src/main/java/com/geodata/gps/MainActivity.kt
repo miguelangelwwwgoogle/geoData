@@ -200,9 +200,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private lateinit var googleDriveBridge: GoogleDriveBridge
+
+    private val driveAuthLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (::googleDriveBridge.isInitialized) {
+            googleDriveBridge.handleAuthorizationResult(result.resultCode, result.data)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        googleDriveBridge = GoogleDriveBridge(this, driveAuthLauncher)
 
         // Keep Android status bar (clock, notifications, battery, camera cutout) and nav bar visible
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -1719,7 +1730,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // --- Native Android Photo Gallery Scanner & Viewer ---
+        // --- Native Android Photo Gallery Scanner, Smart Cross-Device Viewer & Google Photos Fallback ---
 
         @JavascriptInterface
         fun openGalleryPhoto(contentUriStr: String): Boolean {
@@ -1744,6 +1755,345 @@ class MainActivity : AppCompatActivity() {
                 }
                 false
             }
+        }
+
+        @JavascriptInterface
+        fun openGalleryPhotoSmart(
+            contentUriStr: String,
+            fileName: String,
+            dateMs: Long,
+            placeName: String,
+            callbackId: String
+        ) {
+            Thread {
+                val cleanName = fileName.trim()
+                val baseNoExt = cleanName.replace(Regex("\\.[^.]+$"), "").trim()
+                val datePart = if (dateMs > 0L) {
+                    try {
+                        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(dateMs))
+                    } catch (_: Exception) { "" }
+                } else ""
+                val gPhotosQuery = when {
+                    baseNoExt.isNotBlank() && !baseNoExt.equals("foto", true) -> baseNoExt
+                    datePart.isNotBlank() && placeName.isNotBlank() -> "$datePart ${placeName.trim()}"
+                    datePart.isNotBlank() -> datePart
+                    placeName.isNotBlank() -> placeName.trim()
+                    else -> cleanName
+                }
+
+                fun openUriNow(targetUri: Uri): Boolean {
+                    return try {
+                        val mime = contentResolver.getType(targetUri) ?: "image/jpeg"
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(targetUri, mime)
+                            clipData = android.content.ClipData.newRawUri("", targetUri)
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_CLEAR_TASK
+                            )
+                        }
+                        runOnUiThread {
+                            try { startActivity(intent) } catch (_: Exception) {}
+                        }
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+
+                try {
+                    // 1. Verify existing content:// URI belongs to this photo (not a recycled ID on another device)
+                    if (contentUriStr.startsWith("content://")) {
+                        try {
+                            val u = Uri.parse(contentUriStr)
+                            var matched = false
+                            contentResolver.query(
+                                u,
+                                arrayOf(MediaStore.Images.Media.DISPLAY_NAME),
+                                null,
+                                null,
+                                null
+                            )?.use { c ->
+                                if (c.moveToFirst()) {
+                                    val col = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+                                    val foundName = if (col >= 0) (c.getString(col) ?: "") else ""
+                                    matched = cleanName.isBlank() || foundName.equals(cleanName, ignoreCase = true)
+                                }
+                            }
+                            if (matched && openUriNow(u)) {
+                                deliverNativeCallback(callbackId, JSONObject().apply {
+                                    put("ok", true)
+                                    put("source", "uri")
+                                    put("resolvedUri", contentUriStr)
+                                }.toString())
+                                return@Thread
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    // 2. Search entire local device MediaStore (by exact DISPLAY_NAME first, then DATE_TAKEN ±5s)
+                    var resolvedUri: Uri? = null
+                    val proj = arrayOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.DATE_TAKEN,
+                        MediaStore.Images.Media.DATE_MODIFIED
+                    )
+                    if (cleanName.isNotBlank()) {
+                        try {
+                            var bestId = -1L
+                            var bestDiff = Long.MAX_VALUE
+                            contentResolver.query(
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                proj,
+                                "LOWER(${MediaStore.Images.Media.DISPLAY_NAME}) = ?",
+                                arrayOf(cleanName.lowercase(Locale.US)),
+                                null
+                            )?.use { c ->
+                                val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
+                                val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                                val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                                while (c.moveToNext()) {
+                                    val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
+                                    if (id < 0L) continue
+                                    val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
+                                    val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
+                                    val ts = if (taken > 0L) taken else mod
+                                    val diff = if (dateMs > 0L && ts > 0L) kotlin.math.abs(ts - dateMs) else 0L
+                                    if (bestId < 0L || diff < bestDiff) {
+                                        bestId = id
+                                        bestDiff = diff
+                                    }
+                                }
+                            }
+                            if (bestId >= 0L) {
+                                resolvedUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    if (resolvedUri == null && dateMs > 0L) {
+                        try {
+                            var bestId = -1L
+                            var bestDiff = Long.MAX_VALUE
+                            contentResolver.query(
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                proj,
+                                "${MediaStore.Images.Media.DATE_TAKEN} BETWEEN ? AND ?",
+                                arrayOf((dateMs - 5000L).toString(), (dateMs + 5000L).toString()),
+                                null
+                            )?.use { c ->
+                                val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
+                                val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                                while (c.moveToNext()) {
+                                    val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
+                                    if (id < 0L) continue
+                                    val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
+                                    val diff = kotlin.math.abs(taken - dateMs)
+                                    if (bestId < 0L || diff < bestDiff) {
+                                        bestId = id
+                                        bestDiff = diff
+                                    }
+                                }
+                            }
+                            if (bestId >= 0L) {
+                                resolvedUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    if (resolvedUri != null && openUriNow(resolvedUri!!)) {
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", true)
+                            put("source", "mediastore")
+                            put("resolvedUri", resolvedUri.toString())
+                        }.toString())
+                        return@Thread
+                    }
+
+                    // 3. Not found locally on this device -> let JS offer/open Google Photos search
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("notFoundLocally", true)
+                        put("googlePhotosQuery", gPhotosQuery)
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("notFoundLocally", true)
+                        put("googlePhotosQuery", gPhotosQuery)
+                        put("error", e.message ?: "Error buscando foto local")
+                    }.toString())
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun openInGooglePhotos(query: String): Boolean {
+            val clean = query.trim()
+            val url = if (clean.isNotBlank()) {
+                "https://photos.google.com/search/${Uri.encode(clean)}"
+            } else {
+                "https://photos.google.com/"
+            }
+            return try {
+                val uri = Uri.parse(url)
+                // Prefer opening directly in the Google Photos Android app if installed
+                val appIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    setPackage("com.google.android.apps.photos")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (appIntent.resolveActivity(packageManager) != null) {
+                    startActivity(appIntent)
+                    return true
+                }
+                val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallback)
+                true
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "No se pudo abrir Google Fotos: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+                false
+            }
+        }
+
+        // --- Native Google Drive Backup & Incremental Sync Bridge (folder: "geodata") ---
+
+        @JavascriptInterface
+        fun driveGetInfo(): String {
+            return try {
+                googleDriveBridge.getInfoJson().toString()
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", e.message ?: "Error Drive")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun driveAuthorize(interactive: Boolean, callbackId: String) {
+            runOnUiThread {
+                googleDriveBridge.authorize(interactive) { result ->
+                    deliverNativeCallback(callbackId, result.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun driveRevoke(token: String, callbackId: String) {
+            googleDriveBridge.revoke(token) { result ->
+                deliverNativeCallback(callbackId, result.toString())
+            }
+        }
+
+        @JavascriptInterface
+        fun driveEnsureFolder(token: String, callbackId: String) {
+            Thread {
+                val res = try {
+                    googleDriveBridge.ensureGeodataFolder(token)
+                } catch (e: Exception) {
+                    JSONObject().apply { put("ok", false); put("error", e.message ?: "Error Drive") }
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun driveListFiles(token: String, folderId: String, callbackId: String) {
+            Thread {
+                val res = try {
+                    googleDriveBridge.listFiles(token, folderId)
+                } catch (e: Exception) {
+                    JSONObject().apply { put("ok", false); put("error", e.message ?: "Error Drive") }
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun driveDownloadFile(token: String, fileId: String, cacheKey: String, callbackId: String) {
+            Thread {
+                val safeKey = cacheKey.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80).ifBlank { "drive_dl" }
+                val cacheFile = File(cacheDir, "geodata_drive_$safeKey.json")
+                val res = try {
+                    googleDriveBridge.downloadFileToCache(token, fileId, cacheFile)
+                } catch (e: Exception) {
+                    JSONObject().apply { put("ok", false); put("error", e.message ?: "Error descargando Drive") }
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun driveStageStart(stageKey: String): Boolean {
+            return try {
+                val safe = stageKey.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(64).ifBlank { "upload" }
+                val f = File(cacheDir, "geodata_stage_$safe.json")
+                if (f.exists()) f.delete()
+                f.createNewFile()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun driveStageAppend(stageKey: String, chunk: String): Boolean {
+            return try {
+                val safe = stageKey.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(64).ifBlank { "upload" }
+                val f = File(cacheDir, "geodata_stage_$safe.json")
+                FileOutputStream(f, true).use { it.write(chunk.toByteArray(Charsets.UTF_8)) }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun driveUploadStaged(
+            token: String,
+            folderId: String,
+            fileName: String,
+            existingFileId: String,
+            stageKey: String,
+            callbackId: String
+        ) {
+            Thread {
+                val safe = stageKey.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(64).ifBlank { "upload" }
+                val f = File(cacheDir, "geodata_stage_$safe.json")
+                val res = try {
+                    googleDriveBridge.uploadFileFromCache(
+                        token,
+                        folderId,
+                        fileName,
+                        existingFileId.ifBlank { null },
+                        f
+                    )
+                } catch (e: Exception) {
+                    JSONObject().apply { put("ok", false); put("error", e.message ?: "Error subiendo Drive") }
+                } finally {
+                    try { if (f.exists()) f.delete() } catch (_: Exception) {}
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun driveDeleteFile(token: String, fileId: String, callbackId: String) {
+            Thread {
+                val res = try {
+                    googleDriveBridge.deleteFile(token, fileId)
+                } catch (e: Exception) {
+                    JSONObject().apply { put("ok", false); put("error", e.message ?: "Error borrando Drive") }
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
         }
 
         @JavascriptInterface

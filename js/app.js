@@ -963,6 +963,9 @@
           }
         });
       }
+      if (parsed.savedFilters && typeof parsed.savedFilters === 'object') {
+        applySavedFiltersSnapshot(parsed.savedFilters, false);
+      }
       if (parsed.theme === 'light') {
         document.documentElement.setAttribute('data-theme', 'light');
       } else {
@@ -1123,6 +1126,106 @@
     }
   }
 
+  function captureSavedFiltersSnapshot() {
+    const radEl = $('tourRadiusRange');
+    const poiRadiusKm = radEl && Number.isFinite(Number(radEl.value)) ? Number(radEl.value) : null;
+    const selectedPoiCats = Array.from(document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk:checked'))
+      .map((c) => c.value)
+      .filter(Boolean)
+      .sort();
+    return {
+      activeCategoryGroup: state.activeCategoryGroup || 'general',
+      activeFilter: state.activeFilter || 'Todas',
+      sortBy: state.sortBy || 'default',
+      sortDir: state.sortDir || 'asc',
+      routeActivityFilter: state.routeActivityFilter || 'all',
+      searchQuery: state.searchQuery || '',
+      routesOnlyVisibleMap: Boolean(state.routesOnlyVisibleMap),
+      advFilters: Array.isArray(state.advFilters) ? state.advFilters : [],
+      minDistKm: Number(state.minDistKm) || 0,
+      maxDistKm: Number.isFinite(Number(state.maxDistKm)) ? Number(state.maxDistKm) : 50,
+      proxRadiusKm: Number.isFinite(Number(state.proxRadiusKm)) ? Number(state.proxRadiusKm) : 10,
+      routesScreenVisible: state.routesScreenVisible !== false,
+      poisScreenVisible: state.poisScreenVisible !== false,
+      poiOnlyActiveRoute: Boolean(state.poiOnlyActiveRoute),
+      poiUi: {
+        search: (state.poiUi && state.poiUi.search) || '',
+        source: (state.poiUi && state.poiUi.source) || 'all',
+        category: (state.poiUi && state.poiUi.category) || 'all',
+        categories: selectedPoiCats,
+        sort: (state.poiUi && state.poiUi.sort) || 'distance',
+        onlyVisible: Boolean(state.poiUi && state.poiUi.onlyVisible),
+        showAllOnMap: Boolean(state.poiUi && state.poiUi.showAllOnMap),
+        dateField: (state.poiUi && state.poiUi.dateField) || 'createdAt',
+        dateFrom: (state.poiUi && state.poiUi.dateFrom) || '',
+        dateTo: (state.poiUi && state.poiUi.dateTo) || ''
+      },
+      ...(poiRadiusKm !== null ? { poiRadiusKm } : {}),
+      activitiesUi: {
+        period: (state.activitiesUi && state.activitiesUi.period) || 'weeks',
+        metric: (state.activitiesUi && state.activitiesUi.metric) || 'km',
+        type: (state.activitiesUi && state.activitiesUi.type) || 'all',
+        dur: (state.activitiesUi && state.activitiesUi.dur) || 'all',
+        hrOnly: Boolean(state.activitiesUi && state.activitiesUi.hrOnly),
+        onlyCatActivities: Boolean(state.activitiesUi && state.activitiesUi.onlyCatActivities),
+        viewMode: (state.activitiesUi && state.activitiesUi.viewMode) || 'cards',
+        search: (state.activitiesUi && state.activitiesUi.search) || ''
+      }
+    };
+  }
+
+  function applySavedFiltersSnapshot(sf, syncUi = true) {
+    if (!sf || typeof sf !== 'object') return;
+    if (typeof sf.activeCategoryGroup === 'string') state.activeCategoryGroup = sf.activeCategoryGroup;
+    if (typeof sf.activeFilter === 'string') state.activeFilter = sf.activeFilter;
+    if (typeof sf.sortBy === 'string') state.sortBy = sf.sortBy;
+    if (sf.sortDir === 'asc' || sf.sortDir === 'desc') state.sortDir = sf.sortDir;
+    if (typeof sf.routeActivityFilter === 'string') state.routeActivityFilter = sf.routeActivityFilter;
+    if (typeof sf.searchQuery === 'string') state.searchQuery = sf.searchQuery;
+    if (typeof sf.routesOnlyVisibleMap === 'boolean') state.routesOnlyVisibleMap = sf.routesOnlyVisibleMap;
+    if (Array.isArray(sf.advFilters)) state.advFilters = sf.advFilters;
+    if (Number.isFinite(Number(sf.minDistKm))) state.minDistKm = Number(sf.minDistKm);
+    if (Number.isFinite(Number(sf.maxDistKm))) state.maxDistKm = Number(sf.maxDistKm);
+    if (Number.isFinite(Number(sf.proxRadiusKm))) state.proxRadiusKm = Number(sf.proxRadiusKm);
+    if (typeof sf.routesScreenVisible === 'boolean') state.routesScreenVisible = sf.routesScreenVisible;
+    if (typeof sf.poisScreenVisible === 'boolean') state.poisScreenVisible = sf.poisScreenVisible;
+    if (typeof sf.poiOnlyActiveRoute === 'boolean') state.poiOnlyActiveRoute = sf.poiOnlyActiveRoute;
+    if (sf.poiUi && typeof sf.poiUi === 'object') {
+      state.poiUi = { ...state.poiUi, ...sf.poiUi };
+    }
+    if (sf.activitiesUi && typeof sf.activitiesUi === 'object') {
+      state.activitiesUi = { ...state.activitiesUi, ...sf.activitiesUi };
+    }
+    if (syncUi) {
+      if ($('routeSearch')) $('routeSearch').value = state.searchQuery || '';
+      if ($('routeSortBy')) $('routeSortBy').value = state.sortBy || 'default';
+      if ($('btnRouteSortDir')) $('btnRouteSortDir').textContent = state.sortDir === 'desc' ? '↓' : '↑';
+      if ($('routeActivityFilter')) $('routeActivityFilter').value = state.routeActivityFilter || 'all';
+      if ($('chkRoutesOnlyVisibleMap')) $('chkRoutesOnlyVisibleMap').checked = Boolean(state.routesOnlyVisibleMap);
+      if ($('poiSearchInput')) $('poiSearchInput').value = (state.poiUi && state.poiUi.search) || '';
+      if ($('poiSourceFilter')) $('poiSourceFilter').value = (state.poiUi && state.poiUi.source) || 'all';
+      if ($('btmPoiSourceFilter')) $('btmPoiSourceFilter').value = (state.poiUi && state.poiUi.source) || 'all';
+      if ($('poiSortBy')) $('poiSortBy').value = (state.poiUi && state.poiUi.sort) || 'distance';
+      if ($('chkPoiOnlyVisibleMap')) $('chkPoiOnlyVisibleMap').checked = Boolean(state.poiUi && state.poiUi.onlyVisible);
+      if ($('poiDateField')) $('poiDateField').value = (state.poiUi && state.poiUi.dateField) || 'createdAt';
+      if ($('poiDateFrom')) $('poiDateFrom').value = (state.poiUi && state.poiUi.dateFrom) || '';
+      if ($('poiDateTo')) $('poiDateTo').value = (state.poiUi && state.poiUi.dateTo) || '';
+      if (sf.poiUi && Array.isArray(sf.poiUi.categories)) {
+        const catSet = new Set(sf.poiUi.categories);
+        document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
+          chk.checked = catSet.has(chk.value);
+        });
+      }
+      if (Number.isFinite(Number(sf.poiRadiusKm)) && typeof setPoiRadiusSliderValue === 'function') {
+        setPoiRadiusSliderValue(Number(sf.poiRadiusKm));
+      }
+      if (typeof syncAdvFilterInputs === 'function') syncAdvFilterInputs();
+      if (typeof syncRoutesVisibilityBtn === 'function') syncRoutesVisibilityBtn();
+      if (typeof syncPoisVisibilityBtn === 'function') syncPoisVisibilityBtn();
+      if (state.chartMode === 'filters' && typeof renderBottomFiltersPanel === 'function') renderBottomFiltersPanel();
+    }
+  }
+
   function buildPersistPayload() {
     stampMissingSystemTimestamps();
     return {
@@ -1162,6 +1265,7 @@
       googleApiKey: state.googleApiKey || '',
       gpsSettings: state.gpsSettings,
       offlineSettings: state.offlineSettings,
+      savedFilters: captureSavedFiltersSnapshot(),
       theme: document.documentElement.getAttribute('data-theme') || 'dark'
     };
   }
@@ -19651,7 +19755,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.9.8';
+  const WEB_APP_VERSION = '2.0.0';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -30896,15 +31000,82 @@
     return (state.photoGalleryCache || []).find((p) => p.id === id) || null;
   }
 
+  function buildGooglePhotosQueryForPhoto(photo) {
+    if (!photo) return '';
+    const baseName = String(photo.name || '').replace(/\.[^.]+$/, '').trim();
+    const dMs = Number(photo.dateMs) || (photo.dateIso ? Date.parse(photo.dateIso) : 0);
+    const dateStr = dMs > 0 ? new Date(dMs).toISOString().slice(0, 10) : '';
+    const place = String(photo.placeName || '').trim();
+    if (baseName && baseName.toLowerCase() !== 'foto') return baseName;
+    if (dateStr && place) return `${dateStr} ${place}`;
+    return dateStr || place || baseName;
+  }
+
+  function openPhotoQueryInGooglePhotos(query) {
+    const clean = String(query || '').trim();
+    const bridge = getNativeBridge();
+    if (bridge && typeof bridge.openInGooglePhotos === 'function') {
+      bridge.openInGooglePhotos(clean);
+      return;
+    }
+    const url = clean
+      ? `https://photos.google.com/search/${encodeURIComponent(clean)}`
+      : 'https://photos.google.com/';
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  window.__searchPhotoInGooglePhotos = (encId) => {
+    const photo = findGalleryPhotoByEncodedId(encId);
+    if (!photo) return;
+    const q = buildGooglePhotosQueryForPhoto(photo);
+    toast(`☁️ Buscando «${q || photo.name}» en Google Fotos...`);
+    openPhotoQueryInGooglePhotos(q);
+  };
+
   window.__openGalleryPhoto = (encId) => {
     const photo = findGalleryPhotoByEncodedId(encId);
     if (!photo) return;
     const bridge = getNativeBridge();
+    if (bridge && typeof bridge.openGalleryPhotoSmart === 'function') {
+      const cbId = 'gph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      if (!window.__geoNativeCallbacks) window.__geoNativeCallbacks = {};
+      window.__geoNativeCallbacks[cbId] = async (res) => {
+        try { delete window.__geoNativeCallbacks[cbId]; } catch (_) {}
+        if (res && res.ok) {
+          if (res.resolvedUri && res.resolvedUri !== photo.uri) {
+            photo.uri = res.resolvedUri;
+            photo.syncedFromCloud = false;
+            if (window.PhotoGalleryEngine && typeof window.PhotoGalleryEngine.updatePhotoUri === 'function') {
+              try { await window.PhotoGalleryEngine.updatePhotoUri(photo.id, res.resolvedUri); } catch (_) {}
+            }
+          }
+          return;
+        }
+        const q = (res && res.googlePhotosQuery) || buildGooglePhotosQueryForPhoto(photo);
+        const goCloud = confirm(
+          `La foto «${photo.name}» no se encontró en la galería local de este dispositivo.\n\n¿Quieres buscarla en Google Fotos?`
+        );
+        if (goCloud) openPhotoQueryInGooglePhotos(q);
+      };
+      const dMs = Number(photo.dateMs) || (photo.dateIso ? Date.parse(photo.dateIso) : 0) || 0;
+      bridge.openGalleryPhotoSmart(
+        String(photo.uri || ''),
+        String(photo.name || ''),
+        dMs,
+        String(photo.placeName || ''),
+        cbId
+      );
+      return;
+    }
     if (bridge && bridge.openGalleryPhoto && photo.uri && photo.uri.startsWith('content://')) {
       bridge.openGalleryPhoto(photo.uri);
       return;
     }
-    toast(`🖼 ${photo.folder ? photo.folder + '/' : ''}${photo.name} (${photo.dateFormatted || ''})`, 4000);
+    const q = buildGooglePhotosQueryForPhoto(photo);
+    const goCloud = confirm(
+      `No hay archivo local enlazado para «${photo.name}» en este dispositivo.\n\n¿Quieres buscar esta foto en Google Fotos?`
+    );
+    if (goCloud) openPhotoQueryInGooglePhotos(q);
   };
 
   async function preloadIndexedGalleryPhotos() {
@@ -30993,6 +31164,9 @@
     const placeRow = photo.placeName
       ? `<div style="font-size:11.5px;font-weight:700;color:var(--pine);margin-bottom:4px">📍 ${escapeHtml(photo.placeName)}${photo.approxLocation ? ' <span style="color:var(--ochre)">(ubicación aprox.)</span>' : ''}</div>`
       : '';
+    const cloudHint = photo.syncedFromCloud && !photo.uri
+      ? `<div style="font-size:10.5px;color:var(--ink-muted);margin-bottom:6px">☁️ Miniatura sincronizada desde Drive · al ir a galería se buscará en este dispositivo o en Google Fotos.</div>`
+      : '';
     overlay.innerHTML = `<div class="modal" style="max-width:420px;padding:12px">
       <div class="modal-head" style="margin-bottom:8px">
         <h3 class="modal-title" style="font-size:13px;word-break:break-word">🖼 ${escapeHtml(photo.name)}</h3>
@@ -31000,12 +31174,14 @@
       </div>
       ${img ? `<img src="${img}" alt="${escapeAttr(photo.name)}" style="width:100%;max-height:58vh;object-fit:contain;border-radius:8px;background:#0f172a;display:block;margin-bottom:8px"/>` : ''}
       ${placeRow}
+      ${cloudHint}
       <div class="mono" style="font-size:11px;color:var(--ink-muted);margin-bottom:8px">
         ${escapeHtml(photo.dateFormatted || '')}${photo.folder ? ` · ${escapeHtml(photo.folder)}` : ''}<br/>
         ${photo.approxLocation ? 'GPS aprox.' : 'GPS'}: ${Number(photo.lat).toFixed(5)}, ${Number(photo.lon).toFixed(5)}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
         <button type="button" class="btn btn-secondary btn-sm" style="flex:1" onclick="window.__openGalleryPhoto('${encId}')">🖼 Ir a galería</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.__searchPhotoInGooglePhotos('${encId}')" title="Buscar esta foto en Google Fotos">☁️ Google Fotos</button>
         <button type="button" class="btn btn-primary btn-sm" style="flex:1" onclick="window.__addGalleryPhotoToLib('${encId}')">⭐ Biblioteca</button>
         <button type="button" class="btn btn-primary btn-sm" style="width:100%" onclick="window.__addGalleryPhotoToShortRoute && window.__addGalleryPhotoToShortRoute('${encId}')">🚶 + Ruta corta</button>
         ${hasActive ? `<button type="button" class="btn btn-ochre btn-sm" style="width:100%" onclick="window.__addGalleryPhotoToRoute('${encId}')">📌 Añadir a ruta activa</button>` : ''}
@@ -34224,6 +34400,515 @@
   }
 
   /* ========================================================================
+     Google Drive Incremental Backup & Multi-Device Sync Wiring
+     ======================================================================== */
+
+  function mergeDeduplicatedArray(localArr, remoteArr, keyFn) {
+    const out = Array.isArray(localArr) ? [...localArr] : [];
+    const seen = new Map();
+    out.forEach((it, idx) => {
+      const k = keyFn(it);
+      if (k) seen.set(k, idx);
+    });
+    for (const it of (Array.isArray(remoteArr) ? remoteArr : [])) {
+      if (!it) continue;
+      const k = keyFn(it);
+      if (k && seen.has(k)) {
+        const idx = seen.get(k);
+        const cur = out[idx];
+        const curTs = Number(cur && cur.updatedAt) || 0;
+        const remTs = Number(it && it.updatedAt) || 0;
+        if (remTs >= curTs) out[idx] = { ...cur, ...it };
+      } else {
+        if (k) seen.set(k, out.length);
+        out.push(it);
+      }
+    }
+    return out;
+  }
+
+  function initGoogleDriveSync() {
+    if (!window.GeoDataDriveSync) return;
+
+    function fmtTs(ms) {
+      if (!ms) return '—';
+      try {
+        const d = new Date(ms);
+        return `${d.toLocaleDateString('es-ES')} ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function renderDriveSyncUi(meta, extra = {}) {
+      const m = meta || {};
+      const chk = $('chkDriveAutoSync');
+      if (chk) chk.checked = Boolean(m.enabled);
+      const discBtn = $('btnDriveDisconnect');
+      if (discBtn) discBtn.style.display = (m.enabled || m.accountEmail) ? 'inline-flex' : 'none';
+      const sigEl = $('driveSigningInfoText');
+      if (sigEl) {
+        const pkg = m.packageName || 'com.geodata.gps';
+        const sha = m.sha1 || '24:0E:52:32:81:CA:5F:C0:C0:56:2B:2F:E9:E7:B3:68:68:EE:C1:A2';
+        sigEl.innerHTML = `Paquete: ${escapeHtml(pkg)}<br/>SHA-1: ${escapeHtml(sha)}`;
+      }
+      const setupDetails = $('driveCloudSetupBox');
+      if (setupDetails && m.needsCloudSetup) setupDetails.open = true;
+
+      const box = $('driveSyncStatusBox');
+      if (!box) return;
+      if (extra.syncing) {
+        box.innerHTML = `⏳ <strong>${escapeHtml(extra.phase || 'Sincronizando con Google Drive...')}</strong>`;
+        return;
+      }
+      const lines = [];
+      if (m.accountEmail) {
+        lines.push(`👤 Cuenta: <strong>${escapeHtml(m.accountEmail)}</strong> · carpeta <strong>geodata</strong>`);
+      } else if (m.enabled) {
+        lines.push(`☁️ Activa · carpeta <strong>Google Drive / geodata</strong>`);
+      } else {
+        lines.push(`Desactivada. Actívala para conceder permisos con tu cuenta de Google por defecto y guardar copias incrementales en <strong>Google Drive / geodata</strong>.`);
+      }
+      if (m.lastBackupAt) {
+        const kindLbl = m.lastBackupKind === 'full' ? 'Completa' : 'Incremental';
+        lines.push(`💾 Última copia (${kindLbl}): <strong>${escapeHtml(fmtTs(m.lastBackupAt))}</strong>${m.lastBackupSummary ? ` · ${escapeHtml(m.lastBackupSummary)}` : ''}`);
+      }
+      if (m.lastPullAt) {
+        lines.push(`⬇️ Última integración remota: ${escapeHtml(fmtTs(m.lastPullAt))}${m.lastPullSummary ? ` · ${escapeHtml(m.lastPullSummary)}` : ''}`);
+      }
+      if (m.lastError) {
+        lines.push(`<span style="color:#f59e0b">⚠️ ${escapeHtml(m.lastError)}</span>`);
+      }
+      box.innerHTML = lines.join('<br/>');
+    }
+
+    const adapter = {
+      async captureLocalState() {
+        const persisted = buildPersistPayload();
+        const gisLayers =
+          window.GisLayersEngine && typeof window.GisLayersEngine.getLayersSnapshot === 'function'
+            ? window.GisLayersEngine.getLayersSnapshot()
+            : [];
+        const gisConfig =
+          window.GisLayersEngine && typeof window.GisLayersEngine.getConfigSnapshot === 'function'
+            ? window.GisLayersEngine.getConfigSnapshot()
+            : null;
+        let galleryPhotos = [];
+        if (window.PhotoGalleryEngine && typeof window.PhotoGalleryEngine.getAllPhotos === 'function') {
+          try { galleryPhotos = await window.PhotoGalleryEngine.getAllPhotos(); } catch (_) {}
+        }
+        return {
+          ...persisted,
+          gisLayers,
+          gisConfig,
+          galleryPhotos
+        };
+      },
+
+      async applyRemotePayload(payload, isFullBase, remoteTs) {
+        if (!payload || typeof payload !== 'object') return { changesCount: 0, summary: '' };
+        const up = isFullBase ? payload : (payload.upserts || {});
+        const del = isFullBase ? {} : (payload.deletes || {});
+        const scalars = up.scalars || {};
+        const cols = up.collections || {};
+        const maps = up.maps || {};
+        const sets = up.sets || {};
+        const delCols = del.collections || {};
+        const delMaps = del.maps || {};
+
+        let changesCount = 0;
+        const summaryParts = [];
+        let chronoTouched = false;
+
+        // 1. Scalars (settings, profile, active filters, chronology config, theme)
+        if (scalars.userProfile && typeof scalars.userProfile === 'object') {
+          state.userProfile = { ...state.userProfile, ...scalars.userProfile };
+          changesCount++;
+        }
+        if (scalars.mapSettings && typeof scalars.mapSettings === 'object') {
+          state.mapSettings = { ...state.mapSettings, ...scalars.mapSettings };
+          changesCount++;
+        }
+        if (scalars.gpsSettings && typeof scalars.gpsSettings === 'object') {
+          state.gpsSettings = { ...state.gpsSettings, ...scalars.gpsSettings };
+          changesCount++;
+        }
+        if (scalars.offlineSettings && typeof scalars.offlineSettings === 'object') {
+          state.offlineSettings = { ...state.offlineSettings, ...scalars.offlineSettings };
+          changesCount++;
+        }
+        if (scalars.chronology && typeof scalars.chronology === 'object') {
+          state.chronology = { ...state.chronology, ...scalars.chronology };
+          chronoTouched = true;
+          changesCount++;
+        }
+        if (scalars.sportGoals && typeof scalars.sportGoals === 'object') {
+          state.sportGoals = { ...state.sportGoals, ...scalars.sportGoals };
+          changesCount++;
+        }
+        if (Array.isArray(scalars.recoveryLog)) {
+          state.recoveryLog = mergeDeduplicatedArray(state.recoveryLog, scalars.recoveryLog, (x) => x && x.date);
+          changesCount++;
+        }
+        if (scalars.savedBleDevice !== undefined) {
+          state.bleHr.savedDevice = scalars.savedBleDevice;
+          changesCount++;
+        }
+        if (Array.isArray(scalars.recentRouteIds)) {
+          const merged = Array.from(new Set([...scalars.recentRouteIds, ...(state.recentRouteIds || [])])).slice(0, 10);
+          state.recentRouteIds = merged;
+          changesCount++;
+        }
+        if (scalars.activeRouteId !== undefined && !state.activeRouteId && scalars.activeRouteId) {
+          state.activeRouteId = scalars.activeRouteId;
+          changesCount++;
+        }
+        if (scalars.theme === 'light' || scalars.theme === 'dark') {
+          document.documentElement.setAttribute('data-theme', scalars.theme);
+          changesCount++;
+        }
+        if (scalars.gisConfig && window.GisLayersEngine && typeof window.GisLayersEngine.applyConfigSnapshot === 'function') {
+          window.GisLayersEngine.applyConfigSnapshot(scalars.gisConfig);
+          changesCount++;
+        }
+
+        // 2. Collections: userRoutes
+        if (cols.userRoutes && typeof cols.userRoutes === 'object') {
+          let routeUpdates = 0;
+          const byId = new Map((state.userRoutes || []).map((r, i) => [r && r.id, i]));
+          for (const [rid, rr] of Object.entries(cols.userRoutes)) {
+            if (!rr || !rid) continue;
+            if (byId.has(rid)) {
+              const idx = byId.get(rid);
+              const cur = state.userRoutes[idx];
+              const curTs = Number(cur && cur.updatedAt) || 0;
+              const remTs = Number(rr.updatedAt) || Number(remoteTs) || 0;
+              if (!isFullBase || remTs >= curTs) {
+                state.userRoutes[idx] = rr;
+                routeUpdates++;
+              }
+            } else {
+              state.userRoutes.push(rr);
+              byId.set(rid, state.userRoutes.length - 1);
+              routeUpdates++;
+            }
+            if (rr.isChronology) chronoTouched = true;
+          }
+          if (routeUpdates > 0) {
+            changesCount += routeUpdates;
+            summaryParts.push(`${routeUpdates} ruta(s)`);
+          }
+        }
+        if (Array.isArray(delCols.userRoutes) && delCols.userRoutes.length > 0) {
+          const delSet = new Set(delCols.userRoutes);
+          state.userRoutes = (state.userRoutes || []).filter((r) => {
+            if (!r || !delSet.has(r.id)) return true;
+            const localMod = Number(r.updatedAt) || 0;
+            if (remoteTs && localMod > remoteTs) return true;
+            if (r.isChronology) chronoTouched = true;
+            changesCount++;
+            return false;
+          });
+        }
+        if (chronoTouched) invalidateChronologyDateIndex();
+
+        // 3. Collections: libraryPois
+        if (cols.libraryPois && typeof cols.libraryPois === 'object') {
+          if (!Array.isArray(state.libraryPois)) state.libraryPois = [];
+          const byId = new Map(state.libraryPois.map((p, i) => [p && p.id, i]));
+          let poiUpdates = 0;
+          for (const [pid, rp] of Object.entries(cols.libraryPois)) {
+            if (!rp || !pid) continue;
+            if (byId.has(pid)) {
+              const idx = byId.get(pid);
+              const cur = state.libraryPois[idx];
+              const curTs = Number(cur && cur.updatedAt) || 0;
+              const remTs = Number(rp.updatedAt) || Number(remoteTs) || 0;
+              if (!isFullBase || remTs >= curTs) {
+                state.libraryPois[idx] = rp;
+                poiUpdates++;
+              }
+            } else {
+              state.libraryPois.push(rp);
+              byId.set(pid, state.libraryPois.length - 1);
+              poiUpdates++;
+            }
+          }
+          if (poiUpdates > 0) {
+            changesCount += poiUpdates;
+            summaryParts.push(`${poiUpdates} POI(s)`);
+          }
+        }
+        if (Array.isArray(delCols.libraryPois) && delCols.libraryPois.length > 0) {
+          const delSet = new Set(delCols.libraryPois);
+          state.libraryPois = (state.libraryPois || []).filter((p) => {
+            if (!p || !delSet.has(p.id)) return true;
+            if (remoteTs && (Number(p.updatedAt) || 0) > remoteTs) return true;
+            changesCount++;
+            return false;
+          });
+        }
+
+        // 4. Collections: categories
+        if (cols.categories && typeof cols.categories === 'object') {
+          const byId = new Map((state.categories || []).map((c, i) => [c && c.id, i]));
+          let catUpdates = 0;
+          for (const [cid, rc] of Object.entries(cols.categories)) {
+            if (!rc || !cid) continue;
+            if (byId.has(cid)) {
+              const idx = byId.get(cid);
+              if (isFullBase) {
+                const cur = state.categories[idx];
+                state.categories[idx] = {
+                  ...cur,
+                  ...rc,
+                  routeIds: Array.from(new Set([...(cur.routeIds || []), ...(rc.routeIds || [])])),
+                  excludedRouteIds: Array.from(new Set([...(cur.excludedRouteIds || []), ...(rc.excludedRouteIds || [])]))
+                };
+              } else {
+                state.categories[idx] = rc;
+              }
+              catUpdates++;
+            } else {
+              state.categories.push(rc);
+              byId.set(cid, state.categories.length - 1);
+              catUpdates++;
+            }
+          }
+          if (catUpdates > 0) {
+            changesCount += catUpdates;
+            summaryParts.push(`${catUpdates} cat.`);
+          }
+        }
+        if (Array.isArray(delCols.categories) && delCols.categories.length > 0) {
+          const delSet = new Set(delCols.categories);
+          state.categories = (state.categories || []).filter((c) => !c || !delSet.has(c.id));
+          changesCount += delSet.size;
+        }
+
+        // 5. Collections: gisLayers
+        if (cols.gisLayers && typeof cols.gisLayers === 'object') {
+          const arr = Object.values(cols.gisLayers).filter(Boolean);
+          if (arr.length > 0 && window.GisLayersEngine && typeof window.GisLayersEngine.mergeImportedLayers === 'function') {
+            const merged = window.GisLayersEngine.mergeImportedLayers(arr);
+            if (merged > 0) {
+              changesCount += merged;
+              summaryParts.push(`${merged} capa(s) GIS`);
+            }
+          }
+        }
+
+        // 6. Collections: galleryPhotos (thumbnails!)
+        if ((cols.galleryPhotos && typeof cols.galleryPhotos === 'object') || (Array.isArray(delCols.galleryPhotos) && delCols.galleryPhotos.length > 0)) {
+          if (window.PhotoGalleryEngine && typeof window.PhotoGalleryEngine.mergeSyncedPhotos === 'function') {
+            try {
+              const pRes = await window.PhotoGalleryEngine.mergeSyncedPhotos(cols.galleryPhotos || {}, delCols.galleryPhotos || []);
+              if (pRes && (pRes.added > 0 || pRes.updated > 0)) {
+                state.photoGalleryCache = await window.PhotoGalleryEngine.getAllPhotos();
+                changesCount += pRes.added + pRes.updated;
+                summaryParts.push(`${pRes.added + pRes.updated} foto(s)`);
+              }
+            } catch (_) {}
+          }
+        }
+
+        // 7. Maps (route POIs, comments, executions, photos, edits, overrides)
+        const listMapKeyFns = {
+          userPoisByRoute: (p) => (p && p.id) || `${p && p.name}|${p && p.lat}|${p && p.lon}`,
+          userDirPointsByRoute: (p) => (p && p.id) || `${p && p.lat}|${p && p.lon}|${p && p.dir}`,
+          userCommentsByRoute: (c) => (c && c.id) || `${c && c.author}|${c && c.date}|${c && c.text}`,
+          userPoiComments: (c) => (c && c.id) || `${c && c.author}|${c && c.date}|${c && c.text}`,
+          routeExecutionsByRoute: (e) => (e && e.id) || `${e && e.dateIso}|${e && e.distanceKm}`
+        };
+        const plainMapNames = [
+          'routeAutoTurns', 'userPoiPhotos', 'userPoiEdits', 'userRouteHealth',
+          'routeColorsByRoute', 'routeActivityOverrides', 'routePlaceOverrides',
+          'routeThumbOverrides', 'routeNameOverrides', 'permReversedRoutes', 'routeMetaDates'
+        ];
+
+        for (const [mapName, keyFn] of Object.entries(listMapKeyFns)) {
+          if (maps[mapName] && typeof maps[mapName] === 'object') {
+            if (!state[mapName] || typeof state[mapName] !== 'object') state[mapName] = {};
+            for (const [k, v] of Object.entries(maps[mapName])) {
+              state[mapName][k] = isFullBase
+                ? mergeDeduplicatedArray(state[mapName][k], v, keyFn)
+                : (Array.isArray(v) ? v : []);
+              changesCount++;
+            }
+          }
+          if (Array.isArray(delMaps[mapName]) && state[mapName]) {
+            for (const k of delMaps[mapName]) {
+              delete state[mapName][k];
+              changesCount++;
+            }
+          }
+        }
+
+        for (const mapName of plainMapNames) {
+          if (maps[mapName] && typeof maps[mapName] === 'object') {
+            if (!state[mapName] || typeof state[mapName] !== 'object') state[mapName] = {};
+            Object.assign(state[mapName], maps[mapName]);
+            changesCount += Object.keys(maps[mapName]).length;
+          }
+          if (Array.isArray(delMaps[mapName]) && state[mapName]) {
+            for (const k of delMaps[mapName]) {
+              delete state[mapName][k];
+              changesCount++;
+            }
+          }
+        }
+
+        // 8. Sets (deleted built-in route / POI IDs)
+        if (Array.isArray(sets.deletedRouteIds)) {
+          state.deletedRouteIds = isFullBase
+            ? Array.from(new Set([...(state.deletedRouteIds || []), ...sets.deletedRouteIds]))
+            : [...sets.deletedRouteIds];
+          changesCount++;
+        }
+        if (Array.isArray(sets.deletedPoiIds)) {
+          state.deletedPoiIds = isFullBase
+            ? Array.from(new Set([...(state.deletedPoiIds || []), ...sets.deletedPoiIds]))
+            : [...sets.deletedPoiIds];
+          changesCount++;
+        }
+
+        // 9. Apply synced filters last & refresh entire UI
+        if (scalars.savedFilters && typeof scalars.savedFilters === 'object') {
+          applySavedFiltersSnapshot(scalars.savedFilters, true);
+          changesCount++;
+        }
+
+        savePersistedState();
+        await flushPersistedStateToIdb();
+        updateThemeToggleLabel();
+        syncUserProfileUI();
+        syncGpsSettingsUI();
+        syncMapSettingsUI();
+        if (typeof syncChronologyUI === 'function') syncChronologyUI();
+        applyWorkspaceVisibility();
+        renderCategoryChips();
+        renderRoutesList();
+        renderPoisTab();
+        renderUnifiedPoisOnMap();
+        renderMultiRoutesOnMap();
+        if (state.photoGalleryVisible) renderPhotoGalleryOnMap();
+        updateHiddenOriginInfo();
+
+        return {
+          changesCount,
+          summary: summaryParts.join(', ') || (changesCount > 0 ? `${changesCount} cambios` : '')
+        };
+      }
+    };
+
+    window.GeoDataDriveSync.init(adapter);
+    window.GeoDataDriveSync.onStatusChange((meta, extra) => renderDriveSyncUi(meta, extra));
+    window.GeoDataDriveSync.loadMeta().then((meta) => renderDriveSyncUi(meta));
+
+    const chkAuto = $('chkDriveAutoSync');
+    if (chkAuto) {
+      chkAuto.addEventListener('change', async () => {
+        const res = await window.GeoDataDriveSync.setEnabled(chkAuto.checked, true);
+        if (!res.ok) {
+          if (res.error) toast(`☁️ Drive: ${res.error}`, 5000);
+          const m = await window.GeoDataDriveSync.loadMeta();
+          renderDriveSyncUi(m);
+        } else if (chkAuto.checked) {
+          const suffix = res.pushedKind === 'full'
+            ? 'Primera copia completa guardada.'
+            : res.pushedKind === 'incremental'
+              ? `Copia incremental guardada (${res.pushedSummary}).`
+              : 'Sincronizado al día.';
+          toast(`☁️ Google Drive activado · ${suffix}`, 4500);
+        } else {
+          toast('☁️ Copia automática en Google Drive desactivada.');
+        }
+      });
+    }
+
+    const btnSyncNow = $('btnDriveSyncNow');
+    if (btnSyncNow) {
+      btnSyncNow.addEventListener('click', async () => {
+        const res = await window.GeoDataDriveSync.syncNow();
+        if (!res.ok) {
+          if (!res.cancelled && res.error) toast(`☁️ Drive: ${res.error}`, 5000);
+          return;
+        }
+        const bits = [];
+        if (res.pulledChangesCount > 0) bits.push(`integrados ${res.pullSummary || res.pulledChangesCount + ' cambios'}`);
+        if (res.pushedKind === 'full') bits.push('primera copia completa subida');
+        else if (res.pushedKind === 'incremental') bits.push(`copia incremental (${res.pushedSummary})`);
+        else bits.push('sin cambios nuevos que subir');
+        toast(`☁️ Drive sincronizado · ${bits.join(' · ')}.`, 4500);
+      });
+    }
+
+    const btnFull = $('btnDriveFullBackup');
+    if (btnFull) {
+      btnFull.addEventListener('click', async () => {
+        const res = await window.GeoDataDriveSync.fullBackupNow();
+        if (!res.ok) {
+          if (!res.cancelled && res.error) toast(`☁️ Drive: ${res.error}`, 5000);
+          return;
+        }
+        toast(`📦 Copia completa guardada en Google Drive / geodata (${res.pushedSummary || ''}).`, 4500);
+      });
+    }
+
+    const btnReconnect = $('btnDriveReconnect');
+    if (btnReconnect) {
+      btnReconnect.addEventListener('click', async () => {
+        const res = await window.GeoDataDriveSync.setEnabled(true, true);
+        if (!res.ok && !res.cancelled && res.error) {
+          toast(`☁️ Drive: ${res.error}`, 5000);
+        } else if (res.ok) {
+          toast('☁️ Permisos de Google Drive verificados.');
+        }
+      });
+    }
+
+    const btnDisconnect = $('btnDriveDisconnect');
+    if (btnDisconnect) {
+      btnDisconnect.addEventListener('click', async () => {
+        if (!confirm('¿Desconectar Google Drive en este dispositivo? (Los archivos de tu carpeta geodata en Drive no se borrarán.)')) return;
+        await window.GeoDataDriveSync.disconnect();
+        toast('☁️ Google Drive desconectado en este dispositivo.');
+      });
+    }
+
+    const btnCopySha = $('btnCopyDriveSha1');
+    if (btnCopySha) {
+      btnCopySha.addEventListener('click', async () => {
+        const m = await window.GeoDataDriveSync.loadMeta();
+        const txt = `Paquete: ${m.packageName || 'com.geodata.gps'}\nSHA-1: ${m.sha1 || '24:0E:52:32:81:CA:5F:C0:C0:56:2B:2F:E9:E7:B3:68:68:EE:C1:A2'}`;
+        const bridge = getNativeBridge();
+        if (bridge && typeof bridge.copyToClipboard === 'function') {
+          bridge.copyToClipboard(txt);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          try { await navigator.clipboard.writeText(txt); } catch (_) {}
+        }
+        toast('📋 Paquete y SHA-1 copiados al portapapeles.');
+      });
+    }
+
+    // Startup automatic check: pull remote changes & run 24h incremental (or initial full) backup
+    setTimeout(async () => {
+      try {
+        const res = await window.GeoDataDriveSync.syncOnStartup();
+        if (res && res.ok && !res.skipped) {
+          if (res.pulledChangesCount > 0) {
+            toast(`☁️ Drive sincronizado al arrancar (${res.pullSummary || res.pulledChangesCount + ' cambios'}).`, 4000);
+          } else if (res.pushedKind === 'full') {
+            toast('☁️ Primera copia completa guardada en Google Drive / geodata.', 3500);
+          } else if (res.pushedKind === 'incremental') {
+            toast(`☁️ Copia incremental guardada en Drive (${res.pushedSummary}).`, 3500);
+          }
+        }
+      } catch (_) {}
+    }, 900);
+  }
+
+  /* ========================================================================
      Bootstrap
      ======================================================================== */
 
@@ -34256,6 +34941,7 @@
     syncGpsSettingsUI();
     syncMapSettingsUI();
     syncUserProfileUI();
+    applySavedFiltersSnapshot(captureSavedFiltersSnapshot(), true);
     syncAdvFilterInputs();
     updateBleHrUI();
     refreshBleDevicesList();
@@ -34325,8 +35011,9 @@
     } catch (_) {}
     setTimeout(checkRecoverRecordingDraft, 450);
     setTimeout(backfillMissingUserRouteThumbs, 2500);
-    preloadIndexedGalleryPhotos();
+    await preloadIndexedGalleryPhotos();
     initChronologyEngine();
+    initGoogleDriveSync();
   }
 
   function importExternalGpxPayload(rawPayload) {

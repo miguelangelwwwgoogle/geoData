@@ -383,13 +383,18 @@
     const placeLine = photo.placeName
       ? `<div style="font-size:10.5px;color:var(--pine);font-weight:600;margin-bottom:4px">📍 ${escapeHtml(photo.placeName)}${photo.approxLocation ? ' <span style="color:var(--ochre)">(aprox.)</span>' : ''}</div>`
       : '';
+    const cloudHint = photo.syncedFromCloud && !photo.uri
+      ? `<div style="font-size:10px;color:var(--ink-muted);margin-bottom:4px">☁️ Miniatura sincronizada · buscará en este dispositivo o Google Fotos</div>`
+      : '';
     return `<div class="gallery-photo-popup" style="min-width:210px">
       ${img ? `<img src="${img}" alt="${escapeHtml(photo.name)}" style="width:100%;max-height:175px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block;cursor:pointer" onclick="window.__previewGalleryPhoto('${safeId}')"/>` : ''}
       <div style="font-size:11.5px;font-weight:700;color:var(--ink-primary);word-break:break-word">${escapeHtml(photo.name)}</div>
       <div class="mono" style="font-size:10.5px;color:var(--ink-muted);margin:2px 0 4px">${escapeHtml(photo.dateFormatted || '')}${photo.folder ? ` · ${escapeHtml(photo.folder)}` : ''}</div>
       ${placeLine}
+      ${cloudHint}
       <div style="display:flex;flex-wrap:wrap;gap:4px">
         <button type="button" class="btn btn-secondary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__openGalleryPhoto('${safeId}')">🖼 Ir a galería</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="font-size:11px;padding:4px 6px" title="Buscar esta foto en Google Fotos" onclick="window.__searchPhotoInGooglePhotos && window.__searchPhotoInGooglePhotos('${safeId}')">☁️ G.Fotos</button>
         <button type="button" class="btn btn-primary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToLib('${safeId}')">⭐ Biblioteca</button>
         <button type="button" class="btn btn-primary btn-sm" style="width:100%;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToShortRoute && window.__addGalleryPhotoToShortRoute('${safeId}')">🚶 + Ruta corta</button>
         ${hasActiveRoute ? `<button type="button" class="btn btn-ochre btn-sm" style="width:100%;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToRoute('${safeId}')">📌 Añadir a ruta activa</button>` : ''}
@@ -421,11 +426,195 @@
     </div>`;
   }
 
+  async function updatePhotoUri(id, newUri) {
+    if (!id || !newUri) return false;
+    const db = await openDb();
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const rec = req.result;
+        if (!rec) { resolve(false); return; }
+        rec.uri = newUri;
+        rec.syncedFromCloud = false;
+        store.put(rec);
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  }
+
+  async function deletePhotosByIds(ids) {
+    if (!Array.isArray(ids) || !ids.length) return 0;
+    const db = await openDb();
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      let removed = 0;
+      for (const id of ids) {
+        if (id) {
+          store.delete(id);
+          removed++;
+        }
+      }
+      tx.oncomplete = () => resolve(removed);
+      tx.onerror = () => resolve(0);
+    });
+  }
+
+  function compactThumbDataUrl(dataUrl, maxDim = 260, quality = 0.65) {
+    return new Promise((resolve) => {
+      if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+        resolve(dataUrl || '');
+        return;
+      }
+      // Already compact (< 20 KB)
+      if (dataUrl.length <= 22000) {
+        resolve(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(24, Math.round((img.width || maxDim) * ratio));
+          const h = Math.max(24, Math.round((img.height || maxDim) * ratio));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        } catch (_) {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  function canonicalPhotoSyncKey(p) {
+    if (!p) return '';
+    const nm = String(p.name || '').trim().toLowerCase();
+    const dSec = Number.isFinite(Number(p.dateMs)) && Number(p.dateMs) > 0
+      ? Math.round(Number(p.dateMs) / 1000)
+      : 0;
+    if (nm && dSec > 0) return `ph:${nm}:${dSec}`;
+    if (nm && Number.isFinite(p.lat) && Number.isFinite(p.lon)) {
+      return `ph:${nm}:${Number(p.lat).toFixed(4)},${Number(p.lon).toFixed(4)}`;
+    }
+    return String(p.id || '');
+  }
+
+  async function buildSyncPhotoMap(allPhotos, deviceId) {
+    const out = {};
+    const list = Array.isArray(allPhotos) ? allPhotos : await getAllPhotos();
+    for (const p of list) {
+      if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
+      const key = canonicalPhotoSyncKey(p);
+      if (!key) continue;
+      const pinThumb = await compactThumbDataUrl(p.pinThumb || '', 64, 0.65);
+      const viewThumb = await compactThumbDataUrl(p.viewThumb || p.pinThumb || '', 260, 0.65);
+      out[key] = {
+        id: key,
+        name: p.name || 'Foto',
+        folder: p.folder || '',
+        lat: Number(p.lat),
+        lon: Number(p.lon),
+        dateIso: p.dateIso || '',
+        dateMs: Number(p.dateMs) || 0,
+        dateFormatted: p.dateFormatted || (p.dateIso ? formatShortDate(p.dateIso) : ''),
+        placeName: p.placeName || '',
+        approxLocation: Boolean(p.approxLocation),
+        pinThumb,
+        viewThumb,
+        originDeviceId: p.originDeviceId || deviceId || ''
+      };
+    }
+    return out;
+  }
+
+  async function mergeSyncedPhotos(remoteMap, deletedKeys = []) {
+    const existing = await getAllPhotos();
+    const byKey = new Map();
+    const byNameDate = new Map();
+    for (const p of existing) {
+      if (!p) continue;
+      byKey.set(p.id, p);
+      const ck = canonicalPhotoSyncKey(p);
+      if (ck) byNameDate.set(ck, p);
+    }
+
+    const toPut = [];
+    let added = 0;
+    let updated = 0;
+
+    if (remoteMap && typeof remoteMap === 'object') {
+      for (const [k, rp] of Object.entries(remoteMap)) {
+        if (!rp || !Number.isFinite(Number(rp.lat)) || !Number.isFinite(Number(rp.lon))) continue;
+        const local = byKey.get(k) || byKey.get(rp.id) || byNameDate.get(k);
+        if (local) {
+          // Preserve local device's working content:// URI if present; refresh metadata/thumbs if missing
+          const merged = {
+            ...local,
+            placeName: local.placeName || rp.placeName || '',
+            pinThumb: local.pinThumb || rp.pinThumb || '',
+            viewThumb: local.viewThumb || rp.viewThumb || '',
+            folder: local.folder || rp.folder || '',
+            dateFormatted: local.dateFormatted || rp.dateFormatted || ''
+          };
+          if (merged.placeName !== local.placeName || merged.viewThumb !== local.viewThumb || merged.pinThumb !== local.pinThumb) {
+            toPut.push(merged);
+            updated++;
+          }
+        } else {
+          toPut.push({
+            id: rp.id || k,
+            name: rp.name || 'Foto',
+            folder: rp.folder || '',
+            uri: '', // Will be resolved on this device via MediaStore or Google Photos fallback
+            syncedFromCloud: true,
+            originDeviceId: rp.originDeviceId || '',
+            lat: Number(rp.lat),
+            lon: Number(rp.lon),
+            dateIso: rp.dateIso || '',
+            dateMs: Number(rp.dateMs) || 0,
+            dateFormatted: rp.dateFormatted || (rp.dateIso ? formatShortDate(rp.dateIso) : ''),
+            placeName: rp.placeName || '',
+            approxLocation: Boolean(rp.approxLocation),
+            pinThumb: rp.pinThumb || '',
+            viewThumb: rp.viewThumb || rp.pinThumb || ''
+          });
+          added++;
+        }
+      }
+    }
+
+    if (toPut.length > 0) await putPhotosBatch(toPut);
+    if (Array.isArray(deletedKeys) && deletedKeys.length > 0) {
+      const delIds = [];
+      for (const dk of deletedKeys) {
+        const local = byKey.get(dk) || byNameDate.get(dk);
+        if (local && local.syncedFromCloud) delIds.push(local.id);
+      }
+      if (delIds.length > 0) await deletePhotosByIds(delIds);
+    }
+    return { added, updated };
+  }
+
   global.PhotoGalleryEngine = {
     getAllPhotos,
     countPhotos,
     putPhotosBatch,
     clearAllPhotos,
+    updatePhotoUri,
+    deletePhotosByIds,
+    compactThumbDataUrl,
+    canonicalPhotoSyncKey,
+    buildSyncPhotoMap,
+    mergeSyncedPhotos,
     indexWebFiles,
     clusterPhotosOnMap,
     renderClustersOnLayer
