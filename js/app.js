@@ -18114,7 +18114,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '1.8.55';
+  const WEB_APP_VERSION = '1.8.56';
 
   async function checkAndInstallRepoUpdate(btn) {
     const bridge = getNativeBridge();
@@ -18751,19 +18751,25 @@
       if ($('poiSourceFilter') && $('poiSourceFilter').value !== 'all') $('poiSourceFilter').value = 'all';
     }
     const effSrc = isSimple ? 'all' : (!showChronoOpt && ui.source === 'chronology' ? 'all' : ui.source);
+    const searchTarget = state.btmSearchTarget === 'poi' ? 'poi' : 'route';
 
     panel.innerHTML = `
       <div class="filters-drawer-grid">
-        <input class="input" id="btmPoiSearchInput" type="search" placeholder="Filtrar POI, __ o comentario..." value="${escapeAttr(ui.search || '')}" style="font-size:11px;padding:4px 7px" aria-label="Filtrar POI" />
-        <select class="select expert-only" id="btmPoiSourceFilter" style="font-size:11px;padding:4px 5px;width:118px" aria-label="Origen de POI">
+        <select class="select" id="btmUnifiedSearchTarget" style="font-size:11px;padding:4px 5px;width:80px;flex-shrink:0" aria-label="Buscar en">
+          <option value="route" ${searchTarget === 'route' ? 'selected' : ''}>🗺 Ruta</option>
+          <option value="poi" ${searchTarget === 'poi' ? 'selected' : ''}>📍 POI</option>
+        </select>
+        <input class="input" id="btmUnifiedSearchInput" type="search" placeholder="${searchTarget === 'route' ? 'Buscar ruta por nombre...' : 'Filtrar POI, __ o comentario...'}" value="${escapeAttr(searchTarget === 'route' ? (state.searchQuery || '') : (ui.search || ''))}" style="flex:1;min-width:0;font-size:11.5px;padding:4px 7px" aria-label="${searchTarget === 'route' ? 'Buscar rutas' : 'Filtrar POI'}" />
+        <button type="button" class="btn btn-primary btn-sm" id="btnBtmUnifiedSearchGo" style="padding:4px 8px;font-size:11px;flex-shrink:0" aria-label="Buscar">🔍</button>
+        ${searchTarget === 'poi' ? `<select class="select expert-only" id="btmPoiSourceFilter" style="font-size:10.5px;padding:4px 4px;width:96px;flex-shrink:0" aria-label="Origen de POI">
           <option value="all" ${effSrc === 'all' ? 'selected' : ''}>Origen: Todos</option>
           <option value="library" ${effSrc === 'library' ? 'selected' : ''}>⭐ Biblioteca</option>
           ${showChronoOpt ? `<option value="chronology" ${effSrc === 'chronology' ? 'selected' : ''}>🕒 Cronología</option>` : ''}
           <option value="routes" ${effSrc === 'routes' ? 'selected' : ''}>🗺 De rutas</option>
           <option value="public" ${effSrc === 'public' ? 'selected' : ''}>🏛 Públicos</option>
           <option value="photos" ${effSrc === 'photos' ? 'selected' : ''}>🖼 Fotos</option>
-        </select>
-        <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetPois" style="padding:3px 7px;font-size:10.5px;border:1px solid var(--border-subtle);flex-shrink:0" title="Reiniciar filtros de POI">↺ POI</button>
+        </select>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetPois" style="padding:4px 7px;font-size:10.5px;border:1px solid var(--border-subtle);flex-shrink:0" title="Reiniciar filtros de POI">↺ POI</button>
       </div>
       <div class="filters-drawer-cats" id="btmPoiCatChks">
         ${catDefs
@@ -18811,9 +18817,7 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:2px 6px;font-size:10px;border:1px solid var(--border-subtle)" title="Resetear filtros de Biblioteca">↺ Reset</button>
           </div>
         </div>
-        <div class="btm-route-search-row">
-          <input class="input" id="btmRouteSearchInput" type="search" placeholder="Buscar ruta por nombre..." value="${escapeAttr(state.searchQuery || '')}" style="flex:1;min-width:95px;font-size:10.5px;padding:3px 6px" aria-label="Buscar rutas" />
-          <button type="button" class="btn btn-primary btn-sm" id="btnBtmRouteSearchGo" style="padding:3px 7px;font-size:10.5px" aria-label="Buscar rutas">🔍</button>
+        <div class="btm-route-search-row expert-only">
           <select class="select expert-only" id="btmRouteActivityFilter" style="font-size:10.5px;padding:3px 4px;width:82px" ${lockedAct ? 'disabled' : ''} aria-label="Tipo de actividad">
             <option value="all" ${actVal === 'all' ? 'selected' : ''}>Tipo</option>
             <option value="senderismo" ${actVal === 'senderismo' ? 'selected' : ''}>🥾 Andar</option>
@@ -18855,17 +18859,43 @@
       })()}
     `;
 
-    const btmSearch = $('btmPoiSearchInput');
-    if (btmSearch) {
-      const applySearch = () => {
+    const btmTargetSel = $('btmUnifiedSearchTarget');
+    const btmUnifiedInput = $('btmUnifiedSearchInput');
+    if (btmTargetSel) {
+      btmTargetSel.addEventListener('change', (e) => {
+        state.btmSearchTarget = e.target.value === 'poi' ? 'poi' : 'route';
+        renderBottomFiltersPanel();
+      });
+    }
+    const runUnifiedSearch = () => {
+      if (!btmUnifiedInput) return;
+      const val = btmUnifiedInput.value.trim();
+      if (state.btmSearchTarget === 'poi') {
         state.poiPinnedFocusUid = null;
-        const val = btmSearch.value.trim();
         state.poiUi.search = val;
         if ($('poiSearchInput')) $('poiSearchInput').value = val;
         renderPoisTab();
-      };
-      btmSearch.addEventListener('input', applySearch);
-      btmSearch.addEventListener('search', applySearch);
+      } else {
+        state.searchQuery = val;
+        if ($('routeSearch')) $('routeSearch').value = state.searchQuery;
+        renderRoutesList();
+        syncZoneRoutesWithViewportIfActive();
+        renderBottomFiltersPanel();
+      }
+    };
+    if ($('btnBtmUnifiedSearchGo')) $('btnBtmUnifiedSearchGo').addEventListener('click', runUnifiedSearch);
+    if (btmUnifiedInput) {
+      btmUnifiedInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); runUnifiedSearch(); }
+      });
+      btmUnifiedInput.addEventListener('search', runUnifiedSearch);
+      btmUnifiedInput.addEventListener('input', (e) => {
+        if (state.btmSearchTarget === 'poi') {
+          runUnifiedSearch();
+        } else if (e.target.value === '' && state.searchQuery !== '') {
+          runUnifiedSearch();
+        }
+      });
     }
     const btmSrc = $('btmPoiSourceFilter');
     if (btmSrc) {
@@ -18906,25 +18936,6 @@
         resetLibrarySearchAndFilters();
         syncZoneRoutesWithViewportIfActive();
         renderBottomFiltersPanel();
-      });
-    }
-    const btmRSearch = $('btmRouteSearchInput');
-    const runBtmRouteSearch = () => {
-      if (!btmRSearch) return;
-      state.searchQuery = btmRSearch.value.trim();
-      if ($('routeSearch')) $('routeSearch').value = state.searchQuery;
-      renderRoutesList();
-      syncZoneRoutesWithViewportIfActive();
-      renderBottomFiltersPanel();
-    };
-    if ($('btnBtmRouteSearchGo')) $('btnBtmRouteSearchGo').addEventListener('click', runBtmRouteSearch);
-    if (btmRSearch) {
-      btmRSearch.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); runBtmRouteSearch(); }
-      });
-      btmRSearch.addEventListener('search', runBtmRouteSearch);
-      btmRSearch.addEventListener('input', (e) => {
-        if (e.target.value === '' && state.searchQuery !== '') runBtmRouteSearch();
       });
     }
     if ($('btmRouteActivityFilter')) {
@@ -25633,7 +25644,7 @@
       if ($('poiDateFrom')) $('poiDateFrom').value = '';
       if ($('poiDateTo')) $('poiDateTo').value = '';
       if ($('chkPoiOnlyVisibleMap')) $('chkPoiOnlyVisibleMap').checked = false;
-      if ($('btmPoiSearchInput')) $('btmPoiSearchInput').value = '';
+      if ($('btmUnifiedSearchInput') && state.btmSearchTarget === 'poi') $('btmUnifiedSearchInput').value = '';
       if ($('btmPoiSourceFilter')) $('btmPoiSourceFilter').value = 'all';
       document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
         chk.disabled = false;

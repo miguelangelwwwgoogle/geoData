@@ -1,3 +1,8 @@
+## Novedades en v1.8.56
+
+- 🔎 Barra superior única en la tarjeta de visualización para buscar **Ruta** o **POI**, con desplegable al lado (por defecto en **Ruta**), eliminando las dos barras separadas anteriores.
+- 👁 Tamaño y espaciado de los selectores de categorías **POI** unificados en modo **Simple** y **Experto** (con el estilo compacto del modo Simple actual).
+
 ## Novedades en v1.8.55
 
 - 👁 Tarjeta inferior de visualización simplificada: se eliminan las pestañas de zona y el resto de categorías no generales, dejando solo los botones **Tracks**, **Mis rutas**, **Actividades** y **Recientes** (con toggle al volver a pulsar).

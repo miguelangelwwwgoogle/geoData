@@ -6127,10 +6127,9 @@ a:hover {
 }
 
 .filters-drawer-grid {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 4px;
+  display: flex;
   align-items: center;
+  gap: 4px;
 }
 
 .poi-route-actions-group {
@@ -6191,8 +6190,9 @@ a:hover {
 .filters-drawer-cats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px 5px;
-  font-size: 10px;
+  flex: 0 0 auto;
+  gap: 2px 5px;
+  font-size: 11.5px;
   color: var(--ink-primary);
   align-items: center;
 }
@@ -6200,16 +6200,20 @@ a:hover {
 .filters-drawer-cat-item {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   cursor: pointer;
   line-height: 1.05;
-  padding: 0;
+  padding: 2px 5px;
+  border-radius: 7px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-weight: 600;
 }
 
 .filters-drawer-cat-item input[type="checkbox"] {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
   margin: 0;
   flex-shrink: 0;
 }
@@ -6361,36 +6365,12 @@ body.ui-mode-simple #visModulesPanel {
 body.ui-mode-simple #visLivePanel {
   display: none !important;
 }
-body.ui-mode-simple .filters-drawer-grid {
-  grid-template-columns: 1fr auto;
-}
 body.ui-mode-simple .filters-telemetry-panel {
   gap: 4px;
-}
-body.ui-mode-simple #btmPoiSearchInput {
-  font-size: 11.5px !important;
-  padding: 4px 7px !important;
 }
 body.ui-mode-simple #btnBtmResetPois {
   font-size: 11px !important;
   padding: 4px 8px !important;
-}
-body.ui-mode-simple .filters-drawer-cats {
-  flex: 0 0 auto;
-  gap: 2px 5px;
-  font-size: 11.5px;
-}
-body.ui-mode-simple .filters-drawer-cat-item {
-  padding: 2px 5px;
-  gap: 4px;
-  border-radius: 7px;
-  background: var(--bg-surface-alt);
-  border: 1px solid var(--border-subtle);
-  font-weight: 600;
-}
-body.ui-mode-simple .filters-drawer-cat-item input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
 }
 body.ui-mode-simple #btmPoiSourceFilter,
 body.ui-mode-simple .filters-drawer-route-bar.is-empty-simple {
