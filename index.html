@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261229-v2300" />
+  <link rel="stylesheet" href="css/styles.css?v=20261229-v2301" />
 </head>
 <body>
   <div class="app-shell">
@@ -620,15 +620,18 @@
 
             <!-- Quick Access -->
             <div class="panel-card" id="settingsQuickAccessCard" data-simple-keep="1">
-              <div class="panel-card-title" data-help="Acceso rápido a guía de ayuda y tema visual.">⚡ Accesos</div>
+              <div class="panel-card-title" data-help="Acceso rápido a guía de ayuda, asistente IA «¿Cómo lo hago?» y tema visual.">⚡ Accesos</div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-                <a class="btn btn-secondary btn-sm" href="ayuda.html" target="_blank" rel="noopener" id="btnSettingsHelp" style="justify-content:center" data-help="Abre la guía ilustrada de uso.">
+                <a class="btn btn-secondary btn-sm" href="ayuda.html" target="_blank" rel="noopener" id="btnSettingsHelp" style="justify-content:center" data-help="Abre la guía ilustrada de uso (HTML + PDF descargable).">
                   ❓ Ayuda
                 </a>
                 <button class="btn btn-secondary btn-sm" id="btnThemeToggle" type="button" style="justify-content:center" data-help="Alterna entre modo oscuro y claro.">
                   🌙 Tema
                 </button>
               </div>
+              <button class="btn btn-primary btn-sm btn-block" id="btnSettingsHowToAi" type="button" style="margin-top:6px;justify-content:center" data-help="Asistente IA «¿Cómo lo hago?»: pregúntale cualquier duda sobre geoData usando la guía oficial y abre la guía paso a paso flotante a un lado mientras lo haces.">
+                🤖 ¿Cómo lo hago?
+              </button>
               <button class="btn btn-ochre btn-sm btn-block" id="btnPwaInstall" type="button" style="display:none;margin-top:6px" data-help="Instala geoData como aplicación independiente en tu dispositivo.">
                 📲 Instalar App
               </button>
@@ -1184,7 +1187,7 @@
               <div class="form-row" style="align-items:center;gap:6px">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
                 <button class="btn btn-secondary btn-sm" id="btnShowReleaseNotes" type="button" style="display:none" data-help="Muestra el informe de novedades de la release actual/reciente.">✨ Novedades</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.1.0</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.1.1</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2438,26 +2441,26 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261229-v2300"></script>
+  <script src="js/gpx.js?v=20261229-v2301"></script>
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261229-v2300"></script>
+  <script src="js/routes-meta.js?v=20261229-v2301"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261229-v2300"></script>
+  <script src="js/photo-gallery.js?v=20261229-v2301"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261229-v2300"></script>
+  <script src="js/geo-services.js?v=20261229-v2301"></script>
   <script src="js/offline-tiles.js?v=20261222-v1820"></script>
   <script src="js/health.js?v=20261226-v2180"></script>
   <script src="js/charts.js?v=20261226-v2180"></script>
   <script src="js/segments.js?v=20261226-v2180"></script>
   <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261229-v2300"></script>
-  <script src="js/gis-layers.js?v=20261229-v2300"></script>
-  <script src="js/ai-assistant.js?v=20261229-v2300"></script>
-  <script src="js/drive-sync.js?v=20261229-v2300"></script>
-  <script src="js/live-share.js?v=20261229-v2300"></script>
-  <script src="js/app.js?v=20261229-v2300"></script>
+  <script src="js/pdf-export.js?v=20261229-v2301"></script>
+  <script src="js/gis-layers.js?v=20261229-v2301"></script>
+  <script src="js/ai-assistant.js?v=20261229-v2301"></script>
+  <script src="js/drive-sync.js?v=20261229-v2301"></script>
+  <script src="js/live-share.js?v=20261229-v2301"></script>
+  <script src="js/app.js?v=20261229-v2301"></script>
 </body>
 </html>

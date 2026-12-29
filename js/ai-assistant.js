@@ -3993,6 +3993,628 @@
     modal.classList.add('open');
   }
 
+  /* ========================================================================
+     Asistente IA «¿Cómo lo hago?» (Guía interactiva paso a paso + panel lateral)
+     ======================================================================== */
+
+  const HELP_HTML_URL = 'https://miguelangelwwwgoogle.github.io/geoData/ayuda.html';
+  const HELP_PDF_URL = 'https://miguelangelwwwgoogle.github.io/geoData/Guia_geoData_GPS.pdf';
+
+  const HOWTO_PRESETS = [
+    {
+      id: 'load_route',
+      label: '🗺 Cargar / buscar ruta',
+      prompt: 'Cómo buscar, filtrar o cargar una ruta (en Biblioteca, descargar rutas públicas enriquecidas en Nuevas, importar GPX/KMZ o importar desde un enlace de Google Maps).'
+    },
+    {
+      id: 'create_route',
+      label: '✏️ Crear / editar ruta',
+      prompt: 'Cómo crear o editar una ruta (calcular A→B con alternativas como recorridos, dibujar a mano, crear ruta corta desde POIs y activar giros automáticos).'
+    },
+    {
+      id: 'navigate_gps',
+      label: '🧭 Seguir y grabar GPS',
+      prompt: 'Cómo seguir una ruta y grabar un recorrido GPS (alternar ETE/ETA, medir distancia o polilínea desde GPS, añadir punto solo a la grabación y guardar como recorrido o ruta).'
+    },
+    {
+      id: 'live_share',
+      label: '📡 Transmitir en vivo / Unirme',
+      prompt: 'Cómo compartir mi posición y ruta activa en vivo (Privado con enlace, Sala de grupo o Público en live.html) o unirme a la ruta compartida de otros usuarios.'
+    },
+    {
+      id: 'backup_sync',
+      label: '☁️ Copia de seguridad y Sync',
+      prompt: 'Cómo configurar la copia de seguridad incremental automática en Google Drive (1 toque) o con el directorio /DriveSyncFiles/Geodata usando Autosync for Google Drive.'
+    },
+    {
+      id: 'pois_maps',
+      label: '📍 POIs, fotos y G.Maps',
+      prompt: 'Cómo añadir y editar POIs, indexar la galería de fotos / GeoTag, usar el filtro dinámico y límite de POIs, o abrir indicaciones en coche en Google Maps.'
+    },
+    {
+      id: 'activities',
+      label: '📊 Actividades y gráficas',
+      prompt: 'Cómo analizar mis salidas en Actividades: forma/fatiga PMC, vista tabular completa, gráfica evolutiva de hasta 3 métricas, Tracks y convertir recorridos en ruta madre.'
+    },
+    {
+      id: 'settings_setup',
+      label: '⚙️ Ajustes / Modo Simple',
+      prompt: 'Cómo configurar geoData desde el principio en Ajustes (Modo Simple vs Experto, nombre de usuario, visibilidad de módulos, BLE, mapas offline, Capas GIS y Cronología).'
+    }
+  ];
+
+  const HOWTO_APP_MAP_REFERENCE = [
+    'MAPA DE PANTALLAS, PESTAÑAS Y BOTONES REALES DE GEODATA GPS (v2.1.1):',
+    '- Pestañas principales (barra superior/lateral):',
+    '  1) 📚 Biblioteca: buscador lugar/Google Maps, puntos A y B (+pie / +bici con alternativas en recorridos), radio/distancia/actividad, botones Buscar Biblioteca y Buscar Públicas (descarga directa enriquecida con DEM+OSM+Wikipedia+Wikimedia en categoría "Nuevas"), búsqueda textual, filtros avanzados, botón 🤖 IA, categorías (Todas, Nuevas, Mis Rutas, Tracks, Actividades, Recientes, Cronología), lista de rutas con botón Activar/Ruta activa, botón coche Google Maps y botón Actividades.',
+    '  2) 🧭 Ruta (Ruta activa): cabecera con Activar/Desactivar, IA, Editar, Sentido, Volver atrás, botón Giros automáticos (50m/15°), coche Google Maps, Recorridos/Tracks (incluye ruta madre resaltada; botones convertir en ruta madre o ruta independiente), POIs, Comentarios, Meteorología (capa viento/lluvia), GeoTag fotos, Descargar/Compartir (GPX, KMZ, Informe PDF), Mapas offline y DEM.',
+    '  3) 📍 POI: buscador por texto/categorías/origen (Todos, Biblioteca, De rutas, Públicos, Fotos, Cronología), radio y Filtro dinámico, límite configurable de POIs en pantalla, galería de fotos, crear Ruta corta con POIs seleccionados, fusionar POIs, botón coche Google Maps.',
+    '  4) 📊 Actividades: checkbox "Solo actividades", filtro por ruta específica (resetable), gráficas PMC (CTL/ATL/TSB/ACWR), vista Tabular completa deslizante horizontalmente, Gráfica evolutiva en panel aparte con hasta 3 campos de la tabla, asistente IA deportivo.',
+    '  5) 📐 Capas (GIS): crear/importar/exportar GeoJSON/KML/KMZ, editar capa (polígonos, líneas, medición, árboles, tareas, setas, arqueología), tarjeta inferior con áreas/perímetros y edición.',
+    '  6) 🕒 Crono. (Cronología): calendario diario/mensual, estancias > 30 min, recorrido del día, desplazamiento completo de detalle.',
+    '  7) ⚙ Ajustes: Modo interfaz (Simple / Experto), Accesos (❓ Ayuda, 🌙 Tema, 🤖 ¿Cómo lo hago?), Visibilidad (Módulos + Datos en vivo + botones Medir distancia/polilínea + botón Añadir punto en grabación + Límite de POIs en pantalla por defecto 100), Perfil biométrico y Nombre de usuario (visible en POIs y seguimiento en vivo), GPS/Cursor/Anti-saltos/BLE, Asistente IA (URL IA), Galería de fotos, Capas GIS, Cronología, Mapas offline, Copia y sincronización automática (Directorio de sincronización por defecto /DriveSyncFiles/Geodata para Autosync for Google Drive + 📁 Autorizar carpeta + ☁️ Conectar Drive + 🔄 Sincronizar ahora + 📦 Copia completa + ⚙️ Opciones avanzadas Apps Script/Web Client ID), Backup JSON manual, 🚀 Actualizar app y ✨ Novedades.',
+    '- Controles del mapa:',
+    '  * Barra superior: 🤖 (Asistente IA en vivo/rutas/POIs), 📡 (Seguimiento en vivo: Privado/Sala/Público, Unirse a ruta, live.html; tú como flecha y los demás como muñequitos con nombre de Ajustes al pulsar), selector de mapas (OSM, Topo, Satélite, Senderos WMT, Catastro, IGN España), Brújula (Norte / Rumbo arriba).',
+    '  * Barra izquierda de visualización: desplegable Ruta/POI + ver/ocultar rutas, ver/ocultar POIs, Capas GIS, Marco de fotos, Limpiar.',
+    '  * Barra derecha GPS: 🧭 Seguir ruta, 📍 Añadir POI, ◎ Centrar/Seguir GPS, 📏 Medir punto, 📐 Medir polilínea (+ Ruta → B), ● Grabar, 📌 Añadir punto solo a grabación, ⏸ Pausa, ■ Guardar.',
+    '  * Barra superior HUD en navegación: pulsar en ETE alterna a ETA (hora estimada de llegada).',
+    '  * Panel inferior deslizable: Altura, Velocidad, Pulso, GPS, 👁 Visualización (filtros sincronizados de rutas y POIs + Filtro dinámico + check POIs de ruta activa), Capas, Crono.'
+  ].join('\n');
+
+  const howToReturnState = {
+    awaitingReturn: false,
+    onAutoFill: null,
+    watcherInstalled: false
+  };
+
+  function installHowToReturnWatcher() {
+    if (howToReturnState.watcherInstalled) return;
+    howToReturnState.watcherInstalled = true;
+    const trigger = () => {
+      if (!howToReturnState.awaitingReturn) return;
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const fn = howToReturnState.onAutoFill;
+      howToReturnState.awaitingReturn = false;
+      if (typeof fn === 'function') setTimeout(fn, 280);
+    };
+    document.addEventListener('visibilitychange', trigger);
+    global.addEventListener('focus', trigger);
+  }
+
+  function buildHowToPrompt({ customQuestion = '', selectedPresetIds = [], currentMode = 'expert', userName = '' } = {}) {
+    const chosen = HOWTO_PRESETS.filter((p) => selectedPresetIds.includes(p.id));
+    const qClean = String(customQuestion || '').trim();
+    const lines = [
+      'Actúa como tutor experto paso a paso de la aplicación **geoData GPS** (v2.1.1).',
+      'Responde siempre en español claro, directo y práctico para un usuario que va a ir pulsando los botones mientras lee tu guía.',
+      '',
+      '=== DOCUMENTACIÓN OFICIAL DE REFERENCIA ===',
+      `- Guía ilustrada HTML (actualizada v2.1.1): ${HELP_HTML_URL}`,
+      `- Guía completa en PDF: ${HELP_PDF_URL}`,
+      'Consulta la guía oficial si tienes acceso web y apóyate en el mapa exacto de pantallas y botones de abajo (no inventes botones que no existan).',
+      '',
+      HOWTO_APP_MAP_REFERENCE,
+      '',
+      '=== CONTEXTO ACTUAL DEL USUARIO ===',
+      `- Modo de interfaz activo: ${currentMode === 'simple' ? 'Simple (si un paso requiere Modo Experto, indícalo en el paso 1)' : 'Experto'}${userName ? ` · Usuario: ${userName}` : ''}`,
+      ''
+    ];
+
+    if (chosen.length > 0) {
+      lines.push('=== TEMAS SELECCIONADOS ===');
+      chosen.forEach((p, idx) => lines.push(`${idx + 1}. ${p.label}: ${p.prompt}`));
+      lines.push('');
+    }
+    if (qClean) {
+      lines.push('=== PREGUNTA CONCRETA DEL USUARIO ===');
+      lines.push(qClean);
+      lines.push('');
+    } else if (!chosen.length) {
+      lines.push('=== PREGUNTA ===');
+      lines.push('Explícame paso a paso cómo dar mis primeros pasos esenciales en geoData GPS (configurar Ajustes, cargar una ruta, seguirla con GPS y activar la copia de seguridad).');
+      lines.push('');
+    }
+
+    lines.push('=== FORMATO OBLIGATORIO DE RESPUESTA (PARA GUÍA FLOTANTE LATERAL EN GEODATA) ===');
+    lines.push('1. Da primero una explicación breve (2-3 líneas) y luego SIEMPRE incluye al final este bloque exacto (entre 3 y 10 pasos claros y concretos, nombrando la pantalla/pestaña exacta y el botón exacto a pulsar):');
+    lines.push('GEODATA_GUIDE');
+    lines.push('titulo: Título corto de lo que vamos a hacer');
+    lines.push('paso: Pantalla o Pestaña | Botón o control exacto | Qué hacer en ese paso');
+    lines.push('paso: Pantalla o Pestaña | Botón o control exacto | Siguiente acción concreta');
+    lines.push('nota: Consejo breve o aviso importante (opcional)');
+    lines.push('END_GEODATA_GUIDE');
+
+    return { text: lines.join('\n') };
+  }
+
+  function parseAiHowToGuide(rawText) {
+    const raw = String(rawText || '').trim();
+    if (!raw) return null;
+
+    let titulo = 'Guía paso a paso · geoData';
+    const steps = [];
+    const notes = [];
+
+    // 1. Primary structured block: GEODATA_GUIDE ... END_GEODATA_GUIDE
+    const blockMatch = raw.match(/GEODATA_GUIDE([\s\S]*?)END_GEODATA_GUIDE/i);
+    if (blockMatch && blockMatch[1]) {
+      const lines = blockMatch[1].split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        const clean = line.replace(/^[-*•]\s*/, '').replace(/\*\*/g, '').trim();
+        if (/^titulo\s*:/i.test(clean)) {
+          const v = clean.replace(/^titulo\s*:/i, '').trim();
+          if (v) titulo = v;
+        } else if (/^nota\s*:/i.test(clean)) {
+          const v = clean.replace(/^nota\s*:/i, '').trim();
+          if (v) notes.push(v);
+        } else if (/^paso\s*\d*\s*:/i.test(clean)) {
+          const body = clean.replace(/^paso\s*\d*\s*:/i, '').trim();
+          const parts = body.split('|').map((s) => s.trim());
+          if (parts.length >= 3) {
+            steps.push({ screen: parts[0], button: parts[1], action: parts.slice(2).join(' · ') });
+          } else if (parts.length === 2) {
+            steps.push({ screen: parts[0], button: '', action: parts[1] });
+          } else if (body) {
+            steps.push({ screen: 'geoData', button: '', action: body });
+          }
+        }
+      }
+    }
+
+    // 2. Graceful fallback: parse numbered or bulleted steps if AI omitted delimiters
+    if (steps.length === 0) {
+      const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        if (/^#+\s+/.test(line) && titulo === 'Guía paso a paso · geoData') {
+          titulo = line.replace(/^#+\s+/, '').replace(/\*\*/g, '').trim().slice(0, 70);
+          continue;
+        }
+        const mNum = line.match(/^(?:\d+[\.\)]\s+|[-*•]\s+)(.+)$/);
+        if (mNum && mNum[1]) {
+          const content = mNum[1].trim();
+          const boldMatch = content.match(/\*\*([^*]{2,45})\*\*/);
+          const btnHint = boldMatch ? boldMatch[1].trim() : '';
+          const plain = content.replace(/\*\*/g, '').trim();
+          let screen = 'geoData';
+          if (/ajustes/i.test(plain)) screen = '⚙ Ajustes';
+          else if (/biblioteca/i.test(plain)) screen = '📚 Biblioteca';
+          else if (/ruta activa|detalle/i.test(plain)) screen = '🧭 Ruta';
+          else if (/\bpoi\b|puntos de inter/i.test(plain)) screen = '📍 POI';
+          else if (/actividades|tabular|pmc/i.test(plain)) screen = '📊 Actividades';
+          else if (/capas|gis/i.test(plain)) screen = '📐 Capas';
+          else if (/cronolog/i.test(plain)) screen = '🕒 Crono.';
+          else if (/en vivo|live\.html|sala|transmitir/i.test(plain)) screen = '📡 En vivo';
+          else if (/mapa|brújula|gps|grabar/i.test(plain)) screen = '🗺 Mapa';
+          steps.push({ screen, button: btnHint, action: plain });
+        }
+      }
+    }
+
+    if (steps.length === 0) {
+      // Single-paragraph fallback
+      steps.push({ screen: 'geoData', button: '', action: raw.replace(/\*\*/g, '').slice(0, 600) });
+    }
+
+    return {
+      titulo,
+      steps: steps.slice(0, 20),
+      note: notes.join(' ')
+    };
+  }
+
+  function detectQuickJumpTab(screenText) {
+    const t = normText(screenText || '');
+    if (t.includes('biblioteca')) return { tab: 'library', label: '📚 Ir' };
+    if (t.includes('ruta activa') || t === 'ruta' || t.includes('detalle')) return { tab: 'detail', label: '🧭 Ir' };
+    if (t.includes('poi') || t.includes('punto')) return { tab: 'pois', label: '📍 Ir' };
+    if (t.includes('actividad')) return { tab: 'activities', label: '📊 Ir' };
+    if (t.includes('capa') || t.includes('gis')) return { tab: 'gis', label: '📐 Ir' };
+    if (t.includes('crono')) return { tab: 'crono', label: '🕒 Ir' };
+    if (t.includes('ajuste') || t.includes('config') || t.includes('drive') || t.includes('autosync')) return { tab: 'share', label: '⚙ Ir' };
+    if (t.includes('en vivo') || t.includes('live') || t.includes('sala')) return { tab: 'live_modal', label: '📡 Ir' };
+    return null;
+  }
+
+  function buildDownloadableGuideHtml(guide) {
+    const safeTitle = escHtml((guide && guide.titulo) || 'Guía paso a paso · geoData GPS');
+    const itemsHtml = ((guide && guide.steps) || []).map((st, idx) => `
+      <li class="step">
+        <label class="step-row">
+          <input type="checkbox" />
+          <div class="step-body">
+            <div class="badges">
+              <span class="badge num">${idx + 1}</span>
+              ${st.screen ? `<span class="badge scr">${escHtml(st.screen)}</span>` : ''}
+              ${st.button ? `<span class="badge btn-tag">${escHtml(st.button)}</span>` : ''}
+            </div>
+            <div class="action">${escHtml(st.action)}</div>
+          </div>
+        </label>
+      </li>`).join('\n');
+    const noteHtml = guide && guide.note
+      ? `<div class="note"><strong>💡 Nota:</strong> ${escHtml(guide.note)}</div>`
+      : '';
+    return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${safeTitle} · geoData GPS</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background:#0f172a; color:#f8fafc; margin:0; padding:16px; line-height:1.45; }
+  .wrap { max-width:680px; margin:0 auto; background:#1e293b; border:1px solid #334155; border-radius:14px; padding:16px 18px; }
+  h1 { margin:0 0 6px; font-size:18px; color:#4ade80; }
+  .sub { font-size:12px; color:#94a3b8; margin-bottom:14px; }
+  ol { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+  .step { background:#0f172a; border:1px solid #334155; border-radius:10px; padding:9px 11px; }
+  .step-row { display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
+  .step-row input { margin-top:4px; transform:scale(1.15); }
+  .step-row input:checked + .step-body { opacity:0.5; text-decoration:line-through; }
+  .badges { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:4px; }
+  .badge { font-size:11px; font-weight:700; padding:2px 7px; border-radius:999px; }
+  .badge.num { background:#16a34a; color:#fff; }
+  .badge.scr { background:#1d4ed8; color:#dbeafe; }
+  .badge.btn-tag { background:#334155; color:#f8fafc; border:1px solid #475569; }
+  .action { font-size:13.5px; color:#e2e8f0; }
+  .note { margin-top:12px; padding:9px 11px; border-radius:9px; background:rgba(245,158,11,0.14); border-left:3px solid #f59e0b; font-size:12.5px; color:#fde68a; }
+  @media print { body { background:#fff; color:#111; } .wrap { background:#fff; border-color:#ccc; } .step { background:#f8fafc; border-color:#cbd5e1; } .action { color:#111; } }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>📌 ${safeTitle}</h1>
+    <div class="sub">Guía rápida generada con geoData GPS · <a href="${HELP_HTML_URL}" style="color:#38bdf8">Manual completo</a></div>
+    <ol>${itemsHtml}</ol>
+    ${noteHtml}
+  </div>
+</body>
+</html>`;
+  }
+
+  function downloadHowToGuideHtml(guide, ctx = {}) {
+    if (!guide) return;
+    const html = buildDownloadableGuideHtml(guide);
+    const slug = normText(guide.titulo || 'guia').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 42) || 'paso-a-paso';
+    const filename = `guia-geodata-${slug}.html`;
+    if (typeof ctx.onDownloadGuide === 'function') {
+      ctx.onDownloadGuide(filename, html);
+      return;
+    }
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (_) {}
+    }, 300);
+  }
+
+  function renderFloatingHowToGuide(guide, ctx = {}) {
+    if (!guide || !Array.isArray(guide.steps) || !guide.steps.length) return;
+    let panel = document.getElementById('floatingHowToGuide');
+    if (panel) panel.remove();
+
+    panel = document.createElement('aside');
+    panel.id = 'floatingHowToGuide';
+    panel.setAttribute('role', 'region');
+    panel.setAttribute('aria-label', 'Guía paso a paso');
+    panel.style.cssText = [
+      'position:fixed',
+      'right:8px',
+      'bottom:72px',
+      'width:min(308px, calc(100vw - 16px))',
+      'max-height:58vh',
+      'z-index:9400',
+      'display:flex',
+      'flex-direction:column',
+      'background:var(--bg-surface, #16201d)',
+      'color:var(--ink-primary, #eef4f1)',
+      'border:1.5px solid var(--accent-pine, #22c55e)',
+      'border-radius:12px',
+      'box-shadow:0 10px 28px rgba(0,0,0,0.48)',
+      'overflow:hidden',
+      'font-size:11.5px'
+    ].join(';');
+
+    const total = guide.steps.length;
+    const renderBody = () => {
+      const stepsHtml = guide.steps.map((st, idx) => {
+        const jump = detectQuickJumpTab(st.screen || st.action);
+        return `
+          <div class="howto-step-item" data-step-idx="${idx}" style="padding:6px 8px;border-radius:8px;background:var(--bg-surface-alt, #1d2a26);border:1px solid var(--border-subtle, #2b3c37);display:flex;gap:7px;align-items:flex-start">
+            <input type="checkbox" class="howto-step-chk" data-step-idx="${idx}" style="margin-top:3px;flex-shrink:0" />
+            <div class="howto-step-txt" style="flex:1;min-width:0;line-height:1.35">
+              <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:2px">
+                <span style="font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:var(--accent-pine, #16a34a);color:#fff">${idx + 1}</span>
+                ${st.screen ? `<span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;background:rgba(59,130,246,0.2);color:#93c5fd">${escHtml(st.screen)}</span>` : ''}
+                ${st.button ? `<span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;background:var(--bg-surface, #0f172a);border:1px solid var(--border-subtle, #334155);color:var(--ink-primary, #f8fafc)">${escHtml(st.button)}</span>` : ''}
+                ${jump ? `<button type="button" class="btn btn-ghost btn-sm howto-jump-btn" data-jump-tab="${jump.tab}" style="padding:1px 5px;font-size:9.5px;margin-left:auto">${jump.label}</button>` : ''}
+              </div>
+              <div style="color:var(--ink-secondary, #cbd5e1)">${escHtml(st.action)}</div>
+            </div>
+          </div>`;
+      }).join('');
+
+      return `
+        <div id="floatingHowToHeader" style="display:flex;align-items:center;gap:5px;padding:7px 9px;background:var(--bg-surface-alt, #1d2a26);border-bottom:1px solid var(--border-subtle, #2b3c37)">
+          <strong style="flex:1;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(guide.titulo)}">📌 ${escHtml(guide.titulo)}</strong>
+          <span class="mono" id="floatingHowToProgress" style="font-size:10px;color:var(--accent-pine, #4ade80);font-weight:800">0/${total}</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnFloatingHowToDownload" title="Descargar esta guía en HTML" style="padding:2px 6px;font-size:11px">⬇</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnFloatingHowToToggle" title="Minimizar / expandir guía" style="padding:2px 6px;font-size:11px">−</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnFloatingHowToClose" title="Cerrar guía" style="padding:2px 6px;font-size:11px">✕</button>
+        </div>
+        <div id="floatingHowToList" style="padding:7px;overflow-y:auto;display:flex;flex-direction:column;gap:5px">
+          ${stepsHtml}
+          ${guide.note ? `<div style="font-size:10.5px;padding:6px 8px;border-radius:7px;background:rgba(245,158,11,0.14);border-left:3px solid #f59e0b;color:var(--ink-primary)">💡 ${escHtml(guide.note)}</div>` : ''}
+        </div>`;
+    };
+
+    panel.innerHTML = renderBody();
+    document.body.appendChild(panel);
+
+    let minimized = false;
+    const listEl = panel.querySelector('#floatingHowToList');
+    const progEl = panel.querySelector('#floatingHowToProgress');
+    const toggleBtn = panel.querySelector('#btnFloatingHowToToggle');
+
+    panel.querySelectorAll('.howto-step-chk').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const item = chk.closest('.howto-step-item');
+        const txt = item && item.querySelector('.howto-step-txt');
+        if (txt) {
+          txt.style.opacity = chk.checked ? '0.45' : '1';
+          txt.style.textDecoration = chk.checked ? 'line-through' : 'none';
+        }
+        const done = panel.querySelectorAll('.howto-step-chk:checked').length;
+        if (progEl) progEl.textContent = `${done}/${total}`;
+      });
+    });
+
+    panel.querySelectorAll('.howto-jump-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.getAttribute('data-jump-tab');
+        if (typeof ctx.onNavigateToTab === 'function' && tab) {
+          ctx.onNavigateToTab(tab);
+        }
+      });
+    });
+
+    toggleBtn.addEventListener('click', () => {
+      minimized = !minimized;
+      if (listEl) listEl.style.display = minimized ? 'none' : 'flex';
+      panel.style.width = minimized ? 'auto' : 'min(308px, calc(100vw - 16px))';
+      toggleBtn.textContent = minimized ? '＋' : '−';
+    });
+
+    panel.querySelector('#btnFloatingHowToDownload').addEventListener('click', () => {
+      downloadHowToGuideHtml(guide, ctx);
+    });
+
+    panel.querySelector('#btnFloatingHowToClose').addEventListener('click', () => {
+      panel.remove();
+    });
+  }
+
+  function ensureAiHowToModal() {
+    let modal = document.getElementById('aiHowToModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'aiHowToModal';
+    modal.className = 'modal-backdrop';
+    modal.style.zIndex = '9860';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:530px;width:calc(100% - 20px);max-height:92vh;overflow-y:auto">
+        <div class="modal-header">
+          <span class="modal-title">🤖 ¿Cómo lo hago? · Asistente IA geoData</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAiHowToModal" aria-label="Cerrar">✕</button>
+        </div>
+        <div id="aiHowToModalBody" style="font-size:12px;line-height:1.45"></div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#btnCloseAiHowToModal').addEventListener('click', () => {
+      modal.classList.remove('open');
+    });
+    modal.addEventListener('click', (ev) => {
+      if (ev.target === modal) modal.classList.remove('open');
+    });
+    return modal;
+  }
+
+  function openAiForHowTo(ctx = {}) {
+    const toast = typeof ctx.toast === 'function' ? ctx.toast : () => {};
+    const bridge = typeof ctx.getNativeBridge === 'function' ? ctx.getNativeBridge() : global.GeoDataAndroid || null;
+    const settings = ctx.settings || {};
+    const targetUrl = String(settings.aiUrl || DEFAULT_AI_URL).trim() || DEFAULT_AI_URL;
+    const modal = ensureAiHowToModal();
+    const body = modal.querySelector('#aiHowToModalBody');
+    if (!body) return;
+
+    const selectedPresets = new Set();
+
+    const chipsHtml = HOWTO_PRESETS.map((p) => `
+      <button type="button" class="btn btn-secondary btn-sm ai-howto-preset-btn" data-preset-id="${p.id}" style="justify-content:flex-start;text-align:left;font-size:11px;padding:5px 7px;white-space:normal;line-height:1.25">
+        ${escHtml(p.label)}
+      </button>`).join('');
+
+    body.innerHTML = `
+      <div style="font-size:11px;color:var(--ink-secondary);margin-bottom:7px;padding:6px 8px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+        Pregunta qué quieres hacer usando como referencia la <a href="ayuda.html" target="_blank" rel="noopener" style="color:var(--accent-pine);font-weight:700">guía HTML</a> y el <a href="Guia_geoData_GPS.pdf" target="_blank" rel="noopener" style="color:var(--accent-pine);font-weight:700">PDF</a>. Al volver con la respuesta podrás <strong>fijarla a un lado</strong> o <strong>descargarla</strong> para ir haciéndolo paso a paso.
+      </div>
+
+      <div style="margin-bottom:8px">
+        <div style="font-weight:700;font-size:11.5px;margin-bottom:4px">Accesos rápidos (elige uno o varios, o escribe tu pregunta):</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">${chipsHtml}</div>
+      </div>
+
+      <div style="margin-bottom:8px">
+        <label for="aiHowToQuestionInput" style="display:block;font-weight:700;font-size:11.5px;margin-bottom:3px">¿Qué quieres hacer en geoData?</label>
+        <textarea id="aiHowToQuestionInput" class="ai-custom-q-input" rows="2" placeholder="Ej.: Quiero crear una sala en vivo para salir con 3 amigos y que me vean en el mapa..." style="width:100%;font-size:12px;padding:7px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <button type="button" class="btn btn-primary btn-sm" id="btnAiHowToOpenBrowser" style="flex:1;min-width:140px">🚀 Abrir IA en navegador</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiHowToCopy">📋 Copiar</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAiHowToShare">↗️ Compartir</button>
+      </div>
+
+      <details style="margin-bottom:8px">
+        <summary style="cursor:pointer;font-size:11px;color:var(--ink-secondary)">👁 Ver prompt completo con referencia HTML/PDF (<span id="aiHowToCharCount">0</span> car.)</summary>
+        <textarea id="aiHowToPromptPreview" readonly rows="5" style="width:100%;margin-top:4px;font-size:10.5px;font-family:monospace;padding:6px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);color:var(--ink-primary)"></textarea>
+      </details>
+
+      <div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px">
+          <strong style="font-size:11.5px">📥 A la vuelta: pega la guía devuelta por la IA</strong>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnAiHowToPaste" style="padding:2px 7px;font-size:10.5px;border:1px solid var(--border-subtle)">📋 Pegar</button>
+        </div>
+        <textarea id="aiHowToReturnInput" rows="3" placeholder="Pega aquí la respuesta (o bloque GEODATA_GUIDE) devuelta por la IA..." style="width:100%;font-size:11.5px;font-family:monospace;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);margin-bottom:6px"></textarea>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary btn-sm" id="btnAiHowToOpenSideGuide" style="flex:1;min-width:140px">📌 Abrir guía a un lado</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnAiHowToDownloadGuide">⬇ Descargar guía</button>
+        </div>
+      </div>
+    `;
+
+    const qInput = body.querySelector('#aiHowToQuestionInput');
+    const previewEl = body.querySelector('#aiHowToPromptPreview');
+    const charCntEl = body.querySelector('#aiHowToCharCount');
+    const returnInput = body.querySelector('#aiHowToReturnInput');
+
+    const getFinalText = () => buildHowToPrompt({
+      customQuestion: qInput ? qInput.value : '',
+      selectedPresetIds: Array.from(selectedPresets),
+      currentMode: ctx.currentMode || 'expert',
+      userName: ctx.userName || ''
+    }).text;
+
+    const refreshPreview = () => {
+      const txt = getFinalText();
+      if (previewEl) previewEl.value = txt;
+      if (charCntEl) charCntEl.textContent = String(txt.length);
+    };
+    refreshPreview();
+
+    body.querySelectorAll('.ai-howto-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.getAttribute('data-preset-id');
+        if (!pid) return;
+        if (selectedPresets.has(pid)) {
+          selectedPresets.delete(pid);
+          btn.classList.remove('btn-primary');
+          btn.classList.add('btn-secondary');
+        } else {
+          selectedPresets.add(pid);
+          btn.classList.remove('btn-secondary');
+          btn.classList.add('btn-primary');
+        }
+        refreshPreview();
+      });
+    });
+    if (qInput) qInput.addEventListener('input', refreshPreview);
+
+    installHowToReturnWatcher();
+    const tryAutoPaste = async () => {
+      try {
+        let clip = '';
+        if (bridge && typeof bridge.readClipboardText === 'function') clip = String(bridge.readClipboardText() || '');
+        else if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.readText) {
+          clip = await global.navigator.clipboard.readText();
+        }
+        if (clip && (/GEODATA_GUIDE|paso:/i.test(clip))) {
+          if (returnInput) returnInput.value = clip;
+          toast('📋 Guía devuelta por la IA pegada automáticamente. Pulsa «Abrir guía a un lado» o «Descargar».', 3200);
+        }
+      } catch (_) {}
+    };
+
+    body.querySelector('#btnAiHowToOpenBrowser').addEventListener('click', async () => {
+      const fullText = getFinalText();
+      await copyPromptToClipboard(fullText, bridge);
+      const launch = buildAiLaunchUrl(targetUrl, fullText, {
+        pasteInUrl: settings.aiPasteInUrl !== false
+      });
+      howToReturnState.awaitingReturn = true;
+      howToReturnState.onAutoFill = tryAutoPaste;
+      if (bridge && typeof bridge.openExternalUrl === 'function') {
+        try { bridge.openExternalUrl(launch.url, Boolean(settings.aiUseExternalBrowser)); } catch (_) { global.open(launch.url, '_blank', 'noopener'); }
+      } else {
+        global.open(launch.url, '_blank', 'noopener');
+      }
+      toast(
+        launch.mode === 'query'
+          ? '🚀 IA abierta con tu consulta (y copiada al portapapeles). Al volver pega la guía aquí.'
+          : '📋 Consulta copiada al portapapeles. Pégala en la IA y vuelve con la guía.',
+        3600
+      );
+    });
+
+    body.querySelector('#btnAiHowToCopy').addEventListener('click', async () => {
+      const ok = await copyPromptToClipboard(getFinalText(), bridge);
+      toast(ok ? '📋 Consulta «¿Cómo lo hago?» copiada.' : 'No se pudo copiar.');
+    });
+
+    body.querySelector('#btnAiHowToShare').addEventListener('click', async () => {
+      const txt = getFinalText();
+      if (bridge && typeof bridge.shareText === 'function') {
+        try { bridge.shareText(txt, '¿Cómo lo hago? · geoData GPS'); return; } catch (_) {}
+      }
+      if (global.navigator && typeof global.navigator.share === 'function') {
+        try { await global.navigator.share({ title: '¿Cómo lo hago? · geoData GPS', text: txt }); return; } catch (_) {}
+      }
+      const ok = await copyPromptToClipboard(txt, bridge);
+      toast(ok ? '📋 Copiado para compartir manualmente.' : 'Copia el texto desde la vista previa.');
+    });
+
+    body.querySelector('#btnAiHowToPaste').addEventListener('click', async () => {
+      try {
+        let clip = '';
+        if (bridge && typeof bridge.readClipboardText === 'function') clip = String(bridge.readClipboardText() || '');
+        else if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.readText) {
+          clip = await global.navigator.clipboard.readText();
+        }
+        if (clip && returnInput) {
+          returnInput.value = clip;
+          toast('📋 Pegado desde el portapapeles.', 1800);
+        } else {
+          toast('Portapapeles vacío o sin permiso. Mantén pulsado el cuadro para pegar manualmente.');
+        }
+      } catch (_) {
+        toast('Mantén pulsado el cuadro para pegar manualmente.');
+      }
+    });
+
+    body.querySelector('#btnAiHowToOpenSideGuide').addEventListener('click', () => {
+      const raw = returnInput ? returnInput.value : '';
+      const guide = parseAiHowToGuide(raw);
+      if (!guide) {
+        toast('Pega primero la respuesta o el bloque GEODATA_GUIDE devuelto por la IA.', 3200);
+        return;
+      }
+      howToReturnState.awaitingReturn = false;
+      modal.classList.remove('open');
+      renderFloatingHowToGuide(guide, ctx);
+      toast(`📌 Guía lateral abierta (${guide.steps.length} pasos). Puedes ir tachándolos mientras usas la app.`, 3800);
+    });
+
+    body.querySelector('#btnAiHowToDownloadGuide').addEventListener('click', () => {
+      const raw = returnInput ? returnInput.value : '';
+      const guide = parseAiHowToGuide(raw);
+      if (!guide) {
+        toast('Pega primero la respuesta de la IA para descargarla como guía.', 3200);
+        return;
+      }
+      downloadHowToGuideHtml(guide, ctx);
+      toast('⬇ Guía paso a paso descargada en HTML.', 3000);
+    });
+
+    modal.classList.add('open');
+  }
+
   global.AiRouteAssistant = {
     DEFAULT_AI_URL,
     DEFAULT_GIS_RADIUS_M,
@@ -4001,6 +4623,7 @@
     LIB_PROMPT_SECTIONS,
     ACT_PROMPT_SECTIONS,
     GPS_PROMPT_SECTIONS,
+    HOWTO_PRESETS,
     buildRoutePrompt,
     openAiForRoute,
     buildLibraryPrompt,
@@ -4013,6 +4636,11 @@
     parseAiPoiResponse,
     buildPoisPrompt,
     openAiForPois,
+    buildHowToPrompt,
+    parseAiHowToGuide,
+    renderFloatingHowToGuide,
+    downloadHowToGuideHtml,
+    openAiForHowTo,
     buildAiLaunchUrl,
     parseAiMultimediaReply,
     cleanAiArtifacts,

@@ -19922,7 +19922,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.0';
+  const WEB_APP_VERSION = '2.1.1';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -25509,6 +25509,39 @@
 
     // Ajustes quick actions (Theme)
     if ($('btnThemeToggle')) $('btnThemeToggle').addEventListener('click', toggleTheme);
+    if ($('btnSettingsHowToAi')) {
+      $('btnSettingsHowToAi').addEventListener('click', () => {
+        if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForHowTo !== 'function') {
+          toast('Asistente IA no disponible.');
+          return;
+        }
+        window.AiRouteAssistant.openAiForHowTo({
+          settings: state.mapSettings || {},
+          currentMode: (state.mapSettings && state.mapSettings.uiMode) || 'expert',
+          userName: (state.userProfile && state.userProfile.name) || '',
+          toast,
+          getNativeBridge,
+          onNavigateToTab: (tabKey) => {
+            if (tabKey === 'live_modal') {
+              if (window.__geoLiveApp && typeof window.__geoLiveApp.openLiveShareModal === 'function') {
+                window.__geoLiveApp.openLiveShareModal('share');
+              }
+              return;
+            }
+            if (typeof switchTab === 'function') {
+              switchTab(tabKey);
+            } else {
+              const b = document.querySelector(`.tab-btn[data-tab="${tabKey}"]`);
+              if (b) b.click();
+            }
+          },
+          onDownloadGuide: (filename, htmlContent) => {
+            const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+            downloadBlob(blob, filename);
+          }
+        });
+      });
+    }
 
     // Place Search
     $('placeSearchForm').addEventListener('submit', handlePlaceSearch);
