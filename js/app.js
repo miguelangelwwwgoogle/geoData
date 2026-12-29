@@ -19922,7 +19922,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.0.3';
+  const WEB_APP_VERSION = '2.0.4';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -34613,31 +34613,38 @@
         ? window.GeoDataDriveSync.getEffectiveBackend(m)
         : 'unconfigured';
       const isLocalSupported = Boolean(window.GeoDataDriveSync && window.GeoDataDriveSync.isLocalFolderSupported && window.GeoDataDriveSync.isLocalFolderSupported());
-      const isLocalActive = backend === 'local_folder' && Boolean(m.localFolderUri);
+      const syncDirPath = typeof m.syncDirPath === 'string' ? m.syncDirPath : '/DriveSyncFiles/Geodata';
+      const hasSyncDir = Boolean(syncDirPath);
+      const isLocalAuthorized = Boolean(hasSyncDir && m.localFolderUri);
       const isAppsScriptActive = backend === 'apps_script' && Boolean(m.scriptUrl);
-      const isOAuthConnected = Boolean(!isLocalActive && !isAppsScriptActive && (m.accountEmail || (m.enabled && m.folderId)));
-      const isConnected = isLocalActive || isAppsScriptActive || isOAuthConnected;
+      const isOAuthConnected = Boolean((backend === 'oauth_android' || backend === 'oauth_web') && (m.accountEmail || (m.enabled && m.folderId)));
+      const isDirectDrive = isAppsScriptActive || isOAuthConnected;
+      const isLocalSyncActive = !isDirectDrive && hasSyncDir;
+      const isReadyToSync = isDirectDrive || hasSyncDir;
+
+      const syncDirInp = $('inputDriveSyncDirPath');
+      if (syncDirInp && document.activeElement !== syncDirInp) syncDirInp.value = syncDirPath;
 
       const chk = $('chkDriveAutoSync');
       if (chk) chk.checked = Boolean(m.enabled);
       const autoRow = $('driveAutoSyncRow');
-      if (autoRow) autoRow.style.display = isConnected ? 'flex' : 'none';
+      if (autoRow) autoRow.style.display = isReadyToSync ? 'flex' : 'none';
 
       const connectBtn = $('btnDriveConnect');
       if (connectBtn) {
-        connectBtn.style.display = isOAuthConnected || isAppsScriptActive ? 'none' : 'inline-flex';
-        connectBtn.textContent = isLocalActive ? '☁️ Cambiar a Google Drive' : '☁️ Conectar con Google Drive';
+        connectBtn.style.display = isDirectDrive ? 'none' : 'inline-flex';
+        connectBtn.textContent = '☁️ Conectar Drive';
       }
       const localBtn = $('btnDrivePickLocalFolder');
       if (localBtn) {
         localBtn.style.display = isLocalSupported ? 'inline-flex' : 'none';
-        localBtn.textContent = isLocalActive ? '📁 Cambiar carpeta local' : '📁 Carpeta del móvil';
+        localBtn.textContent = isLocalAuthorized ? '📁 Cambiar carpeta' : '📁 Autorizar carpeta';
       }
 
       const syncBtn = $('btnDriveSyncNow');
-      if (syncBtn) syncBtn.style.display = isConnected ? 'inline-flex' : 'none';
+      if (syncBtn) syncBtn.style.display = isReadyToSync ? 'inline-flex' : 'none';
       const fullBtn = $('btnDriveFullBackup');
-      if (fullBtn) fullBtn.style.display = isConnected ? 'inline-flex' : 'none';
+      if (fullBtn) fullBtn.style.display = isReadyToSync ? 'inline-flex' : 'none';
 
       const webCidInp = $('inputDriveWebClientId');
       if (webCidInp && document.activeElement !== webCidInp) webCidInp.value = m.webClientId || '';
@@ -34649,9 +34656,9 @@
       if (pairBtn) pairBtn.style.display = m.scriptUrl ? 'inline-flex' : 'none';
 
       const openBtn = $('btnDriveOpenFolder');
-      if (openBtn) openBtn.style.display = (isLocalActive || m.folderUrl || m.folderId) ? 'inline-flex' : 'none';
+      if (openBtn) openBtn.style.display = (isLocalAuthorized || m.folderUrl || m.folderId) ? 'inline-flex' : 'none';
       const discBtn = $('btnDriveDisconnect');
-      if (discBtn) discBtn.style.display = (isConnected || m.enabled || m.scriptUrl || m.accountEmail || m.localFolderUri) ? 'inline-flex' : 'none';
+      if (discBtn) discBtn.style.display = (isDirectDrive || isLocalAuthorized || m.enabled || m.scriptUrl || m.accountEmail) ? 'inline-flex' : 'none';
 
       const box = $('driveSyncStatusBox');
       if (!box) return;
@@ -34660,16 +34667,23 @@
         return;
       }
       const lines = [];
-      if (isLocalActive) {
-        lines.push(`📁 <strong>Carpeta local:</strong> ${escapeHtml(m.localFolderName || 'Carpeta del móvil')} · copia incremental offline`);
-      } else if (isAppsScriptActive) {
+      if (isAppsScriptActive || isOAuthConnected) {
         const acct = m.accountEmail ? ` (${escapeHtml(m.accountEmail)})` : '';
-        lines.push(`✅ <strong>Google Drive conectado</strong>${acct} · <strong>Mi unidad / geodata</strong>`);
-      } else if (isOAuthConnected) {
-        const acct = m.accountEmail ? ` (${escapeHtml(m.accountEmail)})` : '';
-        lines.push(`✅ <strong>Google Drive conectado</strong>${acct} · <strong>Mi unidad / geodata</strong>`);
+        lines.push(`✅ <strong>Sincronización activa:</strong> Google Drive${acct} · <strong>Mi unidad / geodata</strong>`);
+        if (isLocalAuthorized) {
+          lines.push(`📁 Exportaciones e importaciones por defecto: <strong>${escapeHtml(syncDirPath)}</strong>`);
+        }
+      } else if (isLocalSyncActive) {
+        if (isLocalAuthorized) {
+          lines.push(`✅ <strong>Sincronización activa:</strong> carpeta <strong>${escapeHtml(syncDirPath)}</strong> (Autosync / copias incrementales)`);
+          lines.push(`📂 Exportaciones e importaciones guardan/abren por defecto aquí (en vez de Descargas/geoData).`);
+        } else if (isLocalSupported) {
+          lines.push(`📁 <strong>Directorio configurado:</strong> <code>${escapeHtml(syncDirPath)}</code> · <span style="color:#f59e0b">pulsa <strong>Autorizar carpeta</strong> o <strong>Sincronizar ahora</strong> (1 toque en Android)</span> para activar copias incrementales y exportaciones aquí.`);
+        } else {
+          lines.push(`📁 Directorio por defecto en Android: <code>${escapeHtml(syncDirPath)}</code> (para navegador PC usa <strong>Conectar Drive</strong> o <em>Opciones avanzadas</em>).`);
+        }
       } else {
-        lines.push(`Pulsa <strong>Conectar con Google Drive</strong> para guardar copias incrementales automáticas en <strong>Mi unidad / geodata</strong> (0 €) sin configurar scripts${isLocalSupported ? ', o elige una <strong>carpeta del móvil</strong> para copia offline.' : '.'}`);
+        lines.push(`Sin directorio de sincronización (usando <strong>Descargas/geoData</strong>). Escribe una ruta como <code>/DriveSyncFiles/Geodata</code> o pulsa <strong>Conectar Drive</strong>.`);
       }
       if (m.lastBackupAt) {
         const kindLbl = m.lastBackupKind === 'full' ? 'Completa' : 'Incremental';
@@ -35098,12 +35112,41 @@
       });
     }
 
+    const saveSyncDirFromInput = async () => {
+      const inp = $('inputDriveSyncDirPath');
+      const raw = inp ? inp.value : '';
+      const res = await window.GeoDataDriveSync.setSyncDirPath(raw);
+      if (inp && res) inp.value = res.syncDirPath || '';
+      if (res && res.syncDirPath) {
+        toast(`📁 Directorio de sincronización guardado: ${res.syncDirPath}. Pulsa «Autorizar carpeta» o «Sincronizar ahora» para conceder acceso.`, 4500);
+      } else {
+        toast('📁 Directorio de sincronización vaciado · exportaciones volverán a Descargas/geoData.', 4000);
+      }
+    };
+
+    const btnSaveSyncDir = $('btnSaveDriveSyncDir');
+    if (btnSaveSyncDir) {
+      btnSaveSyncDir.addEventListener('click', saveSyncDirFromInput);
+    }
+
+    const syncDirInputEl = $('inputDriveSyncDirPath');
+    if (syncDirInputEl) {
+      syncDirInputEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          saveSyncDirFromInput();
+        }
+      });
+    }
+
     const btnPickLocal = $('btnDrivePickLocalFolder');
     if (btnPickLocal) {
       btnPickLocal.addEventListener('click', async () => {
-        const res = await window.GeoDataDriveSync.pickLocalBackupFolder();
+        const inp = $('inputDriveSyncDirPath');
+        const preferred = inp ? inp.value.trim() : '';
+        const res = await window.GeoDataDriveSync.pickLocalBackupFolder(preferred);
         if (!res.ok) {
-          if (!res.cancelled && res.error) toast(`📁 Copia local: ${res.error}`, 5000);
+          if (!res.cancelled && res.error) toast(`📁 Carpeta: ${res.error}`, 5000);
           const m = await window.GeoDataDriveSync.loadMeta();
           renderDriveSyncUi(m);
           return;
@@ -35113,7 +35156,7 @@
         if (res.pushedKind === 'full') bits.push('primera copia completa guardada');
         else if (res.pushedKind === 'incremental') bits.push(`copia incremental (${res.pushedSummary})`);
         else bits.push('todo al día');
-        toast(`📁 Carpeta local conectada · ${bits.join(' · ')}.`, 4500);
+        toast(`📁 Carpeta sincronizada · ${bits.join(' · ')}.`, 4500);
       });
     }
 

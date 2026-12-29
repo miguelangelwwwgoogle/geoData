@@ -21,9 +21,18 @@
   const DEFAULT_INTERVAL_HOURS = 24;
   const MAX_DELTAS_BEFORE_COMPACT = 25;
   const UPLOAD_CHUNK_CHARS = 220000;
+  const DEFAULT_SYNC_DIR_PATH = '/DriveSyncFiles/Geodata';
   // Optional built-in public Web OAuth Client ID (Google Identity Services, drive.file scope)
   // Safe to bundle publicly; can also be overridden from Ajustes -> Opciones avanzadas.
   const DEFAULT_WEB_OAUTH_CLIENT_ID = '';
+
+  function normalizeSyncDirPath(raw) {
+    const t = String(raw == null ? '' : raw).trim().replace(/\\/g, '/');
+    if (!t) return '';
+    const collapsed = t.replace(/\/+/g, '/').replace(/\/+$/, '');
+    if (!collapsed || collapsed === '/') return '';
+    return collapsed.startsWith('/') ? collapsed : '/' + collapsed;
+  }
 
   let metaDbPromise = null;
   let cachedToken = null;
@@ -92,6 +101,8 @@
       webClientId: DEFAULT_WEB_OAUTH_CLIENT_ID,
       scriptUrl: '',
       scriptSecret: savedSecret,
+      syncDirPath: DEFAULT_SYNC_DIR_PATH,
+      syncDirPathSet: false,
       localFolderUri: '',
       localFolderName: '',
       accountEmail: '',
@@ -142,6 +153,11 @@
     if (!base.webClientId && DEFAULT_WEB_OAUTH_CLIENT_ID) {
       base.webClientId = DEFAULT_WEB_OAUTH_CLIENT_ID;
     }
+    if (!base.syncDirPathSet && (base.syncDirPath === undefined || base.syncDirPath === null)) {
+      base.syncDirPath = DEFAULT_SYNC_DIR_PATH;
+    } else {
+      base.syncDirPath = normalizeSyncDirPath(base.syncDirPath);
+    }
 
     // Hydrate native device/signing info & local SAF folder state if on Android
     try {
@@ -158,10 +174,13 @@
       if (bridge && typeof bridge.localBackupGetInfo === 'function') {
         const lInfo = JSON.parse(bridge.localBackupGetInfo() || '{}');
         if (lInfo && lInfo.ok) {
+          if (typeof lInfo.syncDirPath === 'string') {
+            base.syncDirPath = normalizeSyncDirPath(lInfo.syncDirPath);
+          }
           if (lInfo.configured && lInfo.folderUri) {
             base.localFolderUri = lInfo.folderUri;
             base.localFolderName = lInfo.folderName || base.localFolderName || 'Carpeta local';
-          } else if (base.syncMode === 'local_folder' && !lInfo.configured) {
+          } else {
             base.localFolderUri = '';
             base.localFolderName = '';
           }
@@ -798,7 +817,7 @@ function doPost(e) {
      Local Folder Transport via Android SAF (100% Offline, Zero Cloud/OAuth)
      ======================================================================== */
 
-  function createLocalFolderTransport() {
+  function createLocalFolderTransport(preferredSyncPath) {
     const bridge = global.GeoDataAndroid;
     if (!bridge || typeof bridge.localBackupListFiles !== 'function') return null;
 
@@ -813,13 +832,25 @@ function doPost(e) {
             accessToken: 'local-saf-ok',
             folderId: info.folderUri,
             localFolderUri: info.folderUri,
-            localFolderName: info.folderName || 'Carpeta local'
+            localFolderName: info.folderName || 'Carpeta local',
+            syncDirPath: info.syncDirPath || preferredSyncPath || DEFAULT_SYNC_DIR_PATH
           };
         }
+        const targetLabel = normalizeSyncDirPath(preferredSyncPath || info.syncDirPath) || DEFAULT_SYNC_DIR_PATH;
         if (!interactive) {
-          return { ok: false, needsAuth: true, error: 'Selecciona primero la carpeta de copia en el móvil.' };
+          return {
+            ok: false,
+            needsAuth: true,
+            error: `Pulsa «Autorizar carpeta» o «Sincronizar ahora» para conceder acceso a ${targetLabel}.`
+          };
         }
-        const pick = await callNativeAsync((cbId) => bridge.localBackupPickFolder(cbId), 120000);
+        const pick = await callNativeAsync((cbId) => {
+          if (typeof bridge.localBackupPickFolderWithPath === 'function') {
+            bridge.localBackupPickFolderWithPath(targetLabel, cbId);
+          } else {
+            bridge.localBackupPickFolder(cbId);
+          }
+        }, 120000);
         if (!pick || !pick.ok || !pick.folderUri) {
           return pick || { ok: false, error: 'No se seleccionó ninguna carpeta.' };
         }
@@ -828,7 +859,8 @@ function doPost(e) {
           accessToken: 'local-saf-ok',
           folderId: pick.folderUri,
           localFolderUri: pick.folderUri,
-          localFolderName: pick.folderName || 'Carpeta local'
+          localFolderName: pick.folderName || 'Carpeta local',
+          syncDirPath: pick.syncDirPath || targetLabel
         };
       },
       async revoke() {
@@ -839,9 +871,14 @@ function doPost(e) {
         let info = {};
         try { info = JSON.parse(bridge.localBackupGetInfo() || '{}'); } catch (_) {}
         if (!info || !info.configured || !info.folderUri) {
-          return { ok: false, error: 'Carpeta local no configurada o sin permisos.' };
+          return { ok: false, error: 'Carpeta de sincronización no autorizada todavía.' };
         }
-        return { ok: true, folderId: info.folderUri, localFolderName: info.folderName || 'Carpeta local' };
+        return {
+          ok: true,
+          folderId: info.folderUri,
+          localFolderName: info.folderName || 'Carpeta local',
+          syncDirPath: info.syncDirPath || preferredSyncPath || DEFAULT_SYNC_DIR_PATH
+        };
       },
       async listFiles() {
         return callNativeAsync((cbId) => bridge.localBackupListFiles(cbId), 30000);
@@ -891,16 +928,40 @@ function doPost(e) {
     return Boolean(bridge && typeof bridge.driveAuthorize === 'function');
   }
 
+  function hasDirectDriveConnection(meta) {
+    const m = meta || {};
+    if (m.syncMode === 'local_folder') return false;
+    if (m.scriptUrl && String(m.scriptUrl).trim().startsWith('https://script.google.com/')) return true;
+    if (m.accountEmail && (m.syncMode === 'oauth' || m.syncMode === 'auto')) return true;
+    return false;
+  }
+
   function getEffectiveBackend(meta) {
     const m = meta || {};
-    if (m.syncMode === 'local_folder' && m.localFolderUri) return 'local_folder';
+    const syncDir = normalizeSyncDirPath(m.syncDirPath);
     if (m.syncMode === 'apps_script' && m.scriptUrl) return 'apps_script';
-    if (m.syncMode === 'auto' && m.scriptUrl && String(m.scriptUrl).trim().startsWith('https://script.google.com/')) {
+    if (m.syncMode === 'oauth') {
+      if (isNativeOAuthSupported()) return 'oauth_android';
+      if (m.webClientId || DEFAULT_WEB_OAUTH_CLIENT_ID) return 'oauth_web';
+    }
+    if (m.syncMode === 'local_folder' && syncDir) return 'local_folder';
+
+    // Unified automatic priority:
+    // 1) Connected Google Drive (Apps Script or OAuth)
+    if (m.scriptUrl && String(m.scriptUrl).trim().startsWith('https://script.google.com/')) {
       return 'apps_script';
     }
-    if (m.syncMode === 'auto' && m.localFolderUri && !m.accountEmail) return 'local_folder';
+    if (m.accountEmail) {
+      return isNativeOAuthSupported() ? 'oauth_android' : 'oauth_web';
+    }
+    // 2) Sync directory configured (e.g. /DriveSyncFiles/Geodata for Autosync for Google Drive)
+    if (syncDir && isLocalFolderSupported()) {
+      return 'local_folder';
+    }
+    // 3) Direct OAuth fallback
     if (isNativeOAuthSupported()) return 'oauth_android';
     if (m.webClientId || DEFAULT_WEB_OAUTH_CLIENT_ID) return 'oauth_web';
+    if (syncDir) return 'local_folder';
     return 'unconfigured';
   }
 
@@ -908,9 +969,8 @@ function doPost(e) {
     if (mockTransport) return mockTransport;
     const m = meta || {};
     const mode = m.syncMode || 'auto';
-    if (mode === 'local_folder') {
-      return createLocalFolderTransport();
-    }
+    const syncDir = normalizeSyncDirPath(m.syncDirPath);
+
     if (mode === 'apps_script') {
       if (m.scriptUrl && String(m.scriptUrl).trim().startsWith('https://script.google.com/')) {
         return createAppsScriptTransport(m.scriptUrl, m.scriptSecret);
@@ -922,13 +982,25 @@ function doPost(e) {
       const cid = (m.webClientId || DEFAULT_WEB_OAUTH_CLIENT_ID || '').trim();
       return cid ? createWebDriveOAuthTransport(cid) : null;
     }
-    // 'auto' mode: prefer configured explicit transport, otherwise native Android OAuth or Web OAuth
+    if (mode === 'local_folder') {
+      return syncDir ? createLocalFolderTransport(syncDir) : null;
+    }
+
+    // 'auto' unified priority:
+    // 1) Connected Google Drive (Apps Script or OAuth)
     if (m.scriptUrl && String(m.scriptUrl).trim().startsWith('https://script.google.com/')) {
       return createAppsScriptTransport(m.scriptUrl, m.scriptSecret);
     }
-    if (m.localFolderUri && !m.accountEmail && isLocalFolderSupported()) {
-      return createLocalFolderTransport();
+    if (m.accountEmail) {
+      if (isNativeOAuthSupported()) return createNativeTransport();
+      const cid = (m.webClientId || DEFAULT_WEB_OAUTH_CLIENT_ID || '').trim();
+      if (cid) return createWebDriveOAuthTransport(cid);
     }
+    // 2) Filled sync directory (e.g. /DriveSyncFiles/Geodata for Autosync for Google Drive)
+    if (syncDir && isLocalFolderSupported()) {
+      return createLocalFolderTransport(syncDir);
+    }
+    // 3) Native Android OAuth or Web OAuth
     if (isNativeOAuthSupported()) {
       return createNativeTransport();
     }
@@ -1229,6 +1301,10 @@ function doPost(e) {
     if (auth.folderUrl) meta.folderUrl = auth.folderUrl;
     if (auth.localFolderUri) meta.localFolderUri = auth.localFolderUri;
     if (auth.localFolderName) meta.localFolderName = auth.localFolderName;
+    if (typeof auth.syncDirPath === 'string' && auth.syncDirPath) {
+      meta.syncDirPath = normalizeSyncDirPath(auth.syncDirPath);
+      meta.syncDirPathSet = true;
+    }
     if (auth.deviceId) meta.deviceId = auth.deviceId;
     if (auth.deviceName) meta.deviceName = auth.deviceName;
     await saveMeta(meta);
@@ -1575,22 +1651,62 @@ function doPost(e) {
     return res;
   }
 
-  async function pickLocalBackupFolder() {
-    if (!isLocalFolderSupported()) {
-      return { ok: false, unsupported: true, error: 'La carpeta automática local solo está disponible en la app Android.' };
+  async function setSyncDirPath(rawPath) {
+    const clean = normalizeSyncDirPath(rawPath);
+    const meta = await loadMeta();
+    meta.syncDirPath = clean;
+    meta.syncDirPathSet = true;
+    meta.lastError = '';
+    try {
+      const bridge = global.GeoDataAndroid;
+      if (bridge && typeof bridge.localBackupSetSyncPath === 'function') {
+        const info = JSON.parse(bridge.localBackupSetSyncPath(clean) || '{}');
+        if (info && info.ok) {
+          meta.localFolderUri = info.configured && info.folderUri ? info.folderUri : '';
+          meta.localFolderName = info.configured && info.folderName ? info.folderName : '';
+        }
+      }
+    } catch (_) {}
+    if (!clean) {
+      meta.localFolderUri = '';
+      meta.localFolderName = '';
+      if (meta.syncMode === 'local_folder') {
+        meta.syncMode = 'auto';
+        meta.enabled = false;
+      }
     }
+    await saveMeta(meta);
+    return { ok: true, syncDirPath: clean, meta };
+  }
+
+  async function pickLocalBackupFolder(preferredPath) {
+    if (!isLocalFolderSupported()) {
+      return { ok: false, unsupported: true, error: 'La carpeta de sincronización local solo está disponible en la app Android.' };
+    }
+    const curMeta = await loadMeta();
+    const targetPath = normalizeSyncDirPath(preferredPath !== undefined ? preferredPath : curMeta.syncDirPath) || DEFAULT_SYNC_DIR_PATH;
     const bridge = global.GeoDataAndroid;
-    const pick = await callNativeAsync((cbId) => bridge.localBackupPickFolder(cbId), 120000);
+    const pick = await callNativeAsync((cbId) => {
+      if (typeof bridge.localBackupPickFolderWithPath === 'function') {
+        bridge.localBackupPickFolderWithPath(targetPath, cbId);
+      } else {
+        bridge.localBackupPickFolder(cbId);
+      }
+    }, 120000);
     if (!pick || !pick.ok || !pick.folderUri) {
       return pick || { ok: false, error: 'Selección de carpeta cancelada.' };
     }
     const meta = await loadMeta();
-    meta.syncMode = 'local_folder';
+    meta.syncDirPath = normalizeSyncDirPath(pick.syncDirPath || targetPath) || DEFAULT_SYNC_DIR_PATH;
+    meta.syncDirPathSet = true;
     meta.localFolderUri = pick.folderUri;
     meta.localFolderName = pick.folderName || 'Carpeta local';
-    meta.folderId = pick.folderUri;
-    meta.folderUrl = '';
-    meta.enabled = true;
+    if (!hasDirectDriveConnection(meta)) {
+      meta.syncMode = 'local_folder';
+      meta.folderId = pick.folderUri;
+      meta.folderUrl = '';
+      meta.enabled = true;
+    }
     meta.needsCloudSetup = false;
     meta.lastError = '';
     await saveMeta(meta);
@@ -1685,18 +1801,22 @@ function doPost(e) {
   }
 
   global.GeoDataDriveSync = {
+    DEFAULT_SYNC_DIR_PATH,
+    normalizeSyncDirPath,
     init,
     loadMeta,
     saveMeta,
     onStatusChange,
     setEnabled,
     connectGoogleDrive,
+    setSyncDirPath,
     pickLocalBackupFolder,
     setWebClientId,
     setAppsScriptConfig,
     generateAppsScriptSource,
     parseAppsScriptPairInput,
     getEffectiveBackend,
+    hasDirectDriveConnection,
     isLocalFolderSupported,
     isNativeOAuthSupported,
     disconnect,

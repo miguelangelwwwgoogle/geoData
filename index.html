@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261228-v2233" />
+  <link rel="stylesheet" href="css/styles.css?v=20261228-v2234" />
 </head>
 <body>
   <div class="app-shell">
@@ -1108,27 +1108,34 @@
               </div>
             </div>
 
-            <!-- Google Drive (1-Tap OAuth) & Local Folder Incremental Auto-Backup -->
+            <!-- Google Drive (1-Tap OAuth) & Sync Directory (Autosync / Exports & Imports) -->
             <div class="panel-card" id="settingsGoogleDriveCard" data-simple-keep="1">
-              <div class="panel-card-title" data-help="Guarda y sincroniza automáticamente ajustes, filtros, cronología, categorías, rutas, POIs, comentarios, recorridos, capas GIS y miniaturas de fotos en Mi unidad / geodata (o en una carpeta local del móvil).">☁️ Copia y sincronización automática</div>
+              <div class="panel-card-title" data-help="Sincroniza copias incrementales o completas (cada 24 h y al arrancar) con Google Drive o con una carpeta sincronizada por Autosync for Google Drive. Si el directorio de sincronización está relleno, también se usa por defecto para exportaciones e importaciones en lugar de Descargas/geoData.">☁️ Copia y sincronización automática</div>
               <div id="driveSyncStatusBox" style="font-size:11px;color:var(--ink-secondary);line-height:1.45;margin-bottom:7px;padding:7px 9px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
-                Conecta tu cuenta de Google en 1 toque para guardar copias incrementales automáticas en <strong>Mi unidad / geodata</strong> (0 €) y sincronizar entre dispositivos.
+                Directorio de sincronización por defecto: <strong>/DriveSyncFiles/Geodata</strong> (compatible con <em>Autosync for Google Drive</em>), o conecta Google Drive directamente en 1 toque.
+              </div>
+              <div class="field-group" style="margin:0 0 6px 0">
+                <label class="field-label" for="inputDriveSyncDirPath" data-help="Si está relleno y autorizado, actúa como destino de sincronización (incremental/completa) cuando no hay conexión directa a Drive, y además guarda/abre aquí las exportaciones e importaciones en vez de Descargas/geoData. Déjalo vacío para usar Descargas/geoData.">📁 Directorio de sincronización (Autosync / exportaciones)</label>
+                <div class="form-row" style="gap:4px">
+                  <input class="input mono" id="inputDriveSyncDirPath" type="text" value="/DriveSyncFiles/Geodata" placeholder="Vacío = usar Descargas/geoData" style="font-size:11px;padding:5px 7px;flex:1" />
+                  <button class="btn btn-secondary btn-sm" id="btnSaveDriveSyncDir" type="button" title="Guardar directorio de sincronización">Guardar</button>
+                </div>
               </div>
               <div class="form-row" id="driveConnectButtonsRow" style="gap:5px;flex-wrap:wrap;margin-bottom:6px">
-                <button class="btn btn-primary btn-sm" id="btnDriveConnect" type="button" data-help="Conecta con tu cuenta de Google en un solo toque para sincronizar con Mi unidad / geodata sin configurar scripts.">☁️ Conectar con Google Drive</button>
-                <button class="btn btn-secondary btn-sm" id="btnDrivePickLocalFolder" type="button" style="display:none" data-help="Elige una carpeta del teléfono (Descargas, SD o carpeta sincronizada) para copias incrementales automáticas offline sin cuenta Google.">📁 Carpeta del móvil</button>
+                <button class="btn btn-secondary btn-sm" id="btnDrivePickLocalFolder" type="button" data-help="Autoriza en Android la carpeta indicada arriba (se abre directamente en /DriveSyncFiles/Geodata) para sincronización incremental y exportaciones/importaciones.">📁 Autorizar carpeta</button>
+                <button class="btn btn-primary btn-sm" id="btnDriveConnect" type="button" data-help="Conecta directamente con tu cuenta de Google Drive en un solo toque (tiene prioridad sobre la carpeta local para la sincronización).">☁️ Conectar Drive</button>
               </div>
               <label class="checkbox-row" id="driveAutoSyncRow" style="margin-bottom:6px">
                 <input type="checkbox" id="chkDriveAutoSync" />
                 <span>Sincronización automática (cada 24 h y al arrancar)</span>
               </label>
               <div class="form-row" style="gap:5px;flex-wrap:wrap;margin-bottom:5px">
-                <button class="btn btn-primary btn-sm" id="btnDriveSyncNow" type="button" style="display:none" data-help="Comprueba cambios remotos, los integra en tu BD y sube únicamente los cambios nuevos (incremental). Si no existe copia previa, crea la primera completa.">🔄 Sincronizar ahora</button>
-                <button class="btn btn-secondary btn-sm" id="btnDriveFullBackup" type="button" style="display:none" data-help="Guarda una copia completa nueva (geodata-base.json) y compacta los deltas anteriores.">📦 Copia completa</button>
+                <button class="btn btn-primary btn-sm" id="btnDriveSyncNow" type="button" data-help="Sincroniza contra Google Drive (si está conectado) o contra el directorio de sincronización: integra cambios remotos y guarda solo cambios incrementales (o copia completa la primera vez).">🔄 Sincronizar ahora</button>
+                <button class="btn btn-secondary btn-sm" id="btnDriveFullBackup" type="button" data-help="Guarda una copia completa nueva (geodata-base.json) y compacta los deltas anteriores en el destino activo.">📦 Copia completa</button>
               </div>
               <div class="form-row" style="gap:5px;flex-wrap:wrap;margin-bottom:5px">
-                <button class="btn btn-ghost btn-sm" id="btnDriveOpenFolder" type="button" style="display:none" data-help="Abre directamente la carpeta de copias (Mi unidad / geodata o carpeta local).">📂 Abrir carpeta</button>
-                <button class="btn btn-ghost btn-sm" id="btnDriveDisconnect" type="button" style="display:none" data-help="Desconecta la sincronización en este dispositivo sin borrar tus archivos de copia.">✕ Desconectar</button>
+                <button class="btn btn-ghost btn-sm" id="btnDriveOpenFolder" type="button" style="display:none" data-help="Abre directamente la carpeta de copias (Mi unidad / geodata o directorio de sincronización).">📂 Abrir carpeta</button>
+                <button class="btn btn-ghost btn-sm" id="btnDriveDisconnect" type="button" style="display:none" data-help="Desconecta Google Drive o quita el permiso de carpeta en este dispositivo sin borrar archivos.">✕ Desconectar</button>
               </div>
               <details id="driveAppsScriptSetupBox" style="margin-top:4px;font-size:11px;color:var(--ink-secondary)">
                 <summary style="cursor:pointer;font-weight:600;color:var(--ink-muted)">⚙️ Opciones avanzadas (Web Client ID / Apps Script)</summary>
@@ -1177,7 +1184,7 @@
               <div class="form-row" style="align-items:center;gap:6px">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
                 <button class="btn btn-secondary btn-sm" id="btnShowReleaseNotes" type="button" style="display:none" data-help="Muestra el informe de novedades de la release actual/reciente.">✨ Novedades</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.0.3</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.0.4</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2320,25 +2327,25 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261228-v2233"></script>
+  <script src="js/gpx.js?v=20261228-v2234"></script>
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261228-v2233"></script>
+  <script src="js/routes-meta.js?v=20261228-v2234"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261228-v2233"></script>
+  <script src="js/photo-gallery.js?v=20261228-v2234"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261228-v2233"></script>
+  <script src="js/geo-services.js?v=20261228-v2234"></script>
   <script src="js/offline-tiles.js?v=20261222-v1820"></script>
   <script src="js/health.js?v=20261226-v2180"></script>
   <script src="js/charts.js?v=20261226-v2180"></script>
   <script src="js/segments.js?v=20261226-v2180"></script>
   <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261228-v2233"></script>
-  <script src="js/gis-layers.js?v=20261228-v2233"></script>
-  <script src="js/ai-assistant.js?v=20261228-v2233"></script>
-  <script src="js/drive-sync.js?v=20261228-v2233"></script>
-  <script src="js/app.js?v=20261228-v2233"></script>
+  <script src="js/pdf-export.js?v=20261228-v2234"></script>
+  <script src="js/gis-layers.js?v=20261228-v2234"></script>
+  <script src="js/ai-assistant.js?v=20261228-v2234"></script>
+  <script src="js/drive-sync.js?v=20261228-v2234"></script>
+  <script src="js/app.js?v=20261228-v2234"></script>
 </body>
 </html>

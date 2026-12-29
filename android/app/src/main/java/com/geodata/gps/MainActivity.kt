@@ -235,11 +235,145 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val defaultSyncDirPath = "/DriveSyncFiles/Geodata"
+
+    private fun normalizeSyncDirPath(raw: String?): String {
+        val trimmed = (raw ?: "").trim().replace('\\', '/')
+        if (trimmed.isEmpty()) return ""
+        val collapsed = trimmed.replace(Regex("/+"), "/").trimEnd('/')
+        if (collapsed.isEmpty() || collapsed == "/") return ""
+        return if (collapsed.startsWith("/")) collapsed else "/$collapsed"
+    }
+
+    private fun getSavedSyncDirPath(): String {
+        val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+        if (!prefs.contains("sync_dir_path")) return defaultSyncDirPath
+        return normalizeSyncDirPath(prefs.getString("sync_dir_path", ""))
+    }
+
+    private fun setSavedSyncDirPath(raw: String): String {
+        val normalized = normalizeSyncDirPath(raw)
+        val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+        val prev = if (prefs.contains("sync_dir_path")) normalizeSyncDirPath(prefs.getString("sync_dir_path", "")) else defaultSyncDirPath
+        val ed = prefs.edit().putString("sync_dir_path", normalized)
+        if (normalized.isEmpty()) {
+            val uriStr = prefs.getString("tree_uri", null)
+            if (!uriStr.isNullOrBlank()) {
+                try {
+                    contentResolver.releasePersistableUriPermission(
+                        Uri.parse(uriStr),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                } catch (_: Exception) {}
+            }
+            ed.remove("tree_uri").remove("folder_name")
+        } else if (!normalized.equals(prev, ignoreCase = true)) {
+            // Path changed manually: keep old URI cleared until user authorizes new folder
+            val uriStr = prefs.getString("tree_uri", null)
+            if (!uriStr.isNullOrBlank()) {
+                val prevDocPath = try {
+                    val d = DocumentsContract.getTreeDocumentId(Uri.parse(uriStr)).substringAfter(':', "")
+                    normalizeSyncDirPath(d)
+                } catch (_: Exception) { "" }
+                if (prevDocPath.isNotEmpty() && !prevDocPath.equals(normalized, ignoreCase = true)) {
+                    ed.remove("tree_uri").remove("folder_name")
+                }
+            }
+        }
+        ed.apply()
+        return normalized
+    }
+
+    private fun buildInitialUriFromRelativePath(rawPath: String): Uri? {
+        val normalized = normalizeSyncDirPath(rawPath)
+        if (normalized.isEmpty()) return null
+        val rel = normalized.trimStart('/')
+        return try {
+            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun getSavedLocalBackupTreeUri(): Uri? {
         val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
         val raw = prefs.getString("tree_uri", null) ?: return null
         if (raw.isBlank()) return null
         return try { Uri.parse(raw) } catch (_: Exception) { null }
+    }
+
+    private fun getAuthorizedSyncTreeUri(): Uri? {
+        if (getSavedSyncDirPath().isEmpty()) return null
+        val treeUri = getSavedLocalBackupTreeUri() ?: return null
+        val hasPerm = try {
+            contentResolver.persistedUriPermissions.any {
+                it.uri == treeUri && it.isReadPermission && it.isWritePermission
+            }
+        } catch (_: Exception) { false }
+        return if (hasPerm) treeUri else null
+    }
+
+    private fun getSyncDirInitialDocUri(): Uri? {
+        val treeUri = getAuthorizedSyncTreeUri()
+        if (treeUri != null) {
+            return try {
+                DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+            } catch (_: Exception) {
+                buildInitialUriFromRelativePath(getSavedSyncDirPath())
+            }
+        }
+        return buildInitialUriFromRelativePath(getSavedSyncDirPath())
+    }
+
+    private fun writeBytesToSyncFolder(fileName: String, mimeType: String, bytes: ByteArray): Pair<Boolean, String> {
+        val treeUri = getAuthorizedSyncTreeUri() ?: return Pair(false, "")
+        return try {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            var existingDocId: String? = null
+            val proj = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            contentResolver.query(childrenUri, proj, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val dId = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    val mime = c.getString(2) ?: ""
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    if (name.equals(fileName, ignoreCase = false)) {
+                        existingDocId = dId
+                        break
+                    }
+                }
+            }
+            val targetUri = if (!existingDocId.isNullOrBlank()) {
+                DocumentsContract.buildDocumentUriUsingTree(treeUri, existingDocId)
+            } else {
+                val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+                DocumentsContract.createDocument(
+                    contentResolver,
+                    parentUri,
+                    mimeType.ifBlank { "application/octet-stream" },
+                    fileName
+                )
+            } ?: return Pair(false, "")
+
+            val out = try {
+                contentResolver.openOutputStream(targetUri, "wt")
+            } catch (_: Exception) {
+                contentResolver.openOutputStream(targetUri, "w")
+            } ?: return Pair(false, "")
+            out.use {
+                it.write(bytes)
+                it.flush()
+            }
+            val label = getSavedSyncDirPath().ifBlank { resolveSafTreeDisplayName(treeUri) }
+            Pair(true, label)
+        } catch (_: Exception) {
+            Pair(false, "")
+        }
     }
 
     private val localBackupFolderLauncher = registerForActivityResult(
@@ -263,15 +397,24 @@ class MainActivity : AppCompatActivity() {
                 .let { if (it == 0) (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) else it }
             contentResolver.takePersistableUriPermission(treeUri, takeFlags)
             val label = resolveSafTreeDisplayName(treeUri)
+            val resolvedRelPath = try {
+                val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                val afterColon = docId.substringAfter(':', "")
+                normalizeSyncDirPath(afterColon).ifBlank { getSavedSyncDirPath().ifBlank { "/$label" } }
+            } catch (_: Exception) {
+                getSavedSyncDirPath().ifBlank { "/$label" }
+            }
             getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
                 .edit()
                 .putString("tree_uri", treeUri.toString())
                 .putString("folder_name", label)
+                .putString("sync_dir_path", resolvedRelPath)
                 .apply()
             deliverNativeCallback(cbId, JSONObject().apply {
                 put("ok", true)
                 put("folderUri", treeUri.toString())
                 put("folderName", label)
+                put("syncDirPath", resolvedRelPath)
             }.toString())
         } catch (e: Exception) {
             deliverNativeCallback(cbId, JSONObject().apply {
@@ -427,12 +570,16 @@ class MainActivity : AppCompatActivity() {
                                 it.contains("zip", ignoreCase = true) ||
                                 it.contains("octet-stream", ignoreCase = true)
                         }
+                        val syncInitUri = getSyncDirInitialDocUri()
                         val intent = if (needsAnyType) {
-                            Intent(Intent.ACTION_GET_CONTENT).apply {
+                            Intent(if (syncInitUri != null) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_GET_CONTENT).apply {
                                 addCategory(Intent.CATEGORY_OPENABLE)
                                 type = "*/*"
                                 if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
                                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                }
+                                if (syncInitUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    putExtra(DocumentsContract.EXTRA_INITIAL_URI, syncInitUri)
                                 }
                             }
                         } else {
@@ -1102,6 +1249,8 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "geodata-preupdate-backup.json" }
                 val bytes = jsonText.toByteArray(Charsets.UTF_8)
+                val (wroteSync, _) = writeBytesToSyncFolder(safeName, "application/json", bytes)
+                if (wroteSync) return true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
@@ -1538,12 +1687,23 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val bytes = Base64.decode(base64Data, Base64.DEFAULT)
                 val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val effectiveMime = if (safeName.endsWith(".kmz", ignoreCase = true)) {
-                        "application/octet-stream"
-                    } else {
-                        mimeType.ifBlank { "application/octet-stream" }
+                val effectiveMime = if (safeName.endsWith(".kmz", ignoreCase = true)) {
+                    "application/octet-stream"
+                } else {
+                    mimeType.ifBlank { "application/octet-stream" }
+                }
+                val (wroteSync, syncLabel) = writeBytesToSyncFolder(safeName, effectiveMime, bytes)
+                if (wroteSync) {
+                    runOnUiThread {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Guardado en $syncLabel/$safeName",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
+                    return true
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
                         put(MediaStore.MediaColumns.MIME_TYPE, effectiveMime)
@@ -1658,11 +1818,15 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 try {
                     pendingLargeJsonCallbackId = callbackId
+                    val syncInitUri = getSyncDirInitialDocUri()
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "*/*"
                         putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "application/octet-stream", "*/*"))
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        if (syncInitUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            putExtra(DocumentsContract.EXTRA_INITIAL_URI, syncInitUri)
+                        }
                     }
                     largeJsonPickerLauncher.launch(intent)
                 } catch (e: Exception) {
@@ -2311,8 +2475,9 @@ class MainActivity : AppCompatActivity() {
                 val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
                 val uriStr = prefs.getString("tree_uri", "") ?: ""
                 val name = prefs.getString("folder_name", "") ?: ""
+                val syncPath = getSavedSyncDirPath()
                 var hasPerm = false
-                if (uriStr.isNotBlank()) {
+                if (uriStr.isNotBlank() && syncPath.isNotBlank()) {
                     val uri = Uri.parse(uriStr)
                     hasPerm = contentResolver.persistedUriPermissions.any {
                         it.uri == uri && it.isReadPermission && it.isWritePermission
@@ -2321,24 +2486,49 @@ class MainActivity : AppCompatActivity() {
                 JSONObject().apply {
                     put("ok", true)
                     put("supported", true)
-                    put("configured", uriStr.isNotBlank() && hasPerm)
-                    put("folderUri", if (hasPerm) uriStr else "")
-                    put("folderName", if (hasPerm) name else "")
+                    put("configured", uriStr.isNotBlank() && hasPerm && syncPath.isNotBlank())
+                    put("folderUri", if (hasPerm && syncPath.isNotBlank()) uriStr else "")
+                    put("folderName", if (hasPerm && syncPath.isNotBlank()) name else "")
+                    put("syncDirPath", syncPath)
                 }.toString()
             } catch (e: Exception) {
                 JSONObject().apply {
                     put("ok", false)
                     put("supported", true)
+                    put("syncDirPath", defaultSyncDirPath)
                     put("error", e.message ?: "Error leyendo carpeta local")
                 }.toString()
             }
         }
 
         @JavascriptInterface
+        fun localBackupSetSyncPath(path: String): String {
+            return try {
+                val normalized = setSavedSyncDirPath(path)
+                val info = JSONObject(localBackupGetInfo())
+                info.put("syncDirPath", normalized)
+                info.toString()
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", e.message ?: "Error guardando ruta de sincronización")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
         fun localBackupPickFolder(callbackId: String) {
+            localBackupPickFolderWithPath(getSavedSyncDirPath(), callbackId)
+        }
+
+        @JavascriptInterface
+        fun localBackupPickFolderWithPath(initialPath: String, callbackId: String) {
             runOnUiThread {
                 try {
+                    val targetPath = normalizeSyncDirPath(initialPath).ifBlank { getSavedSyncDirPath() }
+                    if (targetPath.isNotBlank()) setSavedSyncDirPath(targetPath)
                     pendingLocalBackupPickCbId = callbackId
+                    val initUri = buildInitialUriFromRelativePath(targetPath)
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                         addFlags(
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -2346,6 +2536,9 @@ class MainActivity : AppCompatActivity() {
                                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
                                 Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
                         )
+                        if (initUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            putExtra(DocumentsContract.EXTRA_INITIAL_URI, initUri)
+                        }
                     }
                     localBackupFolderLauncher.launch(intent)
                 } catch (e: Exception) {
