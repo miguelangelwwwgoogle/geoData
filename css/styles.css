@@ -4220,6 +4220,17 @@ a:hover {
   border-top: 1px solid rgba(56, 189, 248, 0.55);
 }
 
+.help-popover-bubble.sliding {
+  transition: opacity 90ms ease, left 75ms ease-out, top 75ms ease-out;
+}
+
+.help-slide-highlight {
+  outline: 2px solid rgba(56, 189, 248, 0.9) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.22) !important;
+  border-radius: 6px;
+}
+
 /* ==========================================================================
    Topbar GPS Action Button Color States
    ========================================================================== */

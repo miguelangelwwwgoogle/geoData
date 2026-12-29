@@ -435,6 +435,7 @@
       showDirPoints: true,
       poiArrivalAlertEnabled: true,
       dirPointAlertEnabled: true,
+      slideHelpEnabled: true,
       mapLayer: 'osm',
       aiUrl: 'https://chatgpt.com/',
       aiGisRadiusM: 1000,
@@ -894,6 +895,7 @@
           showDirPoints: parsed.mapSettings.showDirPoints !== undefined ? Boolean(parsed.mapSettings.showDirPoints) : true,
           poiArrivalAlertEnabled: parsed.mapSettings.poiArrivalAlertEnabled !== undefined ? Boolean(parsed.mapSettings.poiArrivalAlertEnabled) : true,
           dirPointAlertEnabled: parsed.mapSettings.dirPointAlertEnabled !== undefined ? Boolean(parsed.mapSettings.dirPointAlertEnabled) : true,
+          slideHelpEnabled: parsed.mapSettings.slideHelpEnabled !== undefined ? Boolean(parsed.mapSettings.slideHelpEnabled) : true,
           aiUrl: String(parsed.mapSettings.aiUrl || '').trim() || 'https://chatgpt.com/',
           aiGisRadiusM: Number(parsed.mapSettings.aiGisRadiusM) || 1000,
           aiGisMaxItems: Number(parsed.mapSettings.aiGisMaxItems) || 25,
@@ -11259,7 +11261,7 @@
           <button type="button" class="btn btn-primary detail-cmd-btn" id="btnDetailOpenStats" title="Ficha completa" aria-label="Ficha completa" data-help="Abre el panel completo de estadísticas de la ruta.">📋</button>
           <button type="button" class="btn btn-secondary detail-cmd-btn" id="btnReverseActiveRoute" title="Cambiar sentido" aria-label="Cambiar sentido" data-help="Invierte el sentido de la ruta de forma temporal (durante el seguimiento) o definitiva.">⇄</button>
           <button type="button" class="btn btn-secondary detail-cmd-btn" id="btnBacktrackRoute" title="Volver atrás" aria-label="Volver atrás" data-help="Convierte el recorrido hecho en ruta circular de vuelta atrás con sus POIs.">↩</button>
-          <button type="button" class="btn ${state.routeAutoTurns && state.routeAutoTurns[route.id] ? 'btn-primary' : 'btn-secondary'} detail-cmd-btn" id="btnToggleRouteAutoTurns" aria-pressed="${state.routeAutoTurns && state.routeAutoTurns[route.id] ? 'true' : 'false'}" title="${state.routeAutoTurns && state.routeAutoTurns[route.id] ? 'Desactivar y borrar todos los giros' : 'Generar giros automáticos (≥50 m, ≥15°)'}" aria-label="Giros automáticos" data-help="Activa o desactiva giros automáticos izquierda/derecha (≥50 m, ≥15°). Al desactivar se borran todos los giros de la ruta.">🪧</button>
+          <button type="button" class="btn ${state.routeAutoTurns && state.routeAutoTurns[route.id] ? 'btn-primary' : 'btn-secondary'} detail-cmd-btn" id="btnToggleRouteAutoTurns" style="font-size:17px;font-weight:700;line-height:1" aria-pressed="${state.routeAutoTurns && state.routeAutoTurns[route.id] ? 'true' : 'false'}" title="${state.routeAutoTurns && state.routeAutoTurns[route.id] ? 'Desactivar y borrar todos los giros' : 'Generar giros automáticos (>15°, ≥50 m)'}" aria-label="Giros automáticos" data-help="Activa o desactiva giros automáticos izquierda/derecha (>15°, ≥50 m). Al pulsar abre panel de confirmación; al desactivar se borran todos los giros de la ruta.">↱</button>
           <button type="button" class="btn btn-secondary detail-cmd-btn" id="btnRecalculateRoute" title="Recalcular ruta por caminos (pie/bici, comparar opciones)" aria-label="Recalcular ruta" data-help="Recalcula el trazado pasando por los puntos de la ruta en orden mediante el motor de enrutamiento (con opción de comparar 2–3 alternativas como recorridos).">🔄</button>
           <button type="button" class="btn btn-secondary detail-cmd-btn expert-only" id="btnStartEditRoute" title="Editar ruta" aria-label="Editar ruta" data-help="Edita tramos, sentido, puntos y comentarios sobre una copia de esta ruta.">✏️</button>
           <button type="button" class="btn btn-secondary detail-cmd-btn expert-only" id="btnStartCreateRoute" title="Nueva ruta" aria-label="Nueva ruta" data-help="Dibuja una ruta nueva desde cero tocando o deslizando en el mapa.">➕</button>
@@ -16198,40 +16200,129 @@
   }
 
   /* ========================================================================
-     Global Long-Press Help Speech Bubble (Bocadillo explicativo)
-     Hold ~420ms on any element with [data-help] or [title] -> appears above,
-     disappears immediately when finger/pointer is released.
+     Global Long-Press & Slow-Slide Contextual Help Speech Bubble
+     - Hold ~420ms on any element with [data-help] or [title] -> appears above.
+     - Slow-slide finger over controls/sections in any panel (when enabled in
+       Ajustes -> slideHelpEnabled) -> smoothly highlights each control and
+       updates the speech bubble from control to control without blocking
+       normal fast scroll, bottom-drawer swipe-to-hide, or chronology swipe.
      ======================================================================== */
   function initLongPressHelpBubbles() {
     const bubble = $('helpPopoverBubble');
     if (!bubble) return;
 
     let holdTimer = null;
+    let gapHideTimer = null;
     let activeTarget = null;
+    let currentShownEl = null;
+    let highlightedEl = null;
     let startX = 0;
     let startY = 0;
+    let startTs = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let lastTs = 0;
+    let recentSpeed = 0;
+    let touchActive = false;
+    let mouseDragActive = false;
+    let slideHelpActive = false;
+    let abortedAsFast = false;
+    let scrollAncestor = null;
+    let startScrollTop = 0;
+    let startScrollLeft = 0;
     let bubbleShown = false;
     let suppressNextClickUntil = 0;
 
-    const hideBubble = () => {
+    const isSlideHelpEnabled = () => !(state.mapSettings && state.mapSettings.slideHelpEnabled === false);
+
+    const isInsideHelpSurface = (el) => {
+      if (!el || !el.closest) return false;
+      if (el.closest('#helpPopoverBubble')) return false;
+      if (el.closest('.leaflet-container') && !el.closest('.leaflet-popup, .leaflet-control')) return false;
+      if (el.closest('input[type="range"], canvas, .floating-howto-resize')) return false;
+      return true;
+    };
+
+    const findScrollableAncestor = (el) => {
+      let cur = el;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        try {
+          const st = window.getComputedStyle(cur);
+          const canY = (st.overflowY === 'auto' || st.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 2;
+          const canX = (st.overflowX === 'auto' || st.overflowX === 'scroll') && cur.scrollWidth > cur.clientWidth + 2;
+          if (canY || canX) return cur;
+        } catch (_) {}
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+
+    const findHelpTarget = (rawEl) => {
+      if (!rawEl || !rawEl.closest) return null;
+      const direct = rawEl.closest('[data-help], [title]');
+      if (direct) {
+        const text = (direct.getAttribute('data-help') || direct.getAttribute('title') || '').trim();
+        if (text) return { el: direct, text };
+      }
+      // If sliding over an input/select/textarea without direct data-help, check its associated <label for="...">
+      if ((rawEl.tagName === 'INPUT' || rawEl.tagName === 'SELECT' || rawEl.tagName === 'TEXTAREA') && rawEl.id) {
+        try {
+          const lbl = document.querySelector(`label[for="${CSS.escape(rawEl.id)}"]`);
+          if (lbl) {
+            const text = (lbl.getAttribute('data-help') || lbl.getAttribute('title') || '').trim();
+            if (text) return { el: rawEl, text };
+          }
+        } catch (_) {}
+      }
+      return null;
+    };
+
+    const clearHighlight = () => {
+      if (highlightedEl) {
+        try { highlightedEl.classList.remove('help-slide-highlight'); } catch (_) {}
+        highlightedEl = null;
+      }
+    };
+
+    const setHighlight = (el) => {
+      if (highlightedEl === el) return;
+      clearHighlight();
+      if (el && el.classList) {
+        el.classList.add('help-slide-highlight');
+        highlightedEl = el;
+      }
+    };
+
+    const hideBubble = (markSuppress = true) => {
       if (holdTimer) {
         clearTimeout(holdTimer);
         holdTimer = null;
       }
+      if (gapHideTimer) {
+        clearTimeout(gapHideTimer);
+        gapHideTimer = null;
+      }
+      clearHighlight();
       if (bubbleShown) {
-        bubble.classList.remove('visible');
+        bubble.classList.remove('visible', 'sliding');
         bubble.setAttribute('aria-hidden', 'true');
         bubbleShown = false;
-        suppressNextClickUntil = Date.now() + 320;
+        if (markSuppress) suppressNextClickUntil = Date.now() + 340;
       }
+      currentShownEl = null;
       activeTarget = null;
     };
 
-    const showBubbleFor = (el) => {
-      const text = (el.getAttribute('data-help') || el.getAttribute('title') || '').trim();
-      if (!text) return;
+    const showBubbleFor = (el, explicitText = '', isSliding = false) => {
+      const text = (explicitText || (el && (el.getAttribute('data-help') || el.getAttribute('title'))) || '').trim();
+      if (!text || !el) return;
+      if (gapHideTimer) {
+        clearTimeout(gapHideTimer);
+        gapHideTimer = null;
+      }
       bubble.textContent = text;
       bubble.classList.remove('is-below');
+      bubble.classList.toggle('sliding', Boolean(isSliding));
       bubble.style.left = '0px';
       bubble.style.top = '0px';
       bubble.classList.add('visible');
@@ -16244,36 +16335,231 @@
       const halfW = bRect.width / 2;
       cx = Math.max(halfW + 10, Math.min(vw - halfW - 10, cx));
 
-      let top = rect.top - bRect.height - 38;
+      const gap = isSliding ? 26 : 38;
+      let top = rect.top - bRect.height - gap;
       if (top < 8) {
-        top = rect.bottom + 38;
+        top = rect.bottom + gap;
         bubble.classList.add('is-below');
       }
       bubble.style.left = `${Math.round(cx)}px`;
       bubble.style.top = `${Math.round(top)}px`;
       bubbleShown = true;
+      currentShownEl = el;
     };
 
+    const inspectAtPoint = (x, y) => {
+      const under = document.elementFromPoint(x, y);
+      const hit = under && isInsideHelpSurface(under) ? findHelpTarget(under) : null;
+      if (hit) {
+        if (gapHideTimer) {
+          clearTimeout(gapHideTimer);
+          gapHideTimer = null;
+        }
+        if (hit.el !== currentShownEl || !bubbleShown) {
+          showBubbleFor(hit.el, hit.text, true);
+          setHighlight(hit.el);
+        }
+      } else if (bubbleShown && !gapHideTimer) {
+        gapHideTimer = setTimeout(() => {
+          gapHideTimer = null;
+          if (slideHelpActive) {
+            bubble.classList.remove('visible');
+            bubble.setAttribute('aria-hidden', 'true');
+            bubbleShown = false;
+            currentShownEl = null;
+            clearHighlight();
+          }
+        }, 220);
+      }
+    };
+
+    const finishSlideSession = () => {
+      if (slideHelpActive) {
+        window.__geoSlideHelpEndedAt = Date.now();
+        suppressNextClickUntil = Date.now() + 360;
+      }
+      window.__geoSlideHelpActive = false;
+      touchActive = false;
+      mouseDragActive = false;
+      slideHelpActive = false;
+      abortedAsFast = false;
+      scrollAncestor = null;
+      hideBubble(true);
+    };
+
+    // --- Touch handler (Android WebView / Mobile): supports both long-press AND slow-slide ---
+    document.addEventListener(
+      'touchstart',
+      (e) => {
+        if (!e.touches || e.touches.length !== 1) {
+          if (touchActive) finishSlideSession();
+          return;
+        }
+        const rawEl = e.target;
+        if (!isInsideHelpSurface(rawEl)) return;
+        const isFormField = rawEl && (rawEl.tagName === 'INPUT' || rawEl.tagName === 'SELECT' || rawEl.tagName === 'TEXTAREA');
+        if (isFormField && document.activeElement === rawEl) return;
+
+        const t = e.touches[0];
+        touchActive = true;
+        slideHelpActive = false;
+        abortedAsFast = false;
+        startX = t.clientX;
+        startY = t.clientY;
+        lastX = startX;
+        lastY = startY;
+        startTs = Date.now();
+        lastTs = startTs;
+        recentSpeed = 0;
+        scrollAncestor = findScrollableAncestor(rawEl);
+        startScrollTop = scrollAncestor ? scrollAncestor.scrollTop : 0;
+        startScrollLeft = scrollAncestor ? scrollAncestor.scrollLeft : 0;
+
+        const startHit = !isFormField ? findHelpTarget(rawEl) : null;
+        activeTarget = startHit ? startHit.el : rawEl;
+
+        if (holdTimer) clearTimeout(holdTimer);
+        if (startHit) {
+          holdTimer = setTimeout(() => {
+            if (touchActive && !abortedAsFast && !slideHelpActive && activeTarget) {
+              showBubbleFor(startHit.el, startHit.text, false);
+              if (isSlideHelpEnabled()) setHighlight(startHit.el);
+            }
+          }, 420);
+        }
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!touchActive) return;
+        if (!e.touches || e.touches.length !== 1) {
+          finishSlideSession();
+          return;
+        }
+        const t = e.touches[0];
+        const x = t.clientX;
+        const y = t.clientY;
+        const now = Date.now();
+        const dx = x - startX;
+        const dy = y - startY;
+        const dist = Math.hypot(dx, dy);
+        const dtStep = Math.max(8, now - lastTs);
+        const stepDist = Math.hypot(x - lastX, y - lastY);
+        const instSpeed = stepDist / dtStep;
+        recentSpeed = recentSpeed === 0 ? instSpeed : recentSpeed * 0.55 + instSpeed * 0.45;
+        lastX = x;
+        lastY = y;
+        lastTs = now;
+
+        // Already gliding in slow-slide help mode -> lock scroll & explain element under finger
+        if (slideHelpActive) {
+          if (e.cancelable) e.preventDefault();
+          inspectAtPoint(x, y);
+          return;
+        }
+
+        // If bubble is already visible from 420ms long-press and slide help is enabled, transition to glide mode
+        if (bubbleShown && isSlideHelpEnabled() && dist >= 8) {
+          slideHelpActive = true;
+          window.__geoSlideHelpActive = true;
+          if (e.cancelable) e.preventDefault();
+          inspectAtPoint(x, y);
+          return;
+        }
+
+        if (!isSlideHelpEnabled()) {
+          if (dist > 14) hideBubble(false);
+          return;
+        }
+
+        if (abortedAsFast) return;
+
+        const elapsed = now - startTs;
+        const avgSpeed = dist / Math.max(1, elapsed);
+        const scrollDeltaY = scrollAncestor ? Math.abs(scrollAncestor.scrollTop - startScrollTop) : 0;
+        const scrollDeltaX = scrollAncestor ? Math.abs(scrollAncestor.scrollLeft - startScrollLeft) : 0;
+
+        // Fast swipe / normal scroll / fast bottom-drawer hide / fast chronology swipe -> abort slide-help immediately
+        if (
+          scrollDeltaY > 10 ||
+          scrollDeltaX > 10 ||
+          recentSpeed > 0.38 ||
+          (elapsed < 130 && dist > 42) ||
+          (dist > 28 && avgSpeed > 0.36)
+        ) {
+          abortedAsFast = true;
+          if (holdTimer) {
+            clearTimeout(holdTimer);
+            holdTimer = null;
+          }
+          if (bubbleShown) hideBubble(false);
+          return;
+        }
+
+        // Deliberate slow slide across buttons/sections inside a panel -> enter slow-slide help mode
+        const isHorizontalSlide = Math.abs(dx) > Math.abs(dy) * 1.15;
+        const minElapsed = isHorizontalSlide ? 120 : 155;
+        if (dist >= 10 && elapsed >= minElapsed && avgSpeed <= 0.34 && recentSpeed <= 0.36) {
+          const under = document.elementFromPoint(x, y);
+          const hit = (under && isInsideHelpSurface(under) ? findHelpTarget(under) : null) || findHelpTarget(activeTarget);
+          if (hit) {
+            slideHelpActive = true;
+            window.__geoSlideHelpActive = true;
+            if (holdTimer) {
+              clearTimeout(holdTimer);
+              holdTimer = null;
+            }
+            if (e.cancelable) e.preventDefault();
+            showBubbleFor(hit.el, hit.text, true);
+            setHighlight(hit.el);
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    document.addEventListener('touchend', () => {
+      if (touchActive || bubbleShown || slideHelpActive) finishSlideSession();
+    }, { passive: true });
+    document.addEventListener('touchcancel', () => {
+      if (touchActive || bubbleShown || slideHelpActive) finishSlideSession();
+    }, { passive: true });
+
+    // --- Pointer handler for mouse / pen (desktop / browser testing) ---
     document.addEventListener(
       'pointerdown',
       (e) => {
+        if (e.pointerType === 'touch') return;
         if (e.button && e.button !== 0) return;
         const rawEl = e.target;
-        // Never intercept native typing/dropdown interaction directly on form fields
+        if (!isInsideHelpSurface(rawEl)) return;
         if (rawEl && (rawEl.tagName === 'INPUT' || rawEl.tagName === 'SELECT' || rawEl.tagName === 'TEXTAREA')) {
           return;
         }
-        const target = rawEl && rawEl.closest ? rawEl.closest('[data-help], [title]') : null;
-        if (!target) return;
-        const text = (target.getAttribute('data-help') || target.getAttribute('title') || '').trim();
-        if (!text) return;
-        activeTarget = target;
+        const startHit = findHelpTarget(rawEl);
+        mouseDragActive = true;
+        slideHelpActive = false;
+        abortedAsFast = false;
+        activeTarget = startHit ? startHit.el : rawEl;
         startX = e.clientX;
         startY = e.clientY;
+        lastX = startX;
+        lastY = startY;
+        startTs = Date.now();
+        lastTs = startTs;
+        recentSpeed = 0;
         if (holdTimer) clearTimeout(holdTimer);
-        holdTimer = setTimeout(() => {
-          if (activeTarget) showBubbleFor(activeTarget);
-        }, 420);
+        if (startHit) {
+          holdTimer = setTimeout(() => {
+            if (mouseDragActive && !abortedAsFast && !slideHelpActive && activeTarget) {
+              showBubbleFor(startHit.el, startHit.text, false);
+              if (isSlideHelpEnabled()) setHighlight(startHit.el);
+            }
+          }, 420);
+        }
       },
       { passive: true }
     );
@@ -16281,19 +16567,70 @@
     document.addEventListener(
       'pointermove',
       (e) => {
-        if (!holdTimer && !bubbleShown) return;
-        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 14) {
-          hideBubble();
+        if (e.pointerType === 'touch' || !mouseDragActive) return;
+        const x = e.clientX;
+        const y = e.clientY;
+        const now = Date.now();
+        const dx = x - startX;
+        const dy = y - startY;
+        const dist = Math.hypot(dx, dy);
+        const dtStep = Math.max(8, now - lastTs);
+        const instSpeed = Math.hypot(x - lastX, y - lastY) / dtStep;
+        recentSpeed = recentSpeed === 0 ? instSpeed : recentSpeed * 0.55 + instSpeed * 0.45;
+        lastX = x;
+        lastY = y;
+        lastTs = now;
+
+        if (slideHelpActive) {
+          inspectAtPoint(x, y);
+          return;
+        }
+        if (bubbleShown && isSlideHelpEnabled() && dist >= 8) {
+          slideHelpActive = true;
+          window.__geoSlideHelpActive = true;
+          inspectAtPoint(x, y);
+          return;
+        }
+        if (!isSlideHelpEnabled()) {
+          if (dist > 14) hideBubble(false);
+          return;
+        }
+        if (abortedAsFast) return;
+        const elapsed = now - startTs;
+        const avgSpeed = dist / Math.max(1, elapsed);
+        if (recentSpeed > 0.38 || (elapsed < 130 && dist > 42) || (dist > 28 && avgSpeed > 0.36)) {
+          abortedAsFast = true;
+          if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+          if (bubbleShown) hideBubble(false);
+          return;
+        }
+        if (dist >= 10 && elapsed >= 140 && avgSpeed <= 0.34 && recentSpeed <= 0.36) {
+          const under = document.elementFromPoint(x, y);
+          const hit = (under && isInsideHelpSurface(under) ? findHelpTarget(under) : null) || findHelpTarget(activeTarget);
+          if (hit) {
+            slideHelpActive = true;
+            window.__geoSlideHelpActive = true;
+            if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+            showBubbleFor(hit.el, hit.text, true);
+            setHighlight(hit.el);
+          }
         }
       },
       { passive: true }
     );
 
-    ['pointerup', 'pointercancel', 'scroll', 'blur'].forEach((evt) => {
-      window.addEventListener(evt, hideBubble, { passive: true, capture: true });
+    ['pointerup', 'pointercancel', 'blur'].forEach((evt) => {
+      window.addEventListener(evt, (e) => {
+        if (e && e.pointerType === 'touch') return;
+        if (mouseDragActive || bubbleShown || slideHelpActive) finishSlideSession();
+      }, { passive: true, capture: true });
     });
 
-    // Prevent accidental button activation when releasing a long-press help bubble
+    window.addEventListener('scroll', () => {
+      if (!slideHelpActive && (bubbleShown || holdTimer)) hideBubble(false);
+    }, { passive: true, capture: true });
+
+    // Prevent accidental button activation when releasing a long-press or slow-slide help bubble
     document.addEventListener(
       'click',
       (e) => {
@@ -16305,16 +16642,16 @@
       true
     );
 
-    // Suppress mobile context menu & text selection on long-press of help-annotated controls
+    // Suppress mobile context menu & text selection on long-press / slow-slide of help-annotated controls
     document.addEventListener('contextmenu', (e) => {
-      if (bubbleShown || (e.target && e.target.closest && e.target.closest('[data-help]'))) {
+      if (bubbleShown || slideHelpActive || (e.target && e.target.closest && e.target.closest('[data-help]'))) {
         e.preventDefault();
       }
     });
     document.addEventListener('selectstart', (e) => {
       const tag = e.target && e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (bubbleShown || activeTarget || (e.target && e.target.closest && e.target.closest('[data-help]'))) {
+      if (bubbleShown || slideHelpActive || activeTarget || (e.target && e.target.closest && e.target.closest('[data-help]'))) {
         e.preventDefault();
       }
     });
@@ -16750,13 +17087,21 @@
     return results;
   }
 
-  function toggleRouteAutoTurns(routeId) {
+  let pendingAutoTurnsRouteId = null;
+  let pendingAutoTurnsTargetOn = false;
+
+  function closeAutoTurnsConfirmModal() {
+    const modal = $('autoTurnsConfirmModal');
+    if (modal) modal.classList.remove('open');
+    pendingAutoTurnsRouteId = null;
+  }
+
+  function applyRouteAutoTurnsChange(routeId, turnOn, minDistM = 50, minAngleDeg = 15) {
     const route = getRouteById(routeId);
     if (!route) return;
     if (!state.routeAutoTurns || typeof state.routeAutoTurns !== 'object') state.routeAutoTurns = {};
     if (!state.userDirPointsByRoute || typeof state.userDirPointsByRoute !== 'object') state.userDirPointsByRoute = {};
-    const currentlyOn = Boolean(state.routeAutoTurns[routeId]);
-    if (currentlyOn) {
+    if (!turnOn) {
       // Turning OFF deletes ALL direction points on this route
       state.routeAutoTurns[routeId] = false;
       state.userDirPointsByRoute[routeId] = [];
@@ -16764,17 +17109,88 @@
       if (userR) userR.dirPoints = [];
       savePersistedState();
       refreshActiveRouteViews();
-      toast('🪧 Giros automáticos desactivados y todos los giros eliminados.');
+      toast('↱ Giros automáticos desactivados y todos los giros eliminados.');
       return;
     }
-    const generated = computeAutoTurnPoints(route.track, 50, 15);
+    const cleanAngle = Math.max(5, Math.min(120, Math.round(Number(minAngleDeg) || 15)));
+    const cleanDist = Math.max(15, Math.min(500, Math.round(Number(minDistM) || 50)));
+    const generated = computeAutoTurnPoints(route.track, cleanDist, cleanAngle);
     state.routeAutoTurns[routeId] = true;
     state.userDirPointsByRoute[routeId] = generated;
     const userR = state.userRoutes.find((x) => x.id === routeId);
     if (userR) userR.dirPoints = generated.slice();
     savePersistedState();
     refreshActiveRouteViews();
-    toast(`🪧 ${generated.length} giro(s) automático(s) creado(s) (≥50 m, ≥15°).`);
+    toast(`↱ ${generated.length} giro(s) automático(s) creado(s) (>${cleanAngle}°, ≥${cleanDist} m).`);
+  }
+
+  function toggleRouteAutoTurns(routeId) {
+    const route = getRouteById(routeId);
+    if (!route) return;
+    const currentlyOn = Boolean(state.routeAutoTurns && state.routeAutoTurns[routeId]);
+    const modal = $('autoTurnsConfirmModal');
+    if (!modal) {
+      applyRouteAutoTurnsChange(routeId, !currentlyOn, 50, 15);
+      return;
+    }
+    if (!modal._bound) {
+      modal._bound = true;
+      if ($('btnCloseAutoTurnsModal')) $('btnCloseAutoTurnsModal').addEventListener('click', closeAutoTurnsConfirmModal);
+      if ($('btnCancelAutoTurnsModal')) $('btnCancelAutoTurnsModal').addEventListener('click', closeAutoTurnsConfirmModal);
+      modal.addEventListener('click', (ev) => {
+        if (ev.target === modal) closeAutoTurnsConfirmModal();
+      });
+      if ($('btnAcceptAutoTurnsModal')) {
+        $('btnAcceptAutoTurnsModal').addEventListener('click', () => {
+          const rid = pendingAutoTurnsRouteId;
+          const targetOn = pendingAutoTurnsTargetOn;
+          const angleVal = $('autoTurnsMinAngleInput') ? Number($('autoTurnsMinAngleInput').value) : 15;
+          const distVal = $('autoTurnsMinDistInput') ? Number($('autoTurnsMinDistInput').value) : 50;
+          closeAutoTurnsConfirmModal();
+          if (rid) applyRouteAutoTurnsChange(rid, targetOn, distVal, angleVal);
+        });
+      }
+    }
+
+    pendingAutoTurnsRouteId = routeId;
+    pendingAutoTurnsTargetOn = !currentlyOn;
+
+    const titleEl = $('autoTurnsModalTitle');
+    const descEl = $('autoTurnsModalDesc');
+    const cfgBox = $('autoTurnsConfigBox');
+    const acceptBtn = $('btnAcceptAutoTurnsModal');
+    const curDirCount = Array.isArray(route.dirPoints) ? route.dirPoints.length : 0;
+
+    if (!currentlyOn) {
+      if (titleEl) titleEl.textContent = '↱ Activar giros automáticos';
+      if (descEl) {
+        descEl.innerHTML =
+          'Se crearán <strong>giros automáticos</strong> (izquierda <code>↰</code> y derecha <code>↱</code>) en los puntos de la ruta con un cambio de dirección <strong>mayor de 15°</strong> y una separación mínima de <strong>50 m</strong> entre sí.' +
+          '<div style="margin-top:6px;font-size:11.5px;color:var(--ink-secondary)">Después podrás eliminar giros concretos o añadir otros manualmente. Al desactivar este modo se borrarán todos los giros de la ruta.</div>';
+      }
+      if (cfgBox) cfgBox.style.display = 'block';
+      if ($('autoTurnsMinAngleInput')) $('autoTurnsMinAngleInput').value = '15';
+      if ($('autoTurnsMinDistInput')) $('autoTurnsMinDistInput').value = '50';
+      if (acceptBtn) {
+        acceptBtn.className = 'btn btn-primary btn-sm';
+        acceptBtn.textContent = '✓ Aceptar';
+      }
+    } else {
+      if (titleEl) titleEl.textContent = '↱ Desactivar giros automáticos';
+      if (descEl) {
+        descEl.innerHTML =
+          'Al desactivar el modo de giros automáticos <strong>se borrarán todos los giros</strong> de esta ruta (tanto los generados automáticamente como los añadidos manualmente).' +
+          (curDirCount > 0
+            ? `<div style="margin-top:6px;font-size:11.5px;color:var(--ink-secondary)">Actualmente esta ruta tiene <strong>${curDirCount}</strong> giro(s) guardado(s).</div>`
+            : '');
+      }
+      if (cfgBox) cfgBox.style.display = 'none';
+      if (acceptBtn) {
+        acceptBtn.className = 'btn btn-danger btn-sm';
+        acceptBtn.textContent = '✓ Aceptar y borrar giros';
+      }
+    }
+    modal.classList.add('open');
   }
 
   window.__deleteRouteDirPoint = (routeId, dpId) => {
@@ -20283,7 +20699,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.5';
+  const WEB_APP_VERSION = '2.1.6';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -26598,6 +27014,10 @@
         if (swipeScrollEl && swipeScrollEl.scrollTop > 0) swipeCanCollapse = false;
       }, { passive: true });
       telDrawer.addEventListener('touchend', (ev) => {
+        if (window.__geoSlideHelpActive || (Date.now() - (window.__geoSlideHelpEndedAt || 0) < 60)) {
+          swipeStartY = null;
+          return;
+        }
         if (swipeStartY === null || !swipeCanCollapse || !ev.changedTouches || ev.changedTouches.length !== 1) {
           swipeStartY = null;
           return;
@@ -28384,6 +28804,19 @@
         applyWorkspaceVisibility();
       });
     });
+
+    if ($('chkSettingsSlideHelp')) {
+      $('chkSettingsSlideHelp').addEventListener('change', (e) => {
+        state.mapSettings.slideHelpEnabled = Boolean(e.target.checked);
+        savePersistedState();
+        toast(
+          state.mapSettings.slideHelpEnabled
+            ? '💬 Ayuda contextual al deslizar despacio activada.'
+            : '💬 Ayuda contextual al deslizar desactivada.',
+          2200
+        );
+      });
+    }
 
     if ($('settingsMaxVisiblePois')) {
       $('settingsMaxVisiblePois').addEventListener('change', (e) => {
@@ -32227,6 +32660,7 @@
     if ($('chkVisGallery')) $('chkVisGallery').checked = state.mapSettings.showGalleryBtn !== false;
     if ($('chkVisMeasureBtns')) $('chkVisMeasureBtns').checked = state.mapSettings.showGpsMeasureBtns !== false;
     if ($('chkVisRecAddPoi')) $('chkVisRecAddPoi').checked = state.mapSettings.showRecAddPoiBtn !== false;
+    if ($('chkSettingsSlideHelp')) $('chkSettingsSlideHelp').checked = state.mapSettings.slideHelpEnabled !== false;
     if ($('settingsMaxVisiblePois')) $('settingsMaxVisiblePois').value = String(getMaxVisiblePois());
     if ($('settingsLockedActivityMode')) {
       $('settingsLockedActivityMode').value = getLockedActivityMode() || 'all';
@@ -34721,6 +35155,10 @@
         swStartX = null;
       }, { passive: true });
       panel.addEventListener('touchend', (ev) => {
+        if (window.__geoSlideHelpActive || (Date.now() - (window.__geoSlideHelpEndedAt || 0) < 60)) {
+          swStartX = null;
+          return;
+        }
         if (swStartX === null || !ev.changedTouches || ev.changedTouches.length !== 1) {
           swStartX = null;
           return;
