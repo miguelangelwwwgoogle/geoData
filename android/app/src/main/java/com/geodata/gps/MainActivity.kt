@@ -263,6 +263,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var pendingLocalBackupPickCbId: String? = null
+    private var pendingGeotagTreeCbId: String? = null
+    private var pendingGeotagTreeFromMs: Long = 0L
+    private var pendingGeotagTreeToMs: Long = 0L
 
     private fun resolveSafTreeDisplayName(treeUri: Uri): String {
         return try {
@@ -472,6 +475,213 @@ class MainActivity : AppCompatActivity() {
                 put("ok", false)
                 put("error", "No se pudo guardar el permiso de la carpeta: ${e.message}")
             }.toString())
+        }
+    }
+
+    private fun parseExifDateMs(raw: String?): Long {
+        if (raw.isNullOrBlank()) return 0L
+        val clean = raw.trim().replace('\u0000', ' ').trim()
+        val formats = arrayOf("yyyy:MM:dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss")
+        for (fmt in formats) {
+            try {
+                val sdf = java.text.SimpleDateFormat(fmt, Locale.US)
+                val dt = sdf.parse(clean)
+                if (dt != null && dt.time > 0L) return dt.time
+            } catch (_: Exception) {}
+        }
+        return 0L
+    }
+
+    private fun decodeCompactThumbDataUrl(uri: Uri, maxDim: Int, quality: Int, orientation: Int): String? {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            val w = opts.outWidth
+            val h = opts.outHeight
+            if (w <= 0 || h <= 0) return null
+            var sample = 1
+            while (w / (sample * 2) >= maxDim && h / (sample * 2) >= maxDim) {
+                sample *= 2
+            }
+            val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decOpts) } ?: return null
+            val scale = minOf(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height).toFloat())
+            val tw = maxOf(16, (bmp.width * scale).toInt())
+            val th = maxOf(16, (bmp.height * scale).toInt())
+            val scaled = if (tw != bmp.width || th != bmp.height) Bitmap.createScaledBitmap(bmp, tw, th, true) else bmp
+            val rotDeg = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            val finalBmp = if (rotDeg != 0f) {
+                val m = android.graphics.Matrix().apply { postRotate(rotDeg) }
+                Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, m, true)
+            } else scaled
+            val baos = ByteArrayOutputStream()
+            finalBmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+            if (finalBmp != scaled) finalBmp.recycle()
+            if (scaled != bmp) scaled.recycle()
+            bmp.recycle()
+            "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractGeotagPhotoJson(
+        displayUri: Uri,
+        readUri: Uri,
+        fileName: String,
+        folderName: String,
+        fallbackDateMs: Long,
+        fromMs: Long,
+        toMs: Long
+    ): JSONObject? {
+        var orientation = ExifInterface.ORIENTATION_NORMAL
+        var exifDateMs = 0L
+        var hasGps = false
+        var lat = Double.NaN
+        var lon = Double.NaN
+        var altitude: Double? = null
+        var camera = ""
+
+        fun readExif(u: Uri) {
+            contentResolver.openInputStream(u)?.use { ins ->
+                val exif = ExifInterface(ins)
+                orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                val dtStr = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                    ?: exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED)
+                    ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+                val parsed = parseExifDateMs(dtStr)
+                if (parsed > 0L) exifDateMs = parsed
+                val latLon = FloatArray(2)
+                if (exif.getLatLong(latLon)) {
+                    val la = latLon[0].toDouble()
+                    val lo = latLon[1].toDouble()
+                    if (!la.isNaN() && !lo.isNaN() && kotlin.math.abs(la) <= 90.0 && kotlin.math.abs(lo) <= 180.0 &&
+                        !(kotlin.math.abs(la) < 0.0001 && kotlin.math.abs(lo) < 0.0001)
+                    ) {
+                        hasGps = true
+                        lat = la
+                        lon = lo
+                    }
+                }
+                val alt = exif.getAltitude(Double.NaN)
+                if (!alt.isNaN() && alt > -500.0 && alt < 10000.0) altitude = alt
+                val make = (exif.getAttribute(ExifInterface.TAG_MAKE) ?: "").trim()
+                val model = (exif.getAttribute(ExifInterface.TAG_MODEL) ?: "").trim()
+                camera = listOf(make, model).filter { it.isNotEmpty() }.joinToString(" ").trim()
+            }
+        }
+
+        try { readExif(readUri) } catch (_: Exception) {}
+        if (!hasGps && exifDateMs <= 0L && readUri != displayUri) {
+            try { readExif(displayUri) } catch (_: Exception) {}
+        }
+
+        val effDateMs = if (exifDateMs > 0L) exifDateMs else fallbackDateMs
+        if (fromMs > 0L && toMs > 0L && effDateMs > 0L) {
+            if (effDateMs < fromMs || effDateMs > toMs) return null
+        }
+
+        val thumb = decodeCompactThumbDataUrl(displayUri, 340, 62, orientation) ?: return null
+        return JSONObject().apply {
+            put("name", fileName)
+            put("folder", folderName)
+            put("uri", displayUri.toString())
+            put("dateMs", effDateMs)
+            put("hasGps", hasGps)
+            if (hasGps) {
+                put("lat", lat)
+                put("lon", lon)
+            }
+            if (altitude != null) put("altitude", altitude)
+            if (camera.isNotEmpty()) put("camera", camera)
+            put("thumbDataUrl", thumb)
+        }
+    }
+
+    private val geotagFolderTreeLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cbId = pendingGeotagTreeCbId
+        val fromMs = pendingGeotagTreeFromMs
+        val toMs = pendingGeotagTreeToMs
+        pendingGeotagTreeCbId = null
+        pendingGeotagTreeFromMs = 0L
+        pendingGeotagTreeToMs = 0L
+        if (cbId.isNullOrBlank()) return@registerForActivityResult
+        if (result.resultCode != RESULT_OK || result.data?.data == null) {
+            deliverNativeCallback(cbId, JSONObject().apply {
+                put("ok", false)
+                put("cancelled", true)
+            }.toString())
+            return@registerForActivityResult
+        }
+        val treeUri = result.data!!.data!!
+        mainScope.launch(Dispatchers.IO) {
+            try {
+                val folderLabel = resolveSafTreeDisplayName(treeUri)
+                val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+                val proj = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                )
+                val candidates = mutableListOf<Triple<Uri, String, Long>>()
+                contentResolver.query(childrenUri, proj, null, null, null)?.use { c ->
+                    val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val modIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    while (c.moveToNext()) {
+                        val docId = if (idIdx >= 0) c.getString(idIdx) else null
+                        val name = if (nameIdx >= 0) (c.getString(nameIdx) ?: "") else ""
+                        val mime = if (mimeIdx >= 0) (c.getString(mimeIdx) ?: "") else ""
+                        val lastMod = if (modIdx >= 0) c.getLong(modIdx) else 0L
+                        if (docId.isNullOrBlank() || name.isBlank()) continue
+                        val isImg = mime.startsWith("image/", ignoreCase = true) ||
+                            Regex("\\.(jpe?g|png|webp|heic)$", RegexOption.IGNORE_CASE).containsMatchIn(name)
+                        if (!isImg) continue
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        candidates.add(Triple(docUri, name, lastMod))
+                    }
+                }
+                // Sort newest first so capping picks the latest images cleanly
+                candidates.sortByDescending { it.third }
+                val photosArr = JSONArray()
+                val maxPhotos = 200
+                var scanned = 0
+                var truncated = false
+                for ((docUri, name, lastMod) in candidates) {
+                    scanned++
+                    val obj = extractGeotagPhotoJson(docUri, docUri, name, folderLabel, lastMod, fromMs, toMs)
+                    if (obj != null) {
+                        if (photosArr.length() >= maxPhotos) {
+                            truncated = true
+                            break
+                        }
+                        photosArr.put(obj)
+                    }
+                }
+                deliverNativeCallback(cbId, JSONObject().apply {
+                    put("ok", true)
+                    put("folderName", folderLabel)
+                    put("scanned", scanned)
+                    put("total", candidates.size)
+                    put("truncated", truncated)
+                    put("photos", photosArr)
+                }.toString())
+            } catch (e: Exception) {
+                deliverNativeCallback(cbId, JSONObject().apply {
+                    put("ok", false)
+                    put("error", e.message ?: "Error leyendo carpeta de fotos")
+                }.toString())
+            }
         }
     }
 
@@ -3060,6 +3270,145 @@ class MainActivity : AppCompatActivity() {
                     deliverNativeCallback(callbackId, JSONObject().apply {
                         put("ok", false)
                         put("error", e.message ?: "Error listando carpetas")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun pickDocumentTreePhotosForGeotag(fromMs: Long, toMs: Long, callbackId: String) {
+            runOnUiThread {
+                try {
+                    pendingGeotagTreeCbId = callbackId
+                    pendingGeotagTreeFromMs = fromMs
+                    pendingGeotagTreeToMs = toMs
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    geotagFolderTreeLauncher.launch(intent)
+                } catch (e: Exception) {
+                    pendingGeotagTreeCbId = null
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "No se pudo abrir el explorador de carpetas")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun scanAndroidFolderForGeotag(folderPath: String, fromMs: Long, toMs: Long, callbackId: String) {
+            val needPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            val missingPerms = mutableListOf<String>()
+            if (ContextCompat.checkSelfPermission(this@MainActivity, needPerm) != PackageManager.PERMISSION_GRANTED) {
+                missingPerms.add(needPerm)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED
+            ) {
+                missingPerms.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            }
+            if (missingPerms.isNotEmpty()) {
+                runOnUiThread { locationPermLauncher.launch(missingPerms.toTypedArray()) }
+                deliverNativeCallback(callbackId, JSONObject().apply {
+                    put("ok", false)
+                    put("error", "Permiso de galería solicitado. Pulsa de nuevo tras aceptarlo.")
+                }.toString())
+                return
+            }
+
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val targetClean = folderPath.trim().trimEnd('/')
+                    val targetLow = targetClean.lowercase(Locale.ROOT)
+                    val proj = mutableListOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.DATE_TAKEN,
+                        MediaStore.Images.Media.DATE_MODIFIED
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        proj.add(MediaStore.Images.Media.RELATIVE_PATH)
+                    } else {
+                        proj.add(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                    }
+
+                    val sortOrder = "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_MODIFIED} DESC"
+                    val photosArr = JSONArray()
+                    val maxPhotos = 200
+                    var scanned = 0
+                    var matchedFolderTotal = 0
+                    var truncated = false
+
+                    contentResolver.query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        proj.toTypedArray(),
+                        null,
+                        null,
+                        sortOrder
+                    )?.use { c ->
+                        val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                        val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                        val dateCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+                        val modCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+                        val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                        } else {
+                            c.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                        }
+
+                        while (c.moveToNext()) {
+                            val rel = if (relCol >= 0) (c.getString(relCol) ?: "").trimEnd('/') else ""
+                            if (targetLow.isNotEmpty() && !rel.lowercase(Locale.ROOT).equals(targetLow, ignoreCase = true)) {
+                                continue
+                            }
+                            matchedFolderTotal++
+                            val rawTaken = c.getLong(dateCol)
+                            val rawModMs = c.getLong(modCol) * 1000L
+                            val fallbackDateMs = if (rawTaken > 0L) rawTaken else rawModMs
+                            // Fast metadata pre-filter when route date window is active (±2h margin already included by caller)
+                            if (fromMs > 0L && toMs > 0L && fallbackDateMs > 0L) {
+                                // Allow wide 24h guard at MediaStore level in case EXIF DateTimeOriginal differs slightly from file mtime
+                                if (fallbackDateMs < (fromMs - 86400000L) || fallbackDateMs > (toMs + 86400000L)) {
+                                    continue
+                                }
+                            }
+                            scanned++
+                            val id = c.getLong(idCol)
+                            val name = c.getString(nameCol) ?: "foto_$id.jpg"
+                            val baseUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                            val readUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                try { MediaStore.setRequireOriginal(baseUri) } catch (_: Exception) { baseUri }
+                            } else baseUri
+
+                            val obj = extractGeotagPhotoJson(baseUri, readUri, name, rel.ifEmpty { targetClean }, fallbackDateMs, fromMs, toMs)
+                            if (obj != null) {
+                                if (photosArr.length() >= maxPhotos) {
+                                    truncated = true
+                                    break
+                                }
+                                obj.put("id", "android_$id")
+                                photosArr.put(obj)
+                            }
+                        }
+                    }
+
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", true)
+                        put("folderName", targetClean.ifEmpty { "Galería" })
+                        put("scanned", scanned)
+                        put("total", matchedFolderTotal)
+                        put("truncated", truncated)
+                        put("photos", photosArr)
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error leyendo carpeta de fotos")
                     }.toString())
                 }
             }

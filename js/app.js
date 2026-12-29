@@ -10367,11 +10367,13 @@
             <span>▾</span>
           </summary>
           <div class="detail-geotag-body">
-            <div class="form-row" style="margin-bottom:6px">
-              <button type="button" class="btn btn-primary btn-sm" id="btnChooseBatchPhotos" data-help="${isGlobalMode ? globalHelp : 'Abre el directorio de tu móvil u ordenador para elegir una o varias fotos.'}">📂 Elegir fotos</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" data-help="${isGlobalMode ? globalHelp : 'Busca fotos de tu galería según el modo seleccionado (por defecto coincidiendo en hora).'}">🖼 De galería</button>
+            <div class="form-row" style="margin-bottom:6px;gap:4px;flex-wrap:wrap">
+              <button type="button" class="btn btn-primary btn-sm" id="btnChooseBatchPhotos" style="flex:1;min-width:92px" data-help="${isGlobalMode ? globalHelp : 'Abre el selector de imágenes del móvil u ordenador para elegir fotos concretas.'}">📂 Elegir fotos</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnChooseBatchFolder" style="flex:1;min-width:84px" data-help="Elige una carpeta concreta del dispositivo (sin usar el selector estilo Google Fotos) y carga directamente sus fotos para geoetiquetar.">📁 Carpeta</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnMatchGalleryPhotos" style="flex:1;min-width:84px" data-help="${isGlobalMode ? globalHelp : 'Busca fotos ya indexadas de tu galería según el modo seleccionado (por defecto coincidiendo en hora).'}">🖼 Galería</button>
             </div>
             <input type="file" id="photoBatchInput" accept="image/*" multiple hidden />
+            <input type="file" id="photoBatchFolderInput" accept="image/*" webkitdirectory directory multiple hidden />
             <div class="form-group" style="margin-bottom:5px">
               <label class="form-label" for="geotagMatchMode" data-help="Hora (timestamps): solo fotos de la misma hora. Auto (GPS / Hora): añade también si hay coordenadas GPS cercanas. Metadatos (GPS): solo por GPS.">Posicionar por</label>
               <select class="select" id="geotagMatchMode" style="font-size:11.5px;padding:4px 6px">
@@ -10424,6 +10426,17 @@
       pbInput.addEventListener('change', (e) => {
         handlePhotoBatchFiles(e.target.files);
         pbInput.value = '';
+      });
+    }
+    const btnChooseFolder = $('btnChooseBatchFolder');
+    const pbFolderInput = $('photoBatchFolderInput');
+    if (btnChooseFolder) {
+      btnChooseFolder.addEventListener('click', () => handleChooseBatchFolderClick());
+    }
+    if (pbFolderInput) {
+      pbFolderInput.addEventListener('change', (e) => {
+        handlePhotoBatchFiles(e.target.files);
+        pbFolderInput.value = '';
       });
     }
     if ($('btnMatchGalleryPhotos')) {
@@ -19208,6 +19221,259 @@
     }
   }
 
+  function getGeotagRouteDateWindowMs() {
+    const target = getPhotoBatchTarget();
+    if (!target) return { hasWindow: false, fromMs: 0, toMs: 0, label: '' };
+    const pts = target.analyzed && Array.isArray(target.analyzed.points) ? target.analyzed.points : [];
+    const marginMs = 2 * 3600 * 1000; // ±2 hours so Desfase (m) still works cleanly
+    if (target.analyzed && target.analyzed.stats && target.analyzed.stats.hasTimestamps && pts.length >= 2) {
+      const sMs = Number(pts[0].time);
+      const eMs = Number(pts[pts.length - 1].time);
+      if (Number.isFinite(sMs) && Number.isFinite(eMs)) {
+        const dayStr = new Date(sMs).toLocaleDateString('es-ES');
+        return {
+          hasWindow: true,
+          fromMs: Math.max(0, Math.round(sMs - marginMs)),
+          toMs: Math.round(eMs + marginMs),
+          label: `🕒 Solo fotos de la fecha/hora de esta ruta (${dayStr}, ±2 h)`
+        };
+      }
+    } else if ($('geotagStartTime')?.value) {
+      const parsedStart = new Date($('geotagStartTime').value).getTime();
+      if (Number.isFinite(parsedStart)) {
+        const durMs = Math.max(60000, ((target.analyzed && target.analyzed.stats && target.analyzed.stats.durationMin) || 60) * 60000);
+        const dayStr = new Date(parsedStart).toLocaleDateString('es-ES');
+        return {
+          hasWindow: true,
+          fromMs: Math.max(0, Math.round(parsedStart - marginMs)),
+          toMs: Math.round(parsedStart + durMs + marginMs),
+          label: `🕒 Solo fotos alrededor de la hora de inicio (${dayStr}, ±2 h)`
+        };
+      }
+    }
+    return { hasWindow: false, fromMs: 0, toMs: 0, label: '' };
+  }
+
+  function closeGeotagFolderModal() {
+    const modal = $('geotagFolderModal');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function ingestNativeGeotagFolderResult(data) {
+    if (!data || data.cancelled) return;
+    if (!data.ok) {
+      toast((data && data.error) || 'No se pudieron leer las fotos de la carpeta.');
+      return;
+    }
+    const rawPhotos = Array.isArray(data.photos) ? data.photos : [];
+    const folderLabel = String(data.folderName || 'Carpeta');
+    if (rawPhotos.length === 0) {
+      toast(`No se encontraron fotos válidas en «${folderLabel}»${data.total > 0 ? ' para el rango de fecha elegido (desmarca el filtro de fecha si quieres ver todas).' : '.'}`, 3800);
+      return;
+    }
+
+    const target = getPhotoBatchTarget();
+    const modeEl = $('geotagMatchMode');
+    const mode = modeEl ? modeEl.value : (state.geotagMatchMode || 'time');
+    state.geotagMatchMode = mode === 'gps' || mode === 'auto' ? mode : 'time';
+    const offsetMin = Number($('geotagOffsetMin')?.value) || 0;
+
+    const extracted = [];
+    let skipped = 0;
+    for (const p of rawPhotos) {
+      if (!p || !p.thumbDataUrl) continue;
+      const dMs = Number(p.dateMs) || 0;
+      const dateIso = dMs > 0 ? new Date(dMs).toISOString() : null;
+      const hasGps = Boolean(p.hasGps) && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon));
+      const item = {
+        id: 'ph-dir-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+        galleryPhotoId: p.id || null,
+        exif: {
+          fileName: p.name || 'Foto.jpg',
+          sourceUri: p.uri || '',
+          folder: p.folder || folderLabel,
+          dateMs: dMs > 0 ? dMs : null,
+          dateIso,
+          dateFormatted: dateIso ? new Date(dMs).toLocaleString('es-ES') : '',
+          hasGps,
+          lat: hasGps ? Number(p.lat) : null,
+          lon: hasGps ? Number(p.lon) : null,
+          altitude: Number.isFinite(Number(p.altitude)) ? Number(p.altitude) : null,
+          camera: p.camera || ''
+        },
+        thumbDataUrl: p.thumbDataUrl,
+        jpegDataUrl: p.thumbDataUrl
+      };
+      if (!target) {
+        const hit = findGlobalTargetForPhoto(item, offsetMin, state.geotagMatchMode);
+        if (hit) extracted.push(hit);
+        else skipped++;
+      } else {
+        extracted.push(item);
+      }
+    }
+
+    if (extracted.length === 0) {
+      toast(`Ninguna de las ${rawPhotos.length} foto(s) de «${folderLabel}» coincide con tus rutas/recorridos según el criterio elegido.`);
+      return;
+    }
+
+    state.previewPhotoBatchIdx = null;
+    state.photoBatch = [...state.photoBatch, ...extracted];
+    const truncNote = data.truncated ? ' (máx. 200 fotos por lote)' : '';
+    if (!target) {
+      renderPhotoBatchCards();
+      renderMapOverlays();
+      const targetNames = new Set(extracted.map((m) => m.globalTarget && m.globalTarget.targetName).filter(Boolean));
+      toast(`📁 ${extracted.length} foto(s) de «${folderLabel}» asociadas a ${targetNames.size} ruta(s)/recorrido(s)${skipped ? ` (${skipped} sin coincidencia)` : ''}${truncNote}.`);
+    } else {
+      recalcPhotoBatchGeotags();
+      toast(`📁 ${extracted.length} foto(s) de «${folderLabel}» cargadas sobre «${target.name}»${truncNote}.`);
+    }
+  }
+
+  async function scanNativeFolderIntoPhotoBatch(folderPath) {
+    const bridge = getNativeBridge();
+    if (!bridge || typeof bridge.scanAndroidFolderForGeotag !== 'function') return;
+    const useDateFilter = $('chkGeotagFolderFilterDate') ? Boolean($('chkGeotagFolderFilterDate').checked) : false;
+    const win = useDateFilter ? getGeotagRouteDateWindowMs() : { hasWindow: false, fromMs: 0, toMs: 0 };
+    closeGeotagFolderModal();
+    toast(`📁 Leyendo fotos de «${folderPath}»...`, 2600);
+    try {
+      const data = await callNativeAsync(
+        (cbId) => bridge.scanAndroidFolderForGeotag(folderPath, win.hasWindow ? win.fromMs : 0, win.hasWindow ? win.toMs : 0, cbId),
+        180000
+      );
+      ingestNativeGeotagFolderResult(data);
+    } catch (err) {
+      toast('Error leyendo carpeta: ' + (err && err.message ? err.message : err));
+    }
+  }
+
+  async function browseNativeSafFolderIntoPhotoBatch() {
+    const bridge = getNativeBridge();
+    if (!bridge || typeof bridge.pickDocumentTreePhotosForGeotag !== 'function') return;
+    const useDateFilter = $('chkGeotagFolderFilterDate') ? Boolean($('chkGeotagFolderFilterDate').checked) : false;
+    const win = useDateFilter ? getGeotagRouteDateWindowMs() : { hasWindow: false, fromMs: 0, toMs: 0 };
+    closeGeotagFolderModal();
+    try {
+      const data = await callNativeAsync(
+        (cbId) => bridge.pickDocumentTreePhotosForGeotag(win.hasWindow ? win.fromMs : 0, win.hasWindow ? win.toMs : 0, cbId),
+        300000
+      );
+      ingestNativeGeotagFolderResult(data);
+    } catch (err) {
+      toast('Error explorando carpeta: ' + (err && err.message ? err.message : err));
+    }
+  }
+
+  async function openGeotagFolderModal() {
+    const modal = $('geotagFolderModal');
+    const bridge = getNativeBridge();
+    if (!modal || !bridge) return;
+
+    if (!modal._bound) {
+      modal._bound = true;
+      if ($('btnCloseGeotagFolderModal')) $('btnCloseGeotagFolderModal').addEventListener('click', closeGeotagFolderModal);
+      if ($('btnCancelGeotagFolderModal')) $('btnCancelGeotagFolderModal').addEventListener('click', closeGeotagFolderModal);
+      modal.addEventListener('click', (ev) => {
+        if (ev.target === modal) closeGeotagFolderModal();
+      });
+      if ($('btnGeotagBrowseSafFolder')) {
+        $('btnGeotagBrowseSafFolder').addEventListener('click', () => browseNativeSafFolderIntoPhotoBatch());
+      }
+      if ($('geotagFolderSearchInput')) {
+        $('geotagFolderSearchInput').addEventListener('input', () => {
+          renderGeotagFolderList(modal._folders || [], $('geotagFolderSearchInput').value || '');
+        });
+      }
+    }
+
+    const win = getGeotagRouteDateWindowMs();
+    const wrapEl = $('geotagFolderFilterDateWrap');
+    const chkEl = $('chkGeotagFolderFilterDate');
+    const lblEl = $('geotagFolderFilterDateLabel');
+    if (wrapEl && chkEl) {
+      wrapEl.style.display = win.hasWindow ? 'flex' : 'none';
+      chkEl.checked = win.hasWindow;
+      if (lblEl && win.label) lblEl.textContent = win.label;
+    }
+    if ($('geotagFolderSearchInput')) $('geotagFolderSearchInput').value = '';
+    const listEl = $('geotagFolderList');
+    if (listEl) listEl.innerHTML = '<div style="font-size:11.5px;color:var(--ink-muted);text-align:center;padding:12px">Buscando carpetas de fotos en el dispositivo...</div>';
+    modal.classList.add('open');
+
+    if (typeof bridge.listAndroidGalleryFolders === 'function') {
+      try {
+        const res = await callNativeAsync((cbId) => bridge.listAndroidGalleryFolders(cbId), 15000);
+        if (res && res.ok && Array.isArray(res.folders)) {
+          modal._folders = res.folders;
+          renderGeotagFolderList(res.folders, '');
+        } else {
+          modal._folders = [];
+          if (listEl) {
+            listEl.innerHTML = `<div style="font-size:11.5px;color:var(--ink-muted);text-align:center;padding:10px">${escapeHtml((res && res.error) || 'Pulsa arriba «📂 Explorar otra carpeta (Archivos)» para elegir cualquier carpeta del móvil.')}</div>`;
+          }
+        }
+      } catch (_) {
+        modal._folders = [];
+        if (listEl) {
+          listEl.innerHTML = '<div style="font-size:11.5px;color:var(--ink-muted);text-align:center;padding:10px">Usa «📂 Explorar otra carpeta (Archivos)» para elegir tu carpeta de fotos.</div>';
+        }
+      }
+    }
+  }
+
+  function renderGeotagFolderList(folders, query) {
+    const listEl = $('geotagFolderList');
+    if (!listEl) return;
+    const q = String(query || '').trim().toLowerCase();
+    const filtered = (folders || []).filter((f) => !q || String(f).toLowerCase().includes(q));
+    if (filtered.length === 0) {
+      listEl.innerHTML = '<div style="font-size:11.5px;color:var(--ink-muted);text-align:center;padding:10px">Sin carpetas coincidentes. Puedes usar «📂 Explorar otra carpeta (Archivos)».</div>';
+      return;
+    }
+    listEl.innerHTML = filtered
+      .map((f) => `<button type="button" class="btn btn-secondary btn-sm" data-geotag-pick-folder="${escapeAttr(f)}" style="justify-content:flex-start;text-align:left;font-size:11.5px;padding:6px 8px;width:100%">📁 ${escapeHtml(f)}</button>`)
+      .join('');
+    listEl.querySelectorAll('[data-geotag-pick-folder]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const folder = btn.getAttribute('data-geotag-pick-folder') || '';
+        if (folder) scanNativeFolderIntoPhotoBatch(folder);
+      });
+    });
+  }
+
+  async function handleChooseBatchFolderClick() {
+    const bridge = getNativeBridge();
+    if (bridge && (typeof bridge.scanAndroidFolderForGeotag === 'function' || typeof bridge.pickDocumentTreePhotosForGeotag === 'function')) {
+      await openGeotagFolderModal();
+      return;
+    }
+    // Modern desktop Chrome/Edge native OS directory picker
+    if (typeof window.showDirectoryPicker === 'function') {
+      try {
+        const dirHandle = await window.showDirectoryPicker();
+        const files = await collectFilesFromDirHandle(dirHandle);
+        if (files.length > 0) {
+          await handlePhotoBatchFiles(files);
+        } else {
+          toast(`No se encontraron imágenes en «${dirHandle.name || 'la carpeta'}».`);
+        }
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    // Fallback for Firefox/Safari/mobile web browsers
+    const folderInput = $('photoBatchFolderInput');
+    if (folderInput) {
+      folderInput.click();
+    } else if ($('photoBatchInput')) {
+      $('photoBatchInput').click();
+    }
+  }
+
   function recalcPhotoBatchGeotags() {
     const target = getPhotoBatchTarget();
     if (state.photoBatch.length === 0) {
@@ -20699,7 +20965,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.6';
+  const WEB_APP_VERSION = '2.1.7';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
