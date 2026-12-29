@@ -19922,7 +19922,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.0.4';
+  const WEB_APP_VERSION = '2.1.0';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -35306,6 +35306,693 @@
   }
 
   /* ========================================================================
+     Live Multi-User Route Sharing & Joining (Privado · Sala · Público)
+     ======================================================================== */
+
+  function initLiveShareFeature() {
+    if (!window.GeoDataLiveShare || typeof window.GeoDataLiveShare.createLiveSession !== 'function') return;
+    const LS = window.GeoDataLiveShare;
+
+    const liveShareLayerGroup = L.layerGroup().addTo(map);
+    const peerMarkers = new Map();
+    const peerRouteLines = new Map();
+    let sharedRouteLine = null;
+    let selfArrowMarker = null;
+
+    let liveSession = null;
+    let publicDirSession = null;
+    let isBroadcasting = false;
+    let isJoinedRoom = false;
+    let activeRoomCode = '';
+    let activeMode = 'room';
+    let followPeerId = null;
+    let publishTimer = null;
+    let dedicatedWatchId = null;
+    let dedicatedGpsPos = null;
+    let lastSharedRouteSig = '';
+    let latestEvent = null;
+
+    let cfg = LS.loadSavedConfig();
+    if (!cfg.roomCode) {
+      cfg.roomCode = LS.generateRoomCode(cfg.mode);
+      LS.saveConfig(cfg);
+    }
+
+    function getUserVisibleAlias() {
+      const name = (state.userProfile && state.userProfile.name && state.userProfile.name.trim()) || '';
+      return name || 'Usuario';
+    }
+
+    function syncAliasFromModal(raw) {
+      const clean = String(raw || '').trim().slice(0, 40);
+      if (!state.userProfile) state.userProfile = {};
+      state.userProfile.name = clean;
+      if ($('userNameInput') && document.activeElement !== $('userNameInput')) {
+        $('userNameInput').value = clean;
+      }
+      savePersistedState();
+    }
+
+    function getBestLiveTelemetrySnapshot() {
+      let lat = null, lon = null, eleM = null, heading = 0, speedKmh = 0, avgSpeedKmh = 0;
+      let distKm = 0, remKm = null, progressPct = null;
+      const activeRoute = state.activeRouteId ? getRouteById(state.activeRouteId) : null;
+      const isFollowing = Boolean(state.follow && state.follow.active && activeRoute);
+      const isRecording = Boolean(state.record && state.record.active);
+
+      if (state.follow && state.follow.lastCoord && Number.isFinite(state.follow.lastCoord.lat)) {
+        lat = state.follow.lastCoord.lat;
+        lon = state.follow.lastCoord.lon;
+        if (Number.isFinite(state.follow.lastCoord.ele)) eleM = state.follow.lastCoord.ele;
+        if (state.follow.progress) {
+          const p = state.follow.progress;
+          if (Number.isFinite(p.liveSpeedKmh)) speedKmh = p.liveSpeedKmh;
+          if (Number.isFinite(p.completedKm)) distKm = p.completedKm;
+          if (Number.isFinite(p.remainingKm)) remKm = p.remainingKm;
+          const total = (p.completedKm || 0) + (p.remainingKm || 0);
+          if (total > 0.01) progressPct = Math.min(100, Math.max(0, (p.completedKm / total) * 100));
+        }
+        const elapsedSec = Math.max(1, ((state.follow.movingMs || state.follow.elapsedMs || 0) / 1000));
+        if (distKm > 0 && elapsedSec > 10) avgSpeedKmh = distKm / (elapsedSec / 3600);
+      } else if (state.record && state.record.lastRawCoord && Number.isFinite(state.record.lastRawCoord.lat)) {
+        lat = state.record.lastRawCoord.lat;
+        lon = state.record.lastRawCoord.lon;
+        if (Number.isFinite(state.record.lastRawCoord.ele)) eleM = state.record.lastRawCoord.ele;
+        if (Number.isFinite(state.record.lastSpeedKmh)) speedKmh = state.record.lastSpeedKmh;
+        if (Number.isFinite(state.record.lastBearing)) heading = state.record.lastBearing;
+        const acc = state.record.statsAcc || {};
+        distKm = Number(acc.distanceKm || 0);
+        const elapsedSec = Math.max(1, Math.round(((state.record.elapsedMs || 0) + (state.record.paused ? 0 : (Date.now() - (state.record.segmentStartMs || Date.now())))) / 1000));
+        if (distKm > 0 && elapsedSec > 10) avgSpeedKmh = distKm / (elapsedSec / 3600);
+      } else if (dedicatedGpsPos && Number.isFinite(dedicatedGpsPos.lat)) {
+        lat = dedicatedGpsPos.lat;
+        lon = dedicatedGpsPos.lon;
+        eleM = dedicatedGpsPos.eleM;
+        heading = dedicatedGpsPos.heading || 0;
+        speedKmh = dedicatedGpsPos.speedKmh || 0;
+      }
+
+      if (state.record && Number.isFinite(state.record.lastBearing)) heading = state.record.lastBearing;
+      else if (dedicatedGpsPos && Number.isFinite(dedicatedGpsPos.heading)) heading = dedicatedGpsPos.heading;
+
+      const shareTrack = $('chkLiveShareRoute') ? $('chkLiveShareRoute').checked : cfg.shareRouteTrack;
+      const routePts = (shareTrack && activeRoute && activeRoute.analyzed && Array.isArray(activeRoute.analyzed.points) && activeRoute.analyzed.points.length >= 2)
+        ? activeRoute.analyzed.points
+        : null;
+
+      return {
+        name: getUserVisibleAlias(),
+        lat,
+        lon,
+        eleM,
+        heading,
+        speedKmh,
+        avgSpeedKmh,
+        distKm,
+        remKm,
+        progressPct,
+        routeName: activeRoute ? activeRoute.name : '',
+        routePts,
+        activeRoute,
+        recording: isRecording,
+        following: isFollowing
+      };
+    }
+
+    function ensureDedicatedGpsWatch() {
+      if (dedicatedWatchId != null || !navigator.geolocation) return;
+      try {
+        dedicatedWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            const c = pos.coords;
+            dedicatedGpsPos = {
+              lat: c.latitude,
+              lon: c.longitude,
+              eleM: Number.isFinite(c.altitude) ? c.altitude : null,
+              heading: Number.isFinite(c.heading) && c.heading >= 0 ? c.heading : (dedicatedGpsPos ? dedicatedGpsPos.heading : 0),
+              speedKmh: Number.isFinite(c.speed) && c.speed >= 0 ? c.speed * 3.6 : 0
+            };
+            updateSelfArrowIfNeeded();
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 6000, timeout: 15000 }
+        );
+      } catch (_) {}
+    }
+
+    function stopDedicatedGpsWatch() {
+      if (dedicatedWatchId != null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(dedicatedWatchId); } catch (_) {}
+        dedicatedWatchId = null;
+      }
+      if (selfArrowMarker) {
+        liveShareLayerGroup.removeLayer(selfArrowMarker);
+        selfArrowMarker = null;
+      }
+    }
+
+    function updateSelfArrowIfNeeded() {
+      // When follow or record is active, geoData already draws the viewer's directional arrow.
+      // When neither is active, draw our own directional arrow (flecha) on liveShareLayerGroup!
+      const hasNativeArrow = Boolean((state.follow && state.follow.active) || (state.record && state.record.active));
+      if (!isBroadcasting && !isJoinedRoom) {
+        if (selfArrowMarker) { liveShareLayerGroup.removeLayer(selfArrowMarker); selfArrowMarker = null; }
+        return;
+      }
+      if (hasNativeArrow) {
+        if (selfArrowMarker) { liveShareLayerGroup.removeLayer(selfArrowMarker); selfArrowMarker = null; }
+        return;
+      }
+      const snap = getBestLiveTelemetrySnapshot();
+      if (!Number.isFinite(snap.lat) || !Number.isFinite(snap.lon)) return;
+      const icon = LS.createSelfArrowIcon(L, snap.heading || 0, '#2563eb');
+      if (!selfArrowMarker) {
+        selfArrowMarker = L.marker([snap.lat, snap.lon], { icon, zIndexOffset: 880 }).addTo(liveShareLayerGroup);
+        selfArrowMarker.bindPopup(`<strong>🧭 ${escapeHtml(snap.name)} (Tú)</strong>`);
+      } else {
+        selfArrowMarker.setLatLng([snap.lat, snap.lon]);
+        selfArrowMarker.setIcon(icon);
+      }
+    }
+
+    function clearLiveMapLayers() {
+      for (const m of peerMarkers.values()) liveShareLayerGroup.removeLayer(m);
+      peerMarkers.clear();
+      for (const l of peerRouteLines.values()) liveShareLayerGroup.removeLayer(l);
+      peerRouteLines.clear();
+      if (sharedRouteLine) { liveShareLayerGroup.removeLayer(sharedRouteLine); sharedRouteLine = null; }
+      if (selfArrowMarker) { liveShareLayerGroup.removeLayer(selfArrowMarker); selfArrowMarker = null; }
+    }
+
+    function adoptLiveRouteAsActive(routeData) {
+      if (!routeData || !Array.isArray(routeData.points) || routeData.points.length < 2) {
+        toast('Esta sesión no incluye trazado de ruta.');
+        return;
+      }
+      const routeId = `live-shared-${activeRoomCode || 'ruta'}-${Date.now().toString(36)}`;
+      const gpxPts = routeData.points.map((pt) => ({
+        lat: Array.isArray(pt) ? Number(pt[0]) : Number(pt.lat),
+        lon: Array.isArray(pt) ? Number(pt[1]) : Number(pt.lon),
+        ele: 0
+      })).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+      if (gpxPts.length < 2) return;
+      const act = routeData.activity || 'senderismo';
+      const newRoute = {
+        id: routeId,
+        name: `${routeData.name || 'Ruta compartida'} (En vivo)`,
+        zone: 'En vivo',
+        activity: act,
+        description: `Ruta compartida en vivo en la sala ${activeRoomCode}${routeData.hostName ? ` por ${routeData.hostName}` : ''}.`,
+        tips: '',
+        points: gpxPts,
+        pois: [],
+        createdAt: Date.now(),
+        source: 'live-share'
+      };
+      newRoute.analyzed = window.GPXEngine.analyzeTrack(gpxPts, act);
+      newRoute.gpx = window.GPXEngine.generateGPX(newRoute);
+      state.userRoutes.unshift(newRoute);
+      savePersistedState();
+      renderRoutesList();
+      selectRoute(newRoute.id, true);
+      if ($('liveShareModal')) $('liveShareModal').classList.remove('open');
+      toast(`🥾 Ruta compartida cargada como activa: ${newRoute.name}`, 4000);
+    }
+
+    function pushLiveTick(forceRoute) {
+      if (!liveSession || !isBroadcasting) return;
+      const snap = getBestLiveTelemetrySnapshot();
+      const shareTrack = $('chkLiveShareRoute') ? $('chkLiveShareRoute').checked : cfg.shareRouteTrack;
+
+      if (shareTrack && snap.activeRoute && snap.routePts && snap.routePts.length >= 2) {
+        const sig = `${snap.activeRoute.id}:${snap.routePts.length}:${snap.activeRoute.name}`;
+        if (forceRoute || sig !== lastSharedRouteSig) {
+          lastSharedRouteSig = sig;
+          liveSession.publishSharedRoute({
+            name: snap.activeRoute.name,
+            distanceKm: snap.activeRoute.analyzed && snap.activeRoute.analyzed.stats ? snap.activeRoute.analyzed.stats.distanceKm : 0,
+            ascentM: snap.activeRoute.analyzed && snap.activeRoute.analyzed.stats ? snap.activeRoute.analyzed.stats.ascentM : 0,
+            activity: snap.activeRoute.activity || 'senderismo',
+            hostName: snap.name,
+            points: snap.routePts
+          });
+        }
+      }
+
+      if (Number.isFinite(snap.lat) && Number.isFinite(snap.lon)) {
+        liveSession.publishTelemetry(snap);
+        updateSelfArrowIfNeeded();
+      }
+    }
+
+    function renderLiveShareUi(ev) {
+      if (ev) latestEvent = ev;
+      const btnTop = $('btnMapLiveShare');
+      if (btnTop) {
+        btnTop.classList.toggle('live-active', Boolean(isBroadcasting || isJoinedRoom));
+      }
+
+      const badge = $('liveShareConnBadge');
+      if (badge) {
+        if (!liveSession) {
+          badge.textContent = 'Inactivo';
+          badge.style.color = 'var(--ink-muted)';
+        } else {
+          const st = (ev && ev.state) || liveSession.getState();
+          const count = (ev && ev.peers ? ev.peers.length : liveSession.getPeers().length);
+          if (st === 'connected') {
+            badge.textContent = `🟢 ${activeRoomCode} (${count} 👥)`;
+            badge.style.color = '#22c55e';
+          } else {
+            badge.textContent = `⏳ Conectando ${activeRoomCode}...`;
+            badge.style.color = '#f59e0b';
+          }
+        }
+      }
+
+      const btnToggle = $('btnLiveToggleBroadcast');
+      if (btnToggle) {
+        btnToggle.textContent = isBroadcasting ? '⏹ Detener emisión' : '▶ Activar en vivo';
+        btnToggle.className = isBroadcasting ? 'btn btn-danger btn-sm' : 'btn btn-primary btn-sm';
+      }
+      const hasLink = Boolean(activeRoomCode && (isBroadcasting || isJoinedRoom));
+      if ($('btnLiveCopyLink')) $('btnLiveCopyLink').style.display = hasLink ? 'inline-flex' : 'none';
+      if ($('btnLiveOpenWeb')) $('btnLiveOpenWeb').style.display = hasLink ? 'inline-flex' : 'none';
+
+      const sumBox = $('liveShareStatusSummary');
+      if (sumBox) {
+        if (isBroadcasting || isJoinedRoom) {
+          const modeTxt = activeMode === 'private' ? '🔒 Privado (solo enlace)' : (activeMode === 'public' ? '🌍 Público' : '👥 Sala');
+          const url = LS.buildShareUrl(activeRoomCode, activeMode, cfg.firebaseUrl);
+          sumBox.innerHTML =
+            `<strong>${isBroadcasting ? '📡 Emitiendo en vivo' : '👀 Siguiendo sala'}:</strong> <code>${escapeHtml(activeRoomCode)}</code> · ${modeTxt}<br/>` +
+            `<span style="font-size:10px;word-break:break-all;color:var(--ink-muted)">${escapeHtml(url)}</span>`;
+        } else {
+          sumBox.innerHTML = 'Tú apareces como <strong>flecha 🧭</strong> y los demás participantes como <strong>muñequitos</strong> (al pulsar se ve su usuario de Ajustes y velocidad/distancia).';
+        }
+      }
+
+      // Render map markers & polylines for peers
+      if (liveSession) {
+        const sr = (ev && ev.sharedRoute !== undefined) ? ev.sharedRoute : liveSession.getSharedRoute();
+        const activeRoute = state.activeRouteId ? getRouteById(state.activeRouteId) : null;
+        const alreadyLoadedSame = Boolean(sr && activeRoute && activeRoute.name && sr.name && activeRoute.name.includes(sr.name));
+
+        if (sr && Array.isArray(sr.points) && sr.points.length >= 2 && !alreadyLoadedSame) {
+          if (!sharedRouteLine) {
+            sharedRouteLine = L.polyline(sr.points, { color: '#22c55e', weight: 4.5, opacity: 0.8, dashArray: '10 6' }).addTo(liveShareLayerGroup);
+          } else {
+            sharedRouteLine.setLatLngs(sr.points);
+          }
+        } else if (sharedRouteLine) {
+          liveShareLayerGroup.removeLayer(sharedRouteLine);
+          sharedRouteLine = null;
+        }
+
+        const joinedBox = $('liveJoinedRouteBox');
+        if (joinedBox) {
+          if (sr && Array.isArray(sr.points) && sr.points.length >= 2) {
+            joinedBox.style.display = 'block';
+            const distStr = sr.distanceKm ? ` · ${Number(sr.distanceKm).toFixed(1)} km` : '';
+            joinedBox.innerHTML =
+              `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">` +
+              `<div><strong>🥾 Ruta en esta sala:</strong> ${escapeHtml(sr.name || 'Ruta compartida')}${distStr}</div>` +
+              `<button type="button" class="btn btn-primary btn-sm" id="btnLiveAdoptSharedRoute">📥 Cargar como activa</button>` +
+              `</div>`;
+          } else {
+            joinedBox.style.display = 'none';
+          }
+        }
+
+        const peers = (ev && ev.peers) ? ev.peers : liveSession.getPeers();
+        const activeIds = new Set();
+        for (const p of peers) {
+          activeIds.add(p.clientId);
+          if (p.isSelf) {
+            updateSelfArrowIfNeeded();
+            continue;
+          }
+          // Draw peer's distinct route if different from shared/active route
+          if (Array.isArray(p.routePts) && p.routePts.length >= 2) {
+            const sameAsShared = sr && sr.name && p.routeName && sr.name === p.routeName;
+            if (!sameAsShared) {
+              if (!peerRouteLines.has(p.clientId)) {
+                peerRouteLines.set(p.clientId, L.polyline(p.routePts, {
+                  color: p.color || '#e11d48', weight: 3.2, opacity: 0.72, dashArray: '6 5'
+                }).addTo(liveShareLayerGroup));
+              } else {
+                peerRouteLines.get(p.clientId).setLatLngs(p.routePts);
+              }
+            } else if (peerRouteLines.has(p.clientId)) {
+              liveShareLayerGroup.removeLayer(peerRouteLines.get(p.clientId));
+              peerRouteLines.delete(p.clientId);
+            }
+          }
+
+          const icon = LS.createPeerPersonIcon(L, p.name, p.color, p.isStale);
+          const popupHtml = LS.buildPeerPopupHtml(p, { showFollowBtn: true, showLoadRouteBtn: true });
+          if (!peerMarkers.has(p.clientId)) {
+            const m = L.marker([p.lat, p.lon], { icon, zIndexOffset: 760 }).addTo(liveShareLayerGroup);
+            m.bindPopup(popupHtml);
+            peerMarkers.set(p.clientId, m);
+          } else {
+            const m = peerMarkers.get(p.clientId);
+            m.setLatLng([p.lat, p.lon]);
+            m.setIcon(icon);
+            if (m.getPopup()) m.getPopup().setContent(popupHtml);
+          }
+
+          if (followPeerId && followPeerId === p.clientId) {
+            map.panTo([p.lat, p.lon]);
+          }
+        }
+
+        for (const [id, m] of peerMarkers.entries()) {
+          if (!activeIds.has(id)) { liveShareLayerGroup.removeLayer(m); peerMarkers.delete(id); }
+        }
+        for (const [id, l] of peerRouteLines.entries()) {
+          if (!activeIds.has(id)) { liveShareLayerGroup.removeLayer(l); peerRouteLines.delete(id); }
+        }
+
+        const peersSec = $('liveActivePeersSection');
+        const peersListEl = $('liveModalPeersList');
+        if ($('liveModalPeerCount')) $('liveModalPeerCount').textContent = String(peers.length);
+        if (peersSec) peersSec.style.display = (isBroadcasting || isJoinedRoom) ? 'block' : 'none';
+        if (peersListEl) {
+          if (!peers.length) {
+            peersListEl.innerHTML = '<div style="font-size:11px;color:var(--ink-muted)">Esperando señal GPS de participantes...</div>';
+          } else {
+            peersListEl.innerHTML = peers.map((p) => {
+              const spd = Number.isFinite(Number(p.speedKmh)) ? `${Number(p.speedKmh).toFixed(1)} km/h` : '—';
+              const dist = Number.isFinite(Number(p.distKm)) && Number(p.distKm) > 0 ? `${Number(p.distKm).toFixed(1)} km` : '';
+              const ico = p.isSelf ? '🧭' : '🧍';
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 7px;border-radius:7px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);font-size:11px">
+                  <div style="min-width:0">
+                    <div style="display:flex;align-items:center;gap:5px">
+                      <span style="width:9px;height:9px;border-radius:50%;background:${p.isSelf ? '#2563eb' : (p.color || '#e11d48')};display:inline-block;flex-shrink:0"></span>
+                      <strong>${ico} ${escapeHtml(p.name || 'Usuario')}</strong>${p.isSelf ? ' <span style="color:var(--ink-muted)">(Tú)</span>' : ''}
+                    </div>
+                    <div style="font-size:10px;color:var(--ink-muted)">${spd}${dist ? ` · ${dist}` : ''}${p.routeName ? ` · ${escapeHtml(p.routeName)}` : ''}</div>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" data-live-follow-peer="${escapeHtml(p.clientId)}" style="padding:3px 7px;font-size:10.5px">${followPeerId === p.clientId ? '✓ Siguiendo' : '🎯 Ver'}</button>
+                </div>`;
+            }).join('');
+          }
+        }
+      }
+
+      // Public rooms list (from liveSession or publicDirSession)
+      const pubRooms = (ev && ev.publicRooms)
+        || (liveSession && liveSession.getPublicRooms())
+        || (publicDirSession && publicDirSession.getPublicRooms())
+        || [];
+      if ($('liveModalPublicCount')) $('liveModalPublicCount').textContent = String(pubRooms.length);
+      const pubListEl = $('livePublicRoomsList');
+      if (pubListEl) {
+        if (!pubRooms.length) {
+          pubListEl.innerHTML = '<div style="color:var(--ink-muted);padding:6px 2px">No hay salidas públicas activas ahora mismo.</div>';
+        } else {
+          pubListEl.innerHTML = pubRooms.map((r) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:7px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+              <div style="min-width:0">
+                <div style="font-weight:700;color:var(--ink-primary)">🥾 ${escapeHtml(r.routeName || 'Salida pública')}</div>
+                <div style="font-size:10.5px;color:var(--ink-muted)">${escapeHtml(r.hostName || 'Usuario')} · <code>${escapeHtml(r.roomCode)}</code> · ${r.participants || 1} 👥</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-join-public-room="${escapeHtml(r.roomCode)}" style="font-size:10.5px">🔗 Unirme</button>
+            </div>`).join('');
+        }
+      }
+    }
+
+    function stopLiveSession() {
+      if (publishTimer) { clearInterval(publishTimer); publishTimer = null; }
+      stopDedicatedGpsWatch();
+      if (liveSession) {
+        liveSession.close({ clearSelf: isBroadcasting });
+        liveSession = null;
+      }
+      isBroadcasting = false;
+      isJoinedRoom = false;
+      followPeerId = null;
+      lastSharedRouteSig = '';
+      clearLiveMapLayers();
+      renderLiveShareUi(null);
+    }
+
+    function startLiveSession({ roomCode, mode, broadcast }) {
+      const cleanCode = LS.sanitizeRoomCode(roomCode) || LS.generateRoomCode(mode || 'room');
+      stopLiveSession();
+      if (publicDirSession) { publicDirSession.close({ clearSelf: false }); publicDirSession = null; }
+
+      activeRoomCode = cleanCode;
+      activeMode = ['private', 'room', 'public'].includes(mode) ? mode : 'room';
+      isBroadcasting = Boolean(broadcast);
+      isJoinedRoom = true;
+
+      cfg.mode = activeMode;
+      cfg.roomCode = activeRoomCode;
+      cfg.shareRouteTrack = $('chkLiveShareRoute') ? $('chkLiveShareRoute').checked : true;
+      LS.saveConfig(cfg);
+
+      if ($('liveRoomCodeInput')) $('liveRoomCodeInput').value = activeRoomCode;
+
+      liveSession = LS.createLiveSession({
+        roomCode: activeRoomCode,
+        mode: activeMode,
+        firebaseUrl: cfg.firebaseUrl,
+        broadcasting: isBroadcasting,
+        watchPublicDirectory: true,
+        onUpdate: (ev) => renderLiveShareUi(ev)
+      });
+
+      ensureDedicatedGpsWatch();
+      if (isBroadcasting) {
+        pushLiveTick(true);
+        publishTimer = setInterval(() => pushLiveTick(false), Math.max(5, Number(cfg.intervalSec) || 8) * 1000);
+      }
+      renderLiveShareUi(null);
+    }
+
+    function ensurePublicDirectoryListener() {
+      if (liveSession || publicDirSession) return;
+      publicDirSession = LS.createLiveSession({
+        roomCode: '',
+        mode: 'public',
+        firebaseUrl: cfg.firebaseUrl,
+        broadcasting: false,
+        watchPublicDirectory: true,
+        onUpdate: (ev) => renderLiveShareUi(ev)
+      });
+    }
+
+    function switchLiveModalTab(tab) {
+      const isJoin = tab === 'join';
+      if ($('liveModalPaneShare')) $('liveModalPaneShare').style.display = isJoin ? 'none' : 'block';
+      if ($('liveModalPaneJoin')) $('liveModalPaneJoin').style.display = isJoin ? 'block' : 'none';
+      if ($('btnLiveTabShare')) $('btnLiveTabShare').className = isJoin ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm';
+      if ($('btnLiveTabJoin')) $('btnLiveTabJoin').className = isJoin ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+      if (isJoin) ensurePublicDirectoryListener();
+    }
+
+    function openLiveShareModal(initialTab = 'share') {
+      if ($('liveUserAliasInput')) $('liveUserAliasInput').value = (state.userProfile && state.userProfile.name) || '';
+      if ($('liveRoomCodeInput') && !$('liveRoomCodeInput').value.trim()) {
+        $('liveRoomCodeInput').value = activeRoomCode || cfg.roomCode || LS.generateRoomCode(cfg.mode);
+      }
+      if ($('inputLiveFirebaseUrl')) $('inputLiveFirebaseUrl').value = cfg.firebaseUrl || '';
+      const modeRadios = document.querySelectorAll('input[name="liveShareMode"]');
+      modeRadios.forEach((r) => { r.checked = r.value === (activeMode || cfg.mode); });
+      switchLiveModalTab(initialTab);
+      renderLiveShareUi(latestEvent);
+      if ($('liveShareModal')) $('liveShareModal').classList.add('open');
+    }
+
+    // UI event wiring
+    if ($('btnMapLiveShare')) $('btnMapLiveShare').addEventListener('click', () => openLiveShareModal(isJoinedRoom && !isBroadcasting ? 'join' : 'share'));
+    if ($('btnCloseLiveShareModal')) $('btnCloseLiveShareModal').addEventListener('click', () => $('liveShareModal').classList.remove('open'));
+    if ($('btnLiveTabShare')) $('btnLiveTabShare').addEventListener('click', () => switchLiveModalTab('share'));
+    if ($('btnLiveTabJoin')) $('btnLiveTabJoin').addEventListener('click', () => switchLiveModalTab('join'));
+
+    if ($('liveUserAliasInput')) {
+      $('liveUserAliasInput').addEventListener('change', (e) => syncAliasFromModal(e.target.value));
+    }
+
+    document.querySelectorAll('input[name="liveShareMode"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        cfg.mode = radio.value;
+        if (cfg.mode === 'private' && $('liveRoomCodeInput')) {
+          const cur = LS.sanitizeRoomCode($('liveRoomCodeInput').value);
+          if (!cur || cur.length < 10) {
+            $('liveRoomCodeInput').value = LS.generateRoomCode('private');
+          }
+        }
+        LS.saveConfig(cfg);
+      });
+    });
+
+    if ($('btnLiveGenRoomCode')) {
+      $('btnLiveGenRoomCode').addEventListener('click', () => {
+        const checked = document.querySelector('input[name="liveShareMode"]:checked');
+        const m = checked ? checked.value : 'room';
+        if ($('liveRoomCodeInput')) $('liveRoomCodeInput').value = LS.generateRoomCode(m);
+      });
+    }
+
+    if ($('btnLiveToggleBroadcast')) {
+      $('btnLiveToggleBroadcast').addEventListener('click', () => {
+        if (isBroadcasting) {
+          stopLiveSession();
+          toast('📡 Emisión en vivo detenida.');
+          return;
+        }
+        if ($('liveUserAliasInput') && $('liveUserAliasInput').value.trim()) {
+          syncAliasFromModal($('liveUserAliasInput').value);
+        }
+        const checked = document.querySelector('input[name="liveShareMode"]:checked');
+        const mode = checked ? checked.value : 'room';
+        const code = LS.sanitizeRoomCode($('liveRoomCodeInput') ? $('liveRoomCodeInput').value : '') || LS.generateRoomCode(mode);
+        startLiveSession({ roomCode: code, mode, broadcast: true });
+        toast(`📡 Compartiendo en vivo (${mode === 'private' ? 'Privado' : (mode === 'public' ? 'Público' : 'Sala')}: ${code})`, 4000);
+      });
+    }
+
+    if ($('btnLiveCopyLink')) {
+      $('btnLiveCopyLink').addEventListener('click', async () => {
+        const url = LS.buildShareUrl(activeRoomCode, activeMode, cfg.firebaseUrl);
+        const bridge = getNativeBridge();
+        if (bridge && typeof bridge.copyToClipboard === 'function') {
+          bridge.copyToClipboard(url);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          try { await navigator.clipboard.writeText(url); } catch (_) {}
+        }
+        toast('📋 Enlace de seguimiento copiado (compártelo por WhatsApp).', 4000);
+      });
+    }
+
+    if ($('btnLiveOpenWeb')) {
+      $('btnLiveOpenWeb').addEventListener('click', () => {
+        const url = LS.buildShareUrl(activeRoomCode, activeMode, cfg.firebaseUrl);
+        const bridge = getNativeBridge();
+        if (bridge && typeof bridge.openExternalUrl === 'function') {
+          bridge.openExternalUrl(url, false);
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+      });
+    }
+
+    if ($('btnLiveJoinRoom')) {
+      $('btnLiveJoinRoom').addEventListener('click', () => {
+        const raw = $('liveJoinCodeInput') ? $('liveJoinCodeInput').value : '';
+        const code = LS.sanitizeRoomCode(raw);
+        if (!code) {
+          toast('Escribe un código de sala o pega un enlace live.html?sala=...');
+          return;
+        }
+        const alsoBroadcast = $('chkLiveJoinBroadcast') ? $('chkLiveJoinBroadcast').checked : true;
+        startLiveSession({ roomCode: code, mode: 'room', broadcast: alsoBroadcast });
+        toast(`👥 Unido a la sala ${code}${alsoBroadcast ? ' (emitiendo tu GPS)' : ' (solo visualización)'}.`, 4000);
+      });
+    }
+
+    if ($('btnLiveLeaveRoom')) {
+      $('btnLiveLeaveRoom').addEventListener('click', () => {
+        stopLiveSession();
+        toast('Saliste de la sala en vivo.');
+      });
+    }
+
+    if ($('btnLiveRefreshPublic')) {
+      $('btnLiveRefreshPublic').addEventListener('click', () => {
+        ensurePublicDirectoryListener();
+        renderLiveShareUi(latestEvent);
+        toast('🌍 Actualizando salidas públicas activas...');
+      });
+    }
+
+    if ($('btnSaveLiveFirebaseUrl')) {
+      $('btnSaveLiveFirebaseUrl').addEventListener('click', () => {
+        const u = ($('inputLiveFirebaseUrl') && $('inputLiveFirebaseUrl').value.trim().replace(/\/+$/, '')) || '';
+        cfg.firebaseUrl = u;
+        LS.saveConfig(cfg);
+        toast(u ? '✓ Servidor Firebase RTDB guardado.' : '✓ Usando servidor en vivo por defecto (0 configuración).');
+      });
+    }
+
+    // Delegated clicks inside modal & Leaflet peer popups
+    document.body.addEventListener('click', (ev) => {
+      const target = ev.target;
+      if (!target || !target.closest) return;
+
+      const adoptBtn = target.closest('#btnLiveAdoptSharedRoute');
+      if (adoptBtn && liveSession) {
+        adoptLiveRouteAsActive(liveSession.getSharedRoute());
+        return;
+      }
+
+      const loadPeerRouteBtn = target.closest('[data-live-load-peer-route]');
+      if (loadPeerRouteBtn && liveSession) {
+        const pid = loadPeerRouteBtn.getAttribute('data-live-load-peer-route');
+        const peer = liveSession.getPeers().find((x) => x.clientId === pid);
+        if (peer && Array.isArray(peer.routePts) && peer.routePts.length >= 2) {
+          adoptLiveRouteAsActive({ name: peer.routeName || `Ruta de ${peer.name}`, hostName: peer.name, points: peer.routePts });
+        }
+        return;
+      }
+
+      const followBtn = target.closest('[data-live-follow-peer]');
+      if (followBtn) {
+        const pid = followBtn.getAttribute('data-live-follow-peer');
+        followPeerId = followPeerId === pid ? null : pid;
+        const m = peerMarkers.get(pid);
+        if (m) {
+          map.setView(m.getLatLng(), Math.max(map.getZoom(), 15));
+          m.openPopup();
+          if ($('liveShareModal')) $('liveShareModal').classList.remove('open');
+        }
+        renderLiveShareUi(latestEvent);
+        return;
+      }
+
+      const joinPubBtn = target.closest('[data-join-public-room]');
+      if (joinPubBtn) {
+        const code = joinPubBtn.getAttribute('data-join-public-room');
+        if (code) {
+          const alsoBroadcast = $('chkLiveJoinBroadcast') ? $('chkLiveJoinBroadcast').checked : true;
+          startLiveSession({ roomCode: code, mode: 'public', broadcast: alsoBroadcast });
+          toast(`🌍 Unido a la ruta pública ${code}.`, 3500);
+        }
+      }
+    });
+
+    // Auto-join if opened with ?live=ROOMCODE
+    try {
+      const qs = new URLSearchParams(window.location.search || '');
+      const liveCode = LS.sanitizeRoomCode(qs.get('live') || '');
+      if (liveCode) {
+        setTimeout(() => {
+          startLiveSession({ roomCode: liveCode, mode: 'room', broadcast: true });
+          toast(`📡 Unido automáticamente a la sala en vivo ${liveCode}.`, 4500);
+        }, 1200);
+      }
+    } catch (_) {}
+
+    // Expose hook for E2E verification
+    window.__geoLiveApp = {
+      startLiveSession,
+      stopLiveSession,
+      openLiveShareModal,
+      getSession: () => liveSession,
+      getPeerMarkersCount: () => peerMarkers.size,
+      hasSelfArrowMarker: () => Boolean(selfArrowMarker),
+      pushLiveTick,
+      setMockSelfPos: (pos) => { dedicatedGpsPos = pos; updateSelfArrowIfNeeded(); }
+    };
+  }
+
+  /* ========================================================================
      Bootstrap
      ======================================================================== */
 
@@ -35411,6 +36098,7 @@
     await preloadIndexedGalleryPhotos();
     initChronologyEngine();
     initGoogleDriveSync();
+    initLiveShareFeature();
   }
 
   function importExternalGpxPayload(rawPayload) {

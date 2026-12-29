@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261228-v2234" />
+  <link rel="stylesheet" href="css/styles.css?v=20261229-v2300" />
 </head>
 <body>
   <div class="app-shell">
@@ -1184,7 +1184,7 @@
               <div class="form-row" style="align-items:center;gap:6px">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
                 <button class="btn btn-secondary btn-sm" id="btnShowReleaseNotes" type="button" style="display:none" data-help="Muestra el informe de novedades de la release actual/reciente.">✨ Novedades</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.0.4</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.1.0</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1327,6 +1327,7 @@
           <!-- Floating Map Layer Dropdown & Compass Orientation (single compact top row) -->
           <div class="map-floating-top">
             <button type="button" class="map-zone-btn map-icon-only-btn map-ai-top-btn" id="btnMapGpsAi" aria-label="Asistente IA en vivo" data-help="Asistente IA GPS en vivo: analiza tu posición, recorrido realizado, esfuerzo restante, llegada, rutas cercanas o de vuelta, meteo y vegetación (y aplica filtros en Biblioteca).">🤖</button>
+            <button type="button" class="map-zone-btn map-icon-only-btn map-live-top-btn" id="btnMapLiveShare" aria-label="Seguimiento en vivo" data-help="Comparte tu posición y ruta activa en vivo (Privado con enlace, Sala de grupo o Público) o únete a una ruta compartida para ver a todos en el mapa.">📡</button>
             <div class="layer-switcher" aria-label="Tipo de mapa">
               <select class="layer-select" id="mapLayerSelect" aria-label="Tipo de mapa" data-help="Selecciona el tipo de mapa base o capa temática (OSM, Topo, Satélite, Senderos WMT, Catastro o IGN España).">
                 <option value="osm">🗺 Mapa</option>
@@ -2315,6 +2316,116 @@
     </div>
   </div>
 
+  <!-- Modal: Seguimiento en Vivo (Privado · Sala · Público · Unirse a Ruta) -->
+  <div class="modal-backdrop" id="liveShareModal" role="dialog" aria-modal="true" aria-labelledby="liveShareModalTitle">
+    <div class="modal" style="max-width:480px">
+      <div class="modal-head">
+        <h3 class="modal-title" id="liveShareModalTitle">📡 Seguimiento en vivo</h3>
+        <span class="mono" id="liveShareConnBadge" style="font-size:10.5px;color:var(--ink-muted);margin-left:auto;margin-right:8px">Inactivo</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseLiveShareModal">✕</button>
+      </div>
+      <div class="live-modal-tabs" style="display:flex;gap:5px;margin-bottom:10px">
+        <button type="button" class="btn btn-primary btn-sm" id="btnLiveTabShare" data-live-modal-tab="share" style="flex:1">📡 Compartir mi ruta</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnLiveTabJoin" data-live-modal-tab="join" style="flex:1">👥 Unirse / Públicas</button>
+      </div>
+
+      <!-- Tab 1: Share my live position & active route -->
+      <div id="liveModalPaneShare">
+        <div class="form-group" style="margin-bottom:8px">
+          <label class="form-label" for="liveUserAliasInput">Tu identificador visible (sincronizado con Ajustes → Usuario)</label>
+          <input class="input" id="liveUserAliasInput" type="text" maxlength="40" placeholder="Ej. Miguel A." />
+        </div>
+
+        <div class="form-group" style="margin-bottom:8px">
+          <label class="form-label">Visibilidad</label>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px" id="liveModeSelector">
+            <label class="live-mode-pill" style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 5px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);cursor:pointer;font-size:11px;text-align:center">
+              <input type="radio" name="liveShareMode" value="private" style="margin:0" />
+              <strong>🔒 Privado</strong>
+              <span style="font-size:9.5px;color:var(--ink-muted)">Solo con enlace</span>
+            </label>
+            <label class="live-mode-pill" style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 5px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);cursor:pointer;font-size:11px;text-align:center">
+              <input type="radio" name="liveShareMode" value="room" checked style="margin:0" />
+              <strong>👥 Sala</strong>
+              <span style="font-size:9.5px;color:var(--ink-muted)">Código grupo</span>
+            </label>
+            <label class="live-mode-pill" style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 5px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-surface-alt);cursor:pointer;font-size:11px;text-align:center">
+              <input type="radio" name="liveShareMode" value="public" style="margin:0" />
+              <strong>🌍 Público</strong>
+              <span style="font-size:9.5px;color:var(--ink-muted)">Listado abierto</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom:8px">
+          <label class="form-label" for="liveRoomCodeInput">Código de sala / enlace</label>
+          <div style="display:flex;gap:5px">
+            <input class="input mono" id="liveRoomCodeInput" type="text" maxlength="32" placeholder="Ej. CADIZ26" style="flex:1;text-transform:uppercase" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btnLiveGenRoomCode" title="Generar nuevo código aleatorio">🎲 Nuevo</button>
+          </div>
+        </div>
+
+        <label class="checkbox-row" style="margin-bottom:8px;font-size:11.5px">
+          <input type="checkbox" id="chkLiveShareRoute" checked />
+          <span>Compartir también el trazado de mi ruta activa</span>
+        </label>
+
+        <div id="liveShareStatusSummary" style="font-size:11px;color:var(--ink-secondary);padding:6px 8px;border-radius:7px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);margin-bottom:9px;line-height:1.4">
+          Tú apareces como <strong>flecha 🧭</strong> y los demás participantes como <strong>muñequitos</strong> (al pulsar se ve su usuario y datos).
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:7px">
+          <button type="button" class="btn btn-primary btn-sm" id="btnLiveToggleBroadcast" style="flex:1">▶ Activar en vivo</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnLiveCopyLink" style="display:none">📋 Copiar enlace</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnLiveOpenWeb" style="display:none">🌐 Ver web</button>
+        </div>
+      </div>
+
+      <!-- Tab 2: Join existing room / shared route / public routes -->
+      <div id="liveModalPaneJoin" style="display:none">
+        <div class="form-group" style="margin-bottom:7px">
+          <label class="form-label" for="liveJoinCodeInput">Unirse por código de sala o enlace</label>
+          <div style="display:flex;gap:5px">
+            <input class="input mono" id="liveJoinCodeInput" type="text" placeholder="Código (ej. CADIZ26) o pega enlace live.html?sala=..." style="flex:1" />
+            <button type="button" class="btn btn-primary btn-sm" id="btnLiveJoinRoom">🔗 Unirme</button>
+          </div>
+        </div>
+        <label class="checkbox-row" style="margin-bottom:8px;font-size:11.5px">
+          <input type="checkbox" id="chkLiveJoinBroadcast" checked />
+          <span>Emitir también mi GPS al unirme (saldré para los demás)</span>
+        </label>
+
+        <div id="liveJoinedRouteBox" style="display:none;padding:7px 9px;border-radius:8px;background:rgba(22,163,74,0.12);border:1px solid rgba(34,197,94,0.4);margin-bottom:8px;font-size:11.5px"></div>
+
+        <div id="liveActivePeersSection" style="display:none;margin-bottom:8px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+            <strong style="font-size:11.5px">👥 Participantes en esta sala (<span id="liveModalPeerCount">0</span>)</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnLiveLeaveRoom" style="font-size:10.5px;color:#f87171">✕ Salir de sala</button>
+          </div>
+          <div id="liveModalPeersList" style="display:flex;flex-direction:column;gap:5px;max-height:165px;overflow-y:auto"></div>
+        </div>
+
+        <div style="border-top:1px solid var(--border-subtle);padding-top:7px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px">
+            <strong style="font-size:11.5px">🌍 Salidas públicas activas (<span id="liveModalPublicCount">0</span>)</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnLiveRefreshPublic" style="font-size:10.5px">↻ Actualizar</button>
+          </div>
+          <div id="livePublicRoomsList" style="display:flex;flex-direction:column;gap:5px;max-height:175px;overflow-y:auto;font-size:11.5px;color:var(--ink-secondary)">
+            Buscando salidas públicas activas...
+          </div>
+        </div>
+      </div>
+
+      <details style="margin-top:8px;font-size:10.5px;color:var(--ink-muted)">
+        <summary style="cursor:pointer">⚙️ Servidor en vivo opcional (por defecto 0 configuración)</summary>
+        <div style="margin-top:5px;display:flex;gap:4px">
+          <input class="input mono" id="inputLiveFirebaseUrl" type="url" placeholder="Opcional: https://tu-proyecto.firebasedatabase.app" style="flex:1;font-size:10.5px;padding:4px 6px" />
+          <button type="button" class="btn btn-secondary btn-sm" id="btnSaveLiveFirebaseUrl">Guardar</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
   <!-- Long-Press Floating Help Speech Bubble (Bocadillo explicativo) -->
   <div id="helpPopoverBubble" class="help-popover-bubble" role="tooltip" aria-hidden="true"></div>
 
@@ -2327,25 +2438,26 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261228-v2234"></script>
+  <script src="js/gpx.js?v=20261229-v2300"></script>
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261228-v2234"></script>
+  <script src="js/routes-meta.js?v=20261229-v2300"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261228-v2234"></script>
+  <script src="js/photo-gallery.js?v=20261229-v2300"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261228-v2234"></script>
+  <script src="js/geo-services.js?v=20261229-v2300"></script>
   <script src="js/offline-tiles.js?v=20261222-v1820"></script>
   <script src="js/health.js?v=20261226-v2180"></script>
   <script src="js/charts.js?v=20261226-v2180"></script>
   <script src="js/segments.js?v=20261226-v2180"></script>
   <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261228-v2234"></script>
-  <script src="js/gis-layers.js?v=20261228-v2234"></script>
-  <script src="js/ai-assistant.js?v=20261228-v2234"></script>
-  <script src="js/drive-sync.js?v=20261228-v2234"></script>
-  <script src="js/app.js?v=20261228-v2234"></script>
+  <script src="js/pdf-export.js?v=20261229-v2300"></script>
+  <script src="js/gis-layers.js?v=20261229-v2300"></script>
+  <script src="js/ai-assistant.js?v=20261229-v2300"></script>
+  <script src="js/drive-sync.js?v=20261229-v2300"></script>
+  <script src="js/live-share.js?v=20261229-v2300"></script>
+  <script src="js/app.js?v=20261229-v2300"></script>
 </body>
 </html>

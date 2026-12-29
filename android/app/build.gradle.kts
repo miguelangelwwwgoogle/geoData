@@ -11,8 +11,8 @@ android {
         applicationId = "com.geodata.gps"
         minSdk = 26
         targetSdk = 35
-        versionCode = 107
-        versionName = "2.0.4"
+        versionCode = 108
+        versionName = "2.1.0"
     }
 
     signingConfigs {
@@ -54,10 +54,10 @@ android {
     }
 }
 
-// Automatically sync the root web app (index.html, ayuda.html, css/, js/, vendor/, thumbs/) into APK assets/www/
+// Automatically sync the root web app (index.html, live.html, ayuda.html, css/, js/, vendor/, thumbs/) into APK assets/www/
 val syncWebAssets by tasks.registering(Sync::class) {
     from(rootProject.projectDir.parentFile) {
-        include("index.html", "ayuda.html", "css/**", "js/**", "vendor/**", "thumbs/**")
+        include("index.html", "live.html", "ayuda.html", "css/**", "js/**", "vendor/**", "thumbs/**")
     }
     into(layout.projectDirectory.dir("src/main/assets/www"))
 }
