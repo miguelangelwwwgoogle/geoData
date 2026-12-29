@@ -21100,7 +21100,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.8';
+  const WEB_APP_VERSION = '2.1.9';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -25965,12 +25965,13 @@
       const health = route.health || state.userRouteHealth[route.id] || null;
       const { blob, filename, pageCount } = await window.RoutePdfEngine.generateRoutePdfBlob(snapshot, {
         thumbImg: route.thumbImg || null,
+        routeMapThumb: route.mapThumb || route.thumbImg || null,
         health,
         mapLayer: activeTileKey,
         dirPoints: snapshot.dirPoints || []
       });
       triggerBlobDownload(blob, filename);
-      toast(`PDF generado (${pageCount} pág.): ${filename}`);
+      toast(`Cuaderno PDF generado (${pageCount} pág.): ${filename}`);
     } catch (err) {
       toast('Error generando PDF: ' + (err && err.message ? err.message : String(err)));
     }
@@ -26081,10 +26082,11 @@
           toast('Generador PDF no disponible.');
           return;
         }
-        toast('Generando informe PDF para compartir...');
+        toast('Generando cuaderno PDF para compartir...');
         const health = route.health || state.userRouteHealth[route.id] || null;
         const res = await window.RoutePdfEngine.generateRoutePdfBlob(snapshot, {
           thumbImg: route.thumbImg || null,
+          routeMapThumb: route.mapThumb || route.thumbImg || null,
           health,
           mapLayer: activeTileKey,
           dirPoints: snapshot.dirPoints || []
@@ -32976,6 +32978,38 @@
     toast(`📌 Foto «${payload.name}» añadida a la ruta activa «${active.name}».`);
   };
 
+  window.__deleteGalleryPhotoFromApp = async (encId) => {
+    const photo = findGalleryPhotoByEncodedId(encId);
+    if (!photo) return;
+    const ok = window.confirm(
+      `¿Quitar «${photo.name}» de las fotos de galería incrustadas en geoData?\n\nLa foto original en la galería de tu teléfono NO se borrará ni se modificará.`
+    );
+    if (!ok) return;
+    try {
+      if (window.PhotoGalleryEngine && typeof window.PhotoGalleryEngine.deletePhotosByIds === 'function') {
+        await window.PhotoGalleryEngine.deletePhotosByIds([photo.id]);
+      }
+      state.photoGalleryCache = (state.photoGalleryCache || []).filter((p) => p && p.id !== photo.id);
+      const overlay = document.getElementById('galleryLocalPreviewOverlay');
+      if (overlay) overlay.classList.remove('open');
+      if (typeof map !== 'undefined' && map && typeof map.closePopup === 'function') {
+        map.closePopup();
+      }
+      if (typeof refreshPhotoGalleryDbCount === 'function') {
+        await refreshPhotoGalleryDbCount();
+      }
+      if (state.photoGalleryVisible && typeof renderPhotoGalleryOnMap === 'function') {
+        await renderPhotoGalleryOnMap();
+      }
+      if (typeof renderPoisTab === 'function') {
+        renderPoisTab();
+      }
+      toast(`🗑 Foto «${photo.name}» quitada de geoData (tu galería del móvil no se ha tocado).`);
+    } catch (err) {
+      toast(`❌ No se pudo quitar la foto de geoData: ${err && err.message ? err.message : err}`);
+    }
+  };
+
   window.__previewGalleryPhoto = (encId) => {
     const photo = findGalleryPhotoByEncodedId(encId);
     if (!photo) return;
@@ -33020,6 +33054,7 @@
         <button type="button" class="btn btn-primary btn-sm" style="flex:1" onclick="window.__addGalleryPhotoToLib('${encId}')">⭐ Biblioteca</button>
         <button type="button" class="btn btn-primary btn-sm" style="width:100%" onclick="window.__addGalleryPhotoToShortRoute && window.__addGalleryPhotoToShortRoute('${encId}')">🚶 + Ruta corta</button>
         ${hasActive ? `<button type="button" class="btn btn-ochre btn-sm" style="width:100%" onclick="window.__addGalleryPhotoToRoute('${encId}')">📌 Añadir a ruta activa</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" style="width:100%;color:var(--accent-danger);border:1px solid rgba(220,38,38,0.35)" title="Quita esta foto del índice de geoData sin borrarla de la galería de tu móvil" onclick="window.__deleteGalleryPhotoFromApp && window.__deleteGalleryPhotoFromApp('${encId}')">🗑 Quitar de geoData</button>
       </div>
     </div>`;
     overlay.classList.add('open');

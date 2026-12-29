@@ -415,6 +415,7 @@
         <button type="button" class="btn btn-primary btn-sm" style="flex:1;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToLib('${safeId}')">⭐ Biblioteca</button>
         <button type="button" class="btn btn-primary btn-sm" style="width:100%;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToShortRoute && window.__addGalleryPhotoToShortRoute('${safeId}')">🚶 + Ruta corta</button>
         ${hasActiveRoute ? `<button type="button" class="btn btn-ochre btn-sm" style="width:100%;font-size:11px;padding:4px 6px" onclick="window.__addGalleryPhotoToRoute('${safeId}')">📌 Añadir a ruta activa</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" style="width:100%;font-size:11px;padding:4px 6px;color:var(--accent-danger);border:1px solid rgba(220,38,38,0.35)" title="Quita esta foto del índice de geoData sin borrarla de la galería de tu móvil" onclick="window.__deleteGalleryPhotoFromApp && window.__deleteGalleryPhotoFromApp('${safeId}')">🗑 Quitar de geoData</button>
       </div>
     </div>`;
   }

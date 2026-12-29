@@ -1,3 +1,11 @@
+## Novedades en v2.1.9
+- **Eliminar fotos de galería incrustadas en geoData (`🗑 Quitar de geoData`)**: añadido botón en el panel de detalle y popup de cualquier foto de galería sobre el mapa para quitarla del índice interno de geoData y del mapa **sin borrar ni modificar la foto original** en la galería del dispositivo.
+- **Nuevo informe PDF de ruta estilo «Cuaderno de Campo» pensado para lectura en móvil (`9:16`)**:
+  - Formato vertical optimizado para pantalla de móvil (tipografía grande y lectura cómoda sin necesidad de hacer zoom, sustituyendo el antiguo formato A4 apaisado/reducido).
+  - **Estética de cuaderno de campo**: papel crema con trama sutil de libreta, encuadernación lateral verde bosque, **Portada dedicada** con título editorial, zona/actividad, mapa topográfico alineado a gran tamaño, métricas clave e índice de apartados.
+  - **Apartados diferenciados** (*I. Perfil y Ficha técnica*, *II. Descripción y consejos*, *III. Comentarios, análisis y multimedia*, *IV. Puntos de interés y fotografías*, *V. Hoja de giros*).
+  - **Comentarios con formato y multimedia real**: renderiza títulos, negritas, cursivas, listas, citas, tablas, **todas las fotos adjuntas e imágenes inline (`![...](...)`)** en marco polaroid, fichas EXIF y **enlaces pulsables** directamente en el visor PDF del móvil.
+
 ## Novedades en v2.1.8
 - **Modificar fotos originales con GPS EXIF en «📷 GeoTag fotos» (`✏️ Modificar originales`)**: nueva casilla en el lote de geoetiquetado que graba directamente las coordenadas GPS (latitud, longitud y altitud) en los metadatos EXIF de las fotos originales del dispositivo sin pérdida de calidad ni resolución (usando el permiso nativo en lote de Android `MediaStore.createWriteRequest` o acceso directo en carpetas SAF). Ideal para geolocalizar fotos recibidas de terceros antes de moverlas o sincronizarlas.
 - **Copiar fotos en galería con GPS actualizado (`🖼 Copiar en galería con GPS`)**: nueva casilla que guarda una copia a resolución original con los datos GPS EXIF actualizados en `Pictures/geoData` (visible al instante en tu galería y Google Fotos, y añadida automáticamente al índice local de fotos de la app). Ambas casillas pueden usarse junto con POIs/comentarios o de forma independiente (sin crear POIs).
