@@ -7714,3 +7714,61 @@ body.ui-mode-simple .stats-adv-kpis {
   background: var(--accent-pine-soft) !important;
 }
 
+/* Floating HowTo Guide: Mobile Screenshots + Smart Target Highlight */
+.howto-step-thumb-wrap {
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.35);
+  border: 1px solid var(--border-subtle, #2b3c37);
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.howto-step-thumb-wrap:hover {
+  border-color: var(--accent-pine, #22c55e);
+  background: rgba(34, 197, 94, 0.1);
+}
+.howto-step-thumb {
+  width: 44px;
+  height: 74px;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+  background: #0f172a;
+}
+.howto-step-thumb-cap {
+  font-size: 10px;
+  color: var(--ink-secondary, #cbd5e1);
+  line-height: 1.3;
+  min-width: 0;
+}
+.howto-step-thumb-cap strong {
+  display: block;
+  color: var(--ink-primary, #f8fafc);
+  font-size: 10.5px;
+  margin-bottom: 1px;
+}
+
+.howto-target-highlight {
+  outline: 3px solid #22c55e !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.36), 0 0 18px rgba(34, 197, 94, 0.55) !important;
+  border-radius: 8px;
+  animation: howtoTargetPulse 1.1s ease-in-out 3;
+  position: relative;
+  z-index: 5;
+}
+
+@keyframes howtoTargetPulse {
+  0% { box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.65), 0 0 12px rgba(34, 197, 94, 0.45); }
+  50% { box-shadow: 0 0 0 9px rgba(34, 197, 94, 0.12), 0 0 24px rgba(34, 197, 94, 0.72); }
+  100% { box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.65), 0 0 12px rgba(34, 197, 94, 0.45); }
+}
+
+

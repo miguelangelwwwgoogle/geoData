@@ -20037,7 +20037,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.2';
+  const WEB_APP_VERSION = '2.1.3';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -25759,6 +25759,217 @@
 
     // Ajustes quick actions (Theme)
     if ($('btnThemeToggle')) $('btnThemeToggle').addEventListener('click', toggleTheme);
+    function findAndFocusHowToTarget(container, stepInfo) {
+      if (!container) return null;
+      const btnRaw = String((stepInfo && stepInfo.button) || '').trim();
+      const actRaw = String((stepInfo && stepInfo.action) || '').trim();
+      const btnNorm = normText(btnRaw);
+      const actNorm = normText(actRaw);
+      const fullNorm = `${btnNorm} ${actNorm}`.trim();
+      if (!fullNorm) return null;
+
+      // 1. Direct high-precision aliases for key controls & editable inputs
+      const aliasRules = [
+        { test: (t) => t.includes('drivesyncfiles') || (t.includes('directorio') && t.includes('sincron')), id: 'inputDriveSyncDirPath' },
+        { test: (t) => t.includes('autorizar carpeta'), id: 'btnDrivePickLocalFolder' },
+        { test: (t) => t.includes('conectar') && t.includes('drive'), id: 'btnDriveConnect' },
+        { test: (t) => t.includes('sincronizar ahora'), id: 'btnDriveSyncNow' },
+        { test: (t) => t.includes('copia completa'), id: 'btnDriveFullBackup' },
+        { test: (t) => t.includes('nombre de usuario') || t.includes('tu nombre') || (t.includes('alias') && container.id === 'liveShareModal'), id: container.id === 'liveShareModal' ? 'liveUserAliasInput' : 'userNameInput' },
+        { test: (t) => t.includes('codigo de sala') || t.includes('código de sala'), id: container.id === 'liveShareModal' ? 'liveRoomCodeInput' : 'liveRoomCodeInput' },
+        { test: (t) => t.includes('trazado recorrido'), id: 'chkLiveShareTrail' },
+        { test: (t) => t.includes('activar en vivo') || t.includes('detener emision'), id: 'btnLiveToggleBroadcast' },
+        { test: (t) => t.includes('copiar enlace'), id: 'btnLiveCopyLink' },
+        { test: (t) => t.includes('unirme') && container.id === 'liveShareModal', id: 'liveJoinCodeInput' },
+        { test: (t) => t.includes('actualizar app'), id: 'btnRepoUpdateApp' },
+        { test: (t) => t.includes('novedades'), id: 'btnShowReleaseNotes' },
+        { test: (t) => t.includes('como lo hago'), id: 'btnSettingsHowToAi' },
+        { test: (t) => t.includes('modo simple'), id: 'btnUiModeSimple' },
+        { test: (t) => t.includes('modo experto'), id: 'btnUiModeExpert' },
+        { test: (t) => t.includes('limite de poi') || t.includes('maximo de poi'), id: 'maxVisiblePoisInput' },
+        { test: (t) => t.includes('url ia') || t.includes('asistente ia'), id: 'aiUrlInput' },
+        { test: (t) => t.includes('invertir sentido') || t.includes('cambiar sentido'), id: 'btnReverseActiveRoute' },
+        { test: (t) => t.includes('grabar'), id: 'btnMapRecToggle' },
+        { test: (t) => t.includes('seguir ruta'), id: 'btnMapFollowToggle' },
+        { test: (t) => t.includes('seguimiento en vivo') || t.includes('📡'), id: 'btnMapLiveShare' },
+        { test: (t) => t.includes('medir polilinea') || t.includes('polilinea'), id: 'btnMapMeasurePoly' },
+        { test: (t) => t.includes('medir distancia') || t.includes('medir punto'), id: 'btnMapMeasurePoint' }
+      ];
+
+      let targetEl = null;
+      for (const rule of aliasRules) {
+        if (rule.test(btnNorm) || rule.test(fullNorm)) {
+          const el = container.querySelector(`#${rule.id}`) || document.getElementById(rule.id);
+          if (el && container.contains(el)) {
+            targetEl = el;
+            break;
+          }
+        }
+      }
+
+      // 2. Semantic DOM scoring over interactive controls inside container
+      if (!targetEl) {
+        const stopWords = new Set(['el', 'la', 'los', 'las', 'de', 'del', 'en', 'un', 'una', 'para', 'por', 'con', 'que', 'pulsa', 'haz', 'clic', 'toca', 'abre', 'boton', 'pestana', 'ventana', 'pantalla', 'seccion', 'campo', 'escribir', 'escribe', 'selecciona', 'elige', 'aqui', 'desde', 'sobre', 'tu', 'su', 'al', 'o', 'y', 'a']);
+        const tokenize = (s) => normText(s).replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter((w) => w.length >= 2 && !stopWords.has(w));
+        const btnTokens = tokenize(btnRaw);
+        const actTokens = tokenize(actRaw);
+        const wantsEditable = /\b(escribe|escribir|introduce|introducir|rellena|rellenar|pon|poner|pega|pegar|cambia|cambiar|edita|editar|directorio|nombre|codigo|url|campo|buscador|buscar|filtrar)\b/i.test(actNorm + ' ' + btnNorm);
+
+        const candidates = Array.from(container.querySelectorAll('button, a.btn, input:not([type="hidden"]), textarea, select, label, summary, .accordion-head'));
+        let bestScore = 0;
+        let bestEl = null;
+        for (const el of candidates) {
+          if (el.closest('#floatingHowToGuide')) continue;
+          if (el.hidden || (el.style && el.style.display === 'none')) continue;
+          let labelTxt = '';
+          if (el.id) {
+            const linkedLbl = container.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+            if (linkedLbl) labelTxt = linkedLbl.textContent || '';
+          }
+          const parentLbl = el.closest('label');
+          if (!labelTxt && parentLbl && parentLbl !== el) labelTxt = parentLbl.textContent || '';
+          const metaTxt = [
+            el.textContent || '',
+            labelTxt,
+            el.getAttribute('placeholder') || '',
+            el.getAttribute('title') || '',
+            el.getAttribute('aria-label') || '',
+            el.getAttribute('data-help') || ''
+          ].join(' ');
+          const normMeta = normText(metaTxt);
+          if (!normMeta) continue;
+
+          let score = 0;
+          if (btnNorm && btnNorm.length >= 3 && normMeta.includes(btnNorm)) score += 30;
+          for (const tok of btnTokens) {
+            if (normMeta.includes(tok)) score += 9;
+          }
+          for (const tok of actTokens) {
+            if (normMeta.includes(tok)) score += 2.5;
+          }
+          const isEditable = el.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select');
+          if (isEditable && wantsEditable) score += 6;
+          if (el.matches('button, a.btn') && !wantsEditable) score += 2;
+          if (score > bestScore) {
+            bestScore = score;
+            bestEl = el;
+          }
+        }
+        if (bestEl && bestScore >= 7) {
+          // If matched a <label>, resolve to its associated editable input or control
+          if (bestEl.tagName === 'LABEL') {
+            const forId = bestEl.getAttribute('for');
+            const linked = (forId && document.getElementById(forId)) || bestEl.querySelector('input, textarea, select');
+            targetEl = linked || bestEl;
+          } else {
+            targetEl = bestEl;
+          }
+        }
+      }
+
+      if (!targetEl) return null;
+
+      // Expand any collapsed accordion or <details> ancestors so target is truly visible
+      let ancestor = targetEl.parentElement;
+      while (ancestor && ancestor !== document.body) {
+        if (ancestor.classList && (ancestor.classList.contains('accordion-card') || ancestor.classList.contains('accordion')) && !ancestor.classList.contains('open')) {
+          ancestor.classList.add('open');
+        }
+        if (ancestor.tagName === 'DETAILS' && !ancestor.open) {
+          ancestor.open = true;
+        }
+        ancestor = ancestor.parentElement;
+      }
+
+      // Remove any previous highlight
+      document.querySelectorAll('.howto-target-highlight').forEach((n) => n.classList.remove('howto-target-highlight'));
+
+      // Scroll target cleanly into view (center inside scrollable container so focus() never interrupts smooth scroll)
+      setTimeout(() => {
+        const scrollContainer = targetEl.closest('.sidebar-body, .modal-card, .modal, .telemetry-drawer');
+        if (scrollContainer && scrollContainer.scrollHeight > scrollContainer.clientHeight + 4) {
+          const cRect = scrollContainer.getBoundingClientRect();
+          const tRect = targetEl.getBoundingClientRect();
+          const desiredTop = scrollContainer.scrollTop + (tRect.top - cRect.top) - Math.max(24, (cRect.height - tRect.height) / 2);
+          scrollContainer.scrollTop = Math.max(0, desiredTop);
+        }
+        try {
+          targetEl.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
+        } catch (_) {
+          try { targetEl.scrollIntoView(); } catch (__) {}
+        }
+        targetEl.classList.add('howto-target-highlight');
+        setTimeout(() => targetEl.classList.remove('howto-target-highlight'), 3800);
+
+        const isEditableField = targetEl.matches(
+          'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]):not([type="range"]):not([type="color"]), textarea, select'
+        );
+        if (isEditableField && !targetEl.disabled && !targetEl.readOnly) {
+          setTimeout(() => {
+            try {
+              targetEl.focus({ preventScroll: true });
+              if (typeof targetEl.setSelectionRange === 'function' && targetEl.value) {
+                const len = targetEl.value.length;
+                targetEl.setSelectionRange(len, len);
+              }
+            } catch (_) {
+              try { targetEl.focus(); } catch (__) {}
+            }
+          }, 80);
+        }
+      }, 60);
+
+      return targetEl;
+    }
+
+    function navigateAndFocusGuideStep(rawTarget) {
+      const target = typeof rawTarget === 'string'
+        ? { tab: rawTarget, screen: '', button: '', action: '' }
+        : (rawTarget || {});
+      const tabKey = String(target.tab || '').trim();
+      if (!tabKey) return;
+
+      // Close HowTo modal if open so target screen is unobstructed
+      const howToModal = $('aiHowToModal');
+      if (howToModal) howToModal.classList.remove('open');
+
+      if (tabKey === 'live_modal') {
+        const isJoin = /unir|public|sala existente|ver sala/i.test(`${target.button || ''} ${target.action || ''}`);
+        if (window.__geoLiveApp && typeof window.__geoLiveApp.openLiveShareModal === 'function') {
+          window.__geoLiveApp.openLiveShareModal(isJoin ? 'join' : 'share');
+        }
+        setTimeout(() => findAndFocusHowToTarget($('liveShareModal') || document.body, target), 140);
+        return;
+      }
+
+      if (tabKey === 'map') {
+        if (typeof closeSidebarPanel === 'function') closeSidebarPanel();
+        setTimeout(() => findAndFocusHowToTarget(document.querySelector('.map-stage') || document.body, target), 150);
+        return;
+      }
+
+      if (tabKey.startsWith('drawer:')) {
+        const mode = tabKey.slice('drawer:'.length) || 'filters';
+        if (typeof closeSidebarPanel === 'function') closeSidebarPanel();
+        if (typeof setTelemetryMode === 'function') setTelemetryMode(mode, true);
+        setTimeout(() => findAndFocusHowToTarget($('telemetryDrawer') || document.body, target), 180);
+        return;
+      }
+
+      // Sidebar tab (library, detail, pois, activities, gis, crono, share/Ajustes)
+      if (typeof switchTab === 'function') {
+        switchTab(tabKey, true);
+      } else {
+        if (typeof openSidebarPanel === 'function') openSidebarPanel();
+        const b = document.querySelector(`.tab-btn[data-tab="${tabKey}"]`);
+        if (b) b.click();
+      }
+      setTimeout(() => {
+        const panelEl = document.getElementById(`panel-${tabKey}`) || $('sidebar') || document.body;
+        findAndFocusHowToTarget(panelEl, target);
+      }, 140);
+    }
+
     if ($('btnSettingsHowToAi')) {
       $('btnSettingsHowToAi').addEventListener('click', () => {
         if (!window.AiRouteAssistant || typeof window.AiRouteAssistant.openAiForHowTo !== 'function') {
@@ -25771,23 +25982,16 @@
           userName: (state.userProfile && state.userProfile.name) || '',
           toast,
           getNativeBridge,
-          onNavigateToTab: (tabKey) => {
-            if (tabKey === 'live_modal') {
-              if (window.__geoLiveApp && typeof window.__geoLiveApp.openLiveShareModal === 'function') {
-                window.__geoLiveApp.openLiveShareModal('share');
-              }
-              return;
-            }
-            if (typeof switchTab === 'function') {
-              switchTab(tabKey);
-            } else {
-              const b = document.querySelector(`.tab-btn[data-tab="${tabKey}"]`);
-              if (b) b.click();
-            }
-          },
+          onNavigateToTab: (target) => navigateAndFocusGuideStep(target),
           onDownloadGuide: (filename, htmlContent) => {
             const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-            downloadBlob(blob, filename);
+            triggerBlobDownload(blob, filename);
+            const isAndroidBridge = Boolean(getNativeBridge() && getNativeBridge().saveFileBase64);
+            const syncDir = (window.GeoDataDriveSync && window.GeoDataDriveSync.getSyncDirPath && window.GeoDataDriveSync.getSyncDirPath()) || '';
+            const destHint = isAndroidBridge
+              ? (syncDir ? `en ${syncDir}` : 'en Descargas/geoData')
+              : 'en tu carpeta de Descargas';
+            toast(`⬇ Guía guardada (${filename}) ${destHint}.`, 4200);
           }
         });
       });

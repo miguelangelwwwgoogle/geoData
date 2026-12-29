@@ -4081,15 +4081,177 @@
     global.addEventListener('focus', trigger);
   }
 
+  const HOWTO_SCREENSHOT_CATALOG = [
+    { key: 'settings-sync', src: 'docs/img/settings-sync.png', label: 'Ajustes · Copia y Drive/Autosync' },
+    { key: 'modal-howto-ai', src: 'docs/img/modal-howto-ai.png', label: 'Asistente ¿Cómo lo hago?' },
+    { key: 'floating-howto-guide', src: 'docs/img/floating-howto-guide.png', label: 'Guía flotante paso a paso' },
+    { key: 'screen-live-web', src: 'docs/img/screen-live-web.png', label: 'Web en vivo (live.html)' },
+    { key: 'modal-live-share', src: 'docs/img/modal-live-share.png', label: 'Seguimiento en vivo (📡)' },
+    { key: 'drawer-filters', src: 'docs/img/drawer-filters.png', label: 'Panel inferior · Visualización y gráficas' },
+    { key: 'tab-settings', src: 'docs/img/tab-settings.png', label: 'Pestaña ⚙ Ajustes' },
+    { key: 'tab-library', src: 'docs/img/tab-library.png', label: 'Pestaña 📚 Biblioteca' },
+    { key: 'tab-detail', src: 'docs/img/tab-detail.png', label: 'Pestaña 🧭 Ruta activa' },
+    { key: 'tab-pois', src: 'docs/img/tab-pois.png', label: 'Pestaña 📍 POIs y galería' },
+    { key: 'tab-activities', src: 'docs/img/tab-activities.png', label: 'Pestaña 📊 Actividades' },
+    { key: 'tab-gis', src: 'docs/img/tab-gis.png', label: 'Pestaña 📐 Capas GIS' },
+    { key: 'tab-crono', src: 'docs/img/tab-crono.png', label: 'Pestaña 🕒 Cronología' },
+    { key: 'screen-map', src: 'docs/img/screen-map.png', label: 'Pantalla Mapa y controles GPS' }
+  ];
+
+  const HOWTO_IMG_DATA_CACHE = new Map();
+
+  function resolveStepScreenshot(st) {
+    if (!st) return null;
+    if (st.image && typeof st.image === 'string' && /^docs\/img\/[a-z0-9._-]+\.(?:png|jpe?g|webp)$/i.test(st.image.trim())) {
+      const explicit = st.image.trim();
+      const found = HOWTO_SCREENSHOT_CATALOG.find((c) => c.src === explicit);
+      return found || { key: 'custom', src: explicit, label: st.screen || 'Captura móvil' };
+    }
+    const scr = normText(st.screen || '');
+    const btn = normText(st.button || '');
+    const act = normText(st.action || '');
+    const all = `${scr} ${btn} ${act}`;
+
+    const byKey = (k) => HOWTO_SCREENSHOT_CATALOG.find((c) => c.key === k) || null;
+
+    if (all.includes('drivesyncfiles') || all.includes('autosync') || all.includes('copia') || all.includes('sincroniz') || all.includes('autorizar carpeta') || (all.includes('drive') && !all.includes('google maps'))) {
+      return byKey('settings-sync');
+    }
+    if (all.includes('live.html') || all.includes('web publica') || all.includes('github pages')) {
+      return byKey('screen-live-web');
+    }
+    if (all.includes('en vivo') || all.includes('seguimiento en vivo') || all.includes('sala') || all.includes('transmitir') || all.includes('emitir') || all.includes('trazado recorrido') || (st.screen || '').includes('📡') || (st.button || '').includes('📡')) {
+      return byKey('modal-live-share');
+    }
+    if (all.includes('como lo hago')) {
+      return byKey('modal-howto-ai');
+    }
+    if (all.includes('guia flotante') || all.includes('guia lateral')) {
+      return byKey('floating-howto-guide');
+    }
+    if (scr.includes('visualiz') || all.includes('filtro dinamico') || all.includes('panel inferior') || all.includes('grafica de altitud') || all.includes('pestana visualizacion')) {
+      return byKey('drawer-filters');
+    }
+    if (scr.includes('ajuste') || scr.includes('ajust') || scr.includes('config')) {
+      return byKey('tab-settings');
+    }
+    if (scr.includes('biblioteca') || scr.includes('bib')) {
+      return byKey('tab-library');
+    }
+    if (scr.includes('ruta activa') || scr === 'ruta' || scr.includes('detalle')) {
+      return byKey('tab-detail');
+    }
+    if (scr.includes('poi') || scr.includes('punto')) {
+      return byKey('tab-pois');
+    }
+    if (scr.includes('actividad') || scr.includes('activ')) {
+      return byKey('tab-activities');
+    }
+    if (scr.includes('capa') || scr.includes('gis')) {
+      return byKey('tab-gis');
+    }
+    if (scr.includes('crono')) {
+      return byKey('tab-crono');
+    }
+    if (scr.includes('mapa')) {
+      return byKey('screen-map');
+    }
+
+    // Secondary inference from button + action when screen label is generic
+    if (all.includes('ajuste') || all.includes('modo simple') || all.includes('modo experto') || all.includes('actualizar app') || all.includes('nombre de usuario') || all.includes('limite de poi') || all.includes('perfil biometrico') || all.includes('bluetooth') || all.includes('pulso ble')) {
+      return byKey('tab-settings');
+    }
+    if (all.includes('biblioteca') || all.includes('rutas publicas') || all.includes('importar gpx') || all.includes('a->b') || all.includes('a→b') || all.includes('categoria')) {
+      return byKey('tab-library');
+    }
+    if (all.includes('invertir sentido') || all.includes('giros automaticos') || all.includes('recorrido') || all.includes('ruta madre') || all.includes('informe pdf') || all.includes('tracks')) {
+      return byKey('tab-detail');
+    }
+    if (all.includes('poi') || all.includes('galeria') || all.includes('ruta corta') || all.includes('google maps')) {
+      return byKey('tab-pois');
+    }
+    if (all.includes('tabular') || all.includes('pmc') || all.includes('3 campos') || all.includes('actividad')) {
+      return byKey('tab-activities');
+    }
+    if (all.includes('capa') || all.includes('gis') || all.includes('poligono') || all.includes('geojson') || all.includes('kml')) {
+      return byKey('tab-gis');
+    }
+    if (all.includes('crono') || all.includes('estancia')) {
+      return byKey('tab-crono');
+    }
+    if (all.includes('grabar') || all.includes('seguir ruta') || all.includes('medir') || all.includes('polilinea') || all.includes('brujula') || all.includes('mapa') || all.includes('gps')) {
+      return byKey('screen-map');
+    }
+    return byKey('screen-map');
+  }
+
+  function openHowToImageLightbox(src, caption = '') {
+    if (!src) return;
+    let lb = document.getElementById('howtoImgLightbox');
+    if (lb) lb.remove();
+    lb = document.createElement('div');
+    lb.id = 'howtoImgLightbox';
+    lb.setAttribute('role', 'dialog');
+    lb.setAttribute('aria-modal', 'true');
+    lb.style.cssText = [
+      'position:fixed',
+      'inset:0',
+      'z-index:9960',
+      'background:rgba(2,6,23,0.88)',
+      'display:flex',
+      'flex-direction:column',
+      'align-items:center',
+      'justify-content:center',
+      'padding:14px',
+      'gap:10px'
+    ].join(';');
+    lb.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;width:min(440px, 100%);gap:8px;color:#f8fafc">
+        <strong style="font-size:13px">📱 ${escHtml(caption || 'Pantalla de geoData GPS')}</strong>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnCloseHowToLightbox" style="padding:4px 10px">✕ Cerrar</button>
+      </div>
+      <img src="${escHtml(src)}" alt="${escHtml(caption)}" style="max-width:min(420px, 94vw);max-height:78vh;border-radius:14px;border:2px solid rgba(74,222,128,0.6);box-shadow:0 16px 40px rgba(0,0,0,0.6);object-fit:contain;background:#0f172a" />
+      <div style="font-size:11px;color:#94a3b8">Pulsa fuera o en «Cerrar» para volver a la guía</div>`;
+    document.body.appendChild(lb);
+    const close = () => lb.remove();
+    lb.querySelector('#btnCloseHowToLightbox').addEventListener('click', close);
+    lb.addEventListener('click', (ev) => {
+      if (ev.target === lb) close();
+    });
+  }
+
+  async function resolveImageAsDataUrl(relSrc) {
+    if (!relSrc) return '';
+    if (HOWTO_IMG_DATA_CACHE.has(relSrc)) return HOWTO_IMG_DATA_CACHE.get(relSrc);
+    const fallbackUrl = `https://miguelangelwwwgoogle.github.io/geoData/${relSrc.replace(/^\/+/, '')}`;
+    try {
+      const resp = await fetch(relSrc, { cache: 'force-cache' });
+      if (resp && resp.ok) {
+        const blob = await resp.blob();
+        const dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(blob);
+        });
+        if (dataUrl && dataUrl.startsWith('data:image/')) {
+          HOWTO_IMG_DATA_CACHE.set(relSrc, dataUrl);
+          return dataUrl;
+        }
+      }
+    } catch (_) {}
+    return fallbackUrl;
+  }
+
   function buildHowToPrompt({ customQuestion = '', selectedPresetIds = [], currentMode = 'expert', userName = '' } = {}) {
     const chosen = HOWTO_PRESETS.filter((p) => selectedPresetIds.includes(p.id));
     const qClean = String(customQuestion || '').trim();
     const lines = [
-      'Actúa como tutor experto paso a paso de la aplicación **geoData GPS** (v2.1.1).',
+      'Actúa como tutor experto paso a paso de la aplicación **geoData GPS** (v2.1.3).',
       'Responde siempre en español claro, directo y práctico para un usuario que va a ir pulsando los botones mientras lee tu guía.',
       '',
       '=== DOCUMENTACIÓN OFICIAL DE REFERENCIA ===',
-      `- Guía ilustrada HTML (actualizada v2.1.1): ${HELP_HTML_URL}`,
+      `- Guía ilustrada HTML (con capturas móviles reales): ${HELP_HTML_URL}`,
       `- Guía completa en PDF: ${HELP_PDF_URL}`,
       'Consulta la guía oficial si tienes acceso web y apóyate en el mapa exacto de pantallas y botones de abajo (no inventes botones que no existan).',
       '',
@@ -4116,11 +4278,11 @@
     }
 
     lines.push('=== FORMATO OBLIGATORIO DE RESPUESTA (PARA GUÍA FLOTANTE LATERAL EN GEODATA) ===');
-    lines.push('1. Da primero una explicación breve (2-3 líneas) y luego SIEMPRE incluye al final este bloque exacto (entre 3 y 10 pasos claros y concretos, nombrando la pantalla/pestaña exacta y el botón exacto a pulsar):');
+    lines.push('1. Da primero una explicación breve (2-3 líneas) y luego SIEMPRE incluye al final este bloque exacto (entre 3 y 10 pasos claros y concretos, nombrando la pantalla/pestaña exacta y el botón o campo exacto a pulsar):');
     lines.push('GEODATA_GUIDE');
     lines.push('titulo: Título corto de lo que vamos a hacer');
-    lines.push('paso: Pantalla o Pestaña | Botón o control exacto | Qué hacer en ese paso');
-    lines.push('paso: Pantalla o Pestaña | Botón o control exacto | Siguiente acción concreta');
+    lines.push('paso: Pantalla o Pestaña | Botón o campo exacto | Qué hacer en ese paso');
+    lines.push('paso: Pantalla o Pestaña | Botón o campo exacto | Siguiente acción concreta');
     lines.push('nota: Consejo breve o aviso importante (opcional)');
     lines.push('END_GEODATA_GUIDE');
 
@@ -4176,7 +4338,7 @@
           const btnHint = boldMatch ? boldMatch[1].trim() : '';
           const plain = content.replace(/\*\*/g, '').trim();
           let screen = 'geoData';
-          if (/ajustes/i.test(plain)) screen = '⚙ Ajustes';
+          if (/ajustes|config|drive|autosync|copia/i.test(plain)) screen = '⚙ Ajustes';
           else if (/biblioteca/i.test(plain)) screen = '📚 Biblioteca';
           else if (/ruta activa|detalle/i.test(plain)) screen = '🧭 Ruta';
           else if (/\bpoi\b|puntos de inter/i.test(plain)) screen = '📍 POI';
@@ -4184,6 +4346,7 @@
           else if (/capas|gis/i.test(plain)) screen = '📐 Capas';
           else if (/cronolog/i.test(plain)) screen = '🕒 Crono.';
           else if (/en vivo|live\.html|sala|transmitir/i.test(plain)) screen = '📡 En vivo';
+          else if (/visualizaci|filtro din/i.test(plain)) screen = '👁 Visualización';
           else if (/mapa|brújula|gps|grabar/i.test(plain)) screen = '🗺 Mapa';
           steps.push({ screen, button: btnHint, action: plain });
         }
@@ -4191,7 +4354,6 @@
     }
 
     if (steps.length === 0) {
-      // Single-paragraph fallback
       steps.push({ screen: 'geoData', button: '', action: raw.replace(/\*\*/g, '').slice(0, 600) });
     }
 
@@ -4202,22 +4364,42 @@
     };
   }
 
-  function detectQuickJumpTab(screenText) {
-    const t = normText(screenText || '');
-    if (t.includes('biblioteca')) return { tab: 'library', label: '📚 Ir' };
-    if (t.includes('ruta activa') || t === 'ruta' || t.includes('detalle')) return { tab: 'detail', label: '🧭 Ir' };
-    if (t.includes('poi') || t.includes('punto')) return { tab: 'pois', label: '📍 Ir' };
-    if (t.includes('actividad')) return { tab: 'activities', label: '📊 Ir' };
-    if (t.includes('capa') || t.includes('gis')) return { tab: 'gis', label: '📐 Ir' };
-    if (t.includes('crono')) return { tab: 'crono', label: '🕒 Ir' };
-    if (t.includes('ajuste') || t.includes('config') || t.includes('drive') || t.includes('autosync')) return { tab: 'share', label: '⚙ Ir' };
-    if (t.includes('en vivo') || t.includes('live') || t.includes('sala')) return { tab: 'live_modal', label: '📡 Ir' };
-    return null;
+  function detectQuickJumpTab(screenText, buttonText = '', actionText = '') {
+    const matchText = (raw) => {
+      const t = normText(raw || '');
+      if (!t) return null;
+      if (t.includes('en vivo') || t.includes('seguimiento en vivo') || t.includes('live') || t.includes('sala') || t.includes('transmitir') || t.includes('trazado recorrido')) {
+        return { tab: 'live_modal', label: '📡 Ir' };
+      }
+      if (t.includes('visualizacion') || t.includes('filtro dinamico')) {
+        return { tab: 'drawer:filters', label: '👁 Ir' };
+      }
+      if (t.includes('ajuste') || t.includes('ajust.') || t.includes('config') || t.includes('drive') || t.includes('autosync') || t.includes('copia') || t.includes('sincroniz') || t.includes('modo simple') || t.includes('modo experto') || t.includes('perfil') || t.includes('actualizar app')) {
+        return { tab: 'share', label: '⚙ Ir' };
+      }
+      if (t.includes('biblioteca') || t.includes('bib.')) return { tab: 'library', label: '📚 Ir' };
+      if (t.includes('ruta activa') || t === 'ruta' || t.includes('detalle') || t.includes('recorrido') || t.includes('invertir sentido') || t.includes('giros')) return { tab: 'detail', label: '🧭 Ir' };
+      if (t.includes('poi') || t.includes('punto de interes') || t.includes('galeria') || t.includes('ruta corta')) return { tab: 'pois', label: '📍 Ir' };
+      if (t.includes('actividad') || t.includes('activ.') || t.includes('tabular') || t.includes('pmc')) return { tab: 'activities', label: '📊 Ir' };
+      if (t.includes('capa') || t.includes('gis') || t.includes('poligono')) return { tab: 'gis', label: '📐 Ir' };
+      if (t.includes('crono') || t.includes('estancia')) return { tab: 'crono', label: '🕒 Ir' };
+      if (t.includes('grafica') || t.includes('altitud') || t.includes('altura')) return { tab: 'drawer:elevation', label: '📈 Ir' };
+      if (t.includes('velocidad')) return { tab: 'drawer:speed', label: '⚡ Ir' };
+      if (t.includes('mapa') || t.includes('grabar') || t.includes('seguir') || t.includes('medir') || t.includes('brujula') || t.includes('gps')) return { tab: 'map', label: '🗺 Ir' };
+      return null;
+    };
+    return matchText(screenText) || matchText(`${buttonText} ${actionText}`);
   }
 
-  function buildDownloadableGuideHtml(guide) {
+  function buildDownloadableGuideHtml(guide, imgSrcMap = {}) {
     const safeTitle = escHtml((guide && guide.titulo) || 'Guía paso a paso · geoData GPS');
-    const itemsHtml = ((guide && guide.steps) || []).map((st, idx) => `
+    const itemsHtml = ((guide && guide.steps) || []).map((st, idx) => {
+      const shot = resolveStepScreenshot(st);
+      const resolvedSrc = shot ? (imgSrcMap[shot.src] || `https://miguelangelwwwgoogle.github.io/geoData/${shot.src}`) : '';
+      const imgBlock = shot && resolvedSrc
+        ? `<div class="shot-box"><img src="${escHtml(resolvedSrc)}" alt="${escHtml(shot.label)}" class="shot-img" onclick="openLb(this.src, this.alt)" /><span class="shot-cap">📱 ${escHtml(shot.label)} (pulsa para ampliar)</span></div>`
+        : '';
+      return `
       <li class="step">
         <label class="step-row">
           <input type="checkbox" />
@@ -4228,9 +4410,11 @@
               ${st.button ? `<span class="badge btn-tag">${escHtml(st.button)}</span>` : ''}
             </div>
             <div class="action">${escHtml(st.action)}</div>
+            ${imgBlock}
           </div>
         </label>
-      </li>`).join('\n');
+      </li>`;
+    }).join('\n');
     const noteHtml = guide && guide.note
       ? `<div class="note"><strong>💡 Nota:</strong> ${escHtml(guide.note)}</div>`
       : '';
@@ -4245,8 +4429,8 @@
   .wrap { max-width:680px; margin:0 auto; background:#1e293b; border:1px solid #334155; border-radius:14px; padding:16px 18px; }
   h1 { margin:0 0 6px; font-size:18px; color:#4ade80; }
   .sub { font-size:12px; color:#94a3b8; margin-bottom:14px; }
-  ol { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
-  .step { background:#0f172a; border:1px solid #334155; border-radius:10px; padding:9px 11px; }
+  ol { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:10px; }
+  .step { background:#0f172a; border:1px solid #334155; border-radius:10px; padding:10px 12px; }
   .step-row { display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
   .step-row input { margin-top:4px; transform:scale(1.15); }
   .step-row input:checked + .step-body { opacity:0.5; text-decoration:line-through; }
@@ -4256,7 +4440,13 @@
   .badge.scr { background:#1d4ed8; color:#dbeafe; }
   .badge.btn-tag { background:#334155; color:#f8fafc; border:1px solid #475569; }
   .action { font-size:13.5px; color:#e2e8f0; }
+  .shot-box { margin-top:8px; display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:8px; background:#1e293b; border:1px solid #334155; }
+  .shot-img { width:68px; height:112px; object-fit:cover; object-position:top center; border-radius:8px; border:1.5px solid #475569; cursor:zoom-in; flex-shrink:0; }
+  .shot-cap { font-size:11.5px; color:#94a3b8; }
   .note { margin-top:12px; padding:9px 11px; border-radius:9px; background:rgba(245,158,11,0.14); border-left:3px solid #f59e0b; font-size:12.5px; color:#fde68a; }
+  #lb { display:none; position:fixed; inset:0; background:rgba(2,6,23,0.9); z-index:99; flex-direction:column; align-items:center; justify-content:center; padding:16px; gap:10px; }
+  #lb.open { display:flex; }
+  #lb img { max-width:94vw; max-height:80vh; border-radius:12px; border:2px solid #4ade80; }
   @media print { body { background:#fff; color:#111; } .wrap { background:#fff; border-color:#ccc; } .step { background:#f8fafc; border-color:#cbd5e1; } .action { color:#111; } }
 </style>
 </head>
@@ -4267,18 +4457,48 @@
     <ol>${itemsHtml}</ol>
     ${noteHtml}
   </div>
+  <div id="lb" onclick="this.classList.remove('open')">
+    <strong id="lbCap" style="color:#f8fafc;font-size:13px"></strong>
+    <img id="lbImg" src="" alt="" />
+    <span style="color:#94a3b8;font-size:11px">Pulsa en cualquier lugar para cerrar</span>
+  </div>
+  <script>
+    function openLb(src, cap) {
+      document.getElementById('lbImg').src = src;
+      document.getElementById('lbCap').textContent = '📱 ' + (cap || 'Pantalla geoData');
+      document.getElementById('lb').classList.add('open');
+    }
+  </script>
 </body>
 </html>`;
   }
 
-  function downloadHowToGuideHtml(guide, ctx = {}) {
-    if (!guide) return;
-    const html = buildDownloadableGuideHtml(guide);
+  async function downloadHowToGuideHtml(guide, ctx = {}) {
+    if (!guide) return false;
+    const toast = typeof ctx.toast === 'function' ? ctx.toast : () => {};
+    // Preload unique mobile screenshots as inline data URLs so downloaded HTML works 100% offline
+    const uniqueSrcs = Array.from(new Set(
+      (guide.steps || [])
+        .map((st) => resolveStepScreenshot(st))
+        .filter((s) => s && s.src)
+        .map((s) => s.src)
+    ));
+    const imgSrcMap = {};
+    await Promise.all(uniqueSrcs.map(async (src) => {
+      imgSrcMap[src] = await resolveImageAsDataUrl(src);
+    }));
+
+    const html = buildDownloadableGuideHtml(guide, imgSrcMap);
     const slug = normText(guide.titulo || 'guia').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 42) || 'paso-a-paso';
     const filename = `guia-geodata-${slug}.html`;
     if (typeof ctx.onDownloadGuide === 'function') {
-      ctx.onDownloadGuide(filename, html);
-      return;
+      try {
+        ctx.onDownloadGuide(filename, html);
+        return true;
+      } catch (err) {
+        toast('Error guardando la guía: ' + (err && err.message ? err.message : String(err)));
+        return false;
+      }
     }
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -4290,6 +4510,7 @@
     setTimeout(() => {
       try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (_) {}
     }, 300);
+    return true;
   }
 
   function renderFloatingHowToGuide(guide, ctx = {}) {
@@ -4297,8 +4518,8 @@
     let panel = document.getElementById('floatingHowToGuide');
     if (panel) panel.remove();
 
-    const initW = Math.min(308, Math.max(220, window.innerWidth - 16));
-    const initH = Math.min(Math.round(window.innerHeight * 0.52), 420);
+    const initW = Math.min(316, Math.max(220, window.innerWidth - 16));
+    const initH = Math.min(Math.round(window.innerHeight * 0.56), 460);
     const initLeft = Math.max(8, window.innerWidth - initW - 8);
     const initTop = Math.max(56, window.innerHeight - initH - 72);
 
@@ -4332,7 +4553,14 @@
     const total = guide.steps.length;
     const renderBody = () => {
       const stepsHtml = guide.steps.map((st, idx) => {
-        const jump = detectQuickJumpTab(st.screen || st.action);
+        const jump = detectQuickJumpTab(st.screen || '', st.button || '', st.action || '');
+        const shot = resolveStepScreenshot(st);
+        const thumbHtml = shot
+          ? `<div class="howto-step-thumb-wrap" data-shot-src="${escHtml(shot.src)}" data-shot-cap="${escHtml(shot.label)}" title="Pulsa para ver la pantalla móvil en grande">
+               <img class="howto-step-thumb" src="${escHtml(shot.src)}" alt="${escHtml(shot.label)}" loading="lazy" onerror="this.closest('.howto-step-thumb-wrap').style.display='none'" />
+               <div class="howto-step-thumb-cap"><strong>📱 ${escHtml(shot.label)}</strong><span>Pulsa la captura para ampliar</span></div>
+             </div>`
+          : '';
         return `
           <div class="howto-step-item" data-step-idx="${idx}" style="padding:6px 8px;border-radius:8px;background:var(--bg-surface-alt, #1d2a26);border:1px solid var(--border-subtle, #2b3c37);display:flex;gap:7px;align-items:flex-start">
             <input type="checkbox" class="howto-step-chk" data-step-idx="${idx}" style="margin-top:3px;flex-shrink:0" />
@@ -4341,9 +4569,10 @@
                 <span style="font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:var(--accent-pine, #16a34a);color:#fff">${idx + 1}</span>
                 ${st.screen ? `<span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;background:rgba(59,130,246,0.2);color:#93c5fd">${escHtml(st.screen)}</span>` : ''}
                 ${st.button ? `<span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;background:var(--bg-surface, #0f172a);border:1px solid var(--border-subtle, #334155);color:var(--ink-primary, #f8fafc)">${escHtml(st.button)}</span>` : ''}
-                ${jump ? `<button type="button" class="btn btn-ghost btn-sm howto-jump-btn" data-jump-tab="${jump.tab}" style="padding:1px 5px;font-size:9.5px;margin-left:auto">${jump.label}</button>` : ''}
+                ${jump ? `<button type="button" class="btn btn-ghost btn-sm howto-jump-btn" data-jump-tab="${escHtml(jump.tab)}" data-step-idx="${idx}" style="padding:1px 6px;font-size:9.5px;margin-left:auto;border:1px solid rgba(74,222,128,0.45)">${jump.label}</button>` : ''}
               </div>
               <div style="color:var(--ink-secondary, #cbd5e1)">${escHtml(st.action)}</div>
+              ${thumbHtml}
             </div>
           </div>`;
       }).join('');
@@ -4357,7 +4586,7 @@
           <button type="button" class="btn btn-ghost btn-sm" id="btnFloatingHowToToggle" title="Minimizar / expandir guía" style="padding:2px 6px;font-size:11px">−</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnFloatingHowToClose" title="Cerrar guía" style="padding:2px 6px;font-size:11px">✕</button>
         </div>
-        <div id="floatingHowToList" style="flex:1;min-height:0;padding:7px 7px 18px 7px;overflow-y:auto;display:flex;flex-direction:column;gap:5px">
+        <div id="floatingHowToList" style="flex:1;min-height:0;padding:7px 7px 20px 7px;overflow-y:auto;display:flex;flex-direction:column;gap:6px">
           ${stepsHtml}
           ${guide.note ? `<div style="font-size:10.5px;padding:6px 8px;border-radius:7px;background:rgba(245,158,11,0.14);border-left:3px solid #f59e0b;color:var(--ink-primary)">💡 ${escHtml(guide.note)}</div>` : ''}
         </div>
@@ -4509,11 +4738,28 @@
       });
     });
 
+    panel.querySelectorAll('.howto-step-thumb-wrap').forEach((wrap) => {
+      wrap.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const src = wrap.getAttribute('data-shot-src');
+        const cap = wrap.getAttribute('data-shot-cap') || '';
+        if (src) openHowToImageLightbox(src, cap);
+      });
+    });
+
     panel.querySelectorAll('.howto-jump-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
         const tab = btn.getAttribute('data-jump-tab');
+        const idx = Number(btn.getAttribute('data-step-idx'));
+        const st = Number.isFinite(idx) && guide.steps[idx] ? guide.steps[idx] : {};
         if (typeof ctx.onNavigateToTab === 'function' && tab) {
-          ctx.onNavigateToTab(tab);
+          ctx.onNavigateToTab({
+            tab,
+            screen: st.screen || '',
+            button: st.button || '',
+            action: st.action || ''
+          });
         }
       });
     });
@@ -4535,8 +4781,8 @@
       toggleBtn.textContent = minimized ? '＋' : '−';
     });
 
-    panel.querySelector('#btnFloatingHowToDownload').addEventListener('click', () => {
-      downloadHowToGuideHtml(guide, ctx);
+    panel.querySelector('#btnFloatingHowToDownload').addEventListener('click', async () => {
+      await downloadHowToGuideHtml(guide, ctx);
     });
 
     panel.querySelector('#btnFloatingHowToClose').addEventListener('click', () => {
@@ -4748,15 +4994,14 @@
       toast(`📌 Guía lateral abierta (${guide.steps.length} pasos). Puedes ir tachándolos mientras usas la app.`, 3800);
     });
 
-    body.querySelector('#btnAiHowToDownloadGuide').addEventListener('click', () => {
+    body.querySelector('#btnAiHowToDownloadGuide').addEventListener('click', async () => {
       const raw = returnInput ? returnInput.value : '';
       const guide = parseAiHowToGuide(raw);
       if (!guide) {
         toast('Pega primero la respuesta de la IA para descargarla como guía.', 3200);
         return;
       }
-      downloadHowToGuideHtml(guide, ctx);
-      toast('⬇ Guía paso a paso descargada en HTML.', 3000);
+      await downloadHowToGuideHtml(guide, ctx);
     });
 
     modal.classList.add('open');
@@ -4771,6 +5016,7 @@
     ACT_PROMPT_SECTIONS,
     GPS_PROMPT_SECTIONS,
     HOWTO_PRESETS,
+    HOWTO_SCREENSHOT_CATALOG,
     buildRoutePrompt,
     openAiForRoute,
     buildLibraryPrompt,
@@ -4785,6 +5031,8 @@
     openAiForPois,
     buildHowToPrompt,
     parseAiHowToGuide,
+    resolveStepScreenshot,
+    detectQuickJumpTab,
     renderFloatingHowToGuide,
     downloadHowToGuideHtml,
     openAiForHowTo,
