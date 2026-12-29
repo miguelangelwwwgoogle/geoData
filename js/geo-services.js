@@ -2766,6 +2766,315 @@ out center 250;`;
     return out;
   }
 
+  /**
+   * Enrich a downloaded public route with the exact same catalog sections & open sources
+   * used in the original geoData catalog releases:
+   *  - Wikipedia ES geosearch along the route corridor (extracts, wikiUrls, Wikimedia thumbnails)
+   *  - OSM Overpass POIs along the route corridor (viewpoints, castles, springs, peaks, shrines, huts...)
+   *  - Wikimedia Commons nearby geolocated photos (for POIs & representative route photo card)
+   *  - Track key landmarks (Inicio y acceso, Cota máxima) + POI Guide comment + Wikimedia Photos comment
+   */
+  async function enrichPublicRouteCatalogData(routeObj, opts = {}) {
+    const track = Array.isArray(routeObj && routeObj.track) ? routeObj.track : [];
+    if (track.length < 2) {
+      return { description: (routeObj && routeObj.description) || '', tips: (routeObj && routeObj.tips) || '', pois: [], comments: [] };
+    }
+
+    const maxPois = Math.max(4, Math.min(12, Number(opts.maxPois) || 8));
+    const startPt = track[0];
+    const midPt = track[Math.floor(track.length / 2)] || startPt;
+    const endPt = track[track.length - 1] || startPt;
+
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    let maxElePt = startPt;
+    let minEle = Infinity, maxEle = -Infinity;
+    for (let i = 0; i < track.length; i++) {
+      const p = track[i];
+      if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+      if (Number.isFinite(p.ele)) {
+        if (p.ele < minEle) minEle = p.ele;
+        if (p.ele > maxEle) { maxEle = p.ele; maxElePt = p; }
+      }
+    }
+    const centerLat = (minLat + maxLat) / 2;
+    const centerLon = (minLon + maxLon) / 2;
+    const bboxSpanKm = global.GPXEngine.haversineMeters(minLat, minLon, maxLat, maxLon) / 1000;
+    const searchRadKm = Math.min(8, Math.max(1.2, bboxSpanKm * 0.65));
+    const osmCorridorKm = Math.min(1.2, Math.max(0.45, Number(opts.corridorKm) || 0.75));
+    const wikiCorridorKm = Math.min(2.2, Math.max(1.0, osmCorridorKm * 1.8));
+
+    // Bounding box padded by ~0.7 km for fast single Overpass corridor query
+    const padLat = Math.max(0.006, osmCorridorKm / 111.32);
+    const padLon = padLat / Math.max(0.25, Math.cos((centerLat * Math.PI) / 180));
+    const sB = (minLat - padLat).toFixed(5);
+    const wB = (minLon - padLon).toFixed(5);
+    const nB = (maxLat + padLat).toFixed(5);
+    const eB = (maxLon + padLon).toFixed(5);
+    const ql = `[out:json][timeout:10];(
+      node["tourism"~"^(viewpoint|attraction|museum|artwork|picnic_site|alpine_hut|wilderness_hut|information)$"]["name"](${sB},${wB},${nB},${eB});
+      node["historic"~"^(castle|monument|ruins|archaeological_site|tower|memorial|bridge|wayside_shrine|fort|aqueduct)$"]["name"](${sB},${wB},${nB},${eB});
+      node["natural"~"^(peak|spring|cave_entrance|waterfall|beach|saddle|cliff|volcano)$"]["name"](${sB},${wB},${nB},${eB});
+      node["amenity"~"^(drinking_water|fountain|shelter|place_of_worship)$"]["name"](${sB},${wB},${nB},${eB});
+      way["historic"~"^(castle|ruins|archaeological_site|monument)$"]["name"](${sB},${wB},${nB},${eB});
+      way["tourism"~"^(viewpoint|attraction|museum)$"]["name"](${sB},${wB},${nB},${eB});
+    );out center 45;`;
+
+    // Query Wikipedia ES (start + midpoint if far apart), Wikimedia Commons, and OSM Overpass in parallel
+    const startToMidKm = global.GPXEngine.haversineMeters(startPt.lat, startPt.lon, midPt.lat, midPt.lon) / 1000;
+    const wikiTasks = [fetchWikipediaGeosearch(midPt.lat, midPt.lon, searchRadKm, 'es').catch(() => [])];
+    if (startToMidKm > 2.0) {
+      wikiTasks.push(fetchWikipediaGeosearch(startPt.lat, startPt.lon, Math.min(4, searchRadKm), 'es').catch(() => []));
+    }
+
+    const [wikiArrays, commonsPhotos, osmResp] = await Promise.all([
+      Promise.all(wikiTasks),
+      fetchCommonsNearbyPhotos(centerLat, centerLon, Math.min(5, searchRadKm)).catch(() => []),
+      queryOverpass(ql, null, 1, 9000).catch(() => null)
+    ]);
+
+    const normName = (s) =>
+      String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    const rawCandidates = [];
+
+    // 1. Wikipedia ES candidates along corridor
+    const seenWikiTitle = new Set();
+    for (const arr of wikiArrays) {
+      for (const w of (Array.isArray(arr) ? arr : [])) {
+        if (!w || !w.name) continue;
+        const nk = normName(w.name);
+        if (!nk || seenWikiTitle.has(nk)) continue;
+        const distKm = minDistanceToRouteKm(routeObj, w.lat, w.lon);
+        if (distKm > wikiCorridorKm) continue;
+        seenWikiTitle.add(nk);
+        rawCandidates.push({
+          name: w.name,
+          category: w.category || 'historia',
+          lat: w.lat,
+          lon: w.lon,
+          description: w.description || 'Punto de interés documentado en Wikipedia.',
+          author: 'Wikipedia ES',
+          wikiUrl: w.wikiUrl || '',
+          photo: w.photo || null,
+          distKm,
+          score: (w.photo ? 30 : 0) + (w.description && w.description.length > 60 ? 18 : 6) + Math.max(0, 20 - distKm * 10)
+        });
+      }
+    }
+
+    // 2. OSM Overpass candidates along corridor
+    const osmElements = (osmResp && Array.isArray(osmResp.elements)) ? osmResp.elements : [];
+    for (const el of osmElements) {
+      const tags = el && el.tags;
+      if (!tags || !tags.name) continue;
+      const lat = el.type === 'node' ? el.lat : el.center && el.center.lat;
+      const lon = el.type === 'node' ? el.lon : el.center && el.center.lon;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const distKm = minDistanceToRouteKm(routeObj, lat, lon);
+      if (distKm > osmCorridorKm) continue;
+      const cls = classifyOsmPoi(tags);
+      if (!cls) continue;
+      const descBits = [];
+      if (tags.description) descBits.push(tags.description);
+      else if (cls.subType) descBits.push(`${cls.subType} junto al trazado (OpenStreetMap).`);
+      if (tags.ele) descBits.push(`Altitud: ${tags.ele} m.`);
+      if (tags.opening_hours) descBits.push(`Horario: ${formatOpeningHoursEs(tags.opening_hours)}.`);
+      rawCandidates.push({
+        name: String(tags.name).trim(),
+        category: cls.category || 'naturaleza',
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+        description: descBits.join(' ') || 'Punto de interés en ruta (OpenStreetMap).',
+        author: 'OpenStreetMap',
+        wikiUrl: tags.wikipedia ? `https://es.wikipedia.org/wiki/${encodeURIComponent(String(tags.wikipedia).replace(/^[a-z]{2}:/, ''))}` : '',
+        photo: null,
+        distKm,
+        score: (tags.description ? 16 : 8) + (tags.wikipedia ? 14 : 0) + Math.max(0, 22 - distKm * 20)
+      });
+    }
+
+    // 3. Attach nearby Wikimedia Commons photos (< 350 m) to POIs without a photo
+    const validCommons = Array.isArray(commonsPhotos) ? commonsPhotos : [];
+    for (const cand of rawCandidates) {
+      if (cand.photo) continue;
+      let bestPhoto = null;
+      let bestM = 350;
+      for (const cp of validCommons) {
+        const m = global.GPXEngine.haversineMeters(cand.lat, cand.lon, cp.lat, cp.lon);
+        if (m < bestM) {
+          bestM = m;
+          bestPhoto = cp.url;
+        }
+      }
+      if (bestPhoto) {
+        cand.photo = bestPhoto;
+        cand.score += 14;
+      }
+    }
+
+    // 4. Sort & deduplicate (by normalized name or < 80 m proximity)
+    rawCandidates.sort((a, b) => (b.score || 0) - (a.score || 0));
+    const selectedPois = [];
+    const routePrefix = String(routeObj.id || 'pub').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 28);
+    for (const c of rawCandidates) {
+      if (selectedPois.length >= maxPois) break;
+      const nk = normName(c.name);
+      const dup = selectedPois.some((ex) => {
+        if (normName(ex.name) === nk) return true;
+        return global.GPXEngine.haversineMeters(ex.lat, ex.lon, c.lat, c.lon) < 80;
+      });
+      if (dup) continue;
+      selectedPois.push({
+        id: `poi-${routePrefix}-${selectedPois.length + 1}`,
+        name: c.name,
+        category: c.category,
+        lat: c.lat,
+        lon: c.lon,
+        description: c.description,
+        author: c.author,
+        ...(c.wikiUrl ? { wikiUrl: c.wikiUrl } : {}),
+        ...(c.photo ? { photo: c.photo } : {}),
+        comments: []
+      });
+    }
+
+    // 5. Guarantee classic catalog landmarks (Inicio y acceso + Cota máxima if notable elevation)
+    const distKmVal = Number(routeObj.distanceKm) || (routeObj.analyzed && routeObj.analyzed.stats && routeObj.analyzed.stats.distanceKm) || 0;
+    const ascentMVal = (routeObj.analyzed && routeObj.analyzed.stats && routeObj.analyzed.stats.ascentM) || Number(routeObj.ascent) || 0;
+    const hasStartPoi = selectedPois.some((p) => global.GPXEngine.haversineMeters(p.lat, p.lon, startPt.lat, startPt.lon) < 160);
+    if (!hasStartPoi) {
+      const eleSpan = Number.isFinite(minEle) && Number.isFinite(maxEle) && maxEle > minEle
+        ? `${Math.round(minEle)}–${Math.round(maxEle)} m de altitud, `
+        : '';
+      selectedPois.push({
+        id: `poi-${routePrefix}-start`,
+        name: `Inicio y acceso · ${String(routeObj.name || 'Ruta').slice(0, 40)}`,
+        category: 'fuente',
+        lat: Number(startPt.lat.toFixed(6)),
+        lon: Number(startPt.lon.toFixed(6)),
+        description: `Punto de partida del trazado (${eleSpan}${distKmVal.toFixed(1)} km totales). Zona de referencia para iniciar el recorrido GPS.`,
+        author: 'geoData',
+        comments: []
+      });
+    }
+    if (Number.isFinite(maxEle) && ascentMVal >= 60 && maxElePt && maxElePt !== startPt) {
+      const hasPeakPoi = selectedPois.some((p) => global.GPXEngine.haversineMeters(p.lat, p.lon, maxElePt.lat, maxElePt.lon) < 220);
+      if (!hasPeakPoi) {
+        selectedPois.push({
+          id: `poi-${routePrefix}-peak`,
+          name: `Cota máxima y panorámica (${Math.round(maxEle)} m)`,
+          category: 'mirador',
+          lat: Number(maxElePt.lat.toFixed(6)),
+          lon: Number(maxElePt.lon.toFixed(6)),
+          description: `Punto más elevado del recorrido a ${Math.round(maxEle)} m sobre el nivel del mar (+${Math.round(ascentMVal)} m de desnivel acumulado).`,
+          author: 'geoData',
+          comments: []
+        });
+      }
+    }
+
+    // 6. Representative Wikimedia photos & Wikipedia links (same format as GeoDataRouteMeta!)
+    const repPhotos = [];
+    const repLinks = [];
+    const repNames = [];
+    const seenPhotoUrl = new Set();
+    const seenLinkUrl = new Set();
+
+    for (const p of selectedPois) {
+      if (p.photo && !seenPhotoUrl.has(p.photo) && repPhotos.length < 4) {
+        seenPhotoUrl.add(p.photo);
+        repPhotos.push(p.photo);
+        repNames.push(p.name);
+      }
+      if (p.wikiUrl && !seenLinkUrl.has(p.wikiUrl) && repLinks.length < 4) {
+        seenLinkUrl.add(p.wikiUrl);
+        repLinks.push({ label: `Wikipedia: ${p.name}`, url: p.wikiUrl });
+      }
+    }
+    if (repPhotos.length < 3) {
+      for (const cp of validCommons) {
+        if (repPhotos.length >= 4) break;
+        if (seenPhotoUrl.has(cp.url)) continue;
+        if (minDistanceToRouteKm(routeObj, cp.lat, cp.lon) > Math.max(1.5, wikiCorridorKm)) continue;
+        seenPhotoUrl.add(cp.url);
+        repPhotos.push(cp.url);
+        if (cp.title && repNames.length < 3) {
+          repNames.push(cp.title.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').slice(0, 48));
+        }
+      }
+    }
+
+    // 7. Rich description & tips (combining OSM metadata + top Wikipedia landmark context)
+    const baseDesc = String(routeObj.description || '').trim();
+    const isGenericDesc = !baseDesc || /^ruta pública|^ruta (de )?senderismo|^ruta (de )?ciclismo|openstreetmap/i.test(baseDesc);
+    const descParts = [];
+    if (baseDesc && !isGenericDesc) descParts.push(baseDesc);
+    const topWiki = selectedPois.find((p) => p.author === 'Wikipedia ES' && p.description && p.description.length > 45);
+    if (topWiki && (!baseDesc || isGenericDesc || baseDesc.length < 120)) {
+      descParts.push(`Entorno destacado (${topWiki.name}): ${topWiki.description}`);
+    }
+    if (descParts.length === 0) {
+      descParts.push(baseDesc || `Recorrido de ${distKmVal.toFixed(1)} km descargado desde OpenStreetMap / Waymarked Trails.`);
+    }
+    const finalDescription = descParts.join(' ');
+
+    const tipParts = [];
+    if (routeObj.symbol) tipParts.push(`Señalización: ${routeObj.symbol}.`);
+    if (routeObj.surface) tipParts.push(`Firme: ${routeObj.surface}.`);
+    tipParts.push(`Recorrido de ${distKmVal.toFixed(1)} km${ascentMVal > 0 ? ` y +${Math.round(ascentMVal)} m de desnivel` : ''} con elevaciones DEM Open-Meteo y ${selectedPois.length} puntos de interés documentados.`);
+    const finalTips = tipParts.join(' ');
+
+    // 8. Structured catalog comments (POI Guide + Representative Wikimedia Photos card)
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const extraComments = [];
+    if (selectedPois.length > 0) {
+      const bullets = selectedPois
+        .slice(0, 8)
+        .map((p) => {
+          const d = String(p.description || '').trim();
+          const shortD = d.length > 125 ? d.slice(0, 122) + '…' : d;
+          return `• ${p.name}${shortD ? ` — ${shortD}` : ''}`;
+        })
+        .join('\n');
+      extraComments.push({
+        id: `poi-guide-${routePrefix}`,
+        author: 'Guía de Puntos de Interés · geoData',
+        date: todayStr,
+        text: `Puntos de interés clave en esta ruta (${selectedPois.length} hitos señalizados en el mapa):\n${bullets}`
+      });
+    }
+    if (repPhotos.length > 0) {
+      extraComments.push({
+        id: `meta-photo-${routePrefix}`,
+        author: 'Fotos de referencia · Wikimedia Commons',
+        tag: 'Fotos representativas',
+        text: repNames.length ? `${repNames.slice(0, 3).join(' · ')} (Wikimedia Commons)` : 'Imágenes representativas de la zona (Wikimedia Commons).',
+        photo: repPhotos[0],
+        photos: repPhotos,
+        links: repLinks,
+        isDecorative: true,
+        date: 'Wikimedia'
+      });
+    }
+
+    return {
+      description: finalDescription,
+      tips: finalTips,
+      pois: selectedPois,
+      comments: extraComments,
+      decorativePhotos: repPhotos
+    };
+  }
+
   global.GeoServices = {
     SIGHT_GROUP_META,
     searchPlace,
@@ -2773,6 +3082,7 @@ out center 250;`;
     minDistanceToRouteKm,
     findLocalRoutesBetween,
     enrichTrackElevation,
+    enrichPublicRouteCatalogData,
     searchPublicRoutes,
     searchPublicRoutesBetween,
     getExternalLibraryLinks,

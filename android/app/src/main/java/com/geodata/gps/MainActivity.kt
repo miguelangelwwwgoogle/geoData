@@ -2096,6 +2096,140 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
 
+        /**
+         * Streams a staged JSON payload via POST to a user's Google Apps Script Web App URL
+         * (zero-OAuth Drive sync into "Mi unidad / geodata"), properly converting Google's
+         * 302/303 redirect into a follow-up GET and saving the JSON response to /geodata-temp/.
+         */
+        @JavascriptInterface
+        fun appsScriptPostStaged(webAppUrl: String, stageKey: String, cacheKey: String, callbackId: String) {
+            Thread {
+                val safeStage = stageKey.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(64).ifBlank { "apps_req" }
+                val stageFile = File(cacheDir, "geodata_stage_$safeStage.json")
+                val safeOut = cacheKey.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(64).ifBlank { "apps_resp" }
+                val outFile = File(cacheDir, "geodata_apps_$safeOut.json")
+                var postConn: HttpURLConnection? = null
+                var getConn: HttpURLConnection? = null
+                try {
+                    val trimmedUrl = webAppUrl.trim()
+                    if (!trimmedUrl.startsWith("https://script.google.com/")) {
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", "La URL debe empezar por https://script.google.com/")
+                        }.toString())
+                        return@Thread
+                    }
+                    if (!stageFile.exists()) {
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", "Archivo temporal de petición no encontrado.")
+                        }.toString())
+                        return@Thread
+                    }
+
+                    postConn = (URL(trimmedUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        instanceFollowRedirects = false
+                        doOutput = true
+                        connectTimeout = 25000
+                        readTimeout = 90000
+                        setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
+                        setRequestProperty("Accept", "application/json, text/plain, */*")
+                        setFixedLengthStreamingMode(stageFile.length())
+                    }
+                    java.io.BufferedOutputStream(postConn.outputStream, 32768).use { out ->
+                        java.io.FileInputStream(stageFile).use { fis ->
+                            val buf = ByteArray(32768)
+                            while (true) {
+                                val n = fis.read(buf)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                            }
+                        }
+                        out.flush()
+                    }
+
+                    var code = postConn.responseCode
+                    var activeConn: HttpURLConnection = postConn
+                    var redirects = 0
+                    while (code in 300..308 && redirects < 6) {
+                        val loc = activeConn.getHeaderField("Location") ?: break
+                        val nextUrl = URL(activeConn.url, loc).toString()
+                        if (activeConn !== postConn) activeConn.disconnect()
+                        getConn = (URL(nextUrl).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            instanceFollowRedirects = false
+                            connectTimeout = 25000
+                            readTimeout = 90000
+                            setRequestProperty("Accept", "application/json, text/plain, */*")
+                        }
+                        activeConn = getConn
+                        code = activeConn.responseCode
+                        redirects++
+                    }
+
+                    val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
+                    if (outFile.exists()) outFile.delete()
+                    var total = 0L
+                    if (stream != null) {
+                        java.io.BufferedInputStream(stream, 32768).use { inp ->
+                            FileOutputStream(outFile).use { fos ->
+                                val buf = ByteArray(32768)
+                                while (true) {
+                                    val n = inp.read(buf)
+                                    if (n <= 0) break
+                                    fos.write(buf, 0, n)
+                                    total += n
+                                }
+                                fos.flush()
+                            }
+                        }
+                    }
+
+                    if (code !in 200..299) {
+                        val snippet = try { outFile.readText(Charsets.UTF_8).take(260) } catch (_: Exception) { "" }
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("status", code)
+                            put("error", "Apps Script respondió HTTP $code: $snippet")
+                        }.toString())
+                        return@Thread
+                    }
+
+                    // Guard against HTML Google login page when Web App access wasn't set to "Anyone"
+                    val head = try {
+                        java.io.FileInputStream(outFile).use { fis ->
+                            val b = ByteArray(128)
+                            val n = fis.read(b)
+                            if (n > 0) String(b, 0, n, Charsets.UTF_8).trimStart() else ""
+                        }
+                    } catch (_: Exception) { "" }
+                    if (head.startsWith("<")) {
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", "El script devolvió una página HTML en vez de JSON. En Apps Script, al implementar elige «Quién tiene acceso: Cualquier persona» y usa la URL terminada en /exec.")
+                        }.toString())
+                        return@Thread
+                    }
+
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", true)
+                        put("sizeBytes", total)
+                        put("url", "https://appassets.androidplatform.net/geodata-temp/${outFile.name}?t=${System.currentTimeMillis()}")
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error conectando con Apps Script")
+                    }.toString())
+                } finally {
+                    try { postConn?.disconnect() } catch (_: Exception) {}
+                    try { getConn?.disconnect() } catch (_: Exception) {}
+                    try { if (stageFile.exists()) stageFile.delete() } catch (_: Exception) {}
+                }
+            }.start()
+        }
+
         @JavascriptInterface
         fun listAndroidGalleryFolders(callbackId: String) {
             val needPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

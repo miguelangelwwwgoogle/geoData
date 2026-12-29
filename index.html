@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261228-v2231" />
+  <link rel="stylesheet" href="css/styles.css?v=20261228-v2232" />
 </head>
 <body>
   <div class="app-shell">
@@ -1108,35 +1108,49 @@
               </div>
             </div>
 
-            <!-- Google Drive Incremental Backup & Multi-Device Sync -->
+            <!-- Google Drive Incremental Backup & Multi-Device Sync (Zero-OAuth Apps Script -> Mi unidad / geodata) -->
             <div class="panel-card" id="settingsGoogleDriveCard" data-simple-keep="1">
-              <div class="panel-card-title" data-help="Guarda y sincroniza automáticamente ajustes, filtros, cronología, categorías, rutas, POIs, comentarios, recorridos, capas GIS y miniaturas de fotos en tu carpeta Google Drive / geodata.">☁️ Copia en Google Drive (carpeta geodata)</div>
+              <div class="panel-card-title" data-help="Guarda y sincroniza automáticamente ajustes, filtros, cronología, categorías, rutas, POIs, comentarios, recorridos, capas GIS y miniaturas de fotos en Mi unidad / geodata sin OAuth ni Google Cloud.">☁️ Copia en Google Drive (Mi unidad / geodata)</div>
               <label class="checkbox-row" style="margin-bottom:6px">
                 <input type="checkbox" id="chkDriveAutoSync" />
                 <span>Sincronización automática (cada 24 h y al arrancar)</span>
               </label>
               <div id="driveSyncStatusBox" style="font-size:11px;color:var(--ink-secondary);line-height:1.45;margin-bottom:7px;padding:6px 8px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
-                Desactivada. Actívala para conceder permisos con tu cuenta de Google por defecto y guardar copias incrementales en <strong>Google Drive / geodata</strong>.
+                Configura tu script gratuito (sin OAuth ni Google Cloud) para guardar copias incrementales en <strong>Mi unidad / geodata</strong>.
               </div>
+              <details id="driveAppsScriptSetupBox" open style="margin-bottom:7px;font-size:11px;color:var(--ink-secondary)">
+                <summary style="cursor:pointer;font-weight:700;color:var(--ink-primary)">⚡ Configurar sin OAuth (1 vez · 0 € · 1 minuto)</summary>
+                <div style="margin-top:6px;line-height:1.45;display:flex;flex-direction:column;gap:5px">
+                  <div>
+                    1) Copia el script (ya lleva tu clave privada) y pégalo en <strong>script.google.com</strong> (<em>Nuevo proyecto</em>).<br/>
+                    2) Pulsa <strong>Implementar → Nueva implementación → Aplicación web</strong> · <em>Ejecutar como: Yo</em> · <em>Quién tiene acceso: Cualquier persona</em> → autoriza tu cuenta y copia la URL <code>/exec</code>.
+                  </div>
+                  <div class="form-row" style="gap:5px;flex-wrap:wrap">
+                    <button class="btn btn-secondary btn-sm" id="btnCopyAppsScriptCode" type="button">📋 Copiar script</button>
+                    <button class="btn btn-secondary btn-sm" id="btnOpenAppsScriptSite" type="button">🌐 Abrir script.google.com</button>
+                  </div>
+                  <div class="field-group" style="margin:0">
+                    <label class="field-label" for="inputDriveScriptUrl">URL de tu Web App (o pega enlace+clave de otro móvil)</label>
+                    <input class="input mono" id="inputDriveScriptUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" style="font-size:11px;padding:5px 7px" />
+                  </div>
+                  <div class="field-group" style="margin:0">
+                    <label class="field-label" for="inputDriveScriptSecret">Clave privada</label>
+                    <input class="input mono" id="inputDriveScriptSecret" type="text" style="font-size:11px;padding:5px 7px" />
+                  </div>
+                  <div class="form-row" style="gap:5px;flex-wrap:wrap">
+                    <button class="btn btn-primary btn-sm" id="btnSaveDriveScript" type="button">💾 Guardar y conectar</button>
+                    <button class="btn btn-ghost btn-sm" id="btnCopyDrivePairString" type="button" style="display:none" title="Copia URL y clave juntas para pegarlas directamente en otro móvil o tablet">📱 Copiar para otro móvil</button>
+                  </div>
+                </div>
+              </details>
               <div class="form-row" style="gap:5px;flex-wrap:wrap;margin-bottom:5px">
                 <button class="btn btn-primary btn-sm" id="btnDriveSyncNow" type="button" data-help="Comprueba cambios en Google Drive, los integra en tu BD y sube únicamente los cambios nuevos (incremental). Si no existe copia previa, crea la primera completa.">🔄 Sincronizar ahora</button>
                 <button class="btn btn-secondary btn-sm" id="btnDriveFullBackup" type="button" data-help="Sube una copia completa nueva (geodata-base.json) y compacta los deltas anteriores en Drive.">📦 Copia completa</button>
               </div>
               <div class="form-row" style="gap:5px;flex-wrap:wrap">
-                <button class="btn btn-ghost btn-sm" id="btnDriveReconnect" type="button" data-help="Solicita o renueva el permiso de acceso a la carpeta geodata en tu Google Drive.">🔌 Permisos Drive</button>
                 <button class="btn btn-ghost btn-sm" id="btnDriveOpenFolder" type="button" style="display:none" data-help="Abre directamente la carpeta Mi unidad / geodata en Google Drive.">📂 Abrir carpeta</button>
                 <button class="btn btn-ghost btn-sm" id="btnDriveDisconnect" type="button" style="display:none" data-help="Desconecta Google Drive en este dispositivo sin borrar los archivos en la nube.">✕ Desconectar</button>
               </div>
-              <details id="driveCloudSetupBox" style="margin-top:6px;font-size:10.5px;color:var(--ink-muted)">
-                <summary style="cursor:pointer;font-weight:700;color:var(--ink-secondary)">ℹ️ Configuración única en Google Cloud (Android OAuth)</summary>
-                <div style="margin-top:5px;line-height:1.45">
-                  Si Google muestra error de cliente OAuth al pedir permisos, registra una única vez en <strong>Google Cloud Console → APIs y servicios → Credenciales</strong> un cliente <strong>OAuth 2.0 (Android)</strong> con la API de Google Drive activada:
-                  <div class="mono" id="driveSigningInfoText" style="margin:4px 0;padding:5px 6px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border-subtle);word-break:break-all;color:var(--ink-primary)">
-                    Paquete: com.geodata.gps<br/>SHA-1: 24:0E:52:32:81:CA:5F:C0:C0:56:2B:2F:E9:E7:B3:68:68:EE:C1:A2
-                  </div>
-                  <button class="btn btn-ghost btn-sm" id="btnCopyDriveSha1" type="button" style="font-size:10.5px;padding:2px 8px">📋 Copiar paquete y SHA-1</button>
-                </div>
-              </details>
             </div>
 
             <!-- Backup & App Update -->
@@ -1153,7 +1167,7 @@
               <div class="form-row" style="align-items:center;gap:6px">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
                 <button class="btn btn-secondary btn-sm" id="btnShowReleaseNotes" type="button" style="display:none" data-help="Muestra el informe de novedades de la release actual/reciente.">✨ Novedades</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.0.1</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.0.2</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2296,25 +2310,25 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261228-v2231"></script>
+  <script src="js/gpx.js?v=20261228-v2232"></script>
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261228-v2231"></script>
+  <script src="js/routes-meta.js?v=20261228-v2232"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261228-v2231"></script>
+  <script src="js/photo-gallery.js?v=20261228-v2232"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261228-v2231"></script>
+  <script src="js/geo-services.js?v=20261228-v2232"></script>
   <script src="js/offline-tiles.js?v=20261222-v1820"></script>
   <script src="js/health.js?v=20261226-v2180"></script>
   <script src="js/charts.js?v=20261226-v2180"></script>
   <script src="js/segments.js?v=20261226-v2180"></script>
   <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261228-v2231"></script>
-  <script src="js/gis-layers.js?v=20261228-v2231"></script>
-  <script src="js/ai-assistant.js?v=20261228-v2231"></script>
-  <script src="js/drive-sync.js?v=20261228-v2231"></script>
-  <script src="js/app.js?v=20261228-v2231"></script>
+  <script src="js/pdf-export.js?v=20261228-v2232"></script>
+  <script src="js/gis-layers.js?v=20261228-v2232"></script>
+  <script src="js/ai-assistant.js?v=20261228-v2232"></script>
+  <script src="js/drive-sync.js?v=20261228-v2232"></script>
+  <script src="js/app.js?v=20261228-v2232"></script>
 </body>
 </html>

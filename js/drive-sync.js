@@ -51,19 +51,45 @@
     return metaDbPromise;
   }
 
+  function generateRandomSecret() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    let out = 'gd_';
+    try {
+      const buf = new Uint8Array(20);
+      if (global.crypto && typeof global.crypto.getRandomValues === 'function') {
+        global.crypto.getRandomValues(buf);
+        for (let i = 0; i < buf.length; i++) out += chars[buf[i] % chars.length];
+        return out;
+      }
+    } catch (_) {}
+    for (let i = 0; i < 20; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
   function defaultMeta() {
     let devId = 'web-' + Math.random().toString(36).slice(2, 12);
+    let savedSecret = '';
     try {
       const saved = localStorage.getItem('geodata_sync_device_id');
       if (saved) devId = saved;
       else localStorage.setItem('geodata_sync_device_id', devId);
-    } catch (_) {}
+      savedSecret = localStorage.getItem('geodata_drive_script_secret') || '';
+      if (!savedSecret) {
+        savedSecret = generateRandomSecret();
+        localStorage.setItem('geodata_drive_script_secret', savedSecret);
+      }
+    } catch (_) {
+      savedSecret = generateRandomSecret();
+    }
     return {
       enabled: false,
       intervalHours: DEFAULT_INTERVAL_HOURS,
+      scriptUrl: '',
+      scriptSecret: savedSecret,
       accountEmail: '',
       accountName: '',
       folderId: '',
+      folderUrl: '',
       deviceId: devId,
       deviceName: 'Dispositivo',
       lastSyncAt: 0,
@@ -101,6 +127,10 @@
         if (raw) Object.assign(base, JSON.parse(raw));
       }
     } catch (_) {}
+
+    if (!base.scriptSecret) {
+      base.scriptSecret = generateRandomSecret();
+    }
 
     // Hydrate native device/signing info if on Android
     try {
@@ -285,8 +315,245 @@
     };
   }
 
-  function getTransport() {
+  function generateAppsScriptSource(secretToken) {
+    const safeSec = String(secretToken || 'gd_cambiar_clave').replace(/["'\\]/g, '');
+    return `// geoData GPS — Sincronización automática en Mi unidad / geodata (sin OAuth ni Google Cloud)
+// 1. Pega este código en https://script.google.com (Nuevo proyecto)
+// 2. Pulsa Implementar -> Nueva implementación -> Aplicación web
+// 3. Ejecutar como: Yo · Quién tiene acceso: Cualquier persona -> Implementar
+// 4. Autoriza tu propia cuenta una vez y copia la URL terminada en /exec en geoData Ajustes.
+
+const SECRET_TOKEN = '${safeSec}';
+const FOLDER_NAME = 'geodata';
+
+function getOrCreateFolder_() {
+  const root = DriveApp.getRootFolder();
+  const it = root.getFoldersByName(FOLDER_NAME);
+  if (it.hasNext()) return it.next();
+  return root.createFolder(FOLDER_NAME);
+}
+
+function jsonOut_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return jsonOut_({ ok: true, service: 'geoData Drive Sync', folder: FOLDER_NAME });
+}
+
+function doPost(e) {
+  try {
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const req = JSON.parse(raw);
+    if (!req || req.secret !== SECRET_TOKEN) {
+      return jsonOut_({ ok: false, error: 'Clave privada incorrecta. Revisa que coincida en geoData y en el script.' });
+    }
+    const folder = getOrCreateFolder_();
+    const action = req.action || 'ping';
+
+    if (action === 'ping') {
+      let email = '';
+      try { email = Session.getActiveUser().getEmail() || ''; } catch (_) {}
+      return jsonOut_({
+        ok: true,
+        accountEmail: email,
+        folderId: folder.getId(),
+        folderUrl: folder.getUrl()
+      });
+    }
+
+    if (action === 'list') {
+      const files = [];
+      const it = folder.getFiles();
+      while (it.hasNext()) {
+        const f = it.next();
+        if (f.isTrashed()) continue;
+        files.push({
+          id: f.getId(),
+          name: f.getName(),
+          modifiedTime: f.getLastUpdated().toISOString(),
+          size: String(f.getSize())
+        });
+      }
+      files.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+      return jsonOut_({ ok: true, folderId: folder.getId(), folderUrl: folder.getUrl(), files: files });
+    }
+
+    if (action === 'download') {
+      const file = DriveApp.getFileById(req.fileId);
+      const text = file.getBlob().getDataAsString('UTF-8');
+      return jsonOut_({ ok: true, data: JSON.parse(text), sizeBytes: text.length });
+    }
+
+    if (action === 'upload') {
+      const text = typeof req.content === 'string' ? req.content : JSON.stringify(req.content || {});
+      let file = null;
+      if (req.existingFileId) {
+        try {
+          const existing = DriveApp.getFileById(req.existingFileId);
+          if (!existing.isTrashed()) {
+            existing.setContent(text);
+            file = existing;
+          }
+        } catch (_) {}
+      }
+      if (!file && req.fileName) {
+        const byName = folder.getFilesByName(req.fileName);
+        if (byName.hasNext()) {
+          const existing = byName.next();
+          if (!existing.isTrashed()) {
+            existing.setContent(text);
+            file = existing;
+          }
+        }
+      }
+      if (!file) {
+        file = folder.createFile(req.fileName || 'geodata-backup.json', text, MimeType.PLAIN_TEXT);
+      }
+      return jsonOut_({
+        ok: true,
+        id: file.getId(),
+        name: file.getName(),
+        modifiedTime: file.getLastUpdated().toISOString(),
+        size: String(file.getSize()),
+        folderId: folder.getId(),
+        folderUrl: folder.getUrl()
+      });
+    }
+
+    if (action === 'delete') {
+      try { DriveApp.getFileById(req.fileId).setTrashed(true); } catch (_) {}
+      return jsonOut_({ ok: true });
+    }
+
+    return jsonOut_({ ok: false, error: 'Acción desconocida: ' + action });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}`;
+  }
+
+  function parseAppsScriptPairInput(rawUrl, rawSecret) {
+    let url = String(rawUrl || '').trim();
+    let secret = String(rawSecret || '').trim();
+    if (url.includes('|')) {
+      const parts = url.split('|').map((s) => s.trim());
+      url = parts[0] || '';
+      if (parts[1]) secret = parts[1];
+    } else if (url.includes('#secret=')) {
+      const idx = url.indexOf('#secret=');
+      const secPart = decodeURIComponent(url.slice(idx + 8)).trim();
+      url = url.slice(0, idx).trim();
+      if (secPart) secret = secPart;
+    }
+    return { url, secret };
+  }
+
+  function createAppsScriptTransport(scriptUrl, scriptSecret) {
+    const cleanUrl = String(scriptUrl || '').trim();
+    const cleanSecret = String(scriptSecret || '').trim();
+    if (!cleanUrl || !cleanUrl.startsWith('https://script.google.com/')) return null;
+
+    async function callScript(payloadObj, cacheKey, timeoutMs = 90000) {
+      const fullPayload = { ...payloadObj, secret: cleanSecret };
+      const text = JSON.stringify(fullPayload);
+      const bridge = global.GeoDataAndroid;
+
+      // On Android APK, use native staged POST->302->GET bridge to bypass WebView CORS & handle large backups
+      if (bridge && typeof bridge.appsScriptPostStaged === 'function' && typeof bridge.driveStageStart === 'function') {
+        const stageKey = 'as_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        if (!bridge.driveStageStart(stageKey)) {
+          return { ok: false, error: 'No se pudo preparar envío al script de Drive.' };
+        }
+        for (let off = 0; off < text.length; off += UPLOAD_CHUNK_CHARS) {
+          if (!bridge.driveStageAppend(stageKey, text.slice(off, off + UPLOAD_CHUNK_CHARS))) {
+            return { ok: false, error: 'Error preparando bloques de envío a Drive.' };
+          }
+        }
+        const res = await callNativeAsync(
+          (cbId) => bridge.appsScriptPostStaged(cleanUrl, stageKey, cacheKey || 'resp', cbId),
+          timeoutMs
+        );
+        if (!res || !res.ok || !res.url) {
+          return res || { ok: false, error: 'Error conectando con tu script de Google Drive.' };
+        }
+        try {
+          const resp = await fetch(res.url, { cache: 'no-store' });
+          if (!resp.ok) return { ok: false, error: `Error leyendo respuesta local (${resp.status}).` };
+          return await resp.json();
+        } catch (err) {
+          return { ok: false, error: 'Respuesta JSON inválida de Apps Script: ' + (err && err.message ? err.message : '') };
+        }
+      }
+
+      // On Web / Desktop browser, POST with text/plain avoids CORS preflight and follows Google's 302 redirect
+      try {
+        const resp = await fetch(cleanUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: text
+        });
+        const bodyText = await resp.text();
+        if (!resp.ok) return { ok: false, error: `Apps Script HTTP ${resp.status}: ${bodyText.slice(0, 180)}` };
+        if (bodyText.trimStart().startsWith('<')) {
+          return {
+            ok: false,
+            error: 'El script devolvió HTML. En Apps Script elige «Quién tiene acceso: Cualquier persona» y usa la URL /exec.'
+          };
+        }
+        return JSON.parse(bodyText);
+      } catch (err) {
+        return { ok: false, error: 'Error conectando con Apps Script: ' + (err && err.message ? err.message : '') };
+      }
+    }
+
+    return {
+      isAppsScript: true,
+      async authorize() {
+        const res = await callScript({ action: 'ping' }, 'ping', 30000);
+        if (!res || !res.ok) return res || { ok: false, error: 'No se pudo validar tu script de Drive.' };
+        return {
+          ok: true,
+          accessToken: 'apps-script-ok',
+          accountEmail: res.accountEmail || 'Google Drive (Apps Script)',
+          folderId: res.folderId || '',
+          folderUrl: res.folderUrl || ''
+        };
+      },
+      async revoke() {
+        return { ok: true };
+      },
+      async ensureFolder() {
+        const res = await callScript({ action: 'ping' }, 'folder', 30000);
+        if (!res || !res.ok) return res || { ok: false, error: 'No se pudo acceder a la carpeta geodata.' };
+        return { ok: true, folderId: res.folderId || 'geodata', folderUrl: res.folderUrl || '' };
+      },
+      async listFiles() {
+        return callScript({ action: 'list' }, 'list', 35000);
+      },
+      async downloadJson(_token, fileId, cacheKey) {
+        return callScript({ action: 'download', fileId }, 'dl_' + (cacheKey || fileId), 90000);
+      },
+      async uploadJson(_token, _folderId, fileName, existingFileId, obj) {
+        return callScript(
+          { action: 'upload', fileName, existingFileId: existingFileId || '', content: JSON.stringify(obj) },
+          'up_' + fileName,
+          120000
+        );
+      },
+      async deleteFile(_token, fileId) {
+        return callScript({ action: 'delete', fileId }, 'del_' + fileId, 30000);
+      }
+    };
+  }
+
+  function getTransport(meta) {
     if (mockTransport) return mockTransport;
+    if (meta && meta.scriptUrl && String(meta.scriptUrl).trim().startsWith('https://script.google.com/')) {
+      return createAppsScriptTransport(meta.scriptUrl, meta.scriptSecret);
+    }
     return createNativeTransport();
   }
 
@@ -576,6 +843,8 @@
     meta.lastError = '';
     if (auth.accountEmail) meta.accountEmail = auth.accountEmail;
     if (auth.accountName) meta.accountName = auth.accountName;
+    if (auth.folderId) meta.folderId = auth.folderId;
+    if (auth.folderUrl) meta.folderUrl = auth.folderUrl;
     if (auth.deviceId) meta.deviceId = auth.deviceId;
     if (auth.deviceName) meta.deviceName = auth.deviceName;
     await saveMeta(meta);
@@ -586,11 +855,11 @@
     if (syncInProgress) return { ok: false, busy: true, message: 'Sincronización en curso...' };
     if (!adapterRef) return { ok: false, error: 'Adaptador de sincronización no inicializado.' };
 
-    const transport = getTransport();
     const meta = await loadMeta();
+    const transport = getTransport(meta);
 
     if (!transport) {
-      const msg = 'Google Drive automático solo está disponible en la app Android (APK). Usa Backup/Restaurar JSON en navegador.';
+      const msg = 'Pega primero la URL de tu script de Google Drive (sin OAuth) arriba en Ajustes.';
       meta.lastError = msg;
       await saveMeta(meta);
       return { ok: false, unsupported: true, error: msg };
@@ -627,6 +896,7 @@
       }
       const folderId = folderRes.folderId;
       meta.folderId = folderId;
+      if (folderRes.folderUrl) meta.folderUrl = folderRes.folderUrl;
 
       // List files in "geodata" folder
       notifyListeners(meta, { syncing: true, phase: 'Comprobando copia en Drive...' });
@@ -902,15 +1172,35 @@
     return { ok: true, enabled: true, meta };
   }
 
+  async function setAppsScriptConfig(rawUrl, rawSecret, { autoSync = false } = {}) {
+    const meta = await loadMeta();
+    const parsed = parseAppsScriptPairInput(rawUrl, rawSecret);
+    meta.scriptUrl = parsed.url;
+    if (parsed.secret) {
+      meta.scriptSecret = parsed.secret;
+      try { localStorage.setItem('geodata_drive_script_secret', parsed.secret); } catch (_) {}
+    }
+    meta.lastError = '';
+    if (meta.scriptUrl) meta.enabled = true;
+    await saveMeta(meta);
+    if (autoSync && meta.scriptUrl) {
+      return await sync({ mode: 'manual', interactive: true });
+    }
+    return { ok: true, meta };
+  }
+
   async function disconnect() {
-    const transport = getTransport();
+    const meta = await loadMeta();
+    const transport = getTransport(meta);
     if (transport && typeof transport.revoke === 'function') {
       try { await transport.revoke(); } catch (_) {}
     }
-    const meta = await loadMeta();
     meta.enabled = false;
+    meta.scriptUrl = '';
     meta.accountEmail = '';
     meta.accountName = '';
+    meta.folderId = '';
+    meta.folderUrl = '';
     meta.lastError = '';
     await saveMeta(meta);
     return { ok: true, meta };
@@ -954,6 +1244,9 @@
     saveMeta,
     onStatusChange,
     setEnabled,
+    setAppsScriptConfig,
+    generateAppsScriptSource,
+    parseAppsScriptPairInput,
     disconnect,
     sync,
     syncOnStartup: () => sync({ mode: 'auto', interactive: false }),

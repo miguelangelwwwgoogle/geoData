@@ -7578,10 +7578,103 @@
         return;
       }
 
-      renderPublicRoutesSidebar(linksHtml);
-      renderPublicRoutesOnMap(true);
-      updateMapSelectionBar();
-      toast(`🌐 ${newItems.length} rutas públicas mostradas en el mapa.`);
+      // Directly enrich & import all found public routes into Library inside category "Nuevas"
+      // using the same catalog sources (DEM + OSM POIs + Wikipedia ES + Wikimedia Commons photos)
+      const nuevasCat = ensureNuevasCategory();
+      const prog = createAsyncProgressController({
+        title: `🌐 Descargando rutas públicas → «${nuevasCat.name}»`,
+        subtitle: `Enriqueciendo trazados con altitudes DEM, descripciones, POIs (OSM + Wikipedia) y fotos (Wikimedia Commons)...`,
+        cancelLabel: '⏹ Parar y conservar descargadas'
+      });
+
+      const importedRoutes = [];
+      let totalPoisAdded = 0;
+      let totalPhotosAdded = 0;
+      let alreadyExisted = 0;
+
+      try {
+        for (let i = 0; i < newItems.length; i++) {
+          if (prog.isCancelled()) break;
+          const pubItem = newItems[i];
+          prog.update(i, newItems.length, `⏳ ${i + 1}/${newItems.length} · ${pubItem.name} (${pubItem.distanceKm} km)...`);
+          const existedBefore = Boolean(pubItem.osmId && state.userRoutes.some((r) => r.osmId === pubItem.osmId));
+          const saved = await loadPublicRouteIntoLibrary(pubItem, null, true, {
+            assignNuevas: true,
+            enrichCatalog: true
+          });
+          if (saved) {
+            importedRoutes.push(saved);
+            if (existedBefore) {
+              alreadyExisted++;
+              prog.update(i + 1, newItems.length, `✓ Ya en biblioteca (en «Nuevas»): ${saved.name}`);
+            } else {
+              const nPois = Array.isArray(saved.pois) ? saved.pois.length : 0;
+              const nPhotos = Array.isArray(saved.decorativePhotos) ? saved.decorativePhotos.length : 0;
+              totalPoisAdded += nPois;
+              totalPhotosAdded += nPhotos;
+              prog.update(i + 1, newItems.length, `✅ ${saved.name} · ${nPois} POIs${nPhotos ? ` · ${nPhotos} fotos` : ''}`);
+            }
+          }
+        }
+      } finally {
+        prog.close();
+      }
+
+      // Clear temporary public overlay since routes are now real enriched Library routes in "Nuevas"
+      state.publicResults = [];
+      if (publicRoutesLayerGroup) publicRoutesLayerGroup.clearLayers();
+      publicRouteMapRefs = [];
+      updatePublicRoutesSummaryAndBar();
+
+      if (importedRoutes.length > 0) {
+        if (!state.selectedMapRouteIds) state.selectedMapRouteIds = new Set();
+        state.routesScreenVisible = true;
+        importedRoutes.forEach((r) => state.selectedMapRouteIds.add(r.id));
+
+        // Switch Library category filter to "Nuevas" so user sees the downloaded routes immediately
+        state.activeCategoryGroup = 'general';
+        state.activeFilter = nuevasCat.id;
+        savePersistedState();
+        renderCategoryChips();
+        renderRoutesList();
+        renderMultiRoutesOnMap();
+        selectMatchingPoisOfRoutes(importedRoutes.map((r) => hydrateRoute(r)));
+        renderPoisTab();
+        renderUnifiedPoisOnMap();
+        updateMapSelectionBar();
+        syncRoutesVisibilityBtn();
+        if (state.chartMode === 'filters') renderBottomFiltersPanel();
+
+        // Fit map cleanly to the newly downloaded routes
+        const boundsPts = [];
+        importedRoutes.forEach((r) => {
+          const tr = r.track || [];
+          for (let k = 0; k < tr.length; k += Math.max(1, Math.floor(tr.length / 20))) {
+            boundsPts.push([tr[k].lat, tr[k].lon]);
+          }
+        });
+        if (boundsPts.length >= 2) {
+          map.fitBounds(L.latLngBounds(boundsPts), { padding: [36, 48], maxZoom: 14 });
+        }
+
+        if (box) {
+          const okDiv = document.createElement('div');
+          const newlyCount = importedRoutes.length - alreadyExisted;
+          okDiv.innerHTML = `
+            <div class="status-banner status-ok" style="margin-top:4px;flex-direction:column;align-items:flex-start;gap:4px">
+              <strong>✅ ${newlyCount > 0 ? `${newlyCount} ruta(s) nuevas guardadas` : `${importedRoutes.length} ruta(s) vinculadas`} en Biblioteca → «${escapeHtml(nuevasCat.name)}»</strong>
+              <span>${totalPoisAdded} POIs (OSM + Wikipedia) y ${totalPhotosAdded} fotos de Wikimedia Commons incorporadas.${alreadyExisted > 0 ? ` (${alreadyExisted} ya existían en biblioteca.)` : ''}</span>
+            </div>
+            ${linksHtml}`;
+          box.appendChild(okDiv);
+        }
+
+        const newlyCount = importedRoutes.length - alreadyExisted;
+        toast(
+          `✅ ${newlyCount > 0 ? newlyCount : importedRoutes.length} rutas públicas guardadas en «${nuevasCat.name}» (${totalPoisAdded} POIs, ${totalPhotosAdded} fotos).`,
+          5000
+        );
+      }
     } catch (err) {
       if (statusEl.parentNode) statusEl.remove();
       if (listMode === 'reset') state.publicResults = [];
@@ -7601,12 +7694,49 @@
     }
   }
 
-  async function loadPublicRouteIntoLibrary(pubItem, btnEl, silent = false) {
+  function ensureNuevasCategory() {
+    if (!Array.isArray(state.categories)) state.categories = cloneDefaultCategories();
+    let cat = state.categories.find(
+      (c) => c && (c.id === 'cat-nuevas' || String(c.name || '').trim().toLowerCase() === 'nuevas')
+    );
+    if (!cat) {
+      cat = {
+        id: 'cat-nuevas',
+        name: 'Nuevas',
+        group: 'general',
+        keywords: [],
+        routeIds: [],
+        excludedRouteIds: []
+      };
+      // Insert near top of general categories (right after Actividades if present)
+      const actIdx = state.categories.findIndex((c) => c && c.id === 'cat-actividades');
+      if (actIdx >= 0) state.categories.splice(actIdx + 1, 0, cat);
+      else state.categories.unshift(cat);
+    }
+    if (!Array.isArray(cat.routeIds)) cat.routeIds = [];
+    if (!Array.isArray(cat.excludedRouteIds)) cat.excludedRouteIds = [];
+    return cat;
+  }
+
+  function assignRouteToNuevasCategory(routeId) {
+    if (!routeId) return;
+    const cat = ensureNuevasCategory();
+    cat.excludedRouteIds = (cat.excludedRouteIds || []).filter((id) => id !== routeId);
+    if (!cat.routeIds.includes(routeId)) cat.routeIds.push(routeId);
+  }
+
+  async function loadPublicRouteIntoLibrary(pubItem, btnEl, silent = false, opts = {}) {
+    const assignNuevas = opts.assignNuevas !== false;
+    const enrichCatalog = opts.enrichCatalog !== false;
+
     // Reuse already-imported OSM route if the same osmId was already saved in userRoutes
     if (pubItem.osmId) {
       const existing = state.userRoutes.find((r) => r.osmId === pubItem.osmId);
       if (existing) {
+        if (assignNuevas) assignRouteToNuevasCategory(existing.id);
         if (!silent) {
+          savePersistedState();
+          renderCategoryChips();
           selectRoute(existing.id, true);
           switchTab('detail');
         }
@@ -7616,7 +7746,7 @@
 
     if (btnEl) {
       btnEl.disabled = true;
-      btnEl.textContent = '⏳ Altitudes...';
+      btnEl.textContent = '⏳ Altitudes y POIs...';
     }
     try {
       const enrichedTrack = await window.GeoServices.enrichTrackElevation(pubItem.track);
@@ -7632,7 +7762,7 @@
         id: 'osm-pub-' + pubItem.osmId + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
         osmId: pubItem.osmId,
         name: pubItem.name,
-        zone: 'Mis Rutas',
+        zone: 'Nuevas',
         activity: pubItem.activity,
         difficulty: computedDifficulty,
         circular:
@@ -7645,10 +7775,13 @@
                 enrichedTrack[enrichedTrack.length - 1].lon
               ) < 350,
         source: `OSM Público (${pubItem.operator || 'OpenStreetMap'})`,
-        description: pubItem.description,
+        description: pubItem.description || '',
         tips: pubItem.symbol
           ? `Señalización OSM: ${pubItem.symbol}. Elevaciones enriquecidas con modelo DEM Open-Meteo.`
           : 'Ruta importada desde la biblioteca pública de OpenStreetMap con elevaciones enriquecidas (Open-Meteo DEM).',
+        symbol: pubItem.symbol || '',
+        surface: pubItem.surface || '',
+        distanceKm: analyzed.stats.distanceKm,
         isUserRoute: true,
         track: enrichedTrack,
         pois: [],
@@ -7656,16 +7789,38 @@
           ? pubItem.comments.map((c) => ({ author: c.author || 'OSM', date: c.date || 'OSM', text: c.text }))
           : []
       };
+
+      // Enrich with POIs (OSM + Wikipedia ES), Wikimedia Commons photos & catalog sections
+      if (enrichCatalog && window.GeoServices && typeof window.GeoServices.enrichPublicRouteCatalogData === 'function') {
+        try {
+          const catData = await window.GeoServices.enrichPublicRouteCatalogData({ ...newRoute, analyzed });
+          if (catData) {
+            if (catData.description) newRoute.description = catData.description;
+            if (catData.tips) newRoute.tips = catData.tips;
+            if (Array.isArray(catData.pois) && catData.pois.length > 0) newRoute.pois = catData.pois;
+            if (Array.isArray(catData.comments) && catData.comments.length > 0) {
+              newRoute.comments = [...newRoute.comments, ...catData.comments];
+            }
+            if (Array.isArray(catData.decorativePhotos) && catData.decorativePhotos.length > 0) {
+              newRoute.decorativePhotos = catData.decorativePhotos;
+            }
+          }
+        } catch (enrErr) {
+          console.warn('Aviso enriqueciendo ruta pública:', enrErr);
+        }
+      }
+
       if (getLockedActivityMode()) {
         newRoute.activity = getLockedActivityMode();
       } else if (window.GPXEngine && window.GPXEngine.classifyActivityByMetrics) {
         newRoute.activity = window.GPXEngine.classifyActivityByMetrics(newRoute.track, { id: newRoute.id, name: newRoute.name });
       }
       state.userRoutes.unshift(newRoute);
+      if (assignNuevas) assignRouteToNuevasCategory(newRoute.id);
       savePersistedState();
       ensureUserRouteThumbAndPlace(newRoute);
       if (!silent) {
-        toast(`Ruta pública cargada: ${newRoute.name}`);
+        toast(`Ruta pública guardada en «Nuevas»: ${newRoute.name} (${newRoute.pois.length} POIs)`);
         renderCategoryChips();
         selectRoute(newRoute.id, true);
         switchTab('detail');
@@ -19767,7 +19922,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.0.1';
+  const WEB_APP_VERSION = '2.0.2';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -34456,18 +34611,20 @@
       const m = meta || {};
       const chk = $('chkDriveAutoSync');
       if (chk) chk.checked = Boolean(m.enabled);
-      const openBtn = $('btnDriveOpenFolder');
-      if (openBtn) openBtn.style.display = m.folderId ? 'inline-flex' : 'none';
-      const discBtn = $('btnDriveDisconnect');
-      if (discBtn) discBtn.style.display = (m.enabled || m.accountEmail) ? 'inline-flex' : 'none';
-      const sigEl = $('driveSigningInfoText');
-      if (sigEl) {
-        const pkg = m.packageName || 'com.geodata.gps';
-        const sha = m.sha1 || '24:0E:52:32:81:CA:5F:C0:C0:56:2B:2F:E9:E7:B3:68:68:EE:C1:A2';
-        sigEl.innerHTML = `Paquete: ${escapeHtml(pkg)}<br/>SHA-1: ${escapeHtml(sha)}`;
+      const urlInp = $('inputDriveScriptUrl');
+      if (urlInp && document.activeElement !== urlInp) urlInp.value = m.scriptUrl || '';
+      const secInp = $('inputDriveScriptSecret');
+      if (secInp && document.activeElement !== secInp) secInp.value = m.scriptSecret || '';
+      const pairBtn = $('btnCopyDrivePairString');
+      if (pairBtn) pairBtn.style.display = m.scriptUrl ? 'inline-flex' : 'none';
+      const setupBox = $('driveAppsScriptSetupBox');
+      if (setupBox && !extra.keepSetupOpen) {
+        setupBox.open = !m.scriptUrl;
       }
-      const setupDetails = $('driveCloudSetupBox');
-      if (setupDetails && m.needsCloudSetup) setupDetails.open = true;
+      const openBtn = $('btnDriveOpenFolder');
+      if (openBtn) openBtn.style.display = (m.folderUrl || m.folderId) ? 'inline-flex' : 'none';
+      const discBtn = $('btnDriveDisconnect');
+      if (discBtn) discBtn.style.display = (m.enabled || m.scriptUrl || m.accountEmail) ? 'inline-flex' : 'none';
 
       const box = $('driveSyncStatusBox');
       if (!box) return;
@@ -34476,12 +34633,13 @@
         return;
       }
       const lines = [];
-      if (m.accountEmail) {
+      if (m.scriptUrl) {
+        const acct = m.accountEmail ? ` (${escapeHtml(m.accountEmail)})` : '';
+        lines.push(`✅ Conectado sin OAuth${acct} · <strong>Mi unidad / geodata</strong>`);
+      } else if (m.accountEmail) {
         lines.push(`👤 Cuenta: <strong>${escapeHtml(m.accountEmail)}</strong> · carpeta <strong>geodata</strong>`);
-      } else if (m.enabled) {
-        lines.push(`☁️ Activa · carpeta <strong>Google Drive / geodata</strong>`);
       } else {
-        lines.push(`Desactivada. Actívala para conceder permisos con tu cuenta de Google por defecto y guardar copias incrementales en <strong>Google Drive / geodata</strong>.`);
+        lines.push(`Sin configurar. Copia el script en <strong>script.google.com</strong> (1 vez, sin OAuth ni Google Cloud) y pega su URL <code>/exec</code> aquí para guardar copias incrementales en <strong>Mi unidad / geodata</strong>.`);
       }
       if (m.lastBackupAt) {
         const kindLbl = m.lastBackupKind === 'full' ? 'Completa' : 'Incremental';
@@ -34869,15 +35027,88 @@
       });
     }
 
-    const btnReconnect = $('btnDriveReconnect');
-    if (btnReconnect) {
-      btnReconnect.addEventListener('click', async () => {
-        const res = await window.GeoDataDriveSync.setEnabled(true, true);
-        if (!res.ok && !res.cancelled && res.error) {
-          toast(`☁️ Drive: ${res.error}`, 5000);
-        } else if (res.ok) {
-          toast('☁️ Permisos de Google Drive verificados.');
+    const copyTextSafe = async (txt) => {
+      const bridge = getNativeBridge();
+      if (bridge && typeof bridge.copyToClipboard === 'function') {
+        bridge.copyToClipboard(txt);
+        return true;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try { await navigator.clipboard.writeText(txt); return true; } catch (_) {}
+      }
+      return false;
+    };
+
+    const btnCopyCode = $('btnCopyAppsScriptCode');
+    if (btnCopyCode) {
+      btnCopyCode.addEventListener('click', async () => {
+        const m = await window.GeoDataDriveSync.loadMeta();
+        const sec = ($('inputDriveScriptSecret') && $('inputDriveScriptSecret').value.trim()) || m.scriptSecret;
+        const code = window.GeoDataDriveSync.generateAppsScriptSource(sec);
+        await copyTextSafe(code);
+        toast('📋 Script copiado (con tu clave privada incluida). Pégalo en script.google.com → Nuevo proyecto.', 5000);
+      });
+    }
+
+    const btnOpenScriptSite = $('btnOpenAppsScriptSite');
+    if (btnOpenScriptSite) {
+      btnOpenScriptSite.addEventListener('click', () => {
+        const url = 'https://script.google.com/home/start';
+        const bridge = getNativeBridge();
+        if (bridge && typeof bridge.openExternalUrl === 'function') {
+          bridge.openExternalUrl(url, false);
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer');
         }
+      });
+    }
+
+    const urlInputEl = $('inputDriveScriptUrl');
+    if (urlInputEl) {
+      urlInputEl.addEventListener('input', () => {
+        const raw = urlInputEl.value || '';
+        if (raw.includes('|') || raw.includes('#secret=')) {
+          const parsed = window.GeoDataDriveSync.parseAppsScriptPairInput(raw, $('inputDriveScriptSecret') ? $('inputDriveScriptSecret').value : '');
+          urlInputEl.value = parsed.url;
+          if (parsed.secret && $('inputDriveScriptSecret')) {
+            $('inputDriveScriptSecret').value = parsed.secret;
+          }
+          toast('✓ URL y clave privada rellenadas automáticamente.');
+        }
+      });
+    }
+
+    const btnSaveScript = $('btnSaveDriveScript');
+    if (btnSaveScript) {
+      btnSaveScript.addEventListener('click', async () => {
+        const rawUrl = ($('inputDriveScriptUrl') && $('inputDriveScriptUrl').value.trim()) || '';
+        const rawSec = ($('inputDriveScriptSecret') && $('inputDriveScriptSecret').value.trim()) || '';
+        const parsed = window.GeoDataDriveSync.parseAppsScriptPairInput(rawUrl, rawSec);
+        if (!parsed.url || !parsed.url.startsWith('https://script.google.com/')) {
+          toast('⚠️ Pega la URL de tu Web App empezando por https://script.google.com/macros/s/.../exec', 4500);
+          return;
+        }
+        const res = await window.GeoDataDriveSync.setAppsScriptConfig(parsed.url, parsed.secret, { autoSync: true });
+        if (!res.ok) {
+          toast(`⚠️ Drive: ${res.error || 'No se pudo conectar con el script.'}`, 5500);
+          return;
+        }
+        const bits = [];
+        if (res.pulledChangesCount > 0) bits.push(`integrados ${res.pullSummary || res.pulledChangesCount + ' cambios'}`);
+        if (res.pushedKind === 'full') bits.push('primera copia completa en Mi unidad / geodata');
+        else if (res.pushedKind === 'incremental') bits.push(`copia incremental (${res.pushedSummary})`);
+        else bits.push('todo al día');
+        toast(`✅ Google Drive conectado sin OAuth · ${bits.join(' · ')}.`, 5000);
+      });
+    }
+
+    const btnCopyPair = $('btnCopyDrivePairString');
+    if (btnCopyPair) {
+      btnCopyPair.addEventListener('click', async () => {
+        const m = await window.GeoDataDriveSync.loadMeta();
+        if (!m || !m.scriptUrl) return toast('Guarda primero tu URL del script.');
+        await copyTextSafe(`${m.scriptUrl} | ${m.scriptSecret || ''}`);
+        toast('📱 Enlace + clave copiados. Pégalos en el campo URL del otro móvil o tablet.', 4500);
       });
     }
 
@@ -34885,11 +35116,11 @@
     if (btnOpenFolder) {
       btnOpenFolder.addEventListener('click', async () => {
         const m = await window.GeoDataDriveSync.loadMeta();
-        if (!m || !m.folderId) {
+        const url = (m && m.folderUrl) || (m && m.folderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(m.folderId)}` : '');
+        if (!url) {
           toast('Sincroniza primero para crear la carpeta geodata en Drive.');
           return;
         }
-        const url = `https://drive.google.com/drive/folders/${encodeURIComponent(m.folderId)}`;
         const bridge = getNativeBridge();
         if (bridge && typeof bridge.openExternalUrl === 'function') {
           bridge.openExternalUrl(url, false);
@@ -34905,21 +35136,6 @@
         if (!confirm('¿Desconectar Google Drive en este dispositivo? (Los archivos de tu carpeta geodata en Drive no se borrarán.)')) return;
         await window.GeoDataDriveSync.disconnect();
         toast('☁️ Google Drive desconectado en este dispositivo.');
-      });
-    }
-
-    const btnCopySha = $('btnCopyDriveSha1');
-    if (btnCopySha) {
-      btnCopySha.addEventListener('click', async () => {
-        const m = await window.GeoDataDriveSync.loadMeta();
-        const txt = `Paquete: ${m.packageName || 'com.geodata.gps'}\nSHA-1: ${m.sha1 || '24:0E:52:32:81:CA:5F:C0:C0:56:2B:2F:E9:E7:B3:68:68:EE:C1:A2'}`;
-        const bridge = getNativeBridge();
-        if (bridge && typeof bridge.copyToClipboard === 'function') {
-          bridge.copyToClipboard(txt);
-        } else if (navigator.clipboard && navigator.clipboard.writeText) {
-          try { await navigator.clipboard.writeText(txt); } catch (_) {}
-        }
-        toast('📋 Paquete y SHA-1 copiados al portapapeles.');
       });
     }
 
