@@ -10397,7 +10397,7 @@
               <button class="btn btn-ghost btn-sm" type="button" id="btnClearPhotoBatch" data-help="Vacía el lote actual de fotos.">Limpiar</button>
             </div>
             <div id="photoBatchActionsCard" style="display:none;padding-top:6px;border-top:1px solid var(--border-subtle);margin-top:4px">
-              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:5px">
+              <div style="display:flex;gap:6px 10px;flex-wrap:wrap;margin-bottom:5px">
                 <label class="check-row" style="margin:0;font-size:11px" data-help="Crear puntos de interés (POIs) en el mapa con foto y EXIF.">
                   <input type="checkbox" id="chkAutoCreatePois" checked />
                   <span>POIs (<span id="photoBatchCount">0</span>)</span>
@@ -10406,10 +10406,18 @@
                   <input type="checkbox" id="chkAutoCreateComments" checked />
                   <span>Comentarios</span>
                 </label>
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Graba las coordenadas GPS calculadas directamente en los metadatos EXIF de las fotos originales del dispositivo sin perder calidad ni resolución (Android pedirá permiso una vez para el lote).">
+                  <input type="checkbox" id="chkGeoModifyOriginals" />
+                  <span>✏️ Modificar originales (GPS)</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11px" data-help="Guarda una copia a resolución original con los datos GPS EXIF actualizados en tu galería (Pictures/geoData) para verlas en la galería o sincronizarlas con tus fotos internas.">
+                  <input type="checkbox" id="chkGeoCopyToGallery" />
+                  <span>🖼 Copiar en galería con GPS</span>
+                </label>
               </div>
               <input class="input" id="geotagAuthorInput" type="text" placeholder="Autor" maxlength="40" style="font-size:11.5px;padding:4px 7px;margin-bottom:5px" />
               <div class="form-row">
-                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute" data-help="Añade las fotos geoetiquetadas como POIs/comentarios.">✨ Añadir</button>
+                <button class="btn btn-primary btn-sm" type="button" id="btnApplyPhotosToRoute" data-help="Aplica las opciones marcadas (POIs, comentarios, modificar originales y/o copiar en galería con GPS).">✨ Aplicar / Añadir</button>
                 <button class="btn btn-ochre btn-sm" type="button" id="btnDownloadGeotaggedZip" data-help="Descarga un archivo ZIP con las fotos JPEG y coordenadas GPS escritas en EXIF.">⬇ ZIP EXIF</button>
               </div>
             </div>
@@ -19010,6 +19018,8 @@
               galleryPhotoId: ph.id,
               exif: {
                 fileName: ph.name || `Foto ${ph.id}`,
+                sourceUri: ph.uri || '',
+                folder: ph.folder || '',
                 dateIso,
                 dateMs: Number.isFinite(phMs) ? phMs : null,
                 dateFormatted: ph.dateFormatted || (dateIso ? new Date(dateIso).toLocaleString('es-ES') : ''),
@@ -19130,6 +19140,9 @@
         galleryPhotoId: ph.id,
         exif: {
           fileName: ph.name || `Foto ${ph.id}`,
+          sourceUri: ph.uri || '',
+          folder: ph.folder || '',
+          dateMs: Number.isFinite(phMs) ? phMs : null,
           dateIso,
           dateFormatted: ph.dateFormatted || (dateIso ? new Date(dateIso).toLocaleString('es-ES') : ''),
           hasGps: hasValidGps,
@@ -19636,8 +19649,10 @@
     const route = getActiveRoute();
     const createPois = $('chkAutoCreatePois') ? $('chkAutoCreatePois').checked : true;
     const createComments = $('chkAutoCreateComments') ? $('chkAutoCreateComments').checked : true;
-    if (!createPois && !createComments) {
-      return toast('Marca al menos una opción (crear POIs o comentarios).');
+    const modifyOriginals = $('chkGeoModifyOriginals') ? $('chkGeoModifyOriginals').checked : false;
+    const copyToGallery = $('chkGeoCopyToGallery') ? $('chkGeoCopyToGallery').checked : false;
+    if (!createPois && !createComments && !modifyOriginals && !copyToGallery) {
+      return toast('Marca al menos una opción (POIs, comentarios, modificar originales o copiar en galería).');
     }
 
     const activeExec = route ? getActiveExecution(route) : null;
@@ -19645,20 +19660,27 @@
     const targetDesc = route
       ? (activeExec ? `el recorrido «${activeExec.name}»` : `la ruta «${route.name}»`)
       : 'las rutas / recorridos correspondientes';
-    if (!confirm(`Se van a procesar ${batchSnapshot.length} foto(s) y añadir nuevos puntos/comentarios en ${targetDesc}.\n\nEste proceso puede añadir muchos puntos nuevos y tardar unos instantes (podrás cancelar en cualquier momento).\n\n¿Continuar?`)) {
+    const actionSummaryParts = [];
+    if (createPois) actionSummaryParts.push('• Crear POIs en ' + targetDesc);
+    if (createComments) actionSummaryParts.push('• Crear comentarios en ' + targetDesc);
+    if (modifyOriginals) actionSummaryParts.push('• ✏️ Modificar los metadatos GPS EXIF de las fotos originales');
+    if (copyToGallery) actionSummaryParts.push('• 🖼 Copiar las fotos con el GPS actualizado en tu galería (Pictures/geoData)');
+
+    if (!confirm(`Se van a procesar ${batchSnapshot.length} foto(s) con las siguientes acciones:\n\n${actionSummaryParts.join('\n')}\n\n¿Continuar?`)) {
       return;
     }
 
     const author = ($('geotagAuthorInput') && $('geotagAuthorInput').value.trim()) || getDefaultAuthorName();
     const today = new Date().toLocaleDateString('es-ES');
     const prog = createAsyncProgressController({
-      title: '📷 Añadiendo fotos geoetiquetadas',
+      title: '📷 Aplicando geoetiquetado de fotos',
       subtitle: 'Puedes cancelar en cualquier momento.'
     });
 
     const addedRecords = [];
     const processedIndices = new Set();
     const touchedTargets = new Set();
+    const deviceWriteItems = [];
     let appliedCount = 0;
 
     const rollbackAdded = () => {
@@ -19770,14 +19792,38 @@
         else state.userCommentsByRoute[targetRoute.id].unshift(newCmtObj);
       }
 
-      markRouteModified(targetRoute.id);
-      addedRecords.push({
-        isExec,
-        routeId: targetRoute.id,
-        execId: targetExec ? targetExec.id : null,
-        poiId: newPoiId,
-        cmtId: newCmtId
-      });
+      if (createPois || createComments) {
+        markRouteModified(targetRoute.id);
+        addedRecords.push({
+          isExec,
+          routeId: targetRoute.id,
+          execId: targetExec ? targetExec.id : null,
+          poiId: newPoiId,
+          cmtId: newCmtId
+        });
+      }
+
+      if ((modifyOriginals || copyToGallery) && Number.isFinite(Number(it.assignedLat)) && Number.isFinite(Number(it.assignedLon))) {
+        const dMs = Number(it.exif && it.exif.dateMs) || (it.exif && it.exif.dateIso ? Date.parse(it.exif.dateIso) : 0) || 0;
+        const srcUri = String((it.exif && it.exif.sourceUri) || '');
+        const hasLocalRef = Boolean(srcUri && srcUri.startsWith('content://'));
+        const rawFallback = !hasLocalRef && copyToGallery && typeof it.jpegDataUrl === 'string' && it.jpegDataUrl.includes(',')
+          ? it.jpegDataUrl.split(',')[1]
+          : '';
+        deviceWriteItems.push({
+          itemRef: it,
+          payload: {
+            uri: srcUri,
+            fileName: String((it.exif && it.exif.fileName) || `foto_${idx + 1}.jpg`),
+            dateMs: Number.isFinite(dMs) && dMs > 0 ? Math.round(dMs) : 0,
+            lat: Number(it.assignedLat),
+            lon: Number(it.assignedLon),
+            ele: Number.isFinite(Number(it.assignedEle)) ? Number(it.assignedEle) : null,
+            fallbackBase64: rawFallback
+          }
+        });
+      }
+
       processedIndices.add(idx);
       appliedCount++;
       touchedTargets.add(`${isExec ? 'exec' : 'route'}:${targetRoute.id}:${targetExec ? targetExec.id : ''}`);
@@ -19791,8 +19837,8 @@
     if (wasCancelled) {
       if (addedRecords.length > 0) {
         const shouldRollback = confirm(
-          `Proceso cancelado (${appliedCount} de ${batchSnapshot.length} foto(s) añadidas).\n\n` +
-          `Pulsa Aceptar para QUITAR los ${appliedCount} punto(s)/comentario(s) añadidos en esta exportación.\n` +
+          `Proceso cancelado (${appliedCount} de ${batchSnapshot.length} foto(s) procesadas).\n\n` +
+          `Pulsa Aceptar para QUITAR los ${addedRecords.length} punto(s)/comentario(s) añadidos en esta exportación.\n` +
           `Pulsa Cancelar para DEJARLOS guardados y salir.`
         );
         if (shouldRollback) {
@@ -19807,7 +19853,7 @@
           } else {
             renderRouteDetail(null);
           }
-          toast(`Exportación cancelada: se retiraron los ${appliedCount} punto(s) añadidos.`);
+          toast(`Exportación cancelada: se retiraron los ${addedRecords.length} punto(s) añadidos.`);
           return;
         }
       }
@@ -19823,7 +19869,7 @@
       } else {
         renderRouteDetail(null);
       }
-      toast(`Exportación cancelada: se conservaron ${appliedCount} punto(s) añadidos.`);
+      toast(`Exportación cancelada: se conservaron ${appliedCount} elemento(s) procesados.`);
       return;
     }
 
@@ -19831,22 +19877,111 @@
       return toast('Ninguna foto tiene una ruta o recorrido destino válido.');
     }
 
+    // Execute device-level EXIF modification and/or Gallery copy if checked
+    let deviceSummaryParts = [];
+    if ((modifyOriginals || copyToGallery) && deviceWriteItems.length > 0) {
+      const bridge = getNativeBridge();
+      if (bridge && typeof bridge.applyGeotagToDevicePhotos === 'function') {
+        try {
+          toast(
+            modifyOriginals && copyToGallery
+              ? '✏️🖼 Grabando GPS EXIF en originales y copiando en galería...'
+              : modifyOriginals
+                ? '✏️ Grabando GPS EXIF en las fotos originales...'
+                : '🖼 Copiando fotos con GPS en Pictures/geoData...',
+            3000
+          );
+          const payloadStr = JSON.stringify({
+            modifyOriginals,
+            copyToGallery,
+            items: deviceWriteItems.map((x) => x.payload)
+          });
+          const res = await callNativeAsync((cbId) => bridge.applyGeotagToDevicePhotos(payloadStr, cbId), 300000);
+          if (res && res.ok) {
+            if (modifyOriginals) {
+              if (res.writeDenied) {
+                deviceSummaryParts.push('permiso para modificar originales denegado');
+              } else if (res.modifiedCount > 0) {
+                deviceSummaryParts.push(`✏️ ${res.modifiedCount} original(es) actualizadas con GPS`);
+              } else {
+                deviceSummaryParts.push('no se pudieron modificar las originales (sin archivo local editable)');
+              }
+            }
+            if (copyToGallery) {
+              if (res.copiedCount > 0) {
+                deviceSummaryParts.push(`🖼 ${res.copiedCount} copia(s) guardadas en Pictures/geoData`);
+                // Also register newly copied gallery photos into local PhotoGalleryEngine index immediately
+                if (window.PhotoGalleryEngine && typeof window.PhotoGalleryEngine.putPhotosBatch === 'function' && Array.isArray(res.copiedPhotos) && res.copiedPhotos.length > 0) {
+                  try {
+                    const galleryRecords = res.copiedPhotos.map((cp, i) => {
+                      const refItem = deviceWriteItems[i] ? deviceWriteItems[i].itemRef : null;
+                      const thumb = (refItem && refItem.thumbDataUrl) || '';
+                      const dMs = Number(cp.dateMs) || Date.now();
+                      return {
+                        id: cp.id || `android_gps_${Date.now()}_${i}`,
+                        name: cp.name || `foto_gps_${i + 1}.jpg`,
+                        folder: cp.folder || 'Pictures/geoData',
+                        uri: cp.uri || '',
+                        lat: Number(cp.lat),
+                        lon: Number(cp.lon),
+                        dateMs: dMs,
+                        dateIso: new Date(dMs).toISOString(),
+                        dateFormatted: formatAutoPhotoStamp(dMs),
+                        pinThumb: thumb,
+                        viewThumb: thumb
+                      };
+                    });
+                    await window.PhotoGalleryEngine.putPhotosBatch(galleryRecords);
+                    state.photoGalleryCache = await window.PhotoGalleryEngine.getAllPhotos();
+                    if (typeof refreshPhotoGalleryDbCount === 'function') refreshPhotoGalleryDbCount();
+                    if (state.photoGalleryVisible && typeof renderPhotoGalleryOnMap === 'function') renderPhotoGalleryOnMap();
+                  } catch (_) {}
+                }
+              } else {
+                deviceSummaryParts.push('no se pudo copiar ninguna foto en galería');
+              }
+            }
+          } else {
+            deviceSummaryParts.push((res && res.error) || 'error escribiendo GPS en fotos del móvil');
+          }
+        } catch (err) {
+          deviceSummaryParts.push('error escribiendo GPS: ' + (err && err.message ? err.message : err));
+        }
+      } else {
+        // Web/PC fallback: download EXIF-geotagged JPEGs (ZIP if multiple)
+        try {
+          const validBatch = deviceWriteItems.map((x) => x.itemRef);
+          if (validBatch.length === 1 && window.PhotoExifEngine.writeGpsExifToJpeg) {
+            const it = validBatch[0];
+            const outUrl = window.PhotoExifEngine.writeGpsExifToJpeg(it.jpegDataUrl || it.thumbDataUrl, it.assignedLat, it.assignedLon, it.assignedEle);
+            const base = String((it.exif && it.exif.fileName) || 'foto').replace(/\.[^.]+$/, '');
+            window.PhotoExifEngine.downloadDataUrl(outUrl, `${base}_gps.jpg`);
+            deviceSummaryParts.push('⬇ descargada copia JPEG con GPS EXIF');
+          } else if (validBatch.length > 1 && window.PhotoExifEngine.downloadGeotaggedZip) {
+            await window.PhotoExifEngine.downloadGeotaggedZip(validBatch, route ? route.name : 'geoData_fotos');
+            deviceSummaryParts.push(`⬇ descargado ZIP con ${validBatch.length} foto(s) con GPS EXIF`);
+          }
+        } catch (_) {}
+      }
+    }
+
     state.photoBatch = [];
     state.previewPhotoBatchIdx = null;
     savePersistedState();
     renderMapOverlays();
+    const extraSuffix = deviceSummaryParts.length > 0 ? ` · ${deviceSummaryParts.join(' · ')}` : '';
     if (!route) {
       renderRoutesList();
       renderUnifiedPoisOnMap();
       renderRouteDetail(null);
-      toast(`¡${appliedCount} foto(s) asignadas como observación a ${touchedTargets.size} ruta(s)/recorrido(s)!`);
+      toast(`¡${appliedCount} foto(s) procesadas${createPois || createComments ? ` en ${touchedTargets.size} ruta(s)/recorrido(s)` : ''}!${extraSuffix}`, 4200);
       return;
     }
     if (activeExec) {
-      toast(`¡${appliedCount} foto(s) añadidas al recorrido con sus metadatos GPS EXIF!`);
+      toast(`¡${appliedCount} foto(s) procesadas en el recorrido!${extraSuffix}`, 4200);
       refreshActiveExecutionViews(route, activeExec);
     } else {
-      toast(`¡${appliedCount} foto(s) añadidas a la ruta con sus metadatos GPS EXIF!`);
+      toast(`¡${appliedCount} foto(s) procesadas en la ruta!${extraSuffix}`, 4200);
       const updated = getActiveRoute();
       renderRoutesList();
       renderRouteDetail(updated);
@@ -20965,7 +21100,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.7';
+  const WEB_APP_VERSION = '2.1.8';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {

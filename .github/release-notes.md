@@ -1,3 +1,7 @@
+## Novedades en v2.1.8
+- **Modificar fotos originales con GPS EXIF en «📷 GeoTag fotos» (`✏️ Modificar originales`)**: nueva casilla en el lote de geoetiquetado que graba directamente las coordenadas GPS (latitud, longitud y altitud) en los metadatos EXIF de las fotos originales del dispositivo sin pérdida de calidad ni resolución (usando el permiso nativo en lote de Android `MediaStore.createWriteRequest` o acceso directo en carpetas SAF). Ideal para geolocalizar fotos recibidas de terceros antes de moverlas o sincronizarlas.
+- **Copiar fotos en galería con GPS actualizado (`🖼 Copiar en galería con GPS`)**: nueva casilla que guarda una copia a resolución original con los datos GPS EXIF actualizados en `Pictures/geoData` (visible al instante en tu galería y Google Fotos, y añadida automáticamente al índice local de fotos de la app). Ambas casillas pueden usarse junto con POIs/comentarios o de forma independiente (sin crear POIs).
+
 ## Novedades en v2.1.7
 - **Botón «📁 Carpeta» en «📷 GeoTag fotos» (sin pasar por el selector estilo Google Fotos)**: nuevo botón junto a *📂 Elegir fotos* y *🖼 Galería* para cargar fotos directamente desde una carpeta concreta del dispositivo. En Android abre un selector rápido con todas las carpetas reales del móvil (`DCIM/Camera`, `Pictures/geoData`, `Download/...`, etc.), filtro opcional por fecha/hora de la ruta (`±2 h`) y botón **📂 Explorar otra carpeta (Archivos)** (`ACTION_OPEN_DOCUMENT_TREE`); en PC/navegador abre directamente el selector nativo de carpetas del sistema.
 

@@ -49,6 +49,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
@@ -58,6 +59,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.exifinterface.media.ExifInterface as AndroidXExifInterface
 import androidx.health.connect.client.PermissionController
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.CoroutineScope
@@ -683,6 +685,198 @@ class MainActivity : AppCompatActivity() {
                 }.toString())
             }
         }
+    }
+
+    private data class GeotagWriteItem(
+        val rawUriStr: String,
+        val resolvedUri: Uri?,
+        val fileName: String,
+        val dateMs: Long,
+        val lat: Double,
+        val lon: Double,
+        val ele: Double?,
+        val fallbackBase64: String
+    )
+
+    private data class PendingGeotagWriteJob(
+        val callbackId: String,
+        val modifyOriginals: Boolean,
+        val copyToGallery: Boolean,
+        val items: List<GeotagWriteItem>
+    )
+
+    private var pendingGeotagWriteJob: PendingGeotagWriteJob? = null
+
+    private val mediaWriteRequestLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val job = pendingGeotagWriteJob
+        pendingGeotagWriteJob = null
+        if (job == null) return@registerForActivityResult
+        val approved = result.resultCode == RESULT_OK
+        mainScope.launch(Dispatchers.IO) {
+            executeGeotagWriteJob(job, mediaStoreWriteApproved = approved)
+        }
+    }
+
+    private fun writeGpsExifToFd(fd: java.io.FileDescriptor, lat: Double, lon: Double, ele: Double?, dateMs: Long) {
+        val exif = AndroidXExifInterface(fd)
+        exif.setLatLong(lat, lon)
+        if (ele != null && !ele.isNaN() && ele > -500.0 && ele < 10000.0) {
+            exif.setAltitude(ele)
+        }
+        if (dateMs > 0L) {
+            val existingDt = exif.getAttribute(AndroidXExifInterface.TAG_DATETIME_ORIGINAL)
+            if (existingDt.isNullOrBlank()) {
+                val fmt = java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(java.util.Date(dateMs))
+                exif.setAttribute(AndroidXExifInterface.TAG_DATETIME_ORIGINAL, fmt)
+                exif.setAttribute(AndroidXExifInterface.TAG_DATETIME, fmt)
+            }
+        }
+        exif.saveAttributes()
+    }
+
+    private fun copyPhotoToGalleryWithGps(item: GeotagWriteItem): JSONObject? {
+        val cleanOrig = item.fileName.trim().ifBlank { "foto_${System.currentTimeMillis()}.jpg" }
+        val baseNoExt = cleanOrig.replace(Regex("\\.[^.]+$"), "").ifBlank { "foto_${System.currentTimeMillis()}" }
+        val outName = if (baseNoExt.endsWith("_gps", ignoreCase = true)) "$baseNoExt.jpg" else "${baseNoExt}_gps.jpg"
+
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, outName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (item.dateMs > 0L) {
+                put(MediaStore.Images.Media.DATE_TAKEN, item.dateMs)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/geoData")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val newUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        try {
+            var wroteBytes = false
+            val srcUri = item.resolvedUri
+            if (srcUri != null) {
+                val srcMime = (contentResolver.getType(srcUri) ?: "").lowercase(Locale.US)
+                val isJpeg = srcMime.contains("jpeg") || srcMime.contains("jpg") ||
+                    cleanOrig.endsWith(".jpg", ignoreCase = true) || cleanOrig.endsWith(".jpeg", ignoreCase = true)
+                if (isJpeg) {
+                    contentResolver.openInputStream(srcUri)?.use { ins ->
+                        contentResolver.openOutputStream(newUri)?.use { outs ->
+                            ins.copyTo(outs, 65536)
+                            outs.flush()
+                            wroteBytes = true
+                        }
+                    }
+                } else {
+                    // Transcode PNG/WebP/HEIC to high-quality JPEG so EXIF GPS tags are stored reliably
+                    val bmp = contentResolver.openInputStream(srcUri)?.use { BitmapFactory.decodeStream(it) }
+                    if (bmp != null) {
+                        contentResolver.openOutputStream(newUri)?.use { outs ->
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 95, outs)
+                            outs.flush()
+                            wroteBytes = true
+                        }
+                        bmp.recycle()
+                    }
+                }
+            }
+            if (!wroteBytes && item.fallbackBase64.isNotBlank()) {
+                val bytes = Base64.decode(item.fallbackBase64, Base64.DEFAULT)
+                if (bytes.isNotEmpty()) {
+                    contentResolver.openOutputStream(newUri)?.use { outs ->
+                        outs.write(bytes)
+                        outs.flush()
+                        wroteBytes = true
+                    }
+                }
+            }
+            if (!wroteBytes) {
+                try { contentResolver.delete(newUri, null, null) } catch (_: Exception) {}
+                return null
+            }
+
+            // Embed GPS EXIF into the newly created Gallery image
+            contentResolver.openFileDescriptor(newUri, "rw")?.use { pfd ->
+                writeGpsExifToFd(pfd.fileDescriptor, item.lat, item.lon, item.ele, item.dateMs)
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val doneVals = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                contentResolver.update(newUri, doneVals, null, null)
+            }
+
+            val newId = newUri.lastPathSegment?.toLongOrNull()
+            return JSONObject().apply {
+                put("id", if (newId != null) "android_$newId" else "android_${System.currentTimeMillis()}")
+                put("name", outName)
+                put("folder", "Pictures/geoData")
+                put("uri", newUri.toString())
+                put("lat", item.lat)
+                put("lon", item.lon)
+                put("dateMs", if (item.dateMs > 0L) item.dateMs else System.currentTimeMillis())
+            }
+        } catch (e: Exception) {
+            try { contentResolver.delete(newUri, null, null) } catch (_: Exception) {}
+            return null
+        }
+    }
+
+    private fun executeGeotagWriteJob(job: PendingGeotagWriteJob, mediaStoreWriteApproved: Boolean) {
+        var modifiedCount = 0
+        var modifyFailed = 0
+        var modifySkippedNotFound = 0
+        var copiedCount = 0
+        var copyFailed = 0
+        val copiedPhotosArr = JSONArray()
+        val writeDenied = job.modifyOriginals && !mediaStoreWriteApproved
+
+        for (item in job.items) {
+            if (job.modifyOriginals) {
+                val targetUri = item.resolvedUri
+                if (targetUri == null) {
+                    modifySkippedNotFound++
+                } else {
+                    val isMediaStore = targetUri.authority == MediaStore.AUTHORITY
+                    if (isMediaStore && !mediaStoreWriteApproved && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        modifyFailed++
+                    } else {
+                        try {
+                            var okWrite = false
+                            contentResolver.openFileDescriptor(targetUri, "rw")?.use { pfd ->
+                                writeGpsExifToFd(pfd.fileDescriptor, item.lat, item.lon, item.ele, item.dateMs)
+                                okWrite = true
+                            }
+                            if (okWrite) modifiedCount++ else modifyFailed++
+                        } catch (_: Exception) {
+                            modifyFailed++
+                        }
+                    }
+                }
+            }
+
+            if (job.copyToGallery) {
+                val copied = try { copyPhotoToGalleryWithGps(item) } catch (_: Exception) { null }
+                if (copied != null) {
+                    copiedCount++
+                    copiedPhotosArr.put(copied)
+                } else {
+                    copyFailed++
+                }
+            }
+        }
+
+        deliverNativeCallback(job.callbackId, JSONObject().apply {
+            put("ok", true)
+            put("modifiedCount", modifiedCount)
+            put("modifyFailed", modifyFailed)
+            put("modifySkippedNotFound", modifySkippedNotFound)
+            put("writeDenied", writeDenied)
+            put("copiedCount", copiedCount)
+            put("copyFailed", copyFailed)
+            put("copiedPhotos", copiedPhotosArr)
+        }.toString())
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -3283,7 +3477,7 @@ class MainActivity : AppCompatActivity() {
                     pendingGeotagTreeFromMs = fromMs
                     pendingGeotagTreeToMs = toMs
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                     }
                     geotagFolderTreeLauncher.launch(intent)
                 } catch (e: Exception) {
@@ -3409,6 +3603,96 @@ class MainActivity : AppCompatActivity() {
                     deliverNativeCallback(callbackId, JSONObject().apply {
                         put("ok", false)
                         put("error", e.message ?: "Error leyendo carpeta de fotos")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun applyGeotagToDevicePhotos(payloadJson: String, callbackId: String) {
+            mainScope.launch(Dispatchers.IO) {
+                try {
+                    val root = JSONObject(payloadJson)
+                    val modifyOriginals = root.optBoolean("modifyOriginals", false)
+                    val copyToGallery = root.optBoolean("copyToGallery", false)
+                    val arr = root.optJSONArray("items") ?: JSONArray()
+                    val resolvedItems = mutableListOf<GeotagWriteItem>()
+                    val mediaStoreUrisToWrite = linkedSetOf<Uri>()
+
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val lat = obj.optDouble("lat", Double.NaN)
+                        val lon = obj.optDouble("lon", Double.NaN)
+                        if (lat.isNaN() || lon.isNaN()) continue
+                        val eleRaw = if (obj.has("ele") && !obj.isNull("ele")) obj.optDouble("ele", Double.NaN) else Double.NaN
+                        val ele = if (eleRaw.isNaN()) null else eleRaw
+                        val rawUri = obj.optString("uri", "").trim()
+                        val fileName = obj.optString("fileName", "").trim()
+                        val dateMs = obj.optLong("dateMs", 0L)
+                        val fallbackB64 = obj.optString("fallbackBase64", "")
+
+                        var resolvedUri: Uri? = null
+                        if (rawUri.startsWith("content://")) {
+                            val parsed = Uri.parse(rawUri)
+                            // Keep SAF document URIs directly if writable/readable; otherwise normalize to canonical MediaStore URI
+                            if (parsed.authority == "com.android.externalstorage.documents" ||
+                                parsed.authority == "com.android.providers.downloads.documents"
+                            ) {
+                                resolvedUri = parsed
+                            } else {
+                                resolvedUri = resolveLocalPhotoUri(rawUri, fileName, dateMs)?.first
+                            }
+                        }
+                        if (resolvedUri == null && (fileName.isNotBlank() || dateMs > 0L)) {
+                            resolvedUri = resolveLocalPhotoUri("", fileName, dateMs)?.first
+                        }
+
+                        if (modifyOriginals && resolvedUri != null && resolvedUri.authority == MediaStore.AUTHORITY) {
+                            mediaStoreUrisToWrite.add(resolvedUri)
+                        }
+
+                        resolvedItems.add(
+                            GeotagWriteItem(
+                                rawUriStr = rawUri,
+                                resolvedUri = resolvedUri,
+                                fileName = fileName,
+                                dateMs = dateMs,
+                                lat = lat,
+                                lon = lon,
+                                ele = ele,
+                                fallbackBase64 = fallbackB64
+                            )
+                        )
+                    }
+
+                    val job = PendingGeotagWriteJob(
+                        callbackId = callbackId,
+                        modifyOriginals = modifyOriginals,
+                        copyToGallery = copyToGallery,
+                        items = resolvedItems
+                    )
+
+                    if (modifyOriginals && mediaStoreUrisToWrite.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        runOnUiThread {
+                            try {
+                                pendingGeotagWriteJob = job
+                                val pi = MediaStore.createWriteRequest(contentResolver, mediaStoreUrisToWrite.toList())
+                                mediaWriteRequestLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                            } catch (e: Exception) {
+                                pendingGeotagWriteJob = null
+                                mainScope.launch(Dispatchers.IO) {
+                                    executeGeotagWriteJob(job, mediaStoreWriteApproved = false)
+                                }
+                            }
+                        }
+                        return@launch
+                    }
+
+                    executeGeotagWriteJob(job, mediaStoreWriteApproved = true)
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error guardando GPS EXIF en las fotos")
                     }.toString())
                 }
             }
