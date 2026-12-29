@@ -169,6 +169,7 @@
             mode: ['private', 'room', 'public'].includes(parsed.mode) ? parsed.mode : 'room',
             roomCode: sanitizeRoomCode(parsed.roomCode || ''),
             shareRouteTrack: parsed.shareRouteTrack !== false,
+            shareTrailTrack: parsed.shareTrailTrack !== false,
             intervalSec: Math.max(5, Math.min(60, Number(parsed.intervalSec) || 10)),
             firebaseUrl: String(parsed.firebaseUrl || '').trim().replace(/\/+$/, '')
           };
@@ -179,6 +180,7 @@
       mode: 'room',
       roomCode: '',
       shareRouteTrack: true,
+      shareTrailTrack: true,
       intervalSec: 10,
       firebaseUrl: ''
     };
@@ -190,6 +192,7 @@
         mode: cfg.mode || 'room',
         roomCode: sanitizeRoomCode(cfg.roomCode || ''),
         shareRouteTrack: cfg.shareRouteTrack !== false,
+        shareTrailTrack: cfg.shareTrailTrack !== false,
         intervalSec: Math.max(5, Math.min(60, Number(cfg.intervalSec) || 10)),
         firebaseUrl: String(cfg.firebaseUrl || '').trim().replace(/\/+$/, '')
       }));
@@ -880,6 +883,7 @@
           progressPct: Number.isFinite(Number(data.progressPct)) ? Math.round(Number(data.progressPct)) : null,
           routeName: String(data.routeName || '').slice(0, 80),
           routePts: Array.isArray(data.routePts) && data.routePts.length >= 2 ? simplifyPointsForLive(data.routePts, 90) : null,
+          trailPts: Array.isArray(data.trailPts) && data.trailPts.length >= 2 ? simplifyPointsForLive(data.trailPts, 180) : null,
           recording: Boolean(data.recording),
           following: Boolean(data.following),
           updatedAt: Date.now()

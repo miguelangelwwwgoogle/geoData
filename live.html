@@ -179,7 +179,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="vendor/leaflet.js"></script>
-  <script src="js/live-share.js?v=20261229-v2300"></script>
+  <script src="js/live-share.js?v=20261229-v2302"></script>
   <script>
     (function () {
       'use strict';
@@ -203,7 +203,9 @@
 
       const peerMarkers = new Map();
       const peerRouteLines = new Map();
+      const peerTrailLines = new Map();
       let sharedRouteLine = null;
+      let selfTrailPoints = [];
 
       function toast(msg, ms = 3200) {
         const el = $('toast');
@@ -256,6 +258,8 @@
         peerMarkers.clear();
         for (const l of peerRouteLines.values()) map.removeLayer(l);
         peerRouteLines.clear();
+        for (const t of peerTrailLines.values()) map.removeLayer(t);
+        peerTrailLines.clear();
         if (sharedRouteLine) { map.removeLayer(sharedRouteLine); sharedRouteLine = null; }
       }
 
@@ -267,6 +271,10 @@
         }
         for (const l of peerRouteLines.values()) {
           const b = l.getBounds();
+          if (b && b.isValid()) { pts.push(b.getSouthWest(), b.getNorthEast()); }
+        }
+        for (const t of peerTrailLines.values()) {
+          const b = t.getBounds();
           if (b && b.isValid()) { pts.push(b.getSouthWest(), b.getNorthEast()); }
         }
         for (const m of peerMarkers.values()) pts.push(m.getLatLng());
@@ -299,6 +307,7 @@
             return;
           }
           broadcastingSelf = true;
+          selfTrailPoints = [];
           $('btnBroadcastSelf').textContent = '⏹ Dejar de emitir';
           $('btnBroadcastSelf').className = 'btn btn-danger';
         }
@@ -314,6 +323,13 @@
               heading: Number.isFinite(c.heading) ? c.heading : 0,
               speedKmh: spd
             };
+            if (broadcastingSelf) {
+              const prev = selfTrailPoints[selfTrailPoints.length - 1];
+              if (!prev || Math.hypot(selfPos.lat - prev[0], selfPos.lon - prev[1]) > 0.00004) {
+                selfTrailPoints.push([selfPos.lat, selfPos.lon]);
+                if (selfTrailPoints.length > 600) selfTrailPoints = LS.simplifyPointsForLive(selfTrailPoints, 180);
+              }
+            }
             updateSelfArrowMarker(selfPos);
             if (broadcastingSelf && session && Date.now() - lastBroadcastAt >= 4000) {
               lastBroadcastAt = Date.now();
@@ -325,7 +341,8 @@
                 heading: selfPos.heading,
                 speedKmh: selfPos.speedKmh,
                 eleM: selfPos.eleM,
-                routeName: (session.getSharedRoute() && session.getSharedRoute().name) || ''
+                routeName: (session.getSharedRoute() && session.getSharedRoute().name) || '',
+                trailPts: selfTrailPoints.length >= 2 ? selfTrailPoints : null
               });
             }
           },
@@ -399,6 +416,24 @@
 
         for (const p of peers) {
           activeIds.add(p.clientId);
+          // Render traversed trail polyline (since following/recording start) when shared by participant
+          if (Array.isArray(p.trailPts) && p.trailPts.length >= 2) {
+            const trailColor = p.isSelf ? '#2563eb' : (p.color || '#e11d48');
+            if (!peerTrailLines.has(p.clientId)) {
+              peerTrailLines.set(p.clientId, L.polyline(p.trailPts, {
+                color: trailColor,
+                weight: 4.5,
+                opacity: 0.94,
+                lineCap: 'round',
+                lineJoin: 'round'
+              }).bindTooltip(`Recorrido de ${p.name || 'Usuario'}`, { sticky: true }).addTo(map));
+            } else {
+              peerTrailLines.get(p.clientId).setLatLngs(p.trailPts);
+            }
+          } else if (peerTrailLines.has(p.clientId)) {
+            map.removeLayer(peerTrailLines.get(p.clientId));
+            peerTrailLines.delete(p.clientId);
+          }
           if (p.isSelf) {
             updateSelfArrowMarker(p);
             continue;
@@ -449,6 +484,12 @@
           if (!activeIds.has(id)) {
             map.removeLayer(l);
             peerRouteLines.delete(id);
+          }
+        }
+        for (const [id, t] of peerTrailLines.entries()) {
+          if (!activeIds.has(id)) {
+            map.removeLayer(t);
+            peerTrailLines.delete(id);
           }
         }
 

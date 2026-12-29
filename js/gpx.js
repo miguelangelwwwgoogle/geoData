@@ -81,7 +81,11 @@
     let hasTimestamps = true;
 
     for (let i = 0; i < n; i++) {
-      if (!pts[i].time || Number.isNaN(pts[i].time)) hasTimestamps = false;
+      if (!pts[i].time || Number.isNaN(pts[i].time)) {
+        hasTimestamps = false;
+      } else if (i > 0 && hasTimestamps && pts[i].time < pts[i - 1].time) {
+        hasTimestamps = false;
+      }
       if (pts[i].ele < minEle) minEle = pts[i].ele;
       if (pts[i].ele > maxEle) maxEle = pts[i].ele;
 
@@ -104,6 +108,9 @@
           refEle = smoothEle[i];
         }
       }
+    }
+    if (n > 1 && hasTimestamps && pts[n - 1].time <= pts[0].time) {
+      hasTimestamps = false;
     }
 
     // 3. Compute speed per point (use explicit speed, timestamps, or Tobler/cycling slope estimate)

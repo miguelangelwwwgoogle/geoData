@@ -4297,16 +4297,25 @@
     let panel = document.getElementById('floatingHowToGuide');
     if (panel) panel.remove();
 
+    const initW = Math.min(308, Math.max(220, window.innerWidth - 16));
+    const initH = Math.min(Math.round(window.innerHeight * 0.52), 420);
+    const initLeft = Math.max(8, window.innerWidth - initW - 8);
+    const initTop = Math.max(56, window.innerHeight - initH - 72);
+
     panel = document.createElement('aside');
     panel.id = 'floatingHowToGuide';
     panel.setAttribute('role', 'region');
     panel.setAttribute('aria-label', 'Guía paso a paso');
     panel.style.cssText = [
       'position:fixed',
-      'right:8px',
-      'bottom:72px',
-      'width:min(308px, calc(100vw - 16px))',
-      'max-height:58vh',
+      `left:${initLeft}px`,
+      `top:${initTop}px`,
+      `width:${initW}px`,
+      `height:${initH}px`,
+      'min-width:210px',
+      'min-height:130px',
+      'max-width:calc(100vw - 12px)',
+      'max-height:calc(100vh - 16px)',
       'z-index:9400',
       'display:flex',
       'flex-direction:column',
@@ -4316,7 +4325,8 @@
       'border-radius:12px',
       'box-shadow:0 10px 28px rgba(0,0,0,0.48)',
       'overflow:hidden',
-      'font-size:11.5px'
+      'font-size:11.5px',
+      'box-sizing:border-box'
     ].join(';');
 
     const total = guide.steps.length;
@@ -4339,16 +4349,20 @@
       }).join('');
 
       return `
-        <div id="floatingHowToHeader" style="display:flex;align-items:center;gap:5px;padding:7px 9px;background:var(--bg-surface-alt, #1d2a26);border-bottom:1px solid var(--border-subtle, #2b3c37)">
+        <div id="floatingHowToHeader" title="Arrastra desde aquí para mover la guía" style="display:flex;align-items:center;gap:5px;padding:7px 9px;background:var(--bg-surface-alt, #1d2a26);border-bottom:1px solid var(--border-subtle, #2b3c37);cursor:move;touch-action:none;user-select:none;flex-shrink:0">
+          <span aria-hidden="true" style="font-size:12px;color:var(--ink-muted, #94a3b8);flex-shrink:0;line-height:1">⠿</span>
           <strong style="flex:1;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(guide.titulo)}">📌 ${escHtml(guide.titulo)}</strong>
-          <span class="mono" id="floatingHowToProgress" style="font-size:10px;color:var(--accent-pine, #4ade80);font-weight:800">0/${total}</span>
+          <span class="mono" id="floatingHowToProgress" style="font-size:10px;color:var(--accent-pine, #4ade80);font-weight:800;flex-shrink:0">0/${total}</span>
           <button type="button" class="btn btn-ghost btn-sm" id="btnFloatingHowToDownload" title="Descargar esta guía en HTML" style="padding:2px 6px;font-size:11px">⬇</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnFloatingHowToToggle" title="Minimizar / expandir guía" style="padding:2px 6px;font-size:11px">−</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnFloatingHowToClose" title="Cerrar guía" style="padding:2px 6px;font-size:11px">✕</button>
         </div>
-        <div id="floatingHowToList" style="padding:7px;overflow-y:auto;display:flex;flex-direction:column;gap:5px">
+        <div id="floatingHowToList" style="flex:1;min-height:0;padding:7px 7px 18px 7px;overflow-y:auto;display:flex;flex-direction:column;gap:5px">
           ${stepsHtml}
           ${guide.note ? `<div style="font-size:10.5px;padding:6px 8px;border-radius:7px;background:rgba(245,158,11,0.14);border-left:3px solid #f59e0b;color:var(--ink-primary)">💡 ${escHtml(guide.note)}</div>` : ''}
+        </div>
+        <div id="btnFloatingHowToResize" role="separator" aria-label="Cambiar tamaño de la guía" title="Arrastra para cambiar ancho y alto" style="position:absolute;right:0;bottom:0;width:24px;height:24px;cursor:nwse-resize;touch-action:none;display:flex;align-items:flex-end;justify-content:flex-end;padding:3px;color:var(--accent-pine, #4ade80);background:linear-gradient(135deg, transparent 48%, rgba(34,197,94,0.28) 49%);border-bottom-right-radius:10px;user-select:none">
+          <span aria-hidden="true" style="font-size:11px;line-height:1;font-weight:800">◢</span>
         </div>`;
     };
 
@@ -4356,9 +4370,131 @@
     document.body.appendChild(panel);
 
     let minimized = false;
+    let savedWidth = initW;
+    let savedHeight = initH;
+    const headerEl = panel.querySelector('#floatingHowToHeader');
     const listEl = panel.querySelector('#floatingHowToList');
     const progEl = panel.querySelector('#floatingHowToProgress');
     const toggleBtn = panel.querySelector('#btnFloatingHowToToggle');
+    const resizeHandle = panel.querySelector('#btnFloatingHowToResize');
+
+    const clampPosition = () => {
+      const rect = panel.getBoundingClientRect();
+      const maxLeft = Math.max(6, window.innerWidth - Math.min(rect.width, window.innerWidth - 12) - 6);
+      const maxTop = Math.max(6, window.innerHeight - Math.min(rect.height, window.innerHeight - 12) - 6);
+      const curLeft = parseFloat(panel.style.left);
+      const curTop = parseFloat(panel.style.top);
+      const nextLeft = Math.max(6, Math.min(maxLeft, Number.isFinite(curLeft) ? curLeft : rect.left));
+      const nextTop = Math.max(6, Math.min(maxTop, Number.isFinite(curTop) ? curTop : rect.top));
+      panel.style.left = `${Math.round(nextLeft)}px`;
+      panel.style.top = `${Math.round(nextTop)}px`;
+    };
+
+    // Drag header to move anywhere on screen (touch & mouse via Pointer Events)
+    if (headerEl) {
+      let dragActive = false;
+      let dragPointerId = null;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let panelStartLeft = 0;
+      let panelStartTop = 0;
+
+      headerEl.addEventListener('pointerdown', (ev) => {
+        if (ev.target && ev.target.closest('button')) return;
+        dragActive = true;
+        dragPointerId = ev.pointerId;
+        const rect = panel.getBoundingClientRect();
+        dragStartX = ev.clientX;
+        dragStartY = ev.clientY;
+        panelStartLeft = rect.left;
+        panelStartTop = rect.top;
+        panel.style.left = `${Math.round(rect.left)}px`;
+        panel.style.top = `${Math.round(rect.top)}px`;
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
+        try { headerEl.setPointerCapture(ev.pointerId); } catch (_) {}
+        ev.preventDefault();
+      });
+
+      headerEl.addEventListener('pointermove', (ev) => {
+        if (!dragActive || ev.pointerId !== dragPointerId) return;
+        const rect = panel.getBoundingClientRect();
+        const maxLeft = Math.max(6, window.innerWidth - rect.width - 6);
+        const maxTop = Math.max(6, window.innerHeight - rect.height - 6);
+        const nextLeft = Math.max(6, Math.min(maxLeft, panelStartLeft + (ev.clientX - dragStartX)));
+        const nextTop = Math.max(6, Math.min(maxTop, panelStartTop + (ev.clientY - dragStartY)));
+        panel.style.left = `${Math.round(nextLeft)}px`;
+        panel.style.top = `${Math.round(nextTop)}px`;
+      });
+
+      const endDrag = (ev) => {
+        if (!dragActive || ev.pointerId !== dragPointerId) return;
+        dragActive = false;
+        dragPointerId = null;
+        try { headerEl.releasePointerCapture(ev.pointerId); } catch (_) {}
+      };
+      headerEl.addEventListener('pointerup', endDrag);
+      headerEl.addEventListener('pointercancel', endDrag);
+    }
+
+    // Drag bottom-right corner handle to resize both width and height (touch & mouse)
+    if (resizeHandle) {
+      let resizeActive = false;
+      let resizePointerId = null;
+      let resizeStartX = 0;
+      let resizeStartY = 0;
+      let startW = initW;
+      let startH = initH;
+
+      resizeHandle.addEventListener('pointerdown', (ev) => {
+        if (minimized) return;
+        resizeActive = true;
+        resizePointerId = ev.pointerId;
+        const rect = panel.getBoundingClientRect();
+        resizeStartX = ev.clientX;
+        resizeStartY = ev.clientY;
+        startW = rect.width;
+        startH = rect.height;
+        panel.style.left = `${Math.round(rect.left)}px`;
+        panel.style.top = `${Math.round(rect.top)}px`;
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
+        try { resizeHandle.setPointerCapture(ev.pointerId); } catch (_) {}
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+
+      resizeHandle.addEventListener('pointermove', (ev) => {
+        if (!resizeActive || ev.pointerId !== resizePointerId) return;
+        const rect = panel.getBoundingClientRect();
+        const maxW = Math.max(210, window.innerWidth - rect.left - 6);
+        const maxH = Math.max(130, window.innerHeight - rect.top - 6);
+        const nextW = Math.round(Math.max(210, Math.min(maxW, startW + (ev.clientX - resizeStartX))));
+        const nextH = Math.round(Math.max(130, Math.min(maxH, startH + (ev.clientY - resizeStartY))));
+        savedWidth = nextW;
+        savedHeight = nextH;
+        panel.style.width = `${nextW}px`;
+        panel.style.height = `${nextH}px`;
+      });
+
+      const endResize = (ev) => {
+        if (!resizeActive || ev.pointerId !== resizePointerId) return;
+        resizeActive = false;
+        resizePointerId = null;
+        try { resizeHandle.releasePointerCapture(ev.pointerId); } catch (_) {}
+      };
+      resizeHandle.addEventListener('pointerup', endResize);
+      resizeHandle.addEventListener('pointercancel', endResize);
+    }
+
+    const onWinResize = () => {
+      if (!document.body.contains(panel)) {
+        window.removeEventListener('resize', onWinResize);
+        return;
+      }
+      clampPosition();
+    };
+    window.addEventListener('resize', onWinResize);
 
     panel.querySelectorAll('.howto-step-chk').forEach((chk) => {
       chk.addEventListener('change', () => {
@@ -4385,7 +4521,17 @@
     toggleBtn.addEventListener('click', () => {
       minimized = !minimized;
       if (listEl) listEl.style.display = minimized ? 'none' : 'flex';
-      panel.style.width = minimized ? 'auto' : 'min(308px, calc(100vw - 16px))';
+      if (resizeHandle) resizeHandle.style.display = minimized ? 'none' : 'flex';
+      if (minimized) {
+        panel.style.minHeight = '0';
+        panel.style.height = 'auto';
+        panel.style.width = `${Math.min(savedWidth, 250)}px`;
+      } else {
+        panel.style.minHeight = '130px';
+        panel.style.width = `${Math.min(savedWidth, Math.max(210, window.innerWidth - 12))}px`;
+        panel.style.height = `${Math.min(savedHeight, Math.max(130, window.innerHeight - 16))}px`;
+      }
+      clampPosition();
       toggleBtn.textContent = minimized ? '＋' : '−';
     });
 
@@ -4394,6 +4540,7 @@
     });
 
     panel.querySelector('#btnFloatingHowToClose').addEventListener('click', () => {
+      window.removeEventListener('resize', onWinResize);
       panel.remove();
     });
   }
