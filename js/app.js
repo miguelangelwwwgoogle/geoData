@@ -10331,6 +10331,7 @@
     const rows = [];
     const add = (k, v) => { if (v !== null && v !== undefined && v !== '') rows.push([k, String(v)]); };
     add('Archivo', exif.fileName);
+    add('Origen', exif.sourcePath || (exif.fromCamera ? 'Pictures/geoData' : null));
     add('Dimensiones', exif.width && exif.height ? `${exif.width} × ${exif.height} px (${exif.fileSizeKb || '?'} KB)` : null);
     add('Fecha captura', exif.dateFormatted ? `${exif.dateFormatted} (${exif.dateSource || 'EXIF'})` : null);
     add('Cámara', exif.camera);
@@ -12257,9 +12258,254 @@
     $('poiAttachPhotoModal').classList.add('open');
   }
 
+  function attachNativePickedPhotoOrigin(exifObj, fromCamera = false) {
+    if (!exifObj || typeof exifObj !== 'object') return exifObj;
+    if (fromCamera) {
+      exifObj.fromCamera = true;
+      if (!exifObj.sourcePath) exifObj.sourcePath = 'Pictures/geoData';
+    }
+    const bridge = typeof getNativeBridge === 'function' ? getNativeBridge() : null;
+    if (bridge && typeof bridge.getLastPickedPhotoInfo === 'function') {
+      try {
+        const raw = bridge.getLastPickedPhotoInfo();
+        if (raw) {
+          const info = JSON.parse(raw);
+          if (info && info.uri && (!info.pickedAt || Math.abs(Date.now() - Number(info.pickedAt)) < 30000)) {
+            exifObj.sourceUri = String(info.uri);
+            if (info.fileName) {
+              if (!exifObj.fileName || /^image\.jpe?g$|^photo\.jpe?g$/i.test(String(exifObj.fileName).trim())) {
+                exifObj.fileName = String(info.fileName);
+              }
+            }
+            if (info.relativePath) exifObj.sourcePath = String(info.relativePath);
+            if (info.fromCamera) {
+              exifObj.fromCamera = true;
+              if (!exifObj.sourcePath) exifObj.sourcePath = 'Pictures/geoData';
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return exifObj;
+  }
+
+  function resolvePoiPhotoOriginMeta(imgSrc, exif, pt) {
+    const srcStr = String(imgSrc || '').trim();
+    const isHttpUrl = /^https?:\/\//i.test(srcStr);
+    const ex = (exif && typeof exif === 'object') ? exif : ((pt && pt.exif) || (pt && pt.raw && pt.raw.exif) || {});
+    let galleryMatch = null;
+    const sourcePhotoId = (pt && (pt.sourcePhotoId || (pt.raw && pt.raw.sourcePhotoId))) || ex.sourcePhotoId || '';
+    if (sourcePhotoId && Array.isArray(state.photoGalleryCache)) {
+      galleryMatch = state.photoGalleryCache.find((p) => p && p.id === sourcePhotoId) || null;
+    }
+    if (!galleryMatch && ex.fileName && Array.isArray(state.photoGalleryCache)) {
+      const targetName = String(ex.fileName).trim().toLowerCase();
+      galleryMatch = state.photoGalleryCache.find((p) => p && p.name && String(p.name).trim().toLowerCase() === targetName) || null;
+    }
+
+    const uri = String(ex.sourceUri || (galleryMatch && galleryMatch.uri) || '').trim();
+    const fileName = String(ex.fileName || (galleryMatch && galleryMatch.name) || '').trim();
+    const fromCamera = Boolean(ex.fromCamera || /^geoData_\d+/i.test(fileName));
+    const sourcePath = String(ex.sourcePath || (fromCamera ? 'Pictures/geoData' : '')).trim();
+    let dateMs = 0;
+    if (ex.dateIso) {
+      const parsed = Date.parse(ex.dateIso);
+      if (Number.isFinite(parsed) && parsed > 0) dateMs = parsed;
+    }
+    if (!dateMs && galleryMatch) {
+      dateMs = Number(galleryMatch.dateMs) || (galleryMatch.dateIso ? Date.parse(galleryMatch.dateIso) : 0) || 0;
+    }
+    if (!dateMs && fileName) {
+      const m = fileName.match(/^geoData_(\d{12,14})/i);
+      if (m) dateMs = Number(m[1]) || 0;
+    }
+    if (!dateMs && pt && Number.isFinite(Number(pt.createdAt))) {
+      dateMs = Number(pt.createdAt);
+    }
+    const placeName = String(
+      (pt && (pt._placeLabel || pt.placeName || pt.name)) ||
+      (galleryMatch && galleryMatch.placeName) ||
+      ''
+    ).trim();
+
+    return { isHttpUrl, url: isHttpUrl ? srcStr : '', uri, fileName, sourcePath, dateMs, placeName, fromCamera };
+  }
+
+  function openPoiPhotoOrigin(imgSrc, exif, pt) {
+    const meta = resolvePoiPhotoOriginMeta(imgSrc, exif, pt);
+    const bridge = typeof getNativeBridge === 'function' ? getNativeBridge() : null;
+
+    if (meta.isHttpUrl) {
+      if (bridge && typeof bridge.openExternalUrl === 'function') {
+        try { bridge.openExternalUrl(meta.url, false); return; } catch (_) {}
+      }
+      window.open(meta.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    if (bridge && typeof bridge.openGalleryPhotoSmart === 'function') {
+      const cbId = 'porg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      if (!window.__geoNativeCallbacks) window.__geoNativeCallbacks = {};
+      window.__geoNativeCallbacks[cbId] = (res) => {
+        try { delete window.__geoNativeCallbacks[cbId]; } catch (_) {}
+        if (res && res.ok) {
+          if (res.resolvedUri && exif && typeof exif === 'object' && !exif.sourceUri) {
+            exif.sourceUri = res.resolvedUri;
+          }
+          return;
+        }
+        const label = meta.fileName || (pt && pt.name) || 'esta foto';
+        const q = (res && res.googlePhotosQuery) || meta.fileName.replace(/\.[^.]+$/, '') || meta.placeName || '';
+        const goCloud = confirm(
+          `No se encontró el archivo original de «${label}» en el dispositivo${meta.sourcePath ? ` (${meta.sourcePath})` : ''}.\n\n¿Quieres buscarla en Google Fotos?`
+        );
+        if (goCloud && typeof openPhotoQueryInGooglePhotos === 'function') {
+          openPhotoQueryInGooglePhotos(q);
+        }
+      };
+      bridge.openGalleryPhotoSmart(
+        meta.uri,
+        meta.fileName,
+        Number(meta.dateMs) || 0,
+        meta.placeName,
+        cbId
+      );
+      return;
+    }
+
+    // Web / desktop fallback: open image in a new tab at full size (or Google Photos if requested)
+    if (imgSrc) {
+      try {
+        if (/^data:image\//i.test(imgSrc)) {
+          const w = window.open('', '_blank', 'noopener');
+          if (w && w.document) {
+            w.document.title = meta.fileName || (pt && pt.name) || 'Foto original';
+            w.document.body.style.cssText = 'margin:0;background:#0b1110;display:flex;align-items:center;justify-content:center;min-height:100vh';
+            const im = w.document.createElement('img');
+            im.src = imgSrc;
+            im.style.cssText = 'max-width:100vw;max-height:100vh;object-fit:contain';
+            w.document.body.appendChild(im);
+            return;
+          }
+        } else {
+          window.open(imgSrc, '_blank', 'noopener,noreferrer');
+          return;
+        }
+      } catch (_) {}
+    }
+    toast(meta.sourcePath ? `📁 Origen: ${meta.sourcePath}${meta.fileName ? '/' + meta.fileName : ''}` : 'Origen local solo disponible en la app Android.');
+  }
+
+  async function sharePoiPhoto(title, imgSrc, exif, pt) {
+    const meta = resolvePoiPhotoOriginMeta(imgSrc, exif, pt);
+    const shareTitle = String(title || (pt && pt.name) || 'Foto · geoData GPS').trim();
+    const fileName = meta.fileName || `${slugify(shareTitle)}.jpg`;
+    const bridge = typeof getNativeBridge === 'function' ? getNativeBridge() : null;
+
+    let fallbackB64 = '';
+    if (typeof imgSrc === 'string' && /^data:image\//i.test(imgSrc)) {
+      const comma = imgSrc.indexOf(',');
+      fallbackB64 = comma >= 0 ? imgSrc.slice(comma + 1) : '';
+    }
+
+    if (bridge) {
+      if (meta.isHttpUrl && !meta.uri && typeof bridge.shareText === 'function') {
+        bridge.shareText(`${shareTitle}\n${meta.url}`, shareTitle);
+        return;
+      }
+      if (typeof bridge.sharePhotoSmart === 'function') {
+        bridge.sharePhotoSmart(meta.uri, fileName, Number(meta.dateMs) || 0, fallbackB64, shareTitle);
+        return;
+      }
+      if (fallbackB64 && typeof bridge.shareFileBase64 === 'function') {
+        bridge.shareFileBase64(fileName, 'image/jpeg', fallbackB64, shareTitle);
+        return;
+      }
+    }
+
+    // Web Share API (files first, then URL/text, then download fallback)
+    try {
+      if (imgSrc && typeof fetch === 'function' && navigator.share) {
+        if (/^data:image\//i.test(imgSrc)) {
+          const resp = await fetch(imgSrc);
+          const blob = await resp.blob();
+          const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ title: shareTitle, files: [file] });
+            return;
+          }
+        } else if (meta.isHttpUrl) {
+          await navigator.share({ title: shareTitle, url: meta.url });
+          return;
+        }
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+
+    // Final fallback on desktop browsers without file share: download image
+    if (imgSrc && /^data:image\//i.test(imgSrc)) {
+      try {
+        const resp = await fetch(imgSrc);
+        const blob = await resp.blob();
+        triggerBlobDownload(blob, fileName);
+        toast(`📥 Foto descargada para compartir (${fileName}).`);
+        return;
+      } catch (_) {}
+    } else if (meta.isHttpUrl && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(meta.url);
+        toast('📋 Enlace de la foto copiado para compartir.');
+        return;
+      } catch (_) {}
+    }
+    toast('No se pudo compartir esta foto en este navegador.');
+  }
+
   function openLightbox(title, imgSrc, exif, pt) {
     $('lightboxTitle').textContent = title || 'Foto y metadatos EXIF';
-    $('lightboxImg').src = imgSrc;
+    const imgEl = $('lightboxImg');
+    const stageEl = $('lightboxImgStage');
+    const zoomBtn = $('btnLightboxZoom');
+    const originBtn = $('btnLightboxOrigin');
+    const shareBtn = $('btnLightboxShare');
+
+    const setZoom = (zoomed, ev = null) => {
+      if (!imgEl || !stageEl) return;
+      imgEl.classList.toggle('zoomed', Boolean(zoomed));
+      stageEl.classList.toggle('is-zoomed', Boolean(zoomed));
+      if (zoomBtn) zoomBtn.textContent = zoomed ? '🔍 Ajustar' : '🔍 Ampliar';
+      if (zoomed) {
+        setTimeout(() => {
+          const rx = ev && imgEl.clientWidth ? Math.max(0, Math.min(1, ev.offsetX / Math.max(1, imgEl.clientWidth))) : 0.5;
+          const ry = ev && imgEl.clientHeight ? Math.max(0, Math.min(1, ev.offsetY / Math.max(1, imgEl.clientHeight))) : 0.5;
+          stageEl.scrollLeft = Math.max(0, imgEl.scrollWidth * rx - stageEl.clientWidth / 2);
+          stageEl.scrollTop = Math.max(0, imgEl.scrollHeight * ry - stageEl.clientHeight / 2);
+        }, 20);
+      } else {
+        stageEl.scrollLeft = 0;
+        stageEl.scrollTop = 0;
+      }
+    };
+
+    imgEl.src = imgSrc;
+    setZoom(false);
+    imgEl.onclick = (ev) => setZoom(!imgEl.classList.contains('zoomed'), ev);
+    if (zoomBtn) zoomBtn.onclick = () => setZoom(!imgEl.classList.contains('zoomed'));
+
+    const meta = resolvePoiPhotoOriginMeta(imgSrc, exif, pt);
+    if (originBtn) {
+      originBtn.style.display = imgSrc ? '' : 'none';
+      originBtn.title = meta.isHttpUrl
+        ? 'Abrir imagen original en el navegador'
+        : (meta.sourcePath ? `Abrir en tamaño original (${meta.sourcePath})` : 'Abrir foto original en la galería del dispositivo');
+      originBtn.onclick = () => openPoiPhotoOrigin(imgSrc, exif, pt);
+    }
+    if (shareBtn) {
+      shareBtn.style.display = imgSrc ? '' : 'none';
+      shareBtn.onclick = () => sharePoiPhoto(title, imgSrc, exif, pt);
+    }
+
     $('lightboxExifBody').innerHTML = renderExifFullTableHtml(exif);
     const src = pt && Number.isFinite(Number(pt.lat)) ? pt : exif;
     const gm = $('btnLightboxGmaps');
@@ -20037,7 +20283,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.3';
+  const WEB_APP_VERSION = '2.1.4';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -26458,6 +26704,7 @@
       if (!file) return;
       try {
         const res = await window.PhotoExifEngine.extractPhotoData(file);
+        if (res && res.exif) attachNativePickedPhotoOrigin(res.exif, Boolean(autoSaveAfter));
         state.pendingPoiPhoto = res;
         state.pendingPoiPhotoRemoved = false;
         $('poiPhotoPreviewImg').src = res.thumbDataUrl;
@@ -27096,6 +27343,7 @@
       if (!file) return;
       try {
         const res = await window.PhotoExifEngine.extractPhotoData(file);
+        if (res && res.exif) attachNativePickedPhotoOrigin(res.exif, false);
         state.pendingAttachPhoto = res;
         $('attachPreviewImg').src = res.thumbDataUrl;
         $('attachExifSummary').innerHTML = renderExifFullTableHtml(res.exif);
@@ -29698,9 +29946,24 @@
             : '<span class="badge" style="font-size:9.5px;background:var(--accent-teal-soft);color:var(--accent-teal)">🗺 Ruta</span>';
 
     const photos = (resolved.photos && resolved.photos.length ? resolved.photos : (resolved.photo ? [resolved.photo] : [])).filter(Boolean);
+    const primaryPhotoMeta = photos.length ? resolvePoiPhotoOriginMeta(photos[0], resolved.exif, resolved) : null;
+    const originTitleHint = primaryPhotoMeta
+      ? (primaryPhotoMeta.isHttpUrl
+          ? 'Abrir foto en su origen web a tamaño original'
+          : (primaryPhotoMeta.sourcePath
+              ? `Abrir foto original en ${primaryPhotoMeta.sourcePath}`
+              : 'Abrir foto original a tamaño completo en la galería'))
+      : 'Ir al origen de la foto';
     const photosHtml = photos.length
-      ? `<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px">
-          ${photos.map((ph, pIdx) => `<img src="${escapeAttr(ph)}" data-ctx-photo-idx="${pIdx}" style="height:130px;max-width:220px;object-fit:cover;border-radius:7px;flex-shrink:0;border:1px solid var(--border-subtle);cursor:pointer"/>`).join('')}
+      ? `<div style="margin-bottom:8px">
+          <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px">
+            ${photos.map((ph, pIdx) => `<img src="${escapeAttr(ph)}" data-ctx-photo-idx="${pIdx}" title="Pulsa para ver más grande, ampliar o compartir" style="height:130px;max-width:220px;object-fit:cover;border-radius:7px;flex-shrink:0;border:1px solid var(--border-subtle);cursor:zoom-in"/>`).join('')}
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxPhotoZoom" style="flex:1;font-size:10.5px;padding:3px 6px" title="Ver foto más grande con zoom">🔍 Ampliar</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxPhotoOrigin" style="flex:1;font-size:10.5px;padding:3px 6px" title="${escapeAttr(originTitleHint)}">🖼 Ir a origen</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnPoiCtxPhotoShare" style="flex:1;font-size:10.5px;padding:3px 6px" title="Compartir foto">↗️ Compartir</button>
+          </div>
         </div>`
       : '';
 
@@ -29860,6 +30123,24 @@
         if (src && typeof openLightbox === 'function') openLightbox(resolved.name, src, resolved.exif, resolved);
       });
     });
+    const btnCtxZoom = overlay.querySelector('#btnPoiCtxPhotoZoom');
+    if (btnCtxZoom && photos.length) {
+      btnCtxZoom.addEventListener('click', () => {
+        if (typeof openLightbox === 'function') openLightbox(resolved.name, photos[0], resolved.exif, resolved);
+      });
+    }
+    const btnCtxOrigin = overlay.querySelector('#btnPoiCtxPhotoOrigin');
+    if (btnCtxOrigin && photos.length) {
+      btnCtxOrigin.addEventListener('click', () => {
+        openPoiPhotoOrigin(photos[0], resolved.exif, resolved);
+      });
+    }
+    const btnCtxShare = overlay.querySelector('#btnPoiCtxPhotoShare');
+    if (btnCtxShare && photos.length) {
+      btnCtxShare.addEventListener('click', () => {
+        sharePoiPhoto(resolved.name, photos[0], resolved.exif, resolved);
+      });
+    }
 
     const refreshPoiCtxAfterCommentChange = () => {
       savePersistedState();
@@ -31768,6 +32049,16 @@
       description: `📷 ${cleanPhotoFile} · __Foto galería · ${stamp}${placeLine}`,
       author,
       photo: photo.viewThumb || photo.pinThumb || null,
+      exif: {
+        fileName: photo.name || '',
+        sourceUri: photo.uri || '',
+        sourcePhotoId: photo.id || '',
+        dateIso: photo.dateIso || '',
+        dateFormatted: photo.dateFormatted || stamp || '',
+        lat: photo.lat,
+        lon: photo.lon,
+        hasGps: true
+      },
       comments: [{
         author,
         date: stamp,

@@ -84,6 +84,9 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingCameraPhotoUri: Uri? = null
+    private var pendingCameraPhotoName: String = ""
+    @Volatile
+    private var lastPickedPhotoMetaJson: String = ""
     private var pendingHealthPermCallbackId: String? = null
     private var pendingLargeJsonCallbackId: String? = null
     private var pendingIncomingGpxJson: String? = null
@@ -153,17 +156,58 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { /* Permissions handled gracefully by GPS service & WebView */ }
 
+    private fun capturePickedPhotoMeta(uri: Uri, fromCamera: Boolean, knownName: String = "") {
+        try {
+            var dispName = knownName
+            var relPath = if (fromCamera) "Pictures/geoData" else ""
+            val cols = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.RELATIVE_PATH)
+            } else {
+                arrayOf(MediaStore.Images.Media.DISPLAY_NAME)
+            }
+            try {
+                contentResolver.query(uri, cols, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val nIdx = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+                        if (nIdx >= 0) {
+                            val v = c.getString(nIdx)
+                            if (!v.isNullOrBlank()) dispName = v
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val rIdx = c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                            if (rIdx >= 0) {
+                                val rp = c.getString(rIdx)
+                                if (!rp.isNullOrBlank()) relPath = rp.trimEnd('/')
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            val json = JSONObject().apply {
+                put("uri", uri.toString())
+                put("fileName", dispName)
+                put("relativePath", relPath)
+                put("fromCamera", fromCamera)
+                put("pickedAt", System.currentTimeMillis())
+            }
+            lastPickedPhotoMetaJson = json.toString()
+        } catch (_: Exception) {}
+    }
+
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val cb = pendingFileChooserCallback
         val camUri = pendingCameraPhotoUri
+        val camName = pendingCameraPhotoName
         pendingFileChooserCallback = null
         pendingCameraPhotoUri = null
+        pendingCameraPhotoName = ""
         if (cb == null) return@registerForActivityResult
 
         if (camUri != null) {
             if (result.resultCode == RESULT_OK) {
+                capturePickedPhotoMeta(camUri, true, camName)
                 cb.onReceiveValue(arrayOf(camUri))
             } else {
                 try { contentResolver.delete(camUri, null, null) } catch (_: Exception) {}
@@ -180,6 +224,13 @@ class MainActivity : AppCompatActivity() {
             }
             result.data?.data != null -> arrayOf(result.data!!.data!!)
             else -> null
+        }
+        if (uris != null && uris.isNotEmpty()) {
+            val first = uris[0]
+            val mime = try { contentResolver.getType(first) ?: "" } catch (_: Exception) { "" }
+            if (mime.startsWith("image/", ignoreCase = true) || first.toString().contains("image", ignoreCase = true)) {
+                capturePickedPhotoMeta(first, false, "")
+            }
         }
         cb.onReceiveValue(uris)
     }
@@ -541,8 +592,9 @@ class MainActivity : AppCompatActivity() {
                         val isImageCapture = fileChooserParams.isCaptureEnabled &&
                             accept.any { it.contains("image", ignoreCase = true) }
                         if (isImageCapture) {
+                            val camDisplayName = "geoData_${System.currentTimeMillis()}.jpg"
                             val values = ContentValues().apply {
-                                put(MediaStore.Images.Media.DISPLAY_NAME, "geoData_${System.currentTimeMillis()}.jpg")
+                                put(MediaStore.Images.Media.DISPLAY_NAME, camDisplayName)
                                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                     put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/geoData")
@@ -551,6 +603,7 @@ class MainActivity : AppCompatActivity() {
                             val photoUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                             if (photoUri != null) {
                                 pendingCameraPhotoUri = photoUri
+                                pendingCameraPhotoName = camDisplayName
                                 val camIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
                                     putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
                                     addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1773,8 +1826,14 @@ class MainActivity : AppCompatActivity() {
                 FileOutputStream(outFile).use { it.write(bytes) }
                 val uri = FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", outFile)
                 val isPdf = safeName.endsWith(".pdf", ignoreCase = true)
+                val isImg = mimeType.startsWith("image/", ignoreCase = true) ||
+                    safeName.endsWith(".jpg", ignoreCase = true) ||
+                    safeName.endsWith(".jpeg", ignoreCase = true) ||
+                    safeName.endsWith(".png", ignoreCase = true) ||
+                    safeName.endsWith(".webp", ignoreCase = true)
                 val resolvedMime = when {
                     isPdf -> "application/pdf"
+                    isImg -> if (mimeType.startsWith("image/", ignoreCase = true)) mimeType else "image/jpeg"
                     else -> "*/*"
                 }
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -1782,7 +1841,7 @@ class MainActivity : AppCompatActivity() {
                     putExtra(Intent.EXTRA_STREAM, uri)
                     putExtra(Intent.EXTRA_SUBJECT, safeName)
                     if (chooserTitle.isNotBlank()) putExtra(Intent.EXTRA_TEXT, chooserTitle)
-                    if (!isPdf && mimeType.isNotBlank()) {
+                    if (!isPdf && !isImg && mimeType.isNotBlank()) {
                         putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(mimeType, "application/octet-stream", "*/*"))
                     }
                     clipData = ClipData.newUri(contentResolver, safeName, uri)
@@ -2113,20 +2172,30 @@ class MainActivity : AppCompatActivity() {
                         try {
                             var bestId = -1L
                             var bestDiff = Long.MAX_VALUE
+                            val secMin = (dateMs / 1000L) - 10L
+                            val secMax = (dateMs / 1000L) + 10L
                             contentResolver.query(
                                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                                 proj,
-                                "${MediaStore.Images.Media.DATE_TAKEN} BETWEEN ? AND ?",
-                                arrayOf((dateMs - 5000L).toString(), (dateMs + 5000L).toString()),
+                                "(${MediaStore.Images.Media.DATE_TAKEN} BETWEEN ? AND ?) OR (${MediaStore.Images.Media.DATE_MODIFIED} BETWEEN ? AND ?)",
+                                arrayOf(
+                                    (dateMs - 8000L).toString(),
+                                    (dateMs + 8000L).toString(),
+                                    secMin.toString(),
+                                    secMax.toString()
+                                ),
                                 null
                             )?.use { c ->
                                 val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
                                 val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                                val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
                                 while (c.moveToNext()) {
                                     val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
                                     if (id < 0L) continue
                                     val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
-                                    val diff = kotlin.math.abs(taken - dateMs)
+                                    val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
+                                    val ts = if (taken > 0L) taken else mod
+                                    val diff = kotlin.math.abs(ts - dateMs)
                                     if (bestId < 0L || diff < bestDiff) {
                                         bestId = id
                                         bestDiff = diff
@@ -2163,6 +2232,141 @@ class MainActivity : AppCompatActivity() {
                     }.toString())
                 }
             }.start()
+        }
+
+        @JavascriptInterface
+        fun getLastPickedPhotoInfo(): String {
+            return lastPickedPhotoMetaJson
+        }
+
+        @JavascriptInterface
+        fun sharePhotoSmart(
+            contentUriStr: String,
+            fileName: String,
+            dateMs: Long,
+            fallbackBase64: String,
+            chooserTitle: String
+        ): Boolean {
+            Thread {
+                val cleanName = fileName.trim()
+                var shareUri: Uri? = null
+                try {
+                    // 1. Direct content:// URI if valid & readable
+                    if (contentUriStr.startsWith("content://")) {
+                        try {
+                            val u = Uri.parse(contentUriStr)
+                            contentResolver.query(u, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)?.use { c ->
+                                if (c.moveToFirst()) shareUri = u
+                            }
+                        } catch (_: Exception) {}
+                    }
+                    // 2. Search MediaStore (Pictures/geoData, DCIM/Camera, etc.) by exact filename or timestamp
+                    val proj = arrayOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DATE_TAKEN,
+                        MediaStore.Images.Media.DATE_MODIFIED
+                    )
+                    if (shareUri == null && cleanName.isNotBlank()) {
+                        try {
+                            var bestId = -1L
+                            var bestDiff = Long.MAX_VALUE
+                            contentResolver.query(
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                proj,
+                                "LOWER(${MediaStore.Images.Media.DISPLAY_NAME}) = ?",
+                                arrayOf(cleanName.lowercase(Locale.US)),
+                                null
+                            )?.use { c ->
+                                val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
+                                val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                                val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                                while (c.moveToNext()) {
+                                    val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
+                                    if (id < 0L) continue
+                                    val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
+                                    val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
+                                    val ts = if (taken > 0L) taken else mod
+                                    val diff = if (dateMs > 0L && ts > 0L) kotlin.math.abs(ts - dateMs) else 0L
+                                    if (bestId < 0L || diff < bestDiff) {
+                                        bestId = id
+                                        bestDiff = diff
+                                    }
+                                }
+                            }
+                            if (bestId >= 0L) {
+                                shareUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
+                            }
+                        } catch (_: Exception) {}
+                    }
+                    if (shareUri == null && dateMs > 0L) {
+                        try {
+                            var bestId = -1L
+                            var bestDiff = Long.MAX_VALUE
+                            val secMin = (dateMs / 1000L) - 10L
+                            val secMax = (dateMs / 1000L) + 10L
+                            contentResolver.query(
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                proj,
+                                "(${MediaStore.Images.Media.DATE_TAKEN} BETWEEN ? AND ?) OR (${MediaStore.Images.Media.DATE_MODIFIED} BETWEEN ? AND ?)",
+                                arrayOf(
+                                    (dateMs - 8000L).toString(),
+                                    (dateMs + 8000L).toString(),
+                                    secMin.toString(),
+                                    secMax.toString()
+                                ),
+                                null
+                            )?.use { c ->
+                                val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
+                                val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                                val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                                while (c.moveToNext()) {
+                                    val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
+                                    if (id < 0L) continue
+                                    val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
+                                    val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
+                                    val ts = if (taken > 0L) taken else mod
+                                    val diff = kotlin.math.abs(ts - dateMs)
+                                    if (bestId < 0L || diff < bestDiff) {
+                                        bestId = id
+                                        bestDiff = diff
+                                    }
+                                }
+                            }
+                            if (bestId >= 0L) {
+                                shareUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    if (shareUri != null) {
+                        val u = shareUri!!
+                        val mime = contentResolver.getType(u) ?: "image/jpeg"
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = mime
+                            putExtra(Intent.EXTRA_STREAM, u)
+                            if (chooserTitle.isNotBlank()) putExtra(Intent.EXTRA_TEXT, chooserTitle)
+                            clipData = ClipData.newRawUri("", u)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        val title = chooserTitle.ifBlank { "Compartir foto" }
+                        runOnUiThread {
+                            try { startActivity(Intent.createChooser(sendIntent, title)) } catch (_: Exception) {}
+                        }
+                        return@Thread
+                    }
+
+                    // 3. Fallback: share embedded JPEG bytes as native image/jpeg
+                    if (fallbackBase64.isNotBlank()) {
+                        val safeName = if (cleanName.isNotBlank()) cleanName else "foto_geodata.jpg"
+                        shareFileBase64(safeName, "image/jpeg", fallbackBase64, chooserTitle)
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Error compartiendo foto: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+            return true
         }
 
         @JavascriptInterface

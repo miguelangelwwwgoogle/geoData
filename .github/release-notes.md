@@ -1,3 +1,7 @@
+## Novedades en v2.1.4
+- **Ir al origen de las fotos de un POI a tamaño original (`🖼 Ir a origen`)**: añadido tanto en la ficha del POI como en el visor ampliado. Si la foto se tomó con cámara la abre en resolución completa desde **`Pictures/geoData/`**; si proviene de la galería u otra carpeta del móvil, desde su ubicación original; si es una foto web, en el navegador (y si no está en el dispositivo ofrece buscarla en Google Fotos).
+- **Ampliación real con zoom (`🔍 Ampliar`) y botón Compartir (`↗️ Compartir`) en fotos de POIs**: pulsa cualquier foto del POI o el botón **🔍 Ampliar** para abrir el visor a pantalla casi completa y vuelve a tocar la foto para alternar zoom `1× ↔ 2,2×` con desplazamiento táctil. El botón **↗️ Compartir** envía la foto original a máxima resolución si está en el dispositivo (o la foto del POI como imagen JPEG nativa).
+
 ## Novedades en v2.1.3
 - **Descarga real de la guía HTML del asistente «🤖 ¿Cómo lo hago?»**: corregido el guardado tanto en Android (guardando mediante el puente nativo en `/DriveSyncFiles/Geodata` o `Descargas/geoData` con aviso del destino) como en PC/web, e incrustando las capturas de pantalla móvil en base64 para que el archivo HTML descargado se abra 100% offline con todas sus imágenes.
 - **Capturas de pantalla móvil reales en la guía flotante y descargable**: cada paso de la guía flotante muestra la miniatura real de la pantalla móvil correspondiente (las mismas del manual HTML y PDF oficial en `docs/img/`), ampliable a pantalla completa con 1 toque para ver exactamente dónde pulsar.

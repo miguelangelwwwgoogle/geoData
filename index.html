@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261229-v2303" />
+  <link rel="stylesheet" href="css/styles.css?v=20261229-v2304" />
 </head>
 <body>
   <div class="app-shell">
@@ -1187,7 +1187,7 @@
               <div class="form-row" style="align-items:center;gap:6px">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
                 <button class="btn btn-secondary btn-sm" id="btnShowReleaseNotes" type="button" style="display:none" data-help="Muestra el informe de novedades de la release actual/reciente.">✨ Novedades</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.1.3</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.1.4</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1730,12 +1730,20 @@
   <!-- Modal: Lightbox Foto + Tabla Completa de Metadatos EXIF -->
   <div class="modal-backdrop" id="lightboxModal" role="dialog" aria-modal="true">
     <div class="modal lightbox-modal">
-      <div class="modal-head">
-        <h3 class="modal-title" id="lightboxTitle">Foto y metadatos EXIF</h3>
-        <button class="btn btn-secondary btn-sm" id="btnLightboxGmaps" type="button" style="display:none;margin-left:auto;margin-right:6px" title="Abrir el punto en Google Maps">🗺 Maps</button><button class="btn btn-ghost btn-sm" id="btnCloseLightbox">✕</button>
+      <div class="modal-head" style="flex-wrap:wrap;gap:5px">
+        <h3 class="modal-title" id="lightboxTitle" style="flex:1;min-width:120px">Foto y metadatos EXIF</h3>
+        <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-secondary btn-sm" id="btnLightboxZoom" type="button" title="Ampliar / ajustar foto (también puedes pulsar sobre la foto)">🔍 Ampliar</button>
+          <button class="btn btn-secondary btn-sm" id="btnLightboxOrigin" type="button" title="Abrir foto en su ubicación original a máxima resolución">🖼 Origen</button>
+          <button class="btn btn-secondary btn-sm" id="btnLightboxShare" type="button" title="Compartir foto">↗️ Compartir</button>
+          <button class="btn btn-secondary btn-sm" id="btnLightboxGmaps" type="button" style="display:none" title="Abrir el punto en Google Maps">🗺 Maps</button>
+          <button class="btn btn-ghost btn-sm" id="btnCloseLightbox" type="button">✕</button>
+        </div>
       </div>
-      <img id="lightboxImg" class="lightbox-img" alt="Foto ampliada" />
-      <div id="lightboxExifBody" class="exif-details-box" style="max-height:200px"></div>
+      <div class="lightbox-img-stage" id="lightboxImgStage">
+        <img id="lightboxImg" class="lightbox-img" alt="Foto ampliada" title="Pulsa para ampliar o reducir" />
+      </div>
+      <div id="lightboxExifBody" class="exif-details-box" style="max-height:175px"></div>
     </div>
   </div>
 
@@ -2445,26 +2453,26 @@
   <script src="vendor/exifr.umd.js"></script>
   <script src="vendor/piexif.min.js"></script>
 
-  <script src="js/gpx.js?v=20261229-v2303"></script>
+  <script src="js/gpx.js?v=20261229-v2304"></script>
   <script src="js/routes-sanlucar.js?v=20261222-v1720"></script>
   <script src="js/routes-cadiz.js?v=20261210-zoomble"></script>
   <script src="js/routes-huelva-portugal.js?v=20261210-zoomble"></script>
-  <script src="js/routes-meta.js?v=20261229-v2303"></script>
+  <script src="js/routes-meta.js?v=20261229-v2304"></script>
   <script src="js/photo-exif.js?v=20261210-zoomble"></script>
-  <script src="js/photo-gallery.js?v=20261229-v2303"></script>
+  <script src="js/photo-gallery.js?v=20261229-v2304"></script>
   <script src="js/kmz.js?v=20261210-zoomble"></script>
-  <script src="js/geo-services.js?v=20261229-v2303"></script>
+  <script src="js/geo-services.js?v=20261229-v2304"></script>
   <script src="js/offline-tiles.js?v=20261222-v1820"></script>
   <script src="js/health.js?v=20261226-v2180"></script>
   <script src="js/charts.js?v=20261226-v2180"></script>
   <script src="js/segments.js?v=20261226-v2180"></script>
   <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261229-v2303"></script>
-  <script src="js/gis-layers.js?v=20261229-v2303"></script>
-  <script src="js/ai-assistant.js?v=20261229-v2303"></script>
-  <script src="js/drive-sync.js?v=20261229-v2303"></script>
-  <script src="js/live-share.js?v=20261229-v2303"></script>
-  <script src="js/app.js?v=20261229-v2303"></script>
+  <script src="js/pdf-export.js?v=20261229-v2304"></script>
+  <script src="js/gis-layers.js?v=20261229-v2304"></script>
+  <script src="js/ai-assistant.js?v=20261229-v2304"></script>
+  <script src="js/drive-sync.js?v=20261229-v2304"></script>
+  <script src="js/live-share.js?v=20261229-v2304"></script>
+  <script src="js/app.js?v=20261229-v2304"></script>
 </body>
 </html>
