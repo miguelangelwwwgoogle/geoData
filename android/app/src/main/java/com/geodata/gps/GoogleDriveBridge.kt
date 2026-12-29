@@ -270,9 +270,11 @@ class GoogleDriveBridge(
         val files = JSONObject(body).optJSONArray("files")
         if (files != null && files.length() > 0) {
             val f = files.getJSONObject(0)
+            val fId = f.getString("id")
             return JSONObject().apply {
                 put("ok", true)
-                put("folderId", f.getString("id"))
+                put("folderId", fId)
+                put("folderUrl", "https://drive.google.com/drive/folders/$fId")
                 put("created", false)
             }
         }
@@ -294,9 +296,11 @@ class GoogleDriveBridge(
             return JSONObject().apply { put("ok", false); put("status", cCode); put("error", "No se pudo crear carpeta geodata ($cCode): ${cBody.take(240)}") }
         }
         val created = JSONObject(cBody)
+        val createdId = created.getString("id")
         return JSONObject().apply {
             put("ok", true)
-            put("folderId", created.getString("id"))
+            put("folderId", createdId)
+            put("folderUrl", "https://drive.google.com/drive/folders/$createdId")
             put("created", true)
         }
     }
@@ -397,7 +401,8 @@ class GoogleDriveBridge(
         val footerPart = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
 
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = if (isUpdate) "PATCH" else "POST"
+            requestMethod = "POST"
+            if (isUpdate) setRequestProperty("X-HTTP-Method-Override", "PATCH")
             doOutput = true
             connectTimeout = 25000
             readTimeout = 90000

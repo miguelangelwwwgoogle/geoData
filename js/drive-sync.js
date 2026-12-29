@@ -21,6 +21,9 @@
   const DEFAULT_INTERVAL_HOURS = 24;
   const MAX_DELTAS_BEFORE_COMPACT = 25;
   const UPLOAD_CHUNK_CHARS = 220000;
+  // Optional built-in public Web OAuth Client ID (Google Identity Services, drive.file scope)
+  // Safe to bundle publicly; can also be overridden from Ajustes -> Opciones avanzadas.
+  const DEFAULT_WEB_OAUTH_CLIENT_ID = '';
 
   let metaDbPromise = null;
   let cachedToken = null;
@@ -30,6 +33,7 @@
   let adapterRef = null;
   let periodicTimer = null;
   let statusListeners = [];
+  let gsiLoadPromise = null;
 
   function openMetaDb() {
     if (metaDbPromise) return metaDbPromise;
@@ -83,9 +87,13 @@
     }
     return {
       enabled: false,
+      syncMode: 'auto', // 'auto' | 'oauth' | 'local_folder' | 'apps_script'
       intervalHours: DEFAULT_INTERVAL_HOURS,
+      webClientId: DEFAULT_WEB_OAUTH_CLIENT_ID,
       scriptUrl: '',
       scriptSecret: savedSecret,
+      localFolderUri: '',
+      localFolderName: '',
       accountEmail: '',
       accountName: '',
       folderId: '',
@@ -131,8 +139,11 @@
     if (!base.scriptSecret) {
       base.scriptSecret = generateRandomSecret();
     }
+    if (!base.webClientId && DEFAULT_WEB_OAUTH_CLIENT_ID) {
+      base.webClientId = DEFAULT_WEB_OAUTH_CLIENT_ID;
+    }
 
-    // Hydrate native device/signing info if on Android
+    // Hydrate native device/signing info & local SAF folder state if on Android
     try {
       const bridge = global.GeoDataAndroid;
       if (bridge && typeof bridge.driveGetInfo === 'function') {
@@ -142,6 +153,18 @@
           if (info.deviceName) base.deviceName = info.deviceName;
           if (info.packageName) base.packageName = info.packageName;
           if (info.sha1) base.sha1 = info.sha1;
+        }
+      }
+      if (bridge && typeof bridge.localBackupGetInfo === 'function') {
+        const lInfo = JSON.parse(bridge.localBackupGetInfo() || '{}');
+        if (lInfo && lInfo.ok) {
+          if (lInfo.configured && lInfo.folderUri) {
+            base.localFolderUri = lInfo.folderUri;
+            base.localFolderName = lInfo.folderName || base.localFolderName || 'Carpeta local';
+          } else if (base.syncMode === 'local_folder' && !lInfo.configured) {
+            base.localFolderUri = '';
+            base.localFolderName = '';
+          }
         }
       }
     } catch (_) {}
@@ -549,12 +572,371 @@ function doPost(e) {
     };
   }
 
+  /* ========================================================================
+     Web/Desktop 1-Tap Google Drive OAuth Transport (Google Identity Services)
+     ======================================================================== */
+
+  function loadGoogleIdentityScript() {
+    if (global.google && global.google.accounts && global.google.accounts.oauth2) {
+      return Promise.resolve(true);
+    }
+    if (gsiLoadPromise) return gsiLoadPromise;
+    gsiLoadPromise = new Promise((resolve) => {
+      try {
+        const existing = document.querySelector('script[data-geodata-gsi="1"]');
+        if (existing) {
+          existing.addEventListener('load', () => resolve(Boolean(global.google && global.google.accounts)));
+          existing.addEventListener('error', () => resolve(false));
+          return;
+        }
+        const sc = document.createElement('script');
+        sc.src = 'https://accounts.google.com/gsi/client';
+        sc.async = true;
+        sc.defer = true;
+        sc.dataset.geodataGsi = '1';
+        sc.onload = () => resolve(Boolean(global.google && global.google.accounts && global.google.accounts.oauth2));
+        sc.onerror = () => resolve(false);
+        document.head.appendChild(sc);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+    return gsiLoadPromise;
+  }
+
+  function createWebDriveOAuthTransport(clientId) {
+    const cleanClientId = String(clientId || '').trim();
+    if (!cleanClientId) return null;
+
+    const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+    const FOLDER_NAME = 'geodata';
+
+    async function driveFetchJson(url, token, options = {}) {
+      const resp = await fetch(url, {
+        ...options,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(options.headers || {})
+        }
+      });
+      if (resp.status === 401) return { ok: false, authExpired: true, error: 'Token de Google Drive expirado (401).' };
+      const text = await resp.text();
+      if (!resp.ok) {
+        return { ok: false, status: resp.status, error: `Google Drive HTTP ${resp.status}: ${text.slice(0, 200)}` };
+      }
+      try {
+        return { ok: true, json: text ? JSON.parse(text) : {} };
+      } catch (_) {
+        return { ok: true, json: {} };
+      }
+    }
+
+    return {
+      isWebOAuth: true,
+      async authorize(interactive) {
+        if (cachedToken && Date.now() - cachedTokenAt < 45 * 60 * 1000) {
+          return { ok: true, accessToken: cachedToken, cached: true };
+        }
+        if (!interactive) {
+          return { ok: false, needsAuth: true, error: 'Pulsa «Conectar con Google Drive» para renovar la sesión.' };
+        }
+        const loaded = await loadGoogleIdentityScript();
+        if (!loaded) {
+          return { ok: false, error: 'No se pudo cargar Google Sign-In (revisa tu conexión a internet).' };
+        }
+        return new Promise((resolve) => {
+          let settled = false;
+          const done = (val) => {
+            if (settled) return;
+            settled = true;
+            resolve(val);
+          };
+          try {
+            const tokenClient = global.google.accounts.oauth2.initTokenClient({
+              client_id: cleanClientId,
+              scope: DRIVE_SCOPE,
+              callback: async (tokenResp) => {
+                if (!tokenResp || tokenResp.error || !tokenResp.access_token) {
+                  const isCancel = tokenResp && (tokenResp.error === 'popup_closed_by_user' || tokenResp.error === 'access_denied');
+                  done({
+                    ok: false,
+                    cancelled: Boolean(isCancel),
+                    error: isCancel
+                      ? 'Autorización de Google Drive cancelada.'
+                      : ((tokenResp && (tokenResp.error_description || tokenResp.error)) || 'No se obtuvo permiso de Google Drive.')
+                  });
+                  return;
+                }
+                const tok = tokenResp.access_token;
+                cachedToken = tok;
+                cachedTokenAt = Date.now();
+                let accountEmail = '';
+                let accountName = '';
+                try {
+                  const about = await driveFetchJson(
+                    'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)',
+                    tok
+                  );
+                  if (about.ok && about.json && about.json.user) {
+                    accountEmail = about.json.user.emailAddress || '';
+                    accountName = about.json.user.displayName || '';
+                  }
+                } catch (_) {}
+                done({ ok: true, accessToken: tok, accountEmail, accountName });
+              },
+              error_callback: (err) => {
+                const isCancel = err && err.type === 'popup_closed';
+                done({
+                  ok: false,
+                  cancelled: Boolean(isCancel),
+                  error: isCancel ? 'Autorización cancelada.' : ((err && err.message) || 'Error abriendo Google Sign-In.')
+                });
+              }
+            });
+            tokenClient.requestAccessToken({ prompt: '' });
+          } catch (err) {
+            done({ ok: false, error: (err && err.message) || 'Error iniciando Google Drive OAuth.' });
+          }
+        });
+      },
+      async revoke() {
+        try {
+          if (cachedToken && global.google && global.google.accounts && global.google.accounts.oauth2) {
+            global.google.accounts.oauth2.revoke(cachedToken, () => {});
+          }
+        } catch (_) {}
+        cachedToken = null;
+        cachedTokenAt = 0;
+        return { ok: true };
+      },
+      async ensureFolder(token) {
+        const q = encodeURIComponent(`name='${FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and 'root' in parents and trashed=false`);
+        const listed = await driveFetchJson(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&spaces=drive&pageSize=5`, token);
+        if (!listed.ok) return listed;
+        const files = (listed.json && listed.json.files) || [];
+        if (files.length > 0 && files[0].id) {
+          return {
+            ok: true,
+            folderId: files[0].id,
+            folderUrl: `https://drive.google.com/drive/folders/${files[0].id}`,
+            created: false
+          };
+        }
+        const created = await driveFetchJson('https://www.googleapis.com/drive/v3/files?fields=id,name', token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+          body: JSON.stringify({
+            name: FOLDER_NAME,
+            mimeType: 'application/vnd.google-apps.folder',
+            parents: ['root']
+          })
+        });
+        if (!created.ok) return created;
+        const id = created.json && created.json.id;
+        return { ok: true, folderId: id, folderUrl: `https://drive.google.com/drive/folders/${id}`, created: true };
+      },
+      async listFiles(token, folderId) {
+        const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+        const res = await driveFetchJson(
+          `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,size)&orderBy=name&pageSize=200`,
+          token
+        );
+        if (!res.ok) return res;
+        return { ok: true, files: (res.json && res.json.files) || [] };
+      },
+      async downloadJson(token, fileId) {
+        const resp = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+          { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }
+        );
+        if (resp.status === 401) return { ok: false, authExpired: true, error: 'Token expirado (401).' };
+        if (!resp.ok) return { ok: false, error: `Error descargando archivo Drive (${resp.status})` };
+        const data = await resp.json();
+        return { ok: true, data };
+      },
+      async uploadJson(token, folderId, fileName, existingFileId, obj) {
+        const isUpdate = Boolean(existingFileId);
+        const boundary = 'geodata_web_boundary_' + Date.now();
+        const metaPart = isUpdate
+          ? { name: fileName, mimeType: 'application/json' }
+          : { name: fileName, mimeType: 'application/json', parents: [folderId] };
+        const body =
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+          JSON.stringify(metaPart) +
+          `\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+          JSON.stringify(obj) +
+          `\r\n--${boundary}--`;
+        const endpoint = isUpdate
+          ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=multipart&fields=id,name,modifiedTime,size`
+          : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,size';
+        const res = await driveFetchJson(endpoint, token, {
+          method: isUpdate ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+          body
+        });
+        if (!res.ok) return res;
+        return {
+          ok: true,
+          id: (res.json && res.json.id) || existingFileId || '',
+          name: (res.json && res.json.name) || fileName,
+          modifiedTime: (res.json && res.json.modifiedTime) || '',
+          size: (res.json && res.json.size) || ''
+        };
+      },
+      async deleteFile(token, fileId) {
+        const resp = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`,
+          { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (resp.ok || resp.status === 404) return { ok: true };
+        return { ok: false, error: `Error borrando archivo (${resp.status})` };
+      }
+    };
+  }
+
+  /* ========================================================================
+     Local Folder Transport via Android SAF (100% Offline, Zero Cloud/OAuth)
+     ======================================================================== */
+
+  function createLocalFolderTransport() {
+    const bridge = global.GeoDataAndroid;
+    if (!bridge || typeof bridge.localBackupListFiles !== 'function') return null;
+
+    return {
+      isLocalFolder: true,
+      async authorize(interactive) {
+        let info = {};
+        try { info = JSON.parse(bridge.localBackupGetInfo() || '{}'); } catch (_) {}
+        if (info && info.configured && info.folderUri) {
+          return {
+            ok: true,
+            accessToken: 'local-saf-ok',
+            folderId: info.folderUri,
+            localFolderUri: info.folderUri,
+            localFolderName: info.folderName || 'Carpeta local'
+          };
+        }
+        if (!interactive) {
+          return { ok: false, needsAuth: true, error: 'Selecciona primero la carpeta de copia en el móvil.' };
+        }
+        const pick = await callNativeAsync((cbId) => bridge.localBackupPickFolder(cbId), 120000);
+        if (!pick || !pick.ok || !pick.folderUri) {
+          return pick || { ok: false, error: 'No se seleccionó ninguna carpeta.' };
+        }
+        return {
+          ok: true,
+          accessToken: 'local-saf-ok',
+          folderId: pick.folderUri,
+          localFolderUri: pick.folderUri,
+          localFolderName: pick.folderName || 'Carpeta local'
+        };
+      },
+      async revoke() {
+        try { bridge.localBackupDisconnect(); } catch (_) {}
+        return { ok: true };
+      },
+      async ensureFolder() {
+        let info = {};
+        try { info = JSON.parse(bridge.localBackupGetInfo() || '{}'); } catch (_) {}
+        if (!info || !info.configured || !info.folderUri) {
+          return { ok: false, error: 'Carpeta local no configurada o sin permisos.' };
+        }
+        return { ok: true, folderId: info.folderUri, localFolderName: info.folderName || 'Carpeta local' };
+      },
+      async listFiles() {
+        return callNativeAsync((cbId) => bridge.localBackupListFiles(cbId), 30000);
+      },
+      async downloadJson(_token, docId, cacheKey) {
+        const res = await callNativeAsync((cbId) => bridge.localBackupDownloadFile(docId, cacheKey || docId, cbId), 60000);
+        if (!res || !res.ok || !res.url) return res || { ok: false, error: 'Error leyendo archivo local' };
+        try {
+          const resp = await fetch(res.url, { cache: 'no-store' });
+          if (!resp.ok) return { ok: false, error: `HTTP ${resp.status} leyendo caché local` };
+          const data = await resp.json();
+          return { ok: true, data, sizeBytes: res.sizeBytes || 0 };
+        } catch (err) {
+          return { ok: false, error: 'JSON inválido en carpeta local: ' + (err && err.message ? err.message : '') };
+        }
+      },
+      async uploadJson(_token, _folderId, fileName, existingDocId, obj) {
+        const text = JSON.stringify(obj);
+        const stageKey = 'loc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        if (!bridge.driveStageStart(stageKey)) {
+          return { ok: false, error: 'No se pudo preparar archivo temporal.' };
+        }
+        for (let off = 0; off < text.length; off += UPLOAD_CHUNK_CHARS) {
+          const chunk = text.slice(off, off + UPLOAD_CHUNK_CHARS);
+          if (!bridge.driveStageAppend(stageKey, chunk)) {
+            return { ok: false, error: 'Error escribiendo bloque temporal.' };
+          }
+        }
+        return callNativeAsync(
+          (cbId) => bridge.localBackupUploadStaged(fileName, existingDocId || '', stageKey, cbId),
+          90000
+        );
+      },
+      async deleteFile(_token, docId) {
+        return callNativeAsync((cbId) => bridge.localBackupDeleteFile(docId, cbId), 20000);
+      }
+    };
+  }
+
+  function isLocalFolderSupported() {
+    const bridge = global.GeoDataAndroid;
+    return Boolean(bridge && typeof bridge.localBackupPickFolder === 'function');
+  }
+
+  function isNativeOAuthSupported() {
+    const bridge = global.GeoDataAndroid;
+    return Boolean(bridge && typeof bridge.driveAuthorize === 'function');
+  }
+
+  function getEffectiveBackend(meta) {
+    const m = meta || {};
+    if (m.syncMode === 'local_folder' && m.localFolderUri) return 'local_folder';
+    if (m.syncMode === 'apps_script' && m.scriptUrl) return 'apps_script';
+    if (m.syncMode === 'auto' && m.scriptUrl && String(m.scriptUrl).trim().startsWith('https://script.google.com/')) {
+      return 'apps_script';
+    }
+    if (m.syncMode === 'auto' && m.localFolderUri && !m.accountEmail) return 'local_folder';
+    if (isNativeOAuthSupported()) return 'oauth_android';
+    if (m.webClientId || DEFAULT_WEB_OAUTH_CLIENT_ID) return 'oauth_web';
+    return 'unconfigured';
+  }
+
   function getTransport(meta) {
     if (mockTransport) return mockTransport;
-    if (meta && meta.scriptUrl && String(meta.scriptUrl).trim().startsWith('https://script.google.com/')) {
-      return createAppsScriptTransport(meta.scriptUrl, meta.scriptSecret);
+    const m = meta || {};
+    const mode = m.syncMode || 'auto';
+    if (mode === 'local_folder') {
+      return createLocalFolderTransport();
     }
-    return createNativeTransport();
+    if (mode === 'apps_script') {
+      if (m.scriptUrl && String(m.scriptUrl).trim().startsWith('https://script.google.com/')) {
+        return createAppsScriptTransport(m.scriptUrl, m.scriptSecret);
+      }
+      return null;
+    }
+    if (mode === 'oauth') {
+      if (isNativeOAuthSupported()) return createNativeTransport();
+      const cid = (m.webClientId || DEFAULT_WEB_OAUTH_CLIENT_ID || '').trim();
+      return cid ? createWebDriveOAuthTransport(cid) : null;
+    }
+    // 'auto' mode: prefer configured explicit transport, otherwise native Android OAuth or Web OAuth
+    if (m.scriptUrl && String(m.scriptUrl).trim().startsWith('https://script.google.com/')) {
+      return createAppsScriptTransport(m.scriptUrl, m.scriptSecret);
+    }
+    if (m.localFolderUri && !m.accountEmail && isLocalFolderSupported()) {
+      return createLocalFolderTransport();
+    }
+    if (isNativeOAuthSupported()) {
+      return createNativeTransport();
+    }
+    const webCid = (m.webClientId || DEFAULT_WEB_OAUTH_CLIENT_ID || '').trim();
+    if (webCid) {
+      return createWebDriveOAuthTransport(webCid);
+    }
+    return null;
   }
 
   /* ========================================================================
@@ -845,6 +1227,8 @@ function doPost(e) {
     if (auth.accountName) meta.accountName = auth.accountName;
     if (auth.folderId) meta.folderId = auth.folderId;
     if (auth.folderUrl) meta.folderUrl = auth.folderUrl;
+    if (auth.localFolderUri) meta.localFolderUri = auth.localFolderUri;
+    if (auth.localFolderName) meta.localFolderName = auth.localFolderName;
     if (auth.deviceId) meta.deviceId = auth.deviceId;
     if (auth.deviceName) meta.deviceName = auth.deviceName;
     await saveMeta(meta);
@@ -859,7 +1243,9 @@ function doPost(e) {
     const transport = getTransport(meta);
 
     if (!transport) {
-      const msg = 'Pega primero la URL de tu script de Google Drive (sin OAuth) arriba en Ajustes.';
+      const msg = isNativeOAuthSupported()
+        ? 'Pulsa «Conectar con Google Drive» o elige una carpeta local del móvil.'
+        : 'En navegador web, configura un Client ID Web de Google (o Apps Script) en Opciones avanzadas, o usa la app Android.';
       meta.lastError = msg;
       await saveMeta(meta);
       return { ok: false, unsupported: true, error: msg };
@@ -1172,6 +1558,53 @@ function doPost(e) {
     return { ok: true, enabled: true, meta };
   }
 
+  async function connectGoogleDrive() {
+    const meta = await loadMeta();
+    meta.syncMode = 'oauth';
+    meta.enabled = true;
+    meta.lastError = '';
+    await saveMeta(meta);
+    const res = await sync({ mode: 'manual', interactive: true });
+    if (!res.ok && (res.cancelled || res.unsupported || res.needsCloudSetup)) {
+      const latest = await loadMeta();
+      if (!latest.accountEmail) {
+        latest.enabled = false;
+        await saveMeta(latest);
+      }
+    }
+    return res;
+  }
+
+  async function pickLocalBackupFolder() {
+    if (!isLocalFolderSupported()) {
+      return { ok: false, unsupported: true, error: 'La carpeta automática local solo está disponible en la app Android.' };
+    }
+    const bridge = global.GeoDataAndroid;
+    const pick = await callNativeAsync((cbId) => bridge.localBackupPickFolder(cbId), 120000);
+    if (!pick || !pick.ok || !pick.folderUri) {
+      return pick || { ok: false, error: 'Selección de carpeta cancelada.' };
+    }
+    const meta = await loadMeta();
+    meta.syncMode = 'local_folder';
+    meta.localFolderUri = pick.folderUri;
+    meta.localFolderName = pick.folderName || 'Carpeta local';
+    meta.folderId = pick.folderUri;
+    meta.folderUrl = '';
+    meta.enabled = true;
+    meta.needsCloudSetup = false;
+    meta.lastError = '';
+    await saveMeta(meta);
+    return await sync({ mode: 'manual', interactive: true });
+  }
+
+  async function setWebClientId(rawClientId) {
+    const meta = await loadMeta();
+    meta.webClientId = String(rawClientId || '').trim();
+    meta.lastError = '';
+    await saveMeta(meta);
+    return { ok: true, meta };
+  }
+
   async function setAppsScriptConfig(rawUrl, rawSecret, { autoSync = false } = {}) {
     const meta = await loadMeta();
     const parsed = parseAppsScriptPairInput(rawUrl, rawSecret);
@@ -1181,7 +1614,10 @@ function doPost(e) {
       try { localStorage.setItem('geodata_drive_script_secret', parsed.secret); } catch (_) {}
     }
     meta.lastError = '';
-    if (meta.scriptUrl) meta.enabled = true;
+    if (meta.scriptUrl) {
+      meta.syncMode = 'apps_script';
+      meta.enabled = true;
+    }
     await saveMeta(meta);
     if (autoSync && meta.scriptUrl) {
       return await sync({ mode: 'manual', interactive: true });
@@ -1195,12 +1631,22 @@ function doPost(e) {
     if (transport && typeof transport.revoke === 'function') {
       try { await transport.revoke(); } catch (_) {}
     }
+    try {
+      const bridge = global.GeoDataAndroid;
+      if (bridge && typeof bridge.localBackupDisconnect === 'function') {
+        bridge.localBackupDisconnect();
+      }
+    } catch (_) {}
     meta.enabled = false;
+    meta.syncMode = 'auto';
     meta.scriptUrl = '';
+    meta.localFolderUri = '';
+    meta.localFolderName = '';
     meta.accountEmail = '';
     meta.accountName = '';
     meta.folderId = '';
     meta.folderUrl = '';
+    meta.needsCloudSetup = false;
     meta.lastError = '';
     await saveMeta(meta);
     return { ok: true, meta };
@@ -1244,9 +1690,15 @@ function doPost(e) {
     saveMeta,
     onStatusChange,
     setEnabled,
+    connectGoogleDrive,
+    pickLocalBackupFolder,
+    setWebClientId,
     setAppsScriptConfig,
     generateAppsScriptSource,
     parseAppsScriptPairInput,
+    getEffectiveBackend,
+    isLocalFolderSupported,
+    isNativeOAuthSupported,
     disconnect,
     sync,
     syncOnStartup: () => sync({ mode: 'auto', interactive: false }),

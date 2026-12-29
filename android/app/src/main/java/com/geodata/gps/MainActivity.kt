@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -207,6 +208,76 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         if (::googleDriveBridge.isInitialized) {
             googleDriveBridge.handleAuthorizationResult(result.resultCode, result.data)
+        }
+    }
+
+    private var pendingLocalBackupPickCbId: String? = null
+
+    private fun resolveSafTreeDisplayName(treeUri: Uri): String {
+        return try {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+            contentResolver.query(
+                docUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val name = cursor.getString(0)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+            treeDocId.substringAfterLast(':').ifBlank { "Carpeta local" }
+        } catch (_: Exception) {
+            treeUri.lastPathSegment?.substringAfterLast(':')?.ifBlank { "Carpeta local" } ?: "Carpeta local"
+        }
+    }
+
+    private fun getSavedLocalBackupTreeUri(): Uri? {
+        val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+        val raw = prefs.getString("tree_uri", null) ?: return null
+        if (raw.isBlank()) return null
+        return try { Uri.parse(raw) } catch (_: Exception) { null }
+    }
+
+    private val localBackupFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cbId = pendingLocalBackupPickCbId
+        pendingLocalBackupPickCbId = null
+        if (cbId.isNullOrBlank()) return@registerForActivityResult
+        if (result.resultCode != RESULT_OK || result.data?.data == null) {
+            deliverNativeCallback(cbId, JSONObject().apply {
+                put("ok", false)
+                put("cancelled", true)
+                put("error", "Selección de carpeta cancelada.")
+            }.toString())
+            return@registerForActivityResult
+        }
+        val treeUri = result.data!!.data!!
+        try {
+            val takeFlags = (result.data!!.flags and
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                .let { if (it == 0) (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) else it }
+            contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+            val label = resolveSafTreeDisplayName(treeUri)
+            getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("tree_uri", treeUri.toString())
+                .putString("folder_name", label)
+                .apply()
+            deliverNativeCallback(cbId, JSONObject().apply {
+                put("ok", true)
+                put("folderUri", treeUri.toString())
+                put("folderName", label)
+            }.toString())
+        } catch (e: Exception) {
+            deliverNativeCallback(cbId, JSONObject().apply {
+                put("ok", false)
+                put("error", "No se pudo guardar el permiso de la carpeta: ${e.message}")
+            }.toString())
         }
     }
 
@@ -2228,6 +2299,271 @@ class MainActivity : AppCompatActivity() {
                     try { if (stageFile.exists()) stageFile.delete() } catch (_: Exception) {}
                 }
             }.start()
+        }
+
+        /* ====================================================================
+           Local Folder Incremental Backup via Android SAF (Zero Cloud / Zero OAuth)
+           ==================================================================== */
+
+        @JavascriptInterface
+        fun localBackupGetInfo(): String {
+            return try {
+                val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+                val uriStr = prefs.getString("tree_uri", "") ?: ""
+                val name = prefs.getString("folder_name", "") ?: ""
+                var hasPerm = false
+                if (uriStr.isNotBlank()) {
+                    val uri = Uri.parse(uriStr)
+                    hasPerm = contentResolver.persistedUriPermissions.any {
+                        it.uri == uri && it.isReadPermission && it.isWritePermission
+                    }
+                }
+                JSONObject().apply {
+                    put("ok", true)
+                    put("supported", true)
+                    put("configured", uriStr.isNotBlank() && hasPerm)
+                    put("folderUri", if (hasPerm) uriStr else "")
+                    put("folderName", if (hasPerm) name else "")
+                }.toString()
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("supported", true)
+                    put("error", e.message ?: "Error leyendo carpeta local")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun localBackupPickFolder(callbackId: String) {
+            runOnUiThread {
+                try {
+                    pendingLocalBackupPickCbId = callbackId
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        )
+                    }
+                    localBackupFolderLauncher.launch(intent)
+                } catch (e: Exception) {
+                    pendingLocalBackupPickCbId = null
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", "No se pudo abrir el selector de carpetas: ${e.message}")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun localBackupDisconnect(): Boolean {
+            return try {
+                val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+                val uriStr = prefs.getString("tree_uri", null)
+                if (!uriStr.isNullOrBlank()) {
+                    try {
+                        contentResolver.releasePersistableUriPermission(
+                            Uri.parse(uriStr),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {}
+                }
+                prefs.edit().remove("tree_uri").remove("folder_name").apply()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun localBackupListFiles(callbackId: String) {
+            Thread {
+                val res = try {
+                    val treeUri = getSavedLocalBackupTreeUri()
+                        ?: throw IllegalStateException("No hay carpeta local seleccionada.")
+                    val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+                    val files = JSONArray()
+                    val proj = arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                        DocumentsContract.Document.COLUMN_SIZE,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE
+                    )
+                    contentResolver.query(childrenUri, proj, null, null, null)?.use { c ->
+                        while (c.moveToNext()) {
+                            val docId = c.getString(0) ?: continue
+                            val name = c.getString(1) ?: continue
+                            val mod = c.getLong(2)
+                            val size = c.getLong(3)
+                            val mime = c.getString(4) ?: ""
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                            if (!name.startsWith("geodata-") || !name.endsWith(".json")) continue
+                            files.put(JSONObject().apply {
+                                put("id", docId)
+                                put("name", name)
+                                put("modifiedTime", mod.toString())
+                                put("size", size.toString())
+                            })
+                        }
+                    }
+                    JSONObject().apply {
+                        put("ok", true)
+                        put("files", files)
+                    }
+                } catch (e: Exception) {
+                    JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error leyendo archivos de la carpeta local")
+                    }
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun localBackupDownloadFile(docId: String, cacheKey: String, callbackId: String) {
+            Thread {
+                val res = try {
+                    val treeUri = getSavedLocalBackupTreeUri()
+                        ?: throw IllegalStateException("No hay carpeta local seleccionada.")
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    val safeKey = cacheKey.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80).ifBlank { "local_dl" }
+                    val cacheFile = File(cacheDir, "geodata_local_$safeKey.json")
+                    if (cacheFile.exists()) cacheFile.delete()
+                    var total = 0L
+                    contentResolver.openInputStream(docUri)?.use { input ->
+                        FileOutputStream(cacheFile).use { output ->
+                            val buf = ByteArray(32768)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                output.write(buf, 0, n)
+                                total += n
+                            }
+                            output.flush()
+                        }
+                    } ?: throw IllegalStateException("No se pudo leer el archivo local.")
+                    JSONObject().apply {
+                        put("ok", true)
+                        put("sizeBytes", total)
+                        put("url", "https://appassets.androidplatform.net/geodata-temp/${cacheFile.name}?t=${System.currentTimeMillis()}")
+                    }
+                } catch (e: Exception) {
+                    JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error leyendo archivo local")
+                    }
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun localBackupUploadStaged(
+            fileName: String,
+            existingDocId: String,
+            stageKey: String,
+            callbackId: String
+        ) {
+            Thread {
+                val safe = stageKey.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(64).ifBlank { "local_up" }
+                val stageFile = File(cacheDir, "geodata_stage_$safe.json")
+                val res = try {
+                    val treeUri = getSavedLocalBackupTreeUri()
+                        ?: throw IllegalStateException("No hay carpeta local seleccionada.")
+                    val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                    var targetUri: Uri? = null
+                    if (existingDocId.isNotBlank()) {
+                        targetUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, existingDocId)
+                    }
+                    if (targetUri == null) {
+                        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+                        targetUri = DocumentsContract.createDocument(
+                            contentResolver,
+                            parentUri,
+                            "application/json",
+                            fileName
+                        ) ?: throw IllegalStateException("No se pudo crear $fileName en la carpeta local.")
+                    }
+                    val outStream = try {
+                        contentResolver.openOutputStream(targetUri, "wt")
+                    } catch (_: Exception) {
+                        contentResolver.openOutputStream(targetUri, "w")
+                    } ?: throw IllegalStateException("No se pudo escribir en $fileName.")
+                    outStream.use { out ->
+                        java.io.FileInputStream(stageFile).use { fis ->
+                            val buf = ByteArray(32768)
+                            while (true) {
+                                val n = fis.read(buf)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                            }
+                            out.flush()
+                        }
+                    }
+                    val docId = DocumentsContract.getDocumentId(targetUri)
+                    JSONObject().apply {
+                        put("ok", true)
+                        put("id", docId)
+                        put("name", fileName)
+                        put("size", stageFile.length().toString())
+                    }
+                } catch (e: Exception) {
+                    JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error guardando $fileName en carpeta local")
+                    }
+                } finally {
+                    try { if (stageFile.exists()) stageFile.delete() } catch (_: Exception) {}
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun localBackupDeleteFile(docId: String, callbackId: String) {
+            Thread {
+                val res = try {
+                    val treeUri = getSavedLocalBackupTreeUri()
+                    if (treeUri != null && docId.isNotBlank()) {
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        try { DocumentsContract.deleteDocument(contentResolver, docUri) } catch (_: Exception) {}
+                    }
+                    JSONObject().apply { put("ok", true) }
+                } catch (e: Exception) {
+                    JSONObject().apply { put("ok", false); put("error", e.message ?: "Error borrando archivo local") }
+                }
+                deliverNativeCallback(callbackId, res.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun localBackupOpenFolder(): Boolean {
+            return try {
+                val treeUri = getSavedLocalBackupTreeUri() ?: return false
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(treeUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runOnUiThread {
+                    try {
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        val fallback = Intent(Intent.ACTION_VIEW, treeUri).apply {
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try { startActivity(fallback) } catch (_: Exception) {}
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
 
         @JavascriptInterface

@@ -19922,7 +19922,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.0.2';
+  const WEB_APP_VERSION = '2.0.3';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -34609,37 +34609,67 @@
 
     function renderDriveSyncUi(meta, extra = {}) {
       const m = meta || {};
+      const backend = window.GeoDataDriveSync && typeof window.GeoDataDriveSync.getEffectiveBackend === 'function'
+        ? window.GeoDataDriveSync.getEffectiveBackend(m)
+        : 'unconfigured';
+      const isLocalSupported = Boolean(window.GeoDataDriveSync && window.GeoDataDriveSync.isLocalFolderSupported && window.GeoDataDriveSync.isLocalFolderSupported());
+      const isLocalActive = backend === 'local_folder' && Boolean(m.localFolderUri);
+      const isAppsScriptActive = backend === 'apps_script' && Boolean(m.scriptUrl);
+      const isOAuthConnected = Boolean(!isLocalActive && !isAppsScriptActive && (m.accountEmail || (m.enabled && m.folderId)));
+      const isConnected = isLocalActive || isAppsScriptActive || isOAuthConnected;
+
       const chk = $('chkDriveAutoSync');
       if (chk) chk.checked = Boolean(m.enabled);
+      const autoRow = $('driveAutoSyncRow');
+      if (autoRow) autoRow.style.display = isConnected ? 'flex' : 'none';
+
+      const connectBtn = $('btnDriveConnect');
+      if (connectBtn) {
+        connectBtn.style.display = isOAuthConnected || isAppsScriptActive ? 'none' : 'inline-flex';
+        connectBtn.textContent = isLocalActive ? '☁️ Cambiar a Google Drive' : '☁️ Conectar con Google Drive';
+      }
+      const localBtn = $('btnDrivePickLocalFolder');
+      if (localBtn) {
+        localBtn.style.display = isLocalSupported ? 'inline-flex' : 'none';
+        localBtn.textContent = isLocalActive ? '📁 Cambiar carpeta local' : '📁 Carpeta del móvil';
+      }
+
+      const syncBtn = $('btnDriveSyncNow');
+      if (syncBtn) syncBtn.style.display = isConnected ? 'inline-flex' : 'none';
+      const fullBtn = $('btnDriveFullBackup');
+      if (fullBtn) fullBtn.style.display = isConnected ? 'inline-flex' : 'none';
+
+      const webCidInp = $('inputDriveWebClientId');
+      if (webCidInp && document.activeElement !== webCidInp) webCidInp.value = m.webClientId || '';
       const urlInp = $('inputDriveScriptUrl');
       if (urlInp && document.activeElement !== urlInp) urlInp.value = m.scriptUrl || '';
       const secInp = $('inputDriveScriptSecret');
       if (secInp && document.activeElement !== secInp) secInp.value = m.scriptSecret || '';
       const pairBtn = $('btnCopyDrivePairString');
       if (pairBtn) pairBtn.style.display = m.scriptUrl ? 'inline-flex' : 'none';
-      const setupBox = $('driveAppsScriptSetupBox');
-      if (setupBox && !extra.keepSetupOpen) {
-        setupBox.open = !m.scriptUrl;
-      }
+
       const openBtn = $('btnDriveOpenFolder');
-      if (openBtn) openBtn.style.display = (m.folderUrl || m.folderId) ? 'inline-flex' : 'none';
+      if (openBtn) openBtn.style.display = (isLocalActive || m.folderUrl || m.folderId) ? 'inline-flex' : 'none';
       const discBtn = $('btnDriveDisconnect');
-      if (discBtn) discBtn.style.display = (m.enabled || m.scriptUrl || m.accountEmail) ? 'inline-flex' : 'none';
+      if (discBtn) discBtn.style.display = (isConnected || m.enabled || m.scriptUrl || m.accountEmail || m.localFolderUri) ? 'inline-flex' : 'none';
 
       const box = $('driveSyncStatusBox');
       if (!box) return;
       if (extra.syncing) {
-        box.innerHTML = `⏳ <strong>${escapeHtml(extra.phase || 'Sincronizando con Google Drive...')}</strong>`;
+        box.innerHTML = `⏳ <strong>${escapeHtml(extra.phase || 'Sincronizando copia de seguridad...')}</strong>`;
         return;
       }
       const lines = [];
-      if (m.scriptUrl) {
+      if (isLocalActive) {
+        lines.push(`📁 <strong>Carpeta local:</strong> ${escapeHtml(m.localFolderName || 'Carpeta del móvil')} · copia incremental offline`);
+      } else if (isAppsScriptActive) {
         const acct = m.accountEmail ? ` (${escapeHtml(m.accountEmail)})` : '';
-        lines.push(`✅ Conectado sin OAuth${acct} · <strong>Mi unidad / geodata</strong>`);
-      } else if (m.accountEmail) {
-        lines.push(`👤 Cuenta: <strong>${escapeHtml(m.accountEmail)}</strong> · carpeta <strong>geodata</strong>`);
+        lines.push(`✅ <strong>Google Drive conectado</strong>${acct} · <strong>Mi unidad / geodata</strong>`);
+      } else if (isOAuthConnected) {
+        const acct = m.accountEmail ? ` (${escapeHtml(m.accountEmail)})` : '';
+        lines.push(`✅ <strong>Google Drive conectado</strong>${acct} · <strong>Mi unidad / geodata</strong>`);
       } else {
-        lines.push(`Sin configurar. Copia el script en <strong>script.google.com</strong> (1 vez, sin OAuth ni Google Cloud) y pega su URL <code>/exec</code> aquí para guardar copias incrementales en <strong>Mi unidad / geodata</strong>.`);
+        lines.push(`Pulsa <strong>Conectar con Google Drive</strong> para guardar copias incrementales automáticas en <strong>Mi unidad / geodata</strong> (0 €) sin configurar scripts${isLocalSupported ? ', o elige una <strong>carpeta del móvil</strong> para copia offline.' : '.'}`);
       }
       if (m.lastBackupAt) {
         const kindLbl = m.lastBackupKind === 'full' ? 'Completa' : 'Incremental';
@@ -34650,6 +34680,16 @@
       }
       if (m.lastError) {
         lines.push(`<span style="color:#f59e0b">⚠️ ${escapeHtml(m.lastError)}</span>`);
+      }
+      if (m.needsCloudSetup) {
+        const pkg = m.packageName || 'com.geodata.gps';
+        const sha = m.sha1 || '';
+        lines.push(
+          `<div style="margin-top:5px;padding:6px 7px;border-radius:6px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35)">` +
+          `<strong>Solo 1 vez para el creador de la app (0 €, sin tarjeta):</strong> registra el cliente OAuth Android en Google Cloud Console con paquete <code>${escapeHtml(pkg)}</code>${sha ? ` y SHA-1 <code>${escapeHtml(sha)}</code>` : ''} y activa <em>Google Drive API</em>. Después cualquier usuario conecta en 1 toque.` +
+          `<div style="margin-top:5px"><button class="btn btn-secondary btn-sm" id="btnDriveCopyCloudInfo" type="button">📋 Copiar paquete y SHA-1</button></div>` +
+          `</div>`
+        );
       }
       box.innerHTML = lines.join('<br/>');
     }
@@ -35039,6 +35079,65 @@
       return false;
     };
 
+    const btnConnect = $('btnDriveConnect');
+    if (btnConnect) {
+      btnConnect.addEventListener('click', async () => {
+        const res = await window.GeoDataDriveSync.connectGoogleDrive();
+        if (!res.ok) {
+          if (!res.cancelled && res.error) toast(`☁️ Drive: ${res.error}`, 5500);
+          const m = await window.GeoDataDriveSync.loadMeta();
+          renderDriveSyncUi(m);
+          return;
+        }
+        const bits = [];
+        if (res.pulledChangesCount > 0) bits.push(`integrados ${res.pullSummary || res.pulledChangesCount + ' cambios'}`);
+        if (res.pushedKind === 'full') bits.push('primera copia completa en Mi unidad / geodata');
+        else if (res.pushedKind === 'incremental') bits.push(`copia incremental (${res.pushedSummary})`);
+        else bits.push('todo al día');
+        toast(`✅ Google Drive conectado · ${bits.join(' · ')}.`, 5000);
+      });
+    }
+
+    const btnPickLocal = $('btnDrivePickLocalFolder');
+    if (btnPickLocal) {
+      btnPickLocal.addEventListener('click', async () => {
+        const res = await window.GeoDataDriveSync.pickLocalBackupFolder();
+        if (!res.ok) {
+          if (!res.cancelled && res.error) toast(`📁 Copia local: ${res.error}`, 5000);
+          const m = await window.GeoDataDriveSync.loadMeta();
+          renderDriveSyncUi(m);
+          return;
+        }
+        const bits = [];
+        if (res.pulledChangesCount > 0) bits.push(`integrados ${res.pullSummary || res.pulledChangesCount + ' cambios'}`);
+        if (res.pushedKind === 'full') bits.push('primera copia completa guardada');
+        else if (res.pushedKind === 'incremental') bits.push(`copia incremental (${res.pushedSummary})`);
+        else bits.push('todo al día');
+        toast(`📁 Carpeta local conectada · ${bits.join(' · ')}.`, 4500);
+      });
+    }
+
+    const btnSaveWebCid = $('btnSaveDriveWebClientId');
+    if (btnSaveWebCid) {
+      btnSaveWebCid.addEventListener('click', async () => {
+        const cid = ($('inputDriveWebClientId') && $('inputDriveWebClientId').value.trim()) || '';
+        await window.GeoDataDriveSync.setWebClientId(cid);
+        toast(cid ? '✓ Client ID Web guardado. Ya puedes pulsar «Conectar con Google Drive».' : '✓ Client ID Web borrado.', 4000);
+      });
+    }
+
+    const statusBoxEl = $('driveSyncStatusBox');
+    if (statusBoxEl) {
+      statusBoxEl.addEventListener('click', async (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('#btnDriveCopyCloudInfo') : null;
+        if (!btn) return;
+        const m = await window.GeoDataDriveSync.loadMeta();
+        const txt = `Paquete Android: ${m.packageName || 'com.geodata.gps'}\nSHA-1: ${m.sha1 || ''}\nScope: https://www.googleapis.com/auth/drive.file`;
+        await copyTextSafe(txt);
+        toast('📋 Paquete y SHA-1 copiados al portapapeles.', 3500);
+      });
+    }
+
     const btnCopyCode = $('btnCopyAppsScriptCode');
     if (btnCopyCode) {
       btnCopyCode.addEventListener('click', async () => {
@@ -35098,7 +35197,7 @@
         if (res.pushedKind === 'full') bits.push('primera copia completa en Mi unidad / geodata');
         else if (res.pushedKind === 'incremental') bits.push(`copia incremental (${res.pushedSummary})`);
         else bits.push('todo al día');
-        toast(`✅ Google Drive conectado sin OAuth · ${bits.join(' · ')}.`, 5000);
+        toast(`✅ Google Drive conectado · ${bits.join(' · ')}.`, 5000);
       });
     }
 
@@ -35116,12 +35215,19 @@
     if (btnOpenFolder) {
       btnOpenFolder.addEventListener('click', async () => {
         const m = await window.GeoDataDriveSync.loadMeta();
+        const bridge = getNativeBridge();
+        const backend = window.GeoDataDriveSync.getEffectiveBackend(m);
+        if (backend === 'local_folder' && bridge && typeof bridge.localBackupOpenFolder === 'function') {
+          if (!bridge.localBackupOpenFolder()) {
+            toast('No se pudo abrir la carpeta local desde el gestor de archivos.');
+          }
+          return;
+        }
         const url = (m && m.folderUrl) || (m && m.folderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(m.folderId)}` : '');
         if (!url) {
           toast('Sincroniza primero para crear la carpeta geodata en Drive.');
           return;
         }
-        const bridge = getNativeBridge();
         if (bridge && typeof bridge.openExternalUrl === 'function') {
           bridge.openExternalUrl(url, false);
         } else {
@@ -35133,9 +35239,9 @@
     const btnDisconnect = $('btnDriveDisconnect');
     if (btnDisconnect) {
       btnDisconnect.addEventListener('click', async () => {
-        if (!confirm('¿Desconectar Google Drive en este dispositivo? (Los archivos de tu carpeta geodata en Drive no se borrarán.)')) return;
+        if (!confirm('¿Desconectar la copia automática en este dispositivo? (Los archivos ya guardados no se borrarán.)')) return;
         await window.GeoDataDriveSync.disconnect();
-        toast('☁️ Google Drive desconectado en este dispositivo.');
+        toast('☁️ Copia automática desconectada en este dispositivo.');
       });
     }
 
