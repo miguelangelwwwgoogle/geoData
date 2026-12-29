@@ -1015,7 +1015,7 @@ function doPost(e) {
      Snapshot Normalization, Diffing & Merging
      ======================================================================== */
 
-  async function compactPhotoDataUrl(dataUrl, maxDim = 480, quality = 0.72) {
+  async function compactPhotoDataUrl(dataUrl, maxDim = 360, quality = 0.62) {
     if (global.PhotoGalleryEngine && typeof global.PhotoGalleryEngine.compactThumbDataUrl === 'function') {
       return global.PhotoGalleryEngine.compactThumbDataUrl(dataUrl, maxDim, quality);
     }
@@ -1059,8 +1059,8 @@ function doPost(e) {
     for (const p of (raw.libraryPois || [])) {
       if (!p || !p.id) continue;
       const copy = { ...p };
-      if (copy.photo && typeof copy.photo === 'string' && copy.photo.length > 48000) {
-        copy.photo = await compactPhotoDataUrl(copy.photo, 480, 0.72);
+      if (copy.photo && typeof copy.photo === 'string' && copy.photo.length > 30000) {
+        copy.photo = await compactPhotoDataUrl(copy.photo, 360, 0.62);
       }
       libraryPois[p.id] = copy;
     }
@@ -1088,8 +1088,10 @@ function doPost(e) {
     const userPoiPhotos = {};
     for (const [k, v] of Object.entries(raw.userPoiPhotos || {})) {
       if (!v) continue;
-      if (typeof v === 'string' && v.length > 48000) {
-        userPoiPhotos[k] = await compactPhotoDataUrl(v, 480, 0.72);
+      if (typeof v === 'string' && v.length > 30000) {
+        userPoiPhotos[k] = await compactPhotoDataUrl(v, 360, 0.62);
+      } else if (typeof v === 'object' && typeof v.photo === 'string' && v.photo.length > 30000) {
+        userPoiPhotos[k] = { ...v, photo: await compactPhotoDataUrl(v.photo, 360, 0.62) };
       } else {
         userPoiPhotos[k] = v;
       }
@@ -1102,8 +1104,8 @@ function doPost(e) {
       for (const p of arr) {
         if (!p) continue;
         const copy = { ...p };
-        if (copy.photo && typeof copy.photo === 'string' && copy.photo.length > 48000) {
-          copy.photo = await compactPhotoDataUrl(copy.photo, 480, 0.72);
+        if (copy.photo && typeof copy.photo === 'string' && copy.photo.length > 30000) {
+          copy.photo = await compactPhotoDataUrl(copy.photo, 360, 0.62);
         }
         outArr.push(copy);
       }

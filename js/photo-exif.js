@@ -58,24 +58,43 @@
   }
 
   /**
-   * Create a clean JPEG thumbnail (for POI cards, popups, localStorage & KMZ)
+   * Create a compact JPEG thumbnail (for POI cards, popups, localStorage & KMZ)
+   * capped to maxDim on its longest side and ~20 KB binary (<= 28 000 Base64 chars),
    * and optionally a full-resolution JPEG copy for binary EXIF writing.
    */
-  async function createImageVariants(dataUrl, maxThumbW = 540, thumbQuality = 0.78) {
+  async function createImageVariants(dataUrl, maxThumbDim = 360, thumbQuality = 0.62, maxThumbChars = 28000) {
     const img = await loadImageElement(dataUrl);
     const width = img.naturalWidth || img.width;
     const height = img.naturalHeight || img.height;
 
-    const scale = width > maxThumbW ? maxThumbW / width : 1;
-    const tw = Math.max(1, Math.round(width * scale));
-    const th = Math.max(1, Math.round(height * scale));
+    const longest = Math.max(width || 1, height || 1);
+    const encodeAt = (dim, q) => {
+      const scale = longest > dim ? dim / longest : 1;
+      const tw = Math.max(1, Math.round(width * scale));
+      const th = Math.max(1, Math.round(height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = tw;
+      canvas.height = th;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, tw, th);
+      return canvas.toDataURL('image/jpeg', q);
+    };
 
-    const canvas = document.createElement('canvas');
-    canvas.width = tw;
-    canvas.height = th;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, tw, th);
-    const thumbDataUrl = canvas.toDataURL('image/jpeg', thumbQuality);
+    let thumbDataUrl = encodeAt(maxThumbDim, thumbQuality);
+    if (maxThumbChars > 0 && thumbDataUrl.length > maxThumbChars) {
+      const attempts = [
+        [maxThumbDim, Math.min(thumbQuality, 0.54)],
+        [maxThumbDim, 0.46],
+        [Math.min(maxThumbDim, 300), 0.50],
+        [Math.min(maxThumbDim, 280), 0.44],
+        [Math.min(maxThumbDim, 240), 0.42]
+      ];
+      for (const [dim, q] of attempts) {
+        const candidate = encodeAt(dim, q);
+        if (candidate.length < thumbDataUrl.length) thumbDataUrl = candidate;
+        if (thumbDataUrl.length <= maxThumbChars) break;
+      }
+    }
 
     // Ensure we have a JPEG dataUrl for piexifjs (if input was PNG/WebP)
     let jpegDataUrl = dataUrl;

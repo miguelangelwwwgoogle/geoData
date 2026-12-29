@@ -2026,22 +2026,251 @@ class MainActivity : AppCompatActivity() {
 
         // --- Native Android Photo Gallery Scanner, Smart Cross-Device Viewer & Google Photos Fallback ---
 
+        private fun normalizeToCanonicalMediaStoreUri(rawUri: Uri, cleanName: String, dateMs: Long): Uri? {
+            try {
+                val auth = rawUri.authority.orEmpty()
+                // 1. Already a MediaStore external/external_primary image URI -> normalize to EXTERNAL_CONTENT_URI/<id>
+                if (auth == MediaStore.AUTHORITY) {
+                    val segs = rawUri.pathSegments
+                    val idStr = segs.lastOrNull()
+                    val numId = idStr?.toLongOrNull()
+                    if (numId != null && numId >= 0L && segs.contains("images")) {
+                        val canonical = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, numId)
+                        var matched = false
+                        contentResolver.query(
+                            canonical,
+                            arrayOf(MediaStore.Images.Media.DISPLAY_NAME),
+                            null,
+                            null,
+                            null
+                        )?.use { c ->
+                            if (c.moveToFirst()) {
+                                val col = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+                                val foundName = if (col >= 0) (c.getString(col) ?: "") else ""
+                                matched = cleanName.isBlank() || foundName.equals(cleanName, ignoreCase = true)
+                            }
+                        }
+                        if (matched) return canonical
+                    }
+                }
+                // 2. DocumentsProvider media URI (content://com.android.providers.media.documents/document/image%3A12345)
+                if (auth == "com.android.providers.media.documents") {
+                    val docId = try { DocumentsContract.getDocumentId(rawUri) } catch (_: Exception) { null }
+                    val numId = docId?.substringAfter(':')?.toLongOrNull()
+                    if (numId != null && numId >= 0L) {
+                        val canonical = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, numId)
+                        var matched = false
+                        contentResolver.query(
+                            canonical,
+                            arrayOf(MediaStore.Images.Media.DISPLAY_NAME),
+                            null,
+                            null,
+                            null
+                        )?.use { c ->
+                            if (c.moveToFirst()) {
+                                val col = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+                                val foundName = if (col >= 0) (c.getString(col) ?: "") else ""
+                                matched = cleanName.isBlank() || foundName.equals(cleanName, ignoreCase = true)
+                            }
+                        }
+                        if (matched) return canonical
+                    }
+                }
+                // 3. Other readable content:// URI (e.g. Photo Picker or FileProvider): inspect DISPLAY_NAME & verify readable
+                var probedName = ""
+                var readable = false
+                contentResolver.query(
+                    rawUri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { c ->
+                    if (c.moveToFirst()) {
+                        readable = true
+                        val col = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (col >= 0) probedName = c.getString(col) ?: ""
+                    }
+                }
+                val lookupName = cleanName.ifBlank { probedName }
+                if (lookupName.isNotBlank()) {
+                    val msHit = queryMediaStoreImageUri(lookupName, dateMs)
+                    if (msHit != null) return msHit
+                }
+                if (readable && (cleanName.isBlank() || probedName.equals(cleanName, ignoreCase = true))) {
+                    return rawUri
+                }
+            } catch (_: Exception) {}
+            return null
+        }
+
+        private fun queryMediaStoreImageUri(cleanName: String, dateMs: Long): Uri? {
+            val proj = arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.DATE_TAKEN,
+                MediaStore.Images.Media.DATE_MODIFIED
+            )
+            if (cleanName.isNotBlank()) {
+                try {
+                    var bestId = -1L
+                    var bestDiff = Long.MAX_VALUE
+                    contentResolver.query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        proj,
+                        "LOWER(${MediaStore.Images.Media.DISPLAY_NAME}) = ?",
+                        arrayOf(cleanName.lowercase(Locale.US)),
+                        null
+                    )?.use { c ->
+                        val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
+                        val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                        val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                        while (c.moveToNext()) {
+                            val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
+                            if (id < 0L) continue
+                            val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
+                            val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
+                            val ts = if (taken > 0L) taken else mod
+                            val diff = if (dateMs > 0L && ts > 0L) kotlin.math.abs(ts - dateMs) else 0L
+                            if (bestId < 0L || diff < bestDiff) {
+                                bestId = id
+                                bestDiff = diff
+                            }
+                        }
+                    }
+                    if (bestId >= 0L) {
+                        return ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
+                    }
+                } catch (_: Exception) {}
+            }
+            if (dateMs > 0L) {
+                try {
+                    var bestId = -1L
+                    var bestDiff = Long.MAX_VALUE
+                    val secMin = (dateMs / 1000L) - 10L
+                    val secMax = (dateMs / 1000L) + 10L
+                    contentResolver.query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        proj,
+                        "(${MediaStore.Images.Media.DATE_TAKEN} BETWEEN ? AND ?) OR (${MediaStore.Images.Media.DATE_MODIFIED} BETWEEN ? AND ?)",
+                        arrayOf(
+                            (dateMs - 8000L).toString(),
+                            (dateMs + 8000L).toString(),
+                            secMin.toString(),
+                            secMax.toString()
+                        ),
+                        null
+                    )?.use { c ->
+                        val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
+                        val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                        val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                        while (c.moveToNext()) {
+                            val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
+                            if (id < 0L) continue
+                            val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
+                            val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
+                            val ts = if (taken > 0L) taken else mod
+                            val diff = kotlin.math.abs(ts - dateMs)
+                            if (bestId < 0L || diff < bestDiff) {
+                                bestId = id
+                                bestDiff = diff
+                            }
+                        }
+                    }
+                    if (bestId >= 0L) {
+                        return ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
+                    }
+                } catch (_: Exception) {}
+            }
+            return null
+        }
+
+        private fun resolveLocalPhotoUri(contentUriStr: String, fileName: String, dateMs: Long): Pair<Uri, String>? {
+            val cleanName = fileName.trim()
+            if (contentUriStr.startsWith("content://")) {
+                val u = normalizeToCanonicalMediaStoreUri(Uri.parse(contentUriStr), cleanName, dateMs)
+                if (u != null) return Pair(u, "uri")
+            }
+            val ms = queryMediaStoreImageUri(cleanName, dateMs)
+            if (ms != null) return Pair(ms, "mediastore")
+            return null
+        }
+
+        private fun buildViewImageIntent(targetUri: Uri, targetPackage: String? = null): Intent {
+            val mime = contentResolver.getType(targetUri) ?: "image/jpeg"
+            return Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(targetUri, mime)
+                addCategory(Intent.CATEGORY_DEFAULT)
+                clipData = ClipData.newRawUri("", targetUri)
+                if (!targetPackage.isNullOrBlank()) {
+                    setPackage(targetPackage)
+                }
+                // NEW_DOCUMENT | MULTIPLE_TASK ensures OEM galleries (Xiaomi/MIUI/HyperOS, Samsung)
+                // open a fresh viewer on THIS exact image instead of resuming a previously opened photo.
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+                    Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                )
+            }
+        }
+
+        private fun openUrlInBrowserExcludingPhotos(url: String): Boolean {
+            val uri = Uri.parse(url)
+            // First try Custom Tabs (always opens in user's real browser, never hijacked by Google Photos app)
+            try {
+                val customTabs = CustomTabsIntent.Builder().build()
+                customTabs.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // Explicitly resolve a web browser package (using https://example.com so Google Photos isn't matched)
+                val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+                val browserPkg = probe.resolveActivity(packageManager)?.packageName
+                if (!browserPkg.isNullOrBlank() && browserPkg != "android" && browserPkg != "com.google.android.apps.photos") {
+                    customTabs.intent.setPackage(browserPkg)
+                }
+                runOnUiThread {
+                    try {
+                        customTabs.launchUrl(this@MainActivity, uri)
+                    } catch (_: Exception) {
+                        val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try { startActivity(fallback) } catch (_: Exception) {}
+                    }
+                }
+                return true
+            } catch (_: Exception) {}
+            return try {
+                val browserProbe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+                val browserPkg = browserProbe.resolveActivity(packageManager)?.packageName
+                val webIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (!browserPkg.isNullOrBlank() && browserPkg != "android" && browserPkg != "com.google.android.apps.photos") {
+                        setPackage(browserPkg)
+                    }
+                }
+                runOnUiThread {
+                    try { startActivity(webIntent) } catch (_: Exception) {}
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         @JavascriptInterface
         fun openGalleryPhoto(contentUriStr: String): Boolean {
             return try {
-                val uri = Uri.parse(contentUriStr)
-                val mime = contentResolver.getType(uri) ?: "image/jpeg"
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mime)
-                    clipData = android.content.ClipData.newRawUri("", uri)
-                    addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TASK
-                    )
+                val raw = Uri.parse(contentUriStr)
+                val targetUri = normalizeToCanonicalMediaStoreUri(raw, "", 0L) ?: raw
+                val intent = buildViewImageIntent(targetUri)
+                runOnUiThread {
+                    try {
+                        startActivity(intent)
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "No se pudo abrir en galería: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
                 }
-                startActivity(intent)
                 true
             } catch (e: Exception) {
                 runOnUiThread {
@@ -2077,17 +2306,7 @@ class MainActivity : AppCompatActivity() {
 
                 fun openUriNow(targetUri: Uri): Boolean {
                     return try {
-                        val mime = contentResolver.getType(targetUri) ?: "image/jpeg"
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(targetUri, mime)
-                            clipData = android.content.ClipData.newRawUri("", targetUri)
-                            addFlags(
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_CLEAR_TASK
-                            )
-                        }
+                        val intent = buildViewImageIntent(targetUri)
                         runOnUiThread {
                             try { startActivity(intent) } catch (_: Exception) {}
                         }
@@ -2098,126 +2317,17 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 try {
-                    // 1. Verify existing content:// URI belongs to this photo (not a recycled ID on another device)
-                    if (contentUriStr.startsWith("content://")) {
-                        try {
-                            val u = Uri.parse(contentUriStr)
-                            var matched = false
-                            contentResolver.query(
-                                u,
-                                arrayOf(MediaStore.Images.Media.DISPLAY_NAME),
-                                null,
-                                null,
-                                null
-                            )?.use { c ->
-                                if (c.moveToFirst()) {
-                                    val col = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
-                                    val foundName = if (col >= 0) (c.getString(col) ?: "") else ""
-                                    matched = cleanName.isBlank() || foundName.equals(cleanName, ignoreCase = true)
-                                }
-                            }
-                            if (matched && openUriNow(u)) {
-                                deliverNativeCallback(callbackId, JSONObject().apply {
-                                    put("ok", true)
-                                    put("source", "uri")
-                                    put("resolvedUri", contentUriStr)
-                                }.toString())
-                                return@Thread
-                            }
-                        } catch (_: Exception) {}
-                    }
-
-                    // 2. Search entire local device MediaStore (by exact DISPLAY_NAME first, then DATE_TAKEN ±5s)
-                    var resolvedUri: Uri? = null
-                    val proj = arrayOf(
-                        MediaStore.Images.Media._ID,
-                        MediaStore.Images.Media.DISPLAY_NAME,
-                        MediaStore.Images.Media.DATE_TAKEN,
-                        MediaStore.Images.Media.DATE_MODIFIED
-                    )
-                    if (cleanName.isNotBlank()) {
-                        try {
-                            var bestId = -1L
-                            var bestDiff = Long.MAX_VALUE
-                            contentResolver.query(
-                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                                proj,
-                                "LOWER(${MediaStore.Images.Media.DISPLAY_NAME}) = ?",
-                                arrayOf(cleanName.lowercase(Locale.US)),
-                                null
-                            )?.use { c ->
-                                val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
-                                val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
-                                val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
-                                while (c.moveToNext()) {
-                                    val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
-                                    if (id < 0L) continue
-                                    val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
-                                    val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
-                                    val ts = if (taken > 0L) taken else mod
-                                    val diff = if (dateMs > 0L && ts > 0L) kotlin.math.abs(ts - dateMs) else 0L
-                                    if (bestId < 0L || diff < bestDiff) {
-                                        bestId = id
-                                        bestDiff = diff
-                                    }
-                                }
-                            }
-                            if (bestId >= 0L) {
-                                resolvedUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
-                            }
-                        } catch (_: Exception) {}
-                    }
-
-                    if (resolvedUri == null && dateMs > 0L) {
-                        try {
-                            var bestId = -1L
-                            var bestDiff = Long.MAX_VALUE
-                            val secMin = (dateMs / 1000L) - 10L
-                            val secMax = (dateMs / 1000L) + 10L
-                            contentResolver.query(
-                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                                proj,
-                                "(${MediaStore.Images.Media.DATE_TAKEN} BETWEEN ? AND ?) OR (${MediaStore.Images.Media.DATE_MODIFIED} BETWEEN ? AND ?)",
-                                arrayOf(
-                                    (dateMs - 8000L).toString(),
-                                    (dateMs + 8000L).toString(),
-                                    secMin.toString(),
-                                    secMax.toString()
-                                ),
-                                null
-                            )?.use { c ->
-                                val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
-                                val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
-                                val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
-                                while (c.moveToNext()) {
-                                    val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
-                                    if (id < 0L) continue
-                                    val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
-                                    val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
-                                    val ts = if (taken > 0L) taken else mod
-                                    val diff = kotlin.math.abs(ts - dateMs)
-                                    if (bestId < 0L || diff < bestDiff) {
-                                        bestId = id
-                                        bestDiff = diff
-                                    }
-                                }
-                            }
-                            if (bestId >= 0L) {
-                                resolvedUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
-                            }
-                        } catch (_: Exception) {}
-                    }
-
-                    if (resolvedUri != null && openUriNow(resolvedUri!!)) {
+                    val found = resolveLocalPhotoUri(contentUriStr, cleanName, dateMs)
+                    if (found != null && openUriNow(found.first)) {
                         deliverNativeCallback(callbackId, JSONObject().apply {
                             put("ok", true)
-                            put("source", "mediastore")
-                            put("resolvedUri", resolvedUri.toString())
+                            put("source", found.second)
+                            put("resolvedUri", found.first.toString())
                         }.toString())
                         return@Thread
                     }
 
-                    // 3. Not found locally on this device -> let JS offer/open Google Photos search
+                    // Not found locally on this device -> let JS offer/open Google Photos web search
                     deliverNativeCallback(callbackId, JSONObject().apply {
                         put("ok", false)
                         put("notFoundLocally", true)
@@ -2249,97 +2359,10 @@ class MainActivity : AppCompatActivity() {
         ): Boolean {
             Thread {
                 val cleanName = fileName.trim()
-                var shareUri: Uri? = null
                 try {
-                    // 1. Direct content:// URI if valid & readable
-                    if (contentUriStr.startsWith("content://")) {
-                        try {
-                            val u = Uri.parse(contentUriStr)
-                            contentResolver.query(u, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)?.use { c ->
-                                if (c.moveToFirst()) shareUri = u
-                            }
-                        } catch (_: Exception) {}
-                    }
-                    // 2. Search MediaStore (Pictures/geoData, DCIM/Camera, etc.) by exact filename or timestamp
-                    val proj = arrayOf(
-                        MediaStore.Images.Media._ID,
-                        MediaStore.Images.Media.DATE_TAKEN,
-                        MediaStore.Images.Media.DATE_MODIFIED
-                    )
-                    if (shareUri == null && cleanName.isNotBlank()) {
-                        try {
-                            var bestId = -1L
-                            var bestDiff = Long.MAX_VALUE
-                            contentResolver.query(
-                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                                proj,
-                                "LOWER(${MediaStore.Images.Media.DISPLAY_NAME}) = ?",
-                                arrayOf(cleanName.lowercase(Locale.US)),
-                                null
-                            )?.use { c ->
-                                val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
-                                val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
-                                val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
-                                while (c.moveToNext()) {
-                                    val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
-                                    if (id < 0L) continue
-                                    val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
-                                    val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
-                                    val ts = if (taken > 0L) taken else mod
-                                    val diff = if (dateMs > 0L && ts > 0L) kotlin.math.abs(ts - dateMs) else 0L
-                                    if (bestId < 0L || diff < bestDiff) {
-                                        bestId = id
-                                        bestDiff = diff
-                                    }
-                                }
-                            }
-                            if (bestId >= 0L) {
-                                shareUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
-                            }
-                        } catch (_: Exception) {}
-                    }
-                    if (shareUri == null && dateMs > 0L) {
-                        try {
-                            var bestId = -1L
-                            var bestDiff = Long.MAX_VALUE
-                            val secMin = (dateMs / 1000L) - 10L
-                            val secMax = (dateMs / 1000L) + 10L
-                            contentResolver.query(
-                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                                proj,
-                                "(${MediaStore.Images.Media.DATE_TAKEN} BETWEEN ? AND ?) OR (${MediaStore.Images.Media.DATE_MODIFIED} BETWEEN ? AND ?)",
-                                arrayOf(
-                                    (dateMs - 8000L).toString(),
-                                    (dateMs + 8000L).toString(),
-                                    secMin.toString(),
-                                    secMax.toString()
-                                ),
-                                null
-                            )?.use { c ->
-                                val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
-                                val takenIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
-                                val modIdx = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
-                                while (c.moveToNext()) {
-                                    val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
-                                    if (id < 0L) continue
-                                    val taken = if (takenIdx >= 0) c.getLong(takenIdx) else 0L
-                                    val mod = if (modIdx >= 0) c.getLong(modIdx) * 1000L else 0L
-                                    val ts = if (taken > 0L) taken else mod
-                                    val diff = kotlin.math.abs(ts - dateMs)
-                                    if (bestId < 0L || diff < bestDiff) {
-                                        bestId = id
-                                        bestDiff = diff
-                                    }
-                                }
-                            }
-                            if (bestId >= 0L) {
-                                shareUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bestId)
-                            }
-                        } catch (_: Exception) {}
-                    }
-
-                    if (shareUri != null) {
-                        val u = shareUri!!
+                    val found = resolveLocalPhotoUri(contentUriStr, cleanName, dateMs)
+                    if (found != null) {
+                        val u = found.first
                         val mime = contentResolver.getType(u) ?: "image/jpeg"
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = mime
@@ -2355,7 +2378,7 @@ class MainActivity : AppCompatActivity() {
                         return@Thread
                     }
 
-                    // 3. Fallback: share embedded JPEG bytes as native image/jpeg
+                    // Fallback: share embedded JPEG bytes as native image/jpeg
                     if (fallbackBase64.isNotBlank()) {
                         val safeName = if (cleanName.isNotBlank()) cleanName else "foto_geodata.jpg"
                         shareFileBase64(safeName, "image/jpeg", fallbackBase64, chooserTitle)
@@ -2363,6 +2386,44 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Error compartiendo foto: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+            return true
+        }
+
+        @JavascriptInterface
+        fun openInGooglePhotosSmart(
+            contentUriStr: String,
+            fileName: String,
+            dateMs: Long,
+            query: String
+        ): Boolean {
+            Thread {
+                try {
+                    val found = resolveLocalPhotoUri(contentUriStr, fileName.trim(), dateMs)
+                    if (found != null) {
+                        val photosPkg = "com.google.android.apps.photos"
+                        val appIntent = buildViewImageIntent(found.first, photosPkg)
+                        if (appIntent.resolveActivity(packageManager) != null) {
+                            runOnUiThread {
+                                try { startActivity(appIntent) } catch (_: Exception) {}
+                            }
+                            return@Thread
+                        }
+                    }
+                    // Not local or Google Photos app unavailable -> open Google Photos web search in browser
+                    // (Google Photos native app does NOT execute /search/ URLs, so we must use a real browser)
+                    val clean = query.trim()
+                    val url = if (clean.isNotBlank()) {
+                        "https://photos.google.com/search/${Uri.encode(clean)}"
+                    } else {
+                        "https://photos.google.com/"
+                    }
+                    openUrlInBrowserExcludingPhotos(url)
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "No se pudo abrir Google Fotos: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
             }.start()
@@ -2378,21 +2439,9 @@ class MainActivity : AppCompatActivity() {
                 "https://photos.google.com/"
             }
             return try {
-                val uri = Uri.parse(url)
-                // Prefer opening directly in the Google Photos Android app if installed
-                val appIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-                    setPackage("com.google.android.apps.photos")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (appIntent.resolveActivity(packageManager) != null) {
-                    startActivity(appIntent)
-                    return true
-                }
-                val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(fallback)
-                true
+                // Open Google Photos search in a real web browser (CustomTabs/browser),
+                // because the native com.google.android.apps.photos app ignores /search/ deep links.
+                openUrlInBrowserExcludingPhotos(url)
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(this@MainActivity, "No se pudo abrir Google Fotos: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -3199,7 +3248,7 @@ class MainActivity : AppCompatActivity() {
                             if (kotlin.math.abs(lat) < 0.0001 && kotlin.math.abs(lon) < 0.0001) continue
 
                             val pinThumb = decodeThumbDataUrl(baseUri, 52, 62, orientation)
-                            val viewThumb = decodeThumbDataUrl(baseUri, 420, 74, orientation)
+                            val viewThumb = decodeThumbDataUrl(baseUri, 340, 62, orientation)
                             if (pinThumb == null) continue
 
                             val obj = JSONObject().apply {

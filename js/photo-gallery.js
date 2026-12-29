@@ -81,21 +81,38 @@
     });
   }
 
-  function resizeImageFile(file, maxDim, quality) {
+  function resizeImageFile(file, maxDim, quality, maxChars = 0) {
     return new Promise((resolve) => {
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
         try {
-          const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-          const w = Math.max(16, Math.round((img.width || maxDim) * ratio));
-          const h = Math.max(16, Math.round((img.height || maxDim) * ratio));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const longest = Math.max(img.width || 1, img.height || 1);
+          const encodeAt = (dim, q) => {
+            const ratio = Math.min(1, dim / longest);
+            const w = Math.max(16, Math.round((img.width || dim) * ratio));
+            const h = Math.max(16, Math.round((img.height || dim) * ratio));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL('image/jpeg', q);
+          };
+          let dataUrl = encodeAt(maxDim, quality);
+          if (maxChars > 0 && dataUrl.length > maxChars) {
+            const steps = [
+              [maxDim, Math.min(quality, 0.52)],
+              [maxDim, 0.44],
+              [Math.min(maxDim, 280), 0.48],
+              [Math.min(maxDim, 240), 0.42]
+            ];
+            for (const [d, q] of steps) {
+              const cand = encodeAt(d, q);
+              if (cand.length < dataUrl.length) dataUrl = cand;
+              if (dataUrl.length <= maxChars) break;
+            }
+          }
           URL.revokeObjectURL(url);
           resolve(dataUrl);
         } catch (_) {
@@ -226,7 +243,7 @@
             skippedDate++;
           } else {
             const pinThumb = await resizeImageFile(file, 52, 0.62);
-            const viewThumb = await resizeImageFile(file, 420, 0.74);
+            const viewThumb = await resizeImageFile(file, 340, 0.60, 28000);
             const dateIso = !isNaN(dateMs) ? new Date(dateMs).toISOString() : new Date().toISOString();
             const relPath = file.webkitRelativePath || file.name;
             const folder = relPath.includes('/') ? relPath.split('/').slice(0, -1).join('/') : 'Galería';
@@ -477,15 +494,34 @@
       const img = new Image();
       img.onload = () => {
         try {
-          const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-          const w = Math.max(24, Math.round((img.width || maxDim) * ratio));
-          const h = Math.max(24, Math.round((img.height || maxDim) * ratio));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', quality));
+          const longest = Math.max(img.width || 1, img.height || 1);
+          const encodeAt = (dim, q) => {
+            const ratio = Math.min(1, dim / longest);
+            const w = Math.max(24, Math.round((img.width || dim) * ratio));
+            const h = Math.max(24, Math.round((img.height || dim) * ratio));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL('image/jpeg', q);
+          };
+          let out = encodeAt(maxDim, quality);
+          const budget = maxDim >= 200 ? 28000 : 12000;
+          if (out.length > budget) {
+            const steps = [
+              [maxDim, Math.min(quality, 0.52)],
+              [maxDim, 0.44],
+              [Math.min(maxDim, 280), 0.48],
+              [Math.min(maxDim, 240), 0.42]
+            ];
+            for (const [d, q] of steps) {
+              const cand = encodeAt(d, q);
+              if (cand.length < out.length) out = cand;
+              if (out.length <= budget) break;
+            }
+          }
+          resolve(out.length < dataUrl.length ? out : dataUrl);
         } catch (_) {
           resolve(dataUrl);
         }

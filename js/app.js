@@ -20283,7 +20283,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.4';
+  const WEB_APP_VERSION = '2.1.5';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -25623,7 +25623,10 @@
     let poiPhotosBytes = 0;
     let poiPhotosCount = 0;
     Object.values(state.userPoiPhotos || {}).forEach((v) => {
-      if (v && typeof v.photo === 'string' && v.photo.length > 0) {
+      if (typeof v === 'string' && v.length > 0) {
+        poiPhotosBytes += v.length;
+        poiPhotosCount += 1;
+      } else if (v && typeof v.photo === 'string' && v.photo.length > 0) {
         poiPhotosBytes += v.photo.length;
         poiPhotosCount += 1;
       }
@@ -25647,6 +25650,14 @@
     };
     scanPoisForPhotos(state.libraryPois);
     Object.values(state.userPoisByRoute || {}).forEach(scanPoisForPhotos);
+    (state.userRoutes || []).forEach((r) => {
+      if (r && Array.isArray(r.pois)) scanPoisForPhotos(r.pois);
+    });
+    Object.values(state.routeExecutionsByRoute || {}).forEach((arr) => {
+      (arr || []).forEach((ex) => {
+        if (ex && Array.isArray(ex.pois)) scanPoisForPhotos(ex.pois);
+      });
+    });
 
     const demBytes = approxJsonBytes(state.routeDemCache || {});
     let gisBytes = 0;
@@ -25733,27 +25744,43 @@
     toast(`🧹 Liberados ~${fmtStorageSize(freed)} (${count} miniaturas).`, 3200);
   }
 
-  function recompressDataUrl(dataUrl, maxDim = 960, quality = 0.72) {
+  function recompressDataUrl(dataUrl, maxDim = 360, quality = 0.62, maxChars = 28000) {
     return new Promise((resolve) => {
       if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return resolve(dataUrl);
       const img = new Image();
       img.onload = () => {
         try {
-          let w = img.naturalWidth || img.width;
-          let h = img.naturalHeight || img.height;
-          if (!w || !h) return resolve(dataUrl);
-          if (w > maxDim || h > maxDim) {
-            const ratio = Math.min(maxDim / w, maxDim / h);
-            w = Math.max(1, Math.round(w * ratio));
-            h = Math.max(1, Math.round(h * ratio));
+          const iw = img.naturalWidth || img.width;
+          const ih = img.naturalHeight || img.height;
+          if (!iw || !ih) return resolve(dataUrl);
+          const longest = Math.max(iw, ih);
+          const encodeAt = (dim, q) => {
+            const ratio = longest > dim ? dim / longest : 1;
+            const w = Math.max(1, Math.round(iw * ratio));
+            const h = Math.max(1, Math.round(ih * ratio));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL('image/jpeg', q);
+          };
+          let best = encodeAt(maxDim, quality);
+          if (maxChars > 0 && best.length > maxChars) {
+            const attempts = [
+              [maxDim, Math.min(quality, 0.54)],
+              [maxDim, 0.46],
+              [Math.min(maxDim, 300), 0.50],
+              [Math.min(maxDim, 280), 0.44],
+              [Math.min(maxDim, 240), 0.42]
+            ];
+            for (const [dim, q] of attempts) {
+              const cand = encodeAt(dim, q);
+              if (cand.length < best.length) best = cand;
+              if (best.length <= maxChars) break;
+            }
           }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
-          const next = canvas.toDataURL('image/jpeg', quality);
-          resolve(next && next.length < dataUrl.length ? next : dataUrl);
+          resolve(best && best.length < dataUrl.length ? best : dataUrl);
         } catch (_) {
           resolve(dataUrl);
         }
@@ -25764,10 +25791,12 @@
   }
 
   async function compressEmbeddedPoiPhotos() {
-    const MIN_BYTES = 90000;
+    const MIN_BYTES = 30000;
     const refs = [];
     Object.entries(state.userPoiPhotos || {}).forEach(([k, v]) => {
-      if (v && typeof v.photo === 'string' && v.photo.length > MIN_BYTES && v.photo.startsWith('data:image/')) {
+      if (typeof v === 'string' && v.length > MIN_BYTES && v.startsWith('data:image/')) {
+        refs.push({ get: () => state.userPoiPhotos[k], set: (val) => { state.userPoiPhotos[k] = val; } });
+      } else if (v && typeof v.photo === 'string' && v.photo.length > MIN_BYTES && v.photo.startsWith('data:image/')) {
         refs.push({ get: () => v.photo, set: (val) => { v.photo = val; } });
       }
     });
@@ -25788,16 +25817,31 @@
     };
     collectPois(state.libraryPois);
     Object.values(state.userPoisByRoute || {}).forEach(collectPois);
+    (state.userRoutes || []).forEach((r) => {
+      if (r && Array.isArray(r.pois)) collectPois(r.pois);
+    });
+    Object.values(state.routeExecutionsByRoute || {}).forEach((arr) => {
+      (arr || []).forEach((ex) => {
+        if (ex && Array.isArray(ex.pois)) collectPois(ex.pois);
+      });
+    });
+    Object.values(state.userPoiCommentsByKey || {}).forEach((arr) => {
+      (arr || []).forEach((c) => {
+        if (c && typeof c.photo === 'string' && c.photo.length > MIN_BYTES && c.photo.startsWith('data:image/')) {
+          refs.push({ get: () => c.photo, set: (val) => { c.photo = val; } });
+        }
+      });
+    });
     if (!refs.length) {
-      toast('No hay fotos incrustadas mayores de 90 KB para recomprimir.', 2600);
+      toast('No hay fotos incrustadas mayores de 30 KB para recomprimir.', 2600);
       return;
     }
-    if (!window.confirm(`¿Optimizar ${refs.length} fotos grandes (>90 KB) a JPEG máx. 960 px?`)) return;
+    if (!window.confirm(`¿Optimizar ${refs.length} fotos incrustadas (>30 KB) a miniaturas compactas de ~20 KB (máx. 360 px)?\n\nLas fotos originales en tu galería/Pictures no se tocan.`)) return;
     let freed = 0;
     let changed = 0;
     for (let i = 0; i < refs.length; i++) {
       const before = refs[i].get();
-      const after = await recompressDataUrl(before, 960, 0.72);
+      const after = await recompressDataUrl(before, 360, 0.62, 28000);
       if (after && after.length < before.length) {
         freed += before.length - after.length;
         refs[i].set(after);
@@ -31963,6 +32007,18 @@
     const photo = findGalleryPhotoByEncodedId(encId);
     if (!photo) return;
     const q = buildGooglePhotosQueryForPhoto(photo);
+    const bridge = getNativeBridge();
+    if (bridge && typeof bridge.openInGooglePhotosSmart === 'function') {
+      const dMs = Number(photo.dateMs) || (photo.dateIso ? Date.parse(photo.dateIso) : 0) || 0;
+      toast(`☁️ Abriendo «${photo.name || q}» en Google Fotos...`);
+      bridge.openInGooglePhotosSmart(
+        String(photo.uri || ''),
+        String(photo.name || ''),
+        dMs,
+        String(q || '')
+      );
+      return;
+    }
     toast(`☁️ Buscando «${q || photo.name}» en Google Fotos...`);
     openPhotoQueryInGooglePhotos(q);
   };
