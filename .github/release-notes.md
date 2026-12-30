@@ -1,3 +1,20 @@
+## Novedades en v2.3.0 (Fase 1 — Diario de Ruta y Diario de Viaje)
+- **Botón grande «Diario» siempre visible en Ruta y Recorrido** (tanto en modo Simple como en Experto, aunque la pestaña Diario esté oculta en Ajustes): abre el nuevo **Panel de Diario de Ruta** con barra de progreso, compartir y abrir/descargar.
+- **Plantilla PDF «Visual» con línea de tiempo de miniaturas** (además de *Historia* y *Resumen*):
+  - Portada con mosaico de fotos destacadas + mapa alineado y KPIs.
+  - **Línea visual de paradas y distancia** con **miniaturas fotográficas redondeadas** en cada nodo de POI y sus kilómetros.
+  - Selector de apartados (mapa, perfil de altitud, línea de tiempo, paradas, fotos, comentarios, salud, giros), **checklist individual de comentarios** y desplegable de **ámbito de recorridos** (`Ruta + recorrido en curso`, `Ruta + todos`, o `Solo recorrido`).
+- **Carpetas `diario/<YYYY-MM-DD>_<ruta>/` y carpeta personalizada en Ajustes**:
+  - Los diarios generados se guardan en `<carpeta de copia>/diario/<fecha_ruta>/`.
+  - Desde **Ajustes → Copia y sincronización** se puede elegir y autorizar **otra carpeta personalizada** solo para el Diario y sus fotos.
+- **Fotos originales de cámara en la carpeta del Diario (con escaneo para Google Fotos)**:
+  - Las fotos tomadas con la cámara desde la app se almacenan directamente en `diario/<fecha_ruta>/fotos/` (si la ruta aún no tiene fecha de diario, se crea con la fecha de la primera foto añadida) y se indexan automáticamente con `MediaScannerConnection` para aparecer en Galería y Google Fotos.
+- **Nueva pestaña superior e inferior «📔 Diario»** (opcional y **mutuamente excluyente con Cronología** en Ajustes → Visibilidad):
+  - **Calendario mensual ocultable** con indicadores diferenciados por día (rutas, PDFs generados, vídeos y selección de viaje) y navegación izquierda/derecha igual que Cronología.
+  - **Diario de Viaje multidía (hasta 10 días)**: marca varias jornadas, añade instrucciones para la IA, genera **Compendio + Índice con IA** (`GEODATA_TRAVEL_DIARY`) y exporta un único PDF de viaje uniendo todas las jornadas.
+  - **Pestaña inferior Diario** con gesto de deslizamiento horizontal que dibuja todas las rutas/recorridos del día superpuestos en el mapa.
+- **Nota:** El generador nativo de **Vídeo vertical 9:16 MP4** (`MediaCodec` H.264/AAC, 30 s–5 min/auto, ≤ 20 MB WhatsApp, voz española y música MP3) se entregará en la **Fase 2 (v2.4.0)** sobre esta misma pestaña y panel.
+
 ## Novedades en v2.2.1
 - **Fotos de POIs de Biblioteca («POIs Biblos») integradas dentro de los comentarios multimedia y de la guía PDF**:
   - Los comentarios multimedia (tanto en pantalla de la app como al exportar el informe PDF) detectan e incrustan automáticamente a gran tamaño las fotos existentes en los **POIs de ruta y POIs de Biblioteca** mencionados en cada apartado del relato (además de soportar `![...](poi:Nombre)`, `[...](https://...jpg)` y URLs remotas con carga reforzada).

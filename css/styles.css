@@ -740,7 +740,8 @@ a:hover {
 
 .detail-cmd-primary-row {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 5px;
   margin: 7px 0 5px;
 }
@@ -7813,3 +7814,293 @@ body.ui-mode-simple .stats-adv-kpis {
 }
 
 
+
+/* ==========================================================================
+   Diario de Ruta, Calendario Diario y Diario de Viaje (v2.3.0)
+   ========================================================================== */
+.diary-telemetry-panel {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 8px 10px;
+  box-sizing: border-box;
+  -webkit-overflow-scrolling: touch;
+}
+
+.diary-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-bottom: 3px;
+}
+
+.diary-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.diary-cal-cell {
+  min-height: 36px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  color: var(--ink-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 2px 1px;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.1;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.diary-cal-cell.is-empty {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
+  pointer-events: none;
+}
+
+.diary-cal-cell.has-route {
+  background: rgba(13, 148, 136, 0.14);
+  border-color: rgba(13, 148, 136, 0.45);
+  font-weight: 700;
+}
+
+.diary-cal-cell.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--accent-ochre, #d97706);
+}
+
+.diary-cal-cell.is-trip-picked {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
+.diary-cal-cell.is-selected {
+  background: var(--accent-pine, #1b5e4b);
+  border-color: var(--accent-pine, #1b5e4b);
+  color: #fff;
+  font-weight: 800;
+}
+
+.diary-cal-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+}
+
+.diary-cal-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 9px;
+  font-size: 8px;
+  line-height: 1;
+}
+
+.diary-dot-route {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+}
+
+.diary-cal-cell.is-selected .diary-dot-route {
+  background: #fde68a;
+}
+
+.diary-dot-pdf,
+.diary-dot-vid {
+  font-style: normal;
+  font-size: 8px;
+}
+
+.diary-cal-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--ink-muted);
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.diary-route-card {
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.diary-mini-timeline {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 7px 2px 4px;
+  margin-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+  -webkit-overflow-scrolling: touch;
+}
+
+.diary-stop-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 60px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.diary-stop-thumb-wrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.diary-stop-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.diary-stop-ico {
+  font-size: 20px;
+}
+
+.diary-stop-num {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  background: rgba(17, 24, 39, 0.82);
+  color: #fff;
+  font-size: 8.5px;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 0 3px;
+  line-height: 1.3;
+}
+
+.diary-stop-lbl {
+  font-size: 9.5px;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+  width: 100%;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diary-artifact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.diary-artifact-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.diary-artifact-info strong,
+.diary-artifact-info small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diary-artifact-info small {
+  font-size: 9.5px;
+  color: var(--ink-muted);
+}
+
+.diary-style-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 5px;
+}
+
+.diary-style-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.diary-style-card span {
+  display: flex;
+  flex-direction: column;
+}
+
+.diary-style-card small {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.diary-cmt-row {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  align-items: flex-start;
+}
+
+.diary-progress-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.diary-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+
+.diary-progress-fill {
+  height: 100%;
+  width: 4%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #1b5e4b, #10b981);
+  transition: width 0.2s ease;
+}
+
+.btn-diary-primary {
+  background: linear-gradient(135deg, #1b5e4b, #0d9488);
+  color: #fff;
+  border-color: #0f766e;
+}

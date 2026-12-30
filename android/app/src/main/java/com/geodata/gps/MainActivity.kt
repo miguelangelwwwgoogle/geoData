@@ -17,6 +17,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.ExifInterface
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -87,6 +88,9 @@ class MainActivity : AppCompatActivity() {
     private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingCameraPhotoUri: Uri? = null
     private var pendingCameraPhotoName: String = ""
+    @Volatile
+    private var pendingCameraDiarySubdir: String = ""
+    private var pendingCameraTempFile: File? = null
     @Volatile
     private var lastPickedPhotoMetaJson: String = ""
     private var pendingHealthPermCallbackId: String? = null
@@ -202,17 +206,70 @@ class MainActivity : AppCompatActivity() {
         val cb = pendingFileChooserCallback
         val camUri = pendingCameraPhotoUri
         val camName = pendingCameraPhotoName
+        val camTempFile = pendingCameraTempFile
+        val camSubdir = pendingCameraDiarySubdir
         pendingFileChooserCallback = null
         pendingCameraPhotoUri = null
         pendingCameraPhotoName = ""
-        if (cb == null) return@registerForActivityResult
+        pendingCameraTempFile = null
+        pendingCameraDiarySubdir = ""
+        if (cb == null) {
+            try { camTempFile?.delete() } catch (_: Exception) {}
+            return@registerForActivityResult
+        }
 
         if (camUri != null) {
             if (result.resultCode == RESULT_OK) {
-                capturePickedPhotoMeta(camUri, true, camName)
-                cb.onReceiveValue(arrayOf(camUri))
+                if (camTempFile != null && camTempFile.exists()) {
+                    Thread {
+                        val finalUri: Uri = try {
+                            val bytes = camTempFile.readBytes()
+                            val safeSub = sanitizeDiarySubdir(camSubdir)
+                            val saved = writeBytesToDiaryFolder(safeSub, "fotos", camName, "image/jpeg", bytes, true)
+                            if (saved.first && saved.second != null) {
+                                val meta = JSONObject().apply {
+                                    put("uri", saved.second.toString())
+                                    put("fileName", camName)
+                                    put("relativePath", saved.third)
+                                    put("fromCamera", true)
+                                    put("pickedAt", System.currentTimeMillis())
+                                }
+                                lastPickedPhotoMetaJson = meta.toString()
+                                saved.second!!
+                            } else {
+                                // Fallback: copy into Pictures/geoData/diario/<safeSub>/fotos via MediaStore
+                                val msUri = writeCameraBytesToMediaStore(safeSub, camName, bytes)
+                                if (msUri != null) {
+                                    capturePickedPhotoMeta(msUri, true, camName)
+                                    msUri
+                                } else {
+                                    capturePickedPhotoMeta(camUri, true, camName)
+                                    camUri
+                                }
+                            }
+                        } catch (_: Exception) {
+                            capturePickedPhotoMeta(camUri, true, camName)
+                            camUri
+                        }
+                        runOnUiThread {
+                            cb.onReceiveValue(arrayOf(finalUri))
+                            try {
+                                Handler(Looper.getMainLooper()).postDelayed({
+                                    try { camTempFile.delete() } catch (_: Exception) {}
+                                }, 8000L)
+                            } catch (_: Exception) {}
+                        }
+                    }.start()
+                } else {
+                    capturePickedPhotoMeta(camUri, true, camName)
+                    cb.onReceiveValue(arrayOf(camUri))
+                }
             } else {
-                try { contentResolver.delete(camUri, null, null) } catch (_: Exception) {}
+                if (camTempFile != null) {
+                    try { camTempFile.delete() } catch (_: Exception) {}
+                } else {
+                    try { contentResolver.delete(camUri, null, null) } catch (_: Exception) {}
+                }
                 cb.onReceiveValue(null)
             }
             return@registerForActivityResult
@@ -476,6 +533,345 @@ class MainActivity : AppCompatActivity() {
             deliverNativeCallback(cbId, JSONObject().apply {
                 put("ok", false)
                 put("error", "No se pudo guardar el permiso de la carpeta: ${e.message}")
+            }.toString())
+        }
+    }
+
+    private var pendingDiaryPickCbId: String? = null
+
+    private fun getSavedDiaryDirPath(): String {
+        val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+        return normalizeSyncDirPath(prefs.getString("diary_dir_path", ""))
+    }
+
+    private fun setSavedDiaryDirPath(raw: String): String {
+        val normalized = normalizeSyncDirPath(raw)
+        val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+        val prev = normalizeSyncDirPath(prefs.getString("diary_dir_path", ""))
+        val ed = prefs.edit().putString("diary_dir_path", normalized)
+        if (normalized.isEmpty()) {
+            val uriStr = prefs.getString("diary_tree_uri", null)
+            if (!uriStr.isNullOrBlank()) {
+                try {
+                    contentResolver.releasePersistableUriPermission(
+                        Uri.parse(uriStr),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                } catch (_: Exception) {}
+            }
+            ed.remove("diary_tree_uri").remove("diary_folder_name")
+        } else if (!normalized.equals(prev, ignoreCase = true)) {
+            val uriStr = prefs.getString("diary_tree_uri", null)
+            if (!uriStr.isNullOrBlank()) {
+                val prevDocPath = try {
+                    val d = DocumentsContract.getTreeDocumentId(Uri.parse(uriStr)).substringAfter(':', "")
+                    normalizeSyncDirPath(d)
+                } catch (_: Exception) { "" }
+                if (prevDocPath.isNotEmpty() && !prevDocPath.equals(normalized, ignoreCase = true)) {
+                    ed.remove("diary_tree_uri").remove("diary_folder_name")
+                }
+            }
+        }
+        ed.apply()
+        return normalized
+    }
+
+    private fun getAuthorizedDiaryTreeUri(): Uri? {
+        if (getSavedDiaryDirPath().isEmpty()) return null
+        val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+        val raw = prefs.getString("diary_tree_uri", null) ?: return null
+        if (raw.isBlank()) return null
+        val treeUri = try { Uri.parse(raw) } catch (_: Exception) { return null }
+        val hasPerm = try {
+            contentResolver.persistedUriPermissions.any {
+                it.uri == treeUri && it.isReadPermission && it.isWritePermission
+            }
+        } catch (_: Exception) { false }
+        return if (hasPerm) treeUri else null
+    }
+
+    private fun resolveActiveDiaryTreeAndBase(): Triple<Uri?, List<String>, String> {
+        val customPath = getSavedDiaryDirPath()
+        if (customPath.isNotEmpty()) {
+            val customTree = getAuthorizedDiaryTreeUri()
+            if (customTree != null) {
+                return Triple(customTree, emptyList(), customPath)
+            }
+        }
+        val syncTree = getAuthorizedSyncTreeUri()
+        if (syncTree != null) {
+            val syncLabel = getSavedSyncDirPath().ifBlank { resolveSafTreeDisplayName(syncTree) }
+            return Triple(syncTree, listOf("diario"), "$syncLabel/diario")
+        }
+        val fallbackLabel = if (customPath.isNotEmpty()) customPath else "Descargas/geoData/diario"
+        return Triple(null, emptyList(), fallbackLabel)
+    }
+
+    private fun sanitizeDiarySubdir(raw: String?): String {
+        val cleaned = (raw ?: "").trim()
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .replace(Regex("_+"), "_")
+            .trim('_')
+            .take(64)
+        if (cleaned.isNotEmpty()) return cleaned
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+        return "${today}_general"
+    }
+
+    private fun ensureSafSubdir(treeUri: Uri, segments: List<String>): String? {
+        return try {
+            var currentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val proj = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            for (segRaw in segments) {
+                val seg = segRaw.trim()
+                if (seg.isEmpty()) continue
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, currentDocId)
+                var foundDocId: String? = null
+                contentResolver.query(childrenUri, proj, null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val dId = c.getString(0) ?: continue
+                        val name = c.getString(1) ?: continue
+                        val mime = c.getString(2) ?: ""
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR && name.equals(seg, ignoreCase = false)) {
+                            foundDocId = dId
+                            break
+                        }
+                    }
+                }
+                if (foundDocId.isNullOrBlank()) {
+                    val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, currentDocId)
+                    val created = DocumentsContract.createDocument(
+                        contentResolver,
+                        parentUri,
+                        DocumentsContract.Document.MIME_TYPE_DIR,
+                        seg
+                    ) ?: return null
+                    foundDocId = DocumentsContract.getDocumentId(created)
+                }
+                currentDocId = foundDocId!!
+            }
+            currentDocId
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolvePrimaryStorageFilePath(treeUri: Uri, subSegments: List<String>, fileName: String): String? {
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            if (!docId.startsWith("primary:", ignoreCase = true)) return null
+            val baseRel = docId.substringAfter(':').trim('/')
+            val parts = mutableListOf<String>()
+            if (baseRel.isNotEmpty()) parts.add(baseRel)
+            subSegments.filter { it.isNotBlank() }.forEach { parts.add(it.trim('/')) }
+            if (fileName.isNotBlank()) parts.add(fileName)
+            File(Environment.getExternalStorageDirectory(), parts.joinToString("/")).absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun scanMediaFileIfPossible(filePath: String?, mimeType: String?) {
+        if (filePath.isNullOrBlank()) return
+        try {
+            val f = File(filePath)
+            if (f.exists()) {
+                MediaScannerConnection.scanFile(
+                    applicationContext,
+                    arrayOf(f.absolutePath),
+                    if (!mimeType.isNullOrBlank()) arrayOf(mimeType) else null,
+                    null
+                )
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun writeBytesToDiaryFolder(
+        subDir: String,
+        innerFolder: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        scanMedia: Boolean
+    ): Triple<Boolean, Uri?, String> {
+        val safeSub = sanitizeDiarySubdir(subDir)
+        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "archivo.bin" }
+        val (treeUri, baseSegments, rootLabel) = resolveActiveDiaryTreeAndBase()
+        val allSegments = baseSegments.toMutableList()
+        allSegments.add(safeSub)
+        if (innerFolder.isNotBlank()) allSegments.add(innerFolder)
+        val relDisplay = if (innerFolder.isNotBlank()) "$rootLabel/$safeSub/$innerFolder/$safeName" else "$rootLabel/$safeSub/$safeName"
+
+        if (treeUri != null) {
+            return try {
+                val targetDirDocId = ensureSafSubdir(treeUri, allSegments) ?: return Triple(false, null, "")
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, targetDirDocId)
+                var existingDocId: String? = null
+                val proj = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                contentResolver.query(childrenUri, proj, null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val dId = c.getString(0) ?: continue
+                        val name = c.getString(1) ?: continue
+                        val mime = c.getString(2) ?: ""
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                        if (name.equals(safeName, ignoreCase = false)) {
+                            existingDocId = dId
+                            break
+                        }
+                    }
+                }
+                val targetUri = if (!existingDocId.isNullOrBlank()) {
+                    DocumentsContract.buildDocumentUriUsingTree(treeUri, existingDocId)
+                } else {
+                    val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, targetDirDocId)
+                    DocumentsContract.createDocument(
+                        contentResolver,
+                        parentUri,
+                        mimeType.ifBlank { "application/octet-stream" },
+                        safeName
+                    )
+                } ?: return Triple(false, null, "")
+
+                val out = try {
+                    contentResolver.openOutputStream(targetUri, "wt")
+                } catch (_: Exception) {
+                    contentResolver.openOutputStream(targetUri, "w")
+                } ?: return Triple(false, null, "")
+                out.use {
+                    it.write(bytes)
+                    it.flush()
+                }
+                if (scanMedia) {
+                    val absPath = resolvePrimaryStorageFilePath(treeUri, allSegments, safeName)
+                    scanMediaFileIfPossible(absPath, mimeType)
+                }
+                Triple(true, targetUri, relDisplay)
+            } catch (_: Exception) {
+                Triple(false, null, "")
+            }
+        }
+
+        // Fallback without SAF authorization: Downloads/geoData/diario/<subDir>/... (or Pictures/... for images)
+        val isImg = mimeType.startsWith("image/", ignoreCase = true)
+        return try {
+            if (isImg) {
+                val msUri = writeCameraBytesToMediaStore(safeSub, safeName, bytes)
+                if (msUri != null) Triple(true, msUri, "Pictures/geoData/diario/$safeSub/fotos/$safeName")
+                else Triple(false, null, "")
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val relDir = Environment.DIRECTORY_DOWNLOADS + "/geoData/diario/$safeSub" +
+                    if (innerFolder.isNotBlank()) "/$innerFolder" else ""
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relDir)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return Triple(false, null, "")
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes); it.flush() }
+                if (scanMedia) {
+                    val absPath = File(Environment.getExternalStorageDirectory(), "$relDir/$safeName").absolutePath
+                    scanMediaFileIfPossible(absPath, mimeType)
+                }
+                Triple(true, uri, "$relDir/$safeName")
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "geoData/diario/$safeSub" + if (innerFolder.isNotBlank()) "/$innerFolder" else ""
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, safeName)
+                FileOutputStream(outFile).use { it.write(bytes); it.flush() }
+                if (scanMedia) scanMediaFileIfPossible(outFile.absolutePath, mimeType)
+                Triple(true, Uri.fromFile(outFile), "Descargas/geoData/diario/$safeSub/$safeName")
+            }
+        } catch (_: Exception) {
+            Triple(false, null, "")
+        }
+    }
+
+    private fun writeCameraBytesToMediaStore(safeSub: String, safeName: String, bytes: ByteArray): Uri? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val relDir = Environment.DIRECTORY_PICTURES + "/geoData/diario/$safeSub/fotos"
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, relDir)
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes); it.flush() }
+                val absPath = File(Environment.getExternalStorageDirectory(), "$relDir/$safeName").absolutePath
+                scanMediaFileIfPossible(absPath, "image/jpeg")
+                uri
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "geoData/diario/$safeSub/fotos"
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, safeName)
+                FileOutputStream(outFile).use { it.write(bytes); it.flush() }
+                scanMediaFileIfPossible(outFile.absolutePath, "image/jpeg")
+                Uri.fromFile(outFile)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private val diaryFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cbId = pendingDiaryPickCbId
+        pendingDiaryPickCbId = null
+        if (cbId.isNullOrBlank()) return@registerForActivityResult
+        if (result.resultCode != RESULT_OK || result.data?.data == null) {
+            deliverNativeCallback(cbId, JSONObject().apply {
+                put("ok", false)
+                put("cancelled", true)
+                put("error", "Selección de carpeta cancelada.")
+            }.toString())
+            return@registerForActivityResult
+        }
+        val treeUri = result.data!!.data!!
+        try {
+            val takeFlags = (result.data!!.flags and
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                .let { if (it == 0) (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) else it }
+            contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+            val label = resolveSafTreeDisplayName(treeUri)
+            val resolvedRelPath = try {
+                val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                val afterColon = docId.substringAfter(':', "")
+                normalizeSyncDirPath(afterColon).ifBlank { "/$label" }
+            } catch (_: Exception) {
+                "/$label"
+            }
+            getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("diary_tree_uri", treeUri.toString())
+                .putString("diary_folder_name", label)
+                .putString("diary_dir_path", resolvedRelPath)
+                .apply()
+            deliverNativeCallback(cbId, JSONObject().apply {
+                put("ok", true)
+                put("treeUri", treeUri.toString())
+                put("folderName", label)
+                put("diaryDirPath", resolvedRelPath)
+            }.toString())
+        } catch (e: Exception) {
+            deliverNativeCallback(cbId, JSONObject().apply {
+                put("ok", false)
+                put("error", "No se pudo guardar el permiso de la carpeta de diario: ${e.message}")
             }.toString())
         }
     }
@@ -997,11 +1393,34 @@ class MainActivity : AppCompatActivity() {
                             accept.any { it.contains("image", ignoreCase = true) }
                         if (isImageCapture) {
                             val camDisplayName = "geoData_${System.currentTimeMillis()}.jpg"
+                            val safeSub = sanitizeDiarySubdir(pendingCameraDiarySubdir)
+                            val (diaryTree, _, _) = resolveActiveDiaryTreeAndBase()
+                            if (diaryTree != null) {
+                                val tempDir = File(cacheDir, "cam_capture").apply { if (!exists()) mkdirs() }
+                                val tempFile = File(tempDir, camDisplayName)
+                                val tempUri = FileProvider.getUriForFile(
+                                    this@MainActivity,
+                                    "${packageName}.fileprovider",
+                                    tempFile
+                                )
+                                pendingCameraTempFile = tempFile
+                                pendingCameraDiarySubdir = safeSub
+                                pendingCameraPhotoUri = tempUri
+                                pendingCameraPhotoName = camDisplayName
+                                val camIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                                    putExtra(MediaStore.EXTRA_OUTPUT, tempUri)
+                                    clipData = ClipData.newUri(contentResolver, camDisplayName, tempUri)
+                                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                fileChooserLauncher.launch(camIntent)
+                                return true
+                            }
+                            pendingCameraTempFile = null
                             val values = ContentValues().apply {
                                 put(MediaStore.Images.Media.DISPLAY_NAME, camDisplayName)
                                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/geoData")
+                                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/geoData/diario/$safeSub/fotos")
                                 }
                             }
                             val photoUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
@@ -4527,6 +4946,302 @@ class MainActivity : AppCompatActivity() {
                 "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
             } catch (_: Exception) {
                 null
+            }
+        }
+        // --- Diary Storage, Artifacts Listing & Camera Subdir Bridge ---
+
+        @JavascriptInterface
+        fun setPendingCameraDiarySubdir(subDir: String) {
+            pendingCameraDiarySubdir = sanitizeDiarySubdir(subDir)
+        }
+
+        @JavascriptInterface
+        fun getDiaryStorageConfig(): String {
+            val prefs = getSharedPreferences("geodata_local_backup_prefs", Context.MODE_PRIVATE)
+            val diaryDirPath = getSavedDiaryDirPath()
+            val diaryTree = getAuthorizedDiaryTreeUri()
+            val diaryFolderName = prefs.getString("diary_folder_name", "") ?: ""
+            val syncDirPath = getSavedSyncDirPath()
+            val syncTree = getAuthorizedSyncTreeUri()
+            val (activeTree, baseSegs, effectivePath) = resolveActiveDiaryTreeAndBase()
+            return JSONObject().apply {
+                put("diaryDirPath", diaryDirPath)
+                put("hasDiaryTree", diaryTree != null)
+                put("diaryFolderName", diaryFolderName)
+                put("syncDirPath", syncDirPath)
+                put("hasSyncTree", syncTree != null)
+                put("hasActiveTree", activeTree != null)
+                put("usesSyncDefault", diaryDirPath.isEmpty() || diaryTree == null)
+                put("baseSegments", JSONArray(baseSegs))
+                put("effectivePath", effectivePath)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun setDiaryDirPath(rawPath: String): String {
+            setSavedDiaryDirPath(rawPath)
+            return getDiaryStorageConfig()
+        }
+
+        @JavascriptInterface
+        fun pickDiaryFolder(callbackId: String) {
+            runOnUiThread {
+                try {
+                    pendingDiaryPickCbId = callbackId
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            val initPath = getSavedDiaryDirPath().ifBlank { getSavedSyncDirPath() }
+                            val initUri = buildInitialUriFromRelativePath(initPath)
+                            if (initUri != null) {
+                                putExtra(DocumentsContract.EXTRA_INITIAL_URI, initUri)
+                            }
+                        }
+                    }
+                    diaryFolderLauncher.launch(intent)
+                } catch (e: Exception) {
+                    pendingDiaryPickCbId = null
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "No se pudo abrir el selector de carpetas.")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun saveDiaryFileBase64(
+            subDir: String,
+            filename: String,
+            mimeType: String,
+            base64Data: String,
+            scanMedia: Boolean
+        ): String {
+            return try {
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                val safeSub = sanitizeDiarySubdir(subDir)
+                val inner = if (mimeType.startsWith("image/", ignoreCase = true)) "fotos" else ""
+                val (ok, uri, displayPath) = writeBytesToDiaryFolder(
+                    safeSub,
+                    inner,
+                    filename,
+                    mimeType.ifBlank { "application/octet-stream" },
+                    bytes,
+                    scanMedia
+                )
+                JSONObject().apply {
+                    put("ok", ok)
+                    put("subDir", safeSub)
+                    put("filename", filename)
+                    put("displayPath", displayPath)
+                    put("uri", uri?.toString() ?: "")
+                    put("size", bytes.size)
+                }.toString()
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", e.message ?: "Error al guardar en carpeta de diario.")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun listDiaryArtifacts(): String {
+            return try {
+                val (treeUri, baseSegments, rootLabel) = resolveActiveDiaryTreeAndBase()
+                val foldersArr = JSONArray()
+                val dateRegex = Regex("^(\\d{4}-\\d{2}-\\d{2})")
+                if (treeUri != null) {
+                    val rootDocId = if (baseSegments.isEmpty()) {
+                        DocumentsContract.getTreeDocumentId(treeUri)
+                    } else {
+                        ensureSafSubdir(treeUri, baseSegments)
+                    }
+                    if (rootDocId != null) {
+                        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
+                        val proj = arrayOf(
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                            DocumentsContract.Document.COLUMN_MIME_TYPE,
+                            DocumentsContract.Document.COLUMN_SIZE,
+                            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                        )
+                        val subDirs = mutableListOf<Pair<String, String>>()
+                        contentResolver.query(childrenUri, proj, null, null, null)?.use { c ->
+                            while (c.moveToNext()) {
+                                val dId = c.getString(0) ?: continue
+                                val name = c.getString(1) ?: continue
+                                val mime = c.getString(2) ?: ""
+                                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                    subDirs.add(Pair(dId, name))
+                                }
+                            }
+                        }
+                        for ((dirId, dirName) in subDirs) {
+                            val pdfs = JSONArray()
+                            val videos = JSONArray()
+                            val photos = JSONArray()
+                            val innerUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirId)
+                            contentResolver.query(innerUri, proj, null, null, null)?.use { c ->
+                                while (c.moveToNext()) {
+                                    val dId = c.getString(0) ?: continue
+                                    val name = c.getString(1) ?: continue
+                                    val mime = c.getString(2) ?: ""
+                                    val size = try { c.getLong(3) } catch (_: Exception) { 0L }
+                                    val lm = try { c.getLong(4) } catch (_: Exception) { 0L }
+                                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                        if (name.equals("fotos", ignoreCase = true)) {
+                                            val fUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dId)
+                                            contentResolver.query(fUri, proj, null, null, null)?.use { fc ->
+                                                while (fc.moveToNext()) {
+                                                    val fdId = fc.getString(0) ?: continue
+                                                    val fName = fc.getString(1) ?: continue
+                                                    val fMime = fc.getString(2) ?: ""
+                                                    val fSize = try { fc.getLong(3) } catch (_: Exception) { 0L }
+                                                    val fLm = try { fc.getLong(4) } catch (_: Exception) { 0L }
+                                                    if (fMime != DocumentsContract.Document.MIME_TYPE_DIR) {
+                                                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, fdId)
+                                                        photos.put(JSONObject().apply {
+                                                            put("name", fName)
+                                                            put("uri", docUri.toString())
+                                                            put("size", fSize)
+                                                            put("lastModified", fLm)
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        continue
+                                    }
+                                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, dId)
+                                    val item = JSONObject().apply {
+                                        put("name", name)
+                                        put("uri", docUri.toString())
+                                        put("size", size)
+                                        put("lastModified", lm)
+                                    }
+                                    val low = name.lowercase(Locale.US)
+                                    when {
+                                        low.endsWith(".pdf") || mime.equals("application/pdf", ignoreCase = true) -> pdfs.put(item)
+                                        low.endsWith(".mp4") || low.endsWith(".webm") || mime.startsWith("video/", ignoreCase = true) -> videos.put(item)
+                                        low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp") || mime.startsWith("image/", ignoreCase = true) -> photos.put(item)
+                                    }
+                                }
+                            }
+                            if (pdfs.length() > 0 || videos.length() > 0 || photos.length() > 0) {
+                                val dm = dateRegex.find(dirName)?.groupValues?.get(1) ?: ""
+                                foldersArr.put(JSONObject().apply {
+                                    put("subDir", dirName)
+                                    put("dateKey", dm)
+                                    put("pdfs", pdfs)
+                                    put("videos", videos)
+                                    put("photos", photos)
+                                })
+                            }
+                        }
+                    }
+                } else {
+                    val baseDir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "geoData/diario"
+                    )
+                    if (baseDir.exists() && baseDir.isDirectory) {
+                        baseDir.listFiles()?.filter { it.isDirectory }?.forEach { dir ->
+                            val pdfs = JSONArray()
+                            val videos = JSONArray()
+                            val photos = JSONArray()
+                            dir.listFiles()?.filter { it.isFile }?.forEach { f ->
+                                val item = JSONObject().apply {
+                                    put("name", f.name)
+                                    put("uri", Uri.fromFile(f).toString())
+                                    put("size", f.length())
+                                    put("lastModified", f.lastModified())
+                                }
+                                val low = f.name.lowercase(Locale.US)
+                                when {
+                                    low.endsWith(".pdf") -> pdfs.put(item)
+                                    low.endsWith(".mp4") || low.endsWith(".webm") -> videos.put(item)
+                                    low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") -> photos.put(item)
+                                }
+                            }
+                            if (pdfs.length() > 0 || videos.length() > 0 || photos.length() > 0) {
+                                val dm = dateRegex.find(dir.name)?.groupValues?.get(1) ?: ""
+                                foldersArr.put(JSONObject().apply {
+                                    put("subDir", dir.name)
+                                    put("dateKey", dm)
+                                    put("pdfs", pdfs)
+                                    put("videos", videos)
+                                    put("photos", photos)
+                                })
+                            }
+                        }
+                    }
+                }
+                JSONObject().apply {
+                    put("ok", true)
+                    put("rootLabel", rootLabel)
+                    put("folders", foldersArr)
+                }.toString()
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", e.message ?: "Error listando diarios.")
+                    put("folders", JSONArray())
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun openOrShareDiaryFile(uriStr: String, mimeType: String, shareMode: Boolean, title: String): Boolean {
+            return try {
+                val srcUri = Uri.parse(uriStr)
+                val resolvedMime = mimeType.ifBlank { contentResolver.getType(srcUri) ?: "application/octet-stream" }
+                val shareUri: Uri = if (srcUri.scheme.equals("file", ignoreCase = true)) {
+                    val f = File(srcUri.path ?: return false)
+                    val exportDir = File(cacheDir, "exports").apply { if (!exists()) mkdirs() }
+                    val copy = File(exportDir, f.name)
+                    f.inputStream().use { ins -> FileOutputStream(copy).use { outs -> ins.copyTo(outs) } }
+                    FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", copy)
+                } else {
+                    srcUri
+                }
+                val intent = if (shareMode) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = resolvedMime
+                        putExtra(Intent.EXTRA_STREAM, shareUri)
+                        if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                        if (title.isNotBlank()) putExtra(Intent.EXTRA_TEXT, title)
+                        clipData = ClipData.newUri(contentResolver, title.ifBlank { "Diario" }, shareUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(shareUri, resolvedMime)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+                runOnUiThread {
+                    try {
+                        startActivity(
+                            if (shareMode) Intent.createChooser(intent, title.ifBlank { "Compartir diario" })
+                            else intent
+                        )
+                    } catch (ex: Exception) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No hay aplicación para abrir este archivo: ${ex.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
             }
         }
     }

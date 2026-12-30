@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261230-v2401" />
+  <link rel="stylesheet" href="css/styles.css?v=20261230-v2500" />
 </head>
 <body>
   <div class="app-shell">
@@ -55,6 +55,10 @@
         <button class="tab-btn" data-tab="crono" role="tab" aria-selected="false" data-help="Cronología diaria en segundo plano: calendario, estancias (> 30 min) y recorrido encuadrado por día.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
           <span>Crono.</span>
+        </button>
+        <button class="tab-btn" data-tab="diary" role="tab" aria-selected="false" style="display:none" data-help="Diario de rutas y viajes: calendario mensual, miniaturas, PDFs, vídeos y Diario de Viaje con IA (excluyente con Cronología).">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg>
+          <span>Diario</span>
         </button>
         <button class="tab-btn" data-tab="share" role="tab" aria-selected="false" data-help="Perfil biométrico, nombre de usuario, visibilidad de pestañas, ajustes GPS/cursor/BLE/cronología, galería de fotos, mapas offline, importar/exportar y ayuda.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -663,9 +667,13 @@
                   <input type="checkbox" id="chkVisGis" checked />
                   <span>🗂 Capas GIS</span>
                 </label>
-                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña Cronología.">
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña Cronología (excluyente con Diario).">
                   <input type="checkbox" id="chkVisChronology" checked />
                   <span>🕒 Cronología</span>
+                </label>
+                <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta la pestaña Diario y su calendario (excluyente con Cronología). El botón Diario dentro de cada ruta sigue siempre visible.">
+                  <input type="checkbox" id="chkVisDiary" />
+                  <span>📔 Diario</span>
                 </label>
                 <label class="check-row" style="margin:0;font-size:11.5px" data-help="Muestra u oculta el botón de galería de fotos en el mapa.">
                   <input type="checkbox" id="chkVisGallery" />
@@ -1128,6 +1136,15 @@
                   <button class="btn btn-secondary btn-sm" id="btnSaveDriveSyncDir" type="button" title="Guardar directorio de sincronización">Guardar</button>
                 </div>
               </div>
+              <div class="field-group" style="margin:6px 0 6px 0;padding-top:6px;border-top:1px dashed var(--border-subtle)">
+                <label class="field-label" for="inputDiaryDirPath" data-help="Opcional: guarda los PDFs, vídeos y fotos originales del diario en otra carpeta distinta (se escanean automáticamente para aparecer en Galería y Google Fotos). Si lo dejas vacío, usa <carpeta de copia>/diario.">📔 Carpeta del Diario y sus fotos (opcional)</label>
+                <div class="form-row" style="gap:4px">
+                  <input class="input mono" id="inputDiaryDirPath" type="text" value="" placeholder="Vacío = <carpeta copia>/diario" style="font-size:11px;padding:5px 7px;flex:1" />
+                  <button class="btn btn-secondary btn-sm" id="btnSaveDiaryDir" type="button" title="Guardar carpeta del diario">Guardar</button>
+                  <button class="btn btn-secondary btn-sm" id="btnPickDiaryFolder" type="button" title="Autorizar carpeta en Android">📁</button>
+                </div>
+                <div id="diaryDirStatusText" style="font-size:10.5px;color:var(--ink-muted);margin-top:3px">Por defecto en carpeta de copia: /DriveSyncFiles/Geodata/diario</div>
+              </div>
               <div class="form-row" id="driveConnectButtonsRow" style="gap:5px;flex-wrap:wrap;margin-bottom:6px">
                 <button class="btn btn-secondary btn-sm" id="btnDrivePickLocalFolder" type="button" data-help="Autoriza en Android la carpeta indicada arriba (se abre directamente en /DriveSyncFiles/Geodata) para sincronización incremental y exportaciones/importaciones.">📁 Autorizar carpeta</button>
                 <button class="btn btn-primary btn-sm" id="btnDriveConnect" type="button" data-help="Conecta directamente con tu cuenta de Google Drive en un solo toque (tiene prioridad sobre la carpeta local para la sincronización).">☁️ Conectar Drive</button>
@@ -1191,7 +1208,7 @@
               <div class="form-row" style="align-items:center;gap:6px">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
                 <button class="btn btn-secondary btn-sm" id="btnShowReleaseNotes" type="button" style="display:none" data-help="Muestra el informe de novedades de la release actual/reciente.">✨ Novedades</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.2.1</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.3.0</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -1248,6 +1265,13 @@
                ============================================================ -->
           <section class="tab-panel" id="panel-crono">
             <div id="cronoPanelBody"></div>
+          </section>
+
+          <!-- ============================================================
+               TAB 8: Diario de rutas y viajes (excluyente con Cronología)
+               ============================================================ -->
+          <section class="tab-panel" id="panel-diary">
+            <div id="diaryPanelBody"></div>
           </section>
         </div>
       </aside>
@@ -1505,11 +1529,13 @@
               <button class="chart-tab" data-chart="gis" id="tabChartGis" style="display:none" title="Área, perímetro y resumen de capas GIS activas">📐 Capas</button>
               <button type="button" class="chart-tab chart-tab-gis-edit" id="btnTelemetryGisEdit" style="display:none" title="Activar o salir del modo edición de capas GIS">✏️ Edición</button>
               <button class="chart-tab" data-chart="crono" id="tabChartCrono" style="display:none" title="Control de cronología diaria (mes y día)">🕒 Crono.</button>
+              <button class="chart-tab" data-chart="diary" id="tabChartDiary" style="display:none" title="Diario de rutas por día">📔 Diario</button>
             </div>
           </div>
           <div class="telemetry-canvas-wrap">
             <div class="gis-telemetry-panel" id="gisTelemetryPanel" style="display:none"></div>
             <div class="crono-telemetry-panel" id="cronoTelemetryPanel" style="display:none"></div>
+            <div class="diary-telemetry-panel" id="diaryTelemetryPanel" style="display:none"></div>
             <div class="filters-telemetry-panel" id="filtersTelemetryPanel" style="display:none"></div>
             <div class="chart-zoom-controls" id="chartZoomControls" role="group" aria-label="Zoom de gráfica">
               <button type="button" class="chart-zoom-btn" id="btnChartZoomIn" data-help="Acercar gráfica sobre la posición actual del cursor." aria-label="Acercar gráfica">+</button>
@@ -2499,6 +2525,106 @@
     </div>
   </div>
 
+  <!-- Modal: Diario de Ruta (PDF Visual / Historia / Resumen + Vídeo Fase 2) -->
+  <div class="modal-backdrop" id="routeDiaryOverlay" role="dialog" aria-modal="true" aria-labelledby="diaryModalTitle">
+    <div class="modal" style="max-width:520px;max-height:92vh;overflow-y:auto">
+      <div class="modal-head">
+        <h3 class="modal-title" id="diaryModalTitle" style="font-size:15px">📔 Diario de Ruta</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseRouteDiaryModal" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="mono" id="diaryModalFolderPath" style="font-size:10px;color:var(--ink-muted);margin:-4px 0 8px;word-break:break-all"></div>
+
+      <div style="display:flex;gap:6px;margin-bottom:10px" role="tablist" aria-label="Formato del diario">
+        <button type="button" class="btn btn-primary btn-sm active" data-diary-out-mode="pdf" style="flex:1">📄 Diario PDF</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-diary-out-mode="video" style="flex:1">🎬 Vídeo 9:16 (Fase 2)</button>
+      </div>
+
+      <div id="diaryPdfOptionsPane">
+        <div class="form-group" style="margin-bottom:8px">
+          <label class="form-label" style="margin-bottom:4px">Estilo de plantilla</label>
+          <div class="diary-style-grid">
+            <label class="diary-style-card">
+              <input type="radio" name="diaryStyleRadio" value="visual" checked />
+              <span><strong>🖼 Visual</strong><small>Fotos grandes + línea de tiempo con miniaturas</small></span>
+            </label>
+            <label class="diary-style-card">
+              <input type="radio" name="diaryStyleRadio" value="story" />
+              <span><strong>📖 Historia</strong><small>Guía completa con texto narrativo y fichas</small></span>
+            </label>
+            <label class="diary-style-card">
+              <input type="radio" name="diaryStyleRadio" value="summary" />
+              <span><strong>📋 Resumen</strong><small>Portada, línea visual y hasta 8 mejores fotos</small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group" id="diaryPoiScopeWrap" style="margin-bottom:8px;display:none">
+          <label class="form-label" for="diaryPoiScopeSelect">Ámbito de POIs y comentarios (ruta con recorridos)</label>
+          <select class="select" id="diaryPoiScopeSelect" style="font-size:12px">
+            <option value="route_and_current" selected>Ruta + recorrido en curso</option>
+            <option value="route_and_all">Ruta + todos los recorridos</option>
+            <option value="current_only">Solo recorrido en curso</option>
+          </select>
+        </div>
+
+        <div class="form-group" style="margin-bottom:8px">
+          <label class="form-label" style="margin-bottom:4px">Apartados a incluir</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;padding:7px 9px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncMap" checked /><span>🗺 Mapa portada</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncElevation" checked /><span>⛰ Perfil altitud</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncTimeline" checked /><span>🧵 Línea tiempo</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncPois" checked /><span>📍 Paradas / POIs</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncPhotos" checked /><span>📷 Fotos</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncComments" checked /><span>💬 Comentarios</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncHealth" checked /><span>❤️ Salud/esfuerzo</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncTurns" checked /><span>↱ Hoja de giros</span></label>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+            <label class="form-label" style="margin:0">Comentarios seleccionados</label>
+            <div style="display:flex;gap:4px">
+              <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryCommentsAll" style="padding:2px 6px;font-size:10.5px">Todos</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryCommentsNone" style="padding:2px 6px;font-size:10.5px">Ninguno</button>
+            </div>
+          </div>
+          <div id="diaryCommentsChecklist" style="max-height:145px;overflow-y:auto;padding:6px 8px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:4px"></div>
+        </div>
+
+        <button type="button" class="btn btn-primary btn-block" id="btnDiaryGeneratePdf" style="justify-content:center;font-weight:700">
+          📄 Generar Diario PDF
+        </button>
+      </div>
+
+      <div id="diaryVideoOptionsPane" style="display:none;padding:10px;border-radius:10px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px">🎬 Generador de Vídeo Documental Vertical (9:16)</div>
+        <div style="font-size:11.5px;color:var(--ink-secondary);line-height:1.45;margin-bottom:8px">
+          Disponible en la <strong>Fase 2 (v2.4.0)</strong> como motor nativo offline dentro de la APK (<code>MediaCodec</code> H.264/AAC):
+        </div>
+        <ul style="font-size:11px;color:var(--ink-secondary);margin:0 0 8px 18px;padding:0;line-height:1.5">
+          <li><strong>Duración:</strong> 30 s a 5 min, o Automático según nivel de detalle.</li>
+          <li><strong>Detalle:</strong> Resumen / Normal / Verbose (máx. 5 min).</li>
+          <li><strong>Tamaño WhatsApp:</strong> Calidad móvil optimizada ≤ 20 MB + opción HD con aviso.</li>
+          <li><strong>Audio:</strong> Voz española offline Android (y Edge-TTS opcional con red) + música MP3 local al 12%.</li>
+        </ul>
+        <div class="status-banner" style="margin:0;font-size:11px">
+          ℹ️ Esta Fase 1 (v2.3.0) incluye el Diario PDF Visual, carpetas <code>diario/</code>, cámara original y pestañas Diario. El vídeo se activará aquí en v2.4.0.
+        </div>
+      </div>
+
+      <div id="diaryProgressBox" class="diary-progress-box" style="display:none;margin-top:10px">
+        <div class="diary-progress-track"><div class="diary-progress-fill" id="diaryProgressBar"></div></div>
+        <div class="mono" id="diaryProgressText" style="font-size:11px;margin-top:5px"></div>
+      </div>
+
+      <div id="diaryDoneActions" style="display:none;gap:8px;margin-top:10px">
+        <button type="button" class="btn btn-primary btn-sm" id="btnDiaryShareLastPdf" style="flex:1;justify-content:center">📤 Compartir PDF</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryOpenLastPdf" style="flex:1;justify-content:center">📂 Abrir / Descargar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Long-Press Floating Help Speech Bubble (Bocadillo explicativo) -->
   <div id="helpPopoverBubble" class="help-popover-bubble" role="tooltip" aria-hidden="true"></div>
 
@@ -2526,11 +2652,12 @@
   <script src="js/segments.js?v=20261226-v2180"></script>
   <script src="js/analytics.js?v=20261226-v2180"></script>
   <script src="js/excel-export.js?v=20261210-zoomble"></script>
-  <script src="js/pdf-export.js?v=20261230-v2401"></script>
+  <script src="js/pdf-export.js?v=20261230-v2500"></script>
   <script src="js/gis-layers.js?v=20261230-v2401"></script>
   <script src="js/ai-assistant.js?v=20261230-v2401"></script>
+  <script src="js/diary.js?v=20261230-v2500"></script>
   <script src="js/drive-sync.js?v=20261230-v2401"></script>
   <script src="js/live-share.js?v=20261230-v2401"></script>
-  <script src="js/app.js?v=20261230-v2401"></script>
+  <script src="js/app.js?v=20261230-v2500"></script>
 </body>
 </html>

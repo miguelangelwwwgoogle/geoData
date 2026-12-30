@@ -2051,44 +2051,275 @@
     doc.y += 66;
   }
 
+  function drawCoverPhotoMosaic(ctx, x, y, w, h, imgs) {
+    const list = (imgs || []).filter(Boolean).slice(0, 4);
+    if (!list.length) return false;
+    const drawCoverImg = (img, dx, dy, dw, dh) => {
+      ctx.save();
+      drawRoundedRect(ctx, dx, dy, dw, dh, 10, '#e5e7eb', PALETTE.cardBorder, 1.4);
+      ctx.beginPath();
+      const r = 10;
+      ctx.moveTo(dx + r, dy);
+      ctx.arcTo(dx + dw, dy, dx + dw, dy + dh, r);
+      ctx.arcTo(dx + dw, dy + dh, dx, dy + dh, r);
+      ctx.arcTo(dx, dy + dh, dx, dy, r);
+      ctx.arcTo(dx, dy, dx + dw, dy, r);
+      ctx.closePath();
+      ctx.clip();
+      const iw = img.width || 1;
+      const ih = img.height || 1;
+      const scale = Math.max(dw / iw, dh / ih);
+      const sw = dw / scale;
+      const sh = dh / scale;
+      const sx = (iw - sw) / 2;
+      const sy = (ih - sh) / 2;
+      ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+      ctx.restore();
+    };
+    const gap = 8;
+    if (list.length === 1) {
+      drawCoverImg(list[0], x, y, w, h);
+    } else if (list.length === 2) {
+      const cw = (w - gap) / 2;
+      drawCoverImg(list[0], x, y, cw, h);
+      drawCoverImg(list[1], x + cw + gap, y, cw, h);
+    } else {
+      const count = list.length;
+      const cw = (w - gap * (count - 1)) / count;
+      list.forEach((im, i) => drawCoverImg(im, x + i * (cw + gap), y, cw, h));
+    }
+    return true;
+  }
+
+  function drawVisualThumbnailTimeline(doc, guideStops, cats, imgMap, totalKm) {
+    if (!guideStops || !guideStops.length) return;
+    doc.ensureSpace(170);
+    doc.ctx.fillStyle = PALETTE.forest;
+    doc.ctx.font = 'bold 26px sans-serif';
+    doc.ctx.textAlign = 'left';
+    doc.ctx.textBaseline = 'top';
+    doc.ctx.fillText('LÍNEA VISUAL DE PARADAS Y DISTANCIA', MARGIN_L, doc.y);
+    doc.y += 40;
+
+    const lineX = MARGIN_L + 30;
+    // Start node
+    doc.ensureSpace(64);
+    drawRoundedRect(doc.ctx, MARGIN_L + 64, doc.y, CONTENT_W - 64, 46, 10, PALETTE.forestLight, PALETTE.forestBorder, 1.4);
+    doc.ctx.beginPath();
+    doc.ctx.arc(lineX, doc.y + 23, 18, 0, Math.PI * 2);
+    doc.ctx.fillStyle = '#15803d';
+    doc.ctx.fill();
+    doc.ctx.fillStyle = '#ffffff';
+    doc.ctx.font = 'bold 18px sans-serif';
+    doc.ctx.textAlign = 'center';
+    doc.ctx.textBaseline = 'middle';
+    doc.ctx.fillText('S', lineX, doc.y + 24);
+    doc.ctx.fillStyle = PALETTE.forest;
+    doc.ctx.font = 'bold 23px sans-serif';
+    doc.ctx.textAlign = 'left';
+    doc.ctx.fillText('Salida · Km 0.0', MARGIN_L + 84, doc.y + 24);
+    doc.y += 58;
+
+    guideStops.forEach((st, idx) => {
+      const cat = cats[st.category] || { label: 'Parada', icon: '📍', color: PALETTE.forest };
+      const firstPhotoSrc = (st.photoSrcs && st.photoSrcs.find((s) => imgMap && imgMap.get(s))) || '';
+      const thumbImg = firstPhotoSrc ? imgMap.get(firstPhotoSrc) : null;
+      const thumbSize = 96;
+      const itemH = 118;
+      doc.ensureSpace(itemH + 14);
+      const y0 = doc.y;
+      const ctx = doc.ctx;
+
+      // Vertical spine connector
+      ctx.strokeStyle = PALETTE.forestBorder;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(lineX, y0 - 12);
+      ctx.lineTo(lineX, y0 + itemH + 8);
+      ctx.stroke();
+
+      // Numbered node dot
+      ctx.beginPath();
+      ctx.arc(lineX, y0 + itemH / 2, 20, 0, Math.PI * 2);
+      ctx.fillStyle = cat.color || PALETTE.forest;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(idx + 1), lineX, y0 + itemH / 2 + 1);
+
+      // Card with thumbnail left + info right
+      const cardX = MARGIN_L + 64;
+      const cardW = CONTENT_W - 64;
+      drawRoundedRect(ctx, cardX, y0, cardW, itemH, 13, 'rgba(255, 253, 247, 0.96)', PALETTE.cardBorder, 1.6);
+
+      const tx = cardX + 12;
+      const ty = y0 + 11;
+      if (thumbImg) {
+        ctx.save();
+        ctx.beginPath();
+        const r = 10;
+        ctx.moveTo(tx + r, ty);
+        ctx.arcTo(tx + thumbSize, ty, tx + thumbSize, ty + thumbSize, r);
+        ctx.arcTo(tx + thumbSize, ty + thumbSize, tx, ty + thumbSize, r);
+        ctx.arcTo(tx, ty + thumbSize, tx, ty, r);
+        ctx.arcTo(tx, ty, tx + thumbSize, ty, r);
+        ctx.closePath();
+        ctx.clip();
+        const iw = thumbImg.width || 1;
+        const ih = thumbImg.height || 1;
+        const sc = Math.max(thumbSize / iw, thumbSize / ih);
+        const sw = thumbSize / sc;
+        const sh = thumbSize / sc;
+        ctx.drawImage(thumbImg, (iw - sw) / 2, (ih - sh) / 2, sw, sh, tx, ty, thumbSize, thumbSize);
+        ctx.restore();
+        drawRoundedRect(ctx, tx, ty, thumbSize, thumbSize, 10, null, PALETTE.cardBorder, 1.2);
+      } else {
+        drawRoundedRect(ctx, tx, ty, thumbSize, thumbSize, 10, PALETTE.cardAlt, PALETTE.cardBorder, 1.2);
+        ctx.fillStyle = PALETTE.forest;
+        ctx.font = '40px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cat.icon || '📍', tx + thumbSize / 2, ty + thumbSize / 2 + 2);
+      }
+
+      const contentX = tx + thumbSize + 16;
+      const contentW = cardW - thumbSize - 40;
+      const kmBadge = Number.isFinite(st.routeKm) ? `Km ${st.routeKm.toFixed(1)}` : '';
+      let rightReserve = 8;
+      if (kmBadge) {
+        ctx.font = 'bold 20px sans-serif';
+        const bw = ctx.measureText(kmBadge).width + 22;
+        drawRoundedRect(ctx, cardX + cardW - bw - 12, y0 + 12, bw, 32, 16, PALETTE.ochreLight, PALETTE.ochreBorder, 1.2);
+        ctx.fillStyle = PALETTE.ochre;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(kmBadge, cardX + cardW - bw / 2 - 12, y0 + 28);
+        rightReserve = bw + 20;
+      }
+
+      ctx.fillStyle = PALETTE.ink;
+      ctx.font = 'bold 27px Georgia, serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(String(st.name || `Parada ${idx + 1}`), contentX, y0 + 13, Math.max(80, contentW - rightReserve));
+
+      const metaParts = [`${cat.icon || '📍'} ${cat.label || 'POI'}`];
+      if (Number.isFinite(st.eleM)) metaParts.push(`${Math.round(st.eleM)} m`);
+      if (st.fromLibrary) metaParts.push('📚 Bib.');
+      if (st.photoSrcs && st.photoSrcs.length) metaParts.push(`📷 ${st.photoSrcs.length}`);
+      ctx.fillStyle = PALETTE.inkMuted;
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText(metaParts.join(' · '), contentX, y0 + 50, contentW);
+
+      const oneLine = summarizeOneLine(st.description || (st.comments && st.comments[0] && st.comments[0].text) || '', 58);
+      if (oneLine) {
+        ctx.fillStyle = PALETTE.inkSoft;
+        ctx.font = '20px sans-serif';
+        ctx.fillText(oneLine, contentX, y0 + 78, contentW);
+      }
+
+      doc.y += itemH + 10;
+    });
+
+    // Finish node
+    doc.ensureSpace(64);
+    drawRoundedRect(doc.ctx, MARGIN_L + 64, doc.y, CONTENT_W - 64, 46, 10, '#fee2e2', '#fca5a5', 1.4);
+    doc.ctx.beginPath();
+    doc.ctx.arc(lineX, doc.y + 23, 18, 0, Math.PI * 2);
+    doc.ctx.fillStyle = '#dc2626';
+    doc.ctx.fill();
+    doc.ctx.fillStyle = '#ffffff';
+    doc.ctx.font = 'bold 18px sans-serif';
+    doc.ctx.textAlign = 'center';
+    doc.ctx.textBaseline = 'middle';
+    doc.ctx.fillText('M', lineX, doc.y + 24);
+    doc.ctx.fillStyle = '#991b1b';
+    doc.ctx.font = 'bold 23px sans-serif';
+    doc.ctx.textAlign = 'left';
+    doc.ctx.fillText(`Meta · Km ${Number(totalKm || 0).toFixed(2)}`, MARGIN_L + 84, doc.y + 24);
+    doc.y += 64;
+  }
+
   /* ========================================================================
      MAIN EXPORT 1: Mobile Visual Field Guide ("Guía / Cuaderno de Campo") PDF
      ======================================================================== */
   async function generateRoutePdfBlob(route, options = {}) {
     if (!route) throw new Error('No hay ruta activa para generar el PDF.');
+    const diaryCfg = options.diaryConfig && typeof options.diaryConfig === 'object' ? options.diaryConfig : null;
+    const style = diaryCfg && (diaryCfg.style === 'visual' || diaryCfg.style === 'summary') ? diaryCfg.style : 'story';
+    const incRaw = (diaryCfg && diaryCfg.include && typeof diaryCfg.include === 'object') ? diaryCfg.include : {};
+    const inc = {
+      coverMap: incRaw.coverMap !== false,
+      elevation: incRaw.elevation !== false,
+      timeline: incRaw.timeline !== false,
+      comments: incRaw.comments !== false,
+      pois: incRaw.pois !== false,
+      photos: incRaw.photos !== false,
+      health: incRaw.health !== false,
+      turns: incRaw.turns !== false
+    };
+    const reportProgress = (pct, msg) => {
+      if (diaryCfg && typeof diaryCfg.onProgress === 'function') {
+        try { diaryCfg.onProgress(Math.max(0, Math.min(100, Math.round(pct))), String(msg || '')); } catch (_) {}
+      }
+    };
+    reportProgress(8, 'Analizando trazado y paradas...');
+
     const analyzed = route.analyzed || (global.GPXEngine && global.GPXEngine.analyzeTrack(route.track, route.activity));
     const s = (analyzed && analyzed.stats) || {};
     const cats = (global.SanlucarLibrary && global.SanlucarLibrary.POI_CATEGORIES) || {};
-    const comments = Array.isArray(route.comments) ? route.comments : [];
-    const dirPoints = Array.isArray(options.dirPoints) ? options.dirPoints : (Array.isArray(route.dirPoints) ? route.dirPoints : []);
-    const health = options.health || route.health || null;
+    let comments = inc.comments && Array.isArray(route.comments) ? route.comments : [];
+    if (diaryCfg && diaryCfg.selectedCommentIds) {
+      const allowedSet = diaryCfg.selectedCommentIds instanceof Set
+        ? diaryCfg.selectedCommentIds
+        : new Set(Array.isArray(diaryCfg.selectedCommentIds) ? diaryCfg.selectedCommentIds : []);
+      comments = comments.filter((c, i) => {
+        if (!c) return false;
+        const cid = c.id != null ? String(c.id) : `idx_${i}`;
+        return allowedSet.has(cid) || allowedSet.has(String(i));
+      });
+    }
+    const dirPoints = inc.turns
+      ? (Array.isArray(options.dirPoints) ? options.dirPoints : (Array.isArray(route.dirPoints) ? route.dirPoints : []))
+      : [];
+    const health = inc.health ? (options.health || route.health || null) : null;
     const routeMapThumb = options.routeMapThumb || route.mapThumb || options.thumbImg || route.thumbImg || '';
 
     // 1. Build unified stops combining Route POIs + Library POIs (ordered along route!)
     const libraryPois = Array.isArray(options.libraryPois) ? options.libraryPois : [];
-    const guideStops = buildUnifiedGuideStops(route, analyzed, libraryPois, comments);
+    const guideStops = inc.pois ? buildUnifiedGuideStops(route, analyzed, libraryPois, comments) : [];
 
     // Search index of stops with photos (longest name first) for embedding inside multimedia comments
-    const searchablePhotoStops = guideStops
-      .filter((st) => st && st.normName && st.normName.length >= 4 && st.photoSrcs && st.photoSrcs.length > 0)
-      .slice()
-      .sort((a, b) => b.normName.length - a.normName.length);
+    const searchablePhotoStops = inc.photos
+      ? guideStops
+          .filter((st) => st && st.normName && st.normName.length >= 4 && st.photoSrcs && st.photoSrcs.length > 0)
+          .slice()
+          .sort((a, b) => b.normName.length - a.normName.length)
+      : [];
 
     // 2. Parse comments & gather ALL image sources (comments + inline + route POIs + library POIs + POI comments)
     const imgSrcSet = new Set();
     if (routeMapThumb) imgSrcSet.add(routeMapThumb);
 
-    guideStops.forEach((st) => {
-      (st.photoSrcs || []).forEach((src) => imgSrcSet.add(src));
-      (st.comments || []).forEach((pc) => {
-        collectUniquePhotos(pc).forEach((src) => imgSrcSet.add(src));
+    if (inc.photos) {
+      guideStops.forEach((st) => {
+        (st.photoSrcs || []).forEach((src) => imgSrcSet.add(src));
+        (st.comments || []).forEach((pc) => {
+          collectUniquePhotos(pc).forEach((src) => imgSrcSet.add(src));
+        });
       });
-    });
+    }
 
     const parsedComments = comments.map((c) => {
-      const cPhotos = collectUniquePhotos(c);
+      const cPhotos = inc.photos ? collectUniquePhotos(c) : [];
       cPhotos.forEach((src) => imgSrcSet.add(src));
       const resolveImgSrc = (rawSrc) => {
+        if (!inc.photos) return '';
         const rs = String(rawSrc || '').trim();
         if (/^photo:(\d+)$/i.test(rs)) {
           const idx = Number(rs.slice(6)) - 1;
@@ -2118,6 +2349,7 @@
     });
 
     // Preload all unique images safely in parallel
+    reportProgress(20, `Cargando imágenes (${imgSrcSet.size})...`);
     const imgMap = new Map();
     const uniqueSrcs = Array.from(imgSrcSet);
     await Promise.all(
@@ -2126,27 +2358,36 @@
         if (loaded) imgMap.set(src, loaded);
       })
     );
+    reportProgress(42, 'Maquetando portada...');
 
     const doc = createNotebookDocument(route.name || 'Ruta geoData');
     const actInfo = activityBadgeInfo(route.activity);
     const hasDescOrTips = Boolean((route.description && route.description.trim()) || (route.tips && route.tips.trim()));
-    const hasStorySection = hasDescOrTips || parsedComments.length > 0;
+    const hasStorySection = style !== 'summary' && (hasDescOrTips || parsedComments.length > 0);
     const totalPhotosLoaded = imgMap.size;
+    const allLoadedPhotoList = [];
+    imgMap.forEach((im, src) => {
+      if (src !== routeMapThumb) allLoadedPhotoList.push(im);
+    });
 
     // Dynamic Roman numerals for the Guide Table of Contents
     const tocItems = [];
-    const romanList = ['I', 'II', 'III', 'IV'];
+    const romanList = ['I', 'II', 'III', 'IV', 'V'];
     let secCursor = 0;
     const secNums = {};
     secNums.overview = romanList[secCursor++];
-    tocItems.push(`${secNums.overview}. Perfil y hoja de ruta de paradas`);
+    tocItems.push(`${secNums.overview}. ${style === 'visual' ? 'Perfil y línea visual de paradas' : (style === 'summary' ? 'Resumen y línea visual' : 'Perfil y hoja de ruta de paradas')}`);
     if (hasStorySection) {
       secNums.story = romanList[secCursor++];
-      tocItems.push(`${secNums.story}. Historia del recorrido y crónicas${parsedComments.length ? ` (${parsedComments.length})` : ''}`);
+      tocItems.push(`${secNums.story}. ${style === 'visual' ? 'Crónicas destacadas' : 'Historia del recorrido y crónicas'}${parsedComments.length ? ` (${parsedComments.length})` : ''}`);
     }
-    if (guideStops.length > 0) {
+    if (style === 'summary' && inc.photos && allLoadedPhotoList.length > 0) {
+      secNums.gallery = romanList[secCursor++];
+      tocItems.push(`${secNums.gallery}. Mejores fotos (${Math.min(8, allLoadedPhotoList.length)})`);
+    }
+    if (style !== 'summary' && guideStops.length > 0) {
       secNums.stops = romanList[secCursor++];
-      tocItems.push(`${secNums.stops}. Guía de paradas: datos y fotos (${guideStops.length})`);
+      tocItems.push(`${secNums.stops}. ${style === 'visual' ? 'Recorrido fotográfico por paradas' : 'Guía de paradas: datos y fotos'} (${guideStops.length})`);
     }
     if (dirPoints.length > 0) {
       secNums.turns = romanList[secCursor++];
@@ -2170,10 +2411,15 @@
     cctx.font = 'bold 23px sans-serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'middle';
-    cctx.fillText('🧭 GUÍA DE CAMPO · GEODATA', MARGIN_L + 24, cy + 35);
-    const dateStamp = route.recordedAt
-      ? new Date(route.recordedAt).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
-      : new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
+    const bannerTitle = (diaryCfg && diaryCfg.subtitleOverride)
+      ? diaryCfg.subtitleOverride
+      : (style === 'visual' ? '📸 DIARIO VISUAL · GEODATA' : (style === 'summary' ? '📋 RESUMEN DE RUTA · GEODATA' : '🧭 GUÍA DE CAMPO · GEODATA'));
+    cctx.fillText(bannerTitle, MARGIN_L + 24, cy + 35);
+    const dateStamp = (diaryCfg && diaryCfg.dateLabel)
+      ? String(diaryCfg.dateLabel)
+      : (route.recordedAt
+          ? new Date(route.recordedAt).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
+          : new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }));
     cctx.textAlign = 'right';
     cctx.font = 'bold 19px sans-serif';
     cctx.fillStyle = '#d1fae5';
@@ -2227,13 +2473,24 @@
       cy += 42;
     }
 
-    // Large Full-Width Aligned Topographic Map on Cover (with unified ordered stop numbers!)
-    const coverMapH = Math.max(380, Math.min(490, PAGE_H - cy - 555));
-    await renderAlignedMapCard(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, coverMapH, route, analyzed, null, guideStops, {
-      mapLayer: options.mapLayer || 'osm',
-      dirPoints
-    });
-    cy += coverMapH + 18;
+    // Large Full-Width Aligned Topographic Map on Cover (+ visual photo mosaic strip for visual style!)
+    const showCoverMosaic = style === 'visual' && inc.photos && allLoadedPhotoList.length > 0;
+    if (inc.coverMap) {
+      const reserveBottom = showCoverMosaic ? 695 : 555;
+      const coverMapH = Math.max(300, Math.min(showCoverMosaic ? 380 : 490, PAGE_H - cy - reserveBottom));
+      await renderAlignedMapCard(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, coverMapH, route, analyzed, null, guideStops, {
+        mapLayer: options.mapLayer || 'osm',
+        dirPoints
+      });
+      cy += coverMapH + 14;
+    }
+    if (showCoverMosaic) {
+      const mosaicH = inc.coverMap ? 132 : Math.max(240, Math.min(420, PAGE_H - cy - 555));
+      drawCoverPhotoMosaic(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, mosaicH, allLoadedPhotoList);
+      cy += mosaicH + 16;
+    } else if (!inc.coverMap) {
+      cy += 10;
+    }
 
     // 4 Key Cover KPI Tiles (2x2 huge legible mobile tiles)
     const coverKpis = [
@@ -2285,12 +2542,18 @@
     /* ======================================================================
        APARTADO I: Perfil, Ficha Técnica e Hilo Visual de Paradas
        ====================================================================== */
+    reportProgress(55, 'Dibujando perfil y línea visual de paradas...');
     doc.startPage(false);
-    doc.drawSectionBanner(secNums.overview, 'Perfil y Hoja de Ruta');
+    doc.drawSectionBanner(
+      secNums.overview,
+      style === 'visual' ? 'Perfil y Línea Visual' : (style === 'summary' ? 'Resumen de la Ruta' : 'Perfil y Hoja de Ruta')
+    );
 
-    doc.ensureSpace(340);
-    drawElevationChart(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 320, analyzed, guideStops);
-    doc.y += 342;
+    if (inc.elevation) {
+      doc.ensureSpace(340);
+      drawElevationChart(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 320, analyzed, guideStops);
+      doc.y += 342;
+    }
 
     // Technical summary card (mobile-large)
     const techRows = [];
@@ -2345,17 +2608,28 @@
     doc.y += techBoxH + 30;
 
     // Visual story timeline uniting all stops from Start to Finish
-    if (guideStops.length > 0) {
-      drawRouteStopsTimeline(doc, guideStops, cats, s.distanceKm || 0);
+    if (inc.timeline && guideStops.length > 0) {
+      if (style === 'visual' || style === 'summary') {
+        drawVisualThumbnailTimeline(doc, guideStops, cats, imgMap, s.distanceKm || 0);
+      } else {
+        drawRouteStopsTimeline(doc, guideStops, cats, s.distanceKm || 0);
+      }
+    }
+
+    if (style === 'summary' && inc.photos && allLoadedPhotoList.length > 0) {
+      reportProgress(78, 'Añadiendo galería resumen...');
+      doc.drawSectionBanner(secNums.gallery, 'Mejores Fotos', `${Math.min(8, allLoadedPhotoList.length)} foto${allLoadedPhotoList.length === 1 ? '' : 's'}`);
+      drawPhotoGalleryGrid(doc, allLoadedPhotoList.slice(0, 8), MARGIN_L + 2, CONTENT_W - 4);
     }
 
     /* ======================================================================
        APARTADO II: La Historia del Recorrido (Relato y Comentarios Multimedia)
        ====================================================================== */
     if (hasStorySection) {
+      reportProgress(68, 'Maquetando crónicas y comentarios...');
       doc.drawSectionBanner(
         secNums.story,
-        'Historia y Crónicas',
+        style === 'visual' ? 'Crónicas Destacadas' : 'Historia y Crónicas',
         parsedComments.length ? `${parsedComments.length} nota${parsedComments.length === 1 ? '' : 's'}` : ''
       );
 
@@ -2483,13 +2757,18 @@
     /* ======================================================================
        APARTADO III: Guía Visual de Paradas (Datos y Fotos Punto a Punto)
        ====================================================================== */
-    if (guideStops.length > 0) {
-      doc.drawSectionBanner(secNums.stops, 'Guía de Paradas', `${guideStops.length} parada${guideStops.length === 1 ? '' : 's'}`);
+    if (style !== 'summary' && guideStops.length > 0) {
+      reportProgress(78, `Maquetando ${guideStops.length} paradas...`);
+      doc.drawSectionBanner(
+        secNums.stops,
+        style === 'visual' ? 'Recorrido Fotográfico' : 'Guía de Paradas',
+        `${guideStops.length} parada${guideStops.length === 1 ? '' : 's'}`
+      );
 
       for (let idx = 0; idx < guideStops.length; idx++) {
         const poi = guideStops[idx];
         const cat = cats[poi.category] || { label: 'Parada', icon: '📍', color: PALETTE.forest };
-        const loadedPoiImgs = (poi.photoSrcs || []).map((src) => imgMap.get(src)).filter(Boolean);
+        const loadedPoiImgs = inc.photos ? (poi.photoSrcs || []).map((src) => imgMap.get(src)).filter(Boolean) : [];
 
         const firstImg = loadedPoiImgs[0] || null;
         const estFirstPhotoH = firstImg
@@ -2540,7 +2819,7 @@
 
         // Visual summary data chips strip (coords, elevation, hours, fee, accessibility)
         const dataChips = [];
-        if (Number.isFinite(poi.lat) && Number.isFinite(poi.lon)) {
+        if (style !== 'visual' && Number.isFinite(poi.lat) && Number.isFinite(poi.lon)) {
           dataChips.push({ txt: `📍 ${poi.lat.toFixed(5)}, ${poi.lon.toFixed(5)}`, bg: PALETTE.cardAlt, fg: PALETTE.inkSoft, border: PALETTE.cardBorder });
         }
         if (Number.isFinite(poi.eleM)) {
@@ -2569,8 +2848,11 @@
           drawPhotoGalleryGrid(doc, loadedPoiImgs, MARGIN_L + 2, CONTENT_W - 4, captions);
         }
 
-        // POI description (large mobile Markdown + links)
-        const poiDescClean = stripPlainUrls(poi.description || '');
+        // POI description (concise in visual mode, full Markdown in story mode)
+        let poiDescClean = stripPlainUrls(poi.description || '');
+        if (style === 'visual' && poiDescClean.length > 280) {
+          poiDescClean = poiDescClean.slice(0, 277).replace(/\s+\S*$/, '') + '…';
+        }
         if (poiDescClean) {
           const pParsed = parseMarkdownBlocks(poiDescClean, () => '');
           renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 4, CONTENT_W - 8, { baseSize: 34 });
@@ -2678,8 +2960,10 @@
       });
     }
 
+    reportProgress(92, 'Empaquetando PDF...');
     const pdfPages = doc.finalizeToPdfPages();
     const pdfBlob = packJpegPagesIntoPdf(pdfPages);
+    reportProgress(100, `PDF listo (${pdfPages.length} páginas)`);
     const slug = String(route.name || 'ruta-geodata')
       .toLowerCase()
       .normalize('NFD')
@@ -2861,8 +3145,252 @@
     };
   }
 
+  /* ========================================================================
+     MAIN EXPORT 3: Multi-Day Travel Diary ("Diario de Viaje") PDF
+     ======================================================================== */
+  async function generateTravelDiaryPdfBlob(travelSpec = {}, options = {}) {
+    const days = Array.isArray(travelSpec.days) ? travelSpec.days.filter((d) => d && Array.isArray(d.routes) && d.routes.length > 0) : [];
+    if (!days.length) throw new Error('No hay días con rutas para generar el Diario de Viaje.');
+    const reportProgress = (pct, msg) => {
+      if (typeof options.onProgress === 'function') {
+        try { options.onProgress(Math.max(0, Math.min(100, Math.round(pct))), String(msg || '')); } catch (_) {}
+      }
+    };
+    reportProgress(5, 'Preparando Diario de Viaje...');
+    const cats = (global.SanlucarLibrary && global.SanlucarLibrary.POI_CATEGORIES) || {};
+    const title = String(travelSpec.title || `Diario de Viaje (${travelSpec.dateFrom || days[0].dateKey} – ${travelSpec.dateTo || days[days.length - 1].dateKey})`).trim();
+    const dateRangeStr = `${travelSpec.dateFrom || days[0].dateKey} → ${travelSpec.dateTo || days[days.length - 1].dateKey}`;
+
+    // Aggregate KPIs & collect all image sources
+    let totalKm = 0;
+    let totalAsc = 0;
+    let totalRoutes = 0;
+    let totalStops = 0;
+    const imgSrcSet = new Set();
+    const preparedDays = [];
+
+    for (const day of days) {
+      const pRoutes = [];
+      for (const rItem of day.routes) {
+        const snap = rItem.routeSnapshot || rItem.route;
+        if (!snap) continue;
+        const analyzed = rItem.analyzed || (global.GPXEngine && Array.isArray(snap.track) && snap.track.length >= 2 ? global.GPXEngine.analyzeTrack(snap.track, snap.activity || 'senderismo') : null);
+        const s = (analyzed && analyzed.stats) || {};
+        totalKm += Number(s.distanceKm || 0);
+        totalAsc += Number(s.ascentM || 0);
+        totalRoutes += 1;
+        const comments = Array.isArray(snap.comments) ? snap.comments : [];
+        const libPois = Array.isArray(rItem.libraryPois) ? rItem.libraryPois : [];
+        const stops = buildUnifiedGuideStops(snap, analyzed, libPois, comments);
+        totalStops += stops.length;
+        stops.forEach((st) => (st.photoSrcs || []).forEach((src) => imgSrcSet.add(src)));
+        comments.forEach((c) => collectUniquePhotos(c).forEach((src) => imgSrcSet.add(src)));
+        pRoutes.push({ snap, analyzed, s, stops, comments, dirPoints: Array.isArray(rItem.dirPoints) ? rItem.dirPoints : [] });
+      }
+      if (pRoutes.length > 0) preparedDays.push({ dateKey: day.dateKey, routes: pRoutes });
+    }
+
+    reportProgress(18, `Cargando imágenes del viaje (${imgSrcSet.size})...`);
+    const imgMap = new Map();
+    const srcs = Array.from(imgSrcSet).slice(0, 60);
+    await Promise.all(
+      srcs.map(async (src) => {
+        const loaded = await loadCorsSafeImage(src, 860, 760, 0.85);
+        if (loaded) imgMap.set(src, loaded);
+      })
+    );
+    const allPhotos = Array.from(imgMap.values());
+
+    reportProgress(36, 'Maquetando portada del viaje...');
+    const doc = createNotebookDocument(title);
+    doc.startPage(true);
+    const cctx = doc.ctx;
+    drawRoundedRect(cctx, MARGIN_L - 10, 24, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.8);
+    drawRoundedRect(cctx, MARGIN_L - 3, 31, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.5);
+    drawCoverCornerOrnaments(cctx, MARGIN_L - 3, 31, CONTENT_W + 6, PAGE_H - 94, PALETTE.spineStitch);
+
+    let cy = 50;
+    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 70, 13, PALETTE.forest, null);
+    cctx.fillStyle = '#fef3c7';
+    cctx.font = 'bold 23px sans-serif';
+    cctx.textAlign = 'left';
+    cctx.textBaseline = 'middle';
+    cctx.fillText('📔 DIARIO DE VIAJE · GEODATA', MARGIN_L + 24, cy + 35);
+    cctx.textAlign = 'right';
+    cctx.font = 'bold 19px sans-serif';
+    cctx.fillStyle = '#d1fae5';
+    cctx.fillText(dateRangeStr, MARGIN_L + CONTENT_W - 22, cy + 35);
+    cy += 94;
+
+    cctx.fillStyle = PALETTE.ink;
+    cctx.font = 'bold 52px Georgia, serif';
+    cctx.textAlign = 'left';
+    cctx.textBaseline = 'top';
+    wrapLines(cctx, title, CONTENT_W - 24).slice(0, 3).forEach((tl) => {
+      cctx.fillText(tl, MARGIN_L + 12, cy);
+      cy += 60;
+    });
+    cy += 14;
+
+    if (allPhotos.length > 0) {
+      drawCoverPhotoMosaic(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 300, allPhotos);
+      cy += 322;
+    }
+
+    const kpis = [
+      ['JORNADAS', `${preparedDays.length} días · ${totalRoutes} rutas`, PALETTE.forest],
+      ['DISTANCIA TOTAL', `${totalKm.toFixed(1)} km`, PALETTE.ochre],
+      ['DESNIVEL + TOTAL', `+${Math.round(totalAsc)} m`, PALETTE.ink],
+      ['PARADAS · FOTOS', `${totalStops} paradas · ${allPhotos.length} fotos`, PALETTE.forest]
+    ];
+    const kpiGap = 14;
+    const kpiW = (CONTENT_W - 16 - kpiGap) / 2;
+    const kpiH = 104;
+    kpis.forEach(([lbl, val, accent], idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const bx = MARGIN_L + 8 + col * (kpiW + kpiGap);
+      const by = cy + row * (kpiH + 12);
+      drawRoundedRect(cctx, bx, by, kpiW, kpiH, 13, 'rgba(255, 253, 247, 0.93)', PALETTE.cardBorder, 1.7);
+      cctx.fillStyle = accent;
+      cctx.fillRect(bx, by + 14, 7, kpiH - 28);
+      cctx.fillStyle = PALETTE.inkMuted;
+      cctx.font = 'bold 19px sans-serif';
+      cctx.textAlign = 'left';
+      cctx.textBaseline = 'top';
+      cctx.fillText(lbl, bx + 20, by + 14);
+      cctx.fillStyle = PALETTE.ink;
+      cctx.font = 'bold 31px sans-serif';
+      cctx.fillText(val, bx + 20, by + 48, kpiW - 28);
+    });
+    cy += kpiH * 2 + 28;
+
+    // Cover Index of Days (plus AI index items if provided)
+    const idxBoxH = Math.max(160, PAGE_H - cy - 72);
+    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, idxBoxH, 13, 'rgba(242, 234, 215, 0.90)', PALETTE.cardBorder, 1.6);
+    cctx.fillStyle = PALETTE.forest;
+    cctx.font = 'bold 22px sans-serif';
+    cctx.textAlign = 'left';
+    cctx.textBaseline = 'top';
+    cctx.fillText('ÍNDICE DEL VIAJE', MARGIN_L + 26, cy + 16);
+    const indexLines = [];
+    if (Array.isArray(travelSpec.aiIndexItems) && travelSpec.aiIndexItems.length) {
+      travelSpec.aiIndexItems.forEach((it) => indexLines.push(String(it)));
+    } else {
+      preparedDays.forEach((d, di) => {
+        const names = d.routes.map((r) => r.snap.name || 'Ruta').join(' + ');
+        indexLines.push(`Día ${di + 1} (${d.dateKey}): ${names}`);
+      });
+    }
+    cctx.fillStyle = PALETTE.inkSoft;
+    cctx.font = '24px Georgia, serif';
+    const rowStep = Math.max(32, Math.min(44, Math.floor((idxBoxH - 64) / Math.max(1, indexLines.length))));
+    indexLines.forEach((ln, idx) => {
+      const ty = cy + 54 + idx * rowStep;
+      if (ty + 26 < cy + idxBoxH) {
+        cctx.fillText(ln, MARGIN_L + 26, ty, CONTENT_W - 52);
+      }
+    });
+
+    // AI Compendium section (if present)
+    const compMd = String(travelSpec.aiCompendiumMarkdown || '').trim();
+    if (compMd) {
+      reportProgress(48, 'Añadiendo compendio e índice de la IA...');
+      doc.startPage(false);
+      doc.drawSectionBanner('I', 'Compendio del Viaje', 'Síntesis IA');
+      const parsed = parseMarkdownBlocks(compMd, () => '');
+      renderMarkdownBlocks(doc, parsed.blocks, imgMap, MARGIN_L + 2, CONTENT_W - 4, { baseSize: 34 });
+    }
+
+    // Day-by-day visual diaries
+    for (let di = 0; di < preparedDays.length; di++) {
+      const day = preparedDays[di];
+      const pct = 52 + Math.round((di / Math.max(1, preparedDays.length)) * 38);
+      reportProgress(pct, `Maquetando Día ${di + 1}/${preparedDays.length} (${day.dateKey})...`);
+      doc.startPage(false);
+      const dayKm = day.routes.reduce((a, r) => a + Number(r.s.distanceKm || 0), 0);
+      doc.drawSectionBanner(
+        `D${di + 1}`,
+        `${day.dateKey}`,
+        `${day.routes.length} ruta${day.routes.length === 1 ? '' : 's'} · ${dayKm.toFixed(1)} km`
+      );
+
+      for (const r of day.routes) {
+        doc.ensureSpace(340);
+        doc.ctx.fillStyle = PALETTE.ink;
+        doc.ctx.font = 'bold 38px Georgia, serif';
+        doc.ctx.textAlign = 'left';
+        doc.ctx.textBaseline = 'top';
+        doc.ctx.fillText(r.snap.name || 'Ruta', MARGIN_L, doc.y, CONTENT_W);
+        doc.y += 48;
+
+        const rMeta = `${(r.s.distanceKm || 0).toFixed(2)} km · +${Math.round(r.s.ascentM || 0)} m · ${r.stops.length} parada${r.stops.length === 1 ? '' : 's'}`;
+        doc.ctx.fillStyle = PALETTE.ochre;
+        doc.ctx.font = 'bold 23px sans-serif';
+        doc.ctx.fillText(rMeta, MARGIN_L, doc.y, CONTENT_W);
+        doc.y += 38;
+
+        await renderAlignedMapCard(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 330, r.snap, r.analyzed, null, r.stops, {
+          mapLayer: options.mapLayer || 'osm',
+          dirPoints: r.dirPoints
+        });
+        doc.y += 352;
+
+        if (r.stops.length > 0) {
+          drawVisualThumbnailTimeline(doc, r.stops, cats, imgMap, r.s.distanceKm || 0);
+        }
+
+        // Key route comments (compact)
+        for (const c of r.comments.slice(0, 3)) {
+          if (!c || !c.text) continue;
+          const clean = stripPlainUrls(c.text);
+          if (clean) {
+            const snippet = clean.length > 420 ? clean.slice(0, 417).replace(/\s+\S*$/, '') + '…' : clean;
+            const cParsed = parseMarkdownBlocks(`**${c.author || 'Nota'}**: ${snippet}`, () => '');
+            renderMarkdownBlocks(doc, cParsed.blocks, imgMap, MARGIN_L + 4, CONTENT_W - 8, { baseSize: 32 });
+          }
+          const cImgs = collectUniquePhotos(c).map((src) => imgMap.get(src)).filter(Boolean).slice(0, 2);
+          if (cImgs.length) drawPhotoGalleryGrid(doc, cImgs, MARGIN_L + 2, CONTENT_W - 4);
+        }
+
+        // Highlight stop photos (up to 4 per route so PDF stays mobile-friendly)
+        const highlightImgs = [];
+        const highlightCaps = [];
+        r.stops.forEach((st) => {
+          if (highlightImgs.length >= 4) return;
+          const first = (st.photoSrcs || []).map((s) => imgMap.get(s)).find(Boolean);
+          if (first) {
+            highlightImgs.push(first);
+            highlightCaps.push(st.name || '');
+          }
+        });
+        if (highlightImgs.length > 0) {
+          drawPhotoGalleryGrid(doc, highlightImgs, MARGIN_L + 2, CONTENT_W - 4, highlightCaps);
+        }
+        doc.y += 18;
+      }
+    }
+
+    reportProgress(94, 'Empaquetando Diario de Viaje PDF...');
+    const pdfPages = doc.finalizeToPdfPages();
+    const pdfBlob = packJpegPagesIntoPdf(pdfPages);
+    reportProgress(100, `Diario de Viaje listo (${pdfPages.length} páginas)`);
+    const slug = String(title || 'diario-de-viaje')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    return {
+      blob: pdfBlob,
+      filename: `${slug || 'diario-de-viaje'}.pdf`,
+      pageCount: pdfPages.length
+    };
+  }
+
   global.RoutePdfEngine = {
     generateRoutePdfBlob,
-    generateJournalPdfBlob
+    generateJournalPdfBlob,
+    generateTravelDiaryPdfBlob
   };
 })(window);

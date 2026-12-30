@@ -423,6 +423,8 @@
       showActivitiesTab: false,
       showGisTab: true,
       showChronologyTab: true,
+      showDiaryTab: false,
+      diaryDirPath: '',
       showGalleryBtn: false,
       showGpsMeasureBtns: true,
       maxVisiblePois: 100,
@@ -804,6 +806,12 @@
       }
       if (parsed.routeMetaDates && typeof parsed.routeMetaDates === 'object') {
         state.routeMetaDates = parsed.routeMetaDates;
+      }
+      if (parsed.diaryUi && typeof parsed.diaryUi === 'object') {
+        state.diaryUi = { ...(state.diaryUi || {}), ...parsed.diaryUi };
+      }
+      if (parsed.diaryIndex && typeof parsed.diaryIndex === 'object') {
+        state.diaryIndex = parsed.diaryIndex;
       }
       if (parsed.chronology && typeof parsed.chronology === 'object') {
         state.chronology = {
@@ -1258,6 +1266,8 @@
       savedBleDevice: state.bleHr.savedDevice || null,
       mapSettings: state.mapSettings,
       chronology: state.chronology,
+      diaryUi: state.diaryUi || null,
+      diaryIndex: state.diaryIndex || {},
       routeDemCache: state.routeDemCache,
       userProfile: state.userProfile,
       recoveryLog: Array.isArray(state.recoveryLog) ? state.recoveryLog.slice(-180) : [],
@@ -11299,9 +11309,15 @@
             ? ''
             : isExecView
               ? `
+        <div class="detail-cmd-primary-row" role="toolbar" aria-label="Acciones principales del recorrido">
+          <button type="button" class="btn btn-primary btn-diary-primary detail-cmd-primary-btn" id="btnDetailOpenDiary" title="Abrir diario y vídeo del recorrido" aria-label="Diario del recorrido" data-help="Abre el panel de Diario de Ruta para generar un PDF visual/historia o compartir este recorrido.">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span>Diario</span>
+          </button>
+          <button type="button" class="btn btn-secondary detail-cmd-primary-btn" id="btnExecExitToBase" title="Volver a ruta base" aria-label="Volver a ruta base" data-help="Vuelve a la vista de la ruta base.">↩ Ruta base</button>
+        </div>
         <div class="detail-cmd-bar" role="toolbar" aria-label="Acciones del recorrido">
           <button type="button" class="btn btn-primary detail-cmd-btn" id="btnDetailOpenStats" title="Ficha completa" aria-label="Ficha completa" data-help="Abre el panel completo de estadísticas de este recorrido.">📋</button>
-          <button type="button" class="btn btn-secondary detail-cmd-btn" id="btnExecExitToBase" title="Volver a ruta base" aria-label="Volver a ruta base" data-help="Vuelve a la vista de la ruta base.">↩</button>
           ${targetGmapsUrl ? `<a class="btn btn-secondary detail-cmd-btn expert-only" id="btnDetailGoogleMaps" href="${escapeAttr(targetGmapsUrl)}" target="_blank" rel="noopener" title="Abrir en Google Maps" aria-label="Abrir en Google Maps" data-help="Abrir este recorrido en Google Maps.">🗺</a>` : ''}
           <button type="button" class="btn btn-secondary detail-cmd-btn expert-only" id="btnExecDownloadGpx" title="Descargar GPX" aria-label="Descargar GPX" data-help="Descarga el archivo GPX de este recorrido con sus puntos.">⬇</button>
           <button type="button" class="btn btn-secondary detail-cmd-btn expert-only" id="btnDetailExportJournalPdf" title="Exportar diario de la ruta (PDF)" aria-label="Exportar diario de la ruta" data-help="Genera un informe PDF tipo diario con mapa, trayectos, POIs, comentarios y fotos.">📖</button>
@@ -11316,6 +11332,10 @@
               : `
         <div class="detail-cmd-primary-row" role="toolbar" aria-label="Acciones principales de la ruta">
           <button type="button" class="btn btn-danger detail-cmd-primary-btn" id="btnDetailDeactivate" style="background:#dc2626;color:#fff" title="Desactivar ruta" aria-label="Desactivar ruta" data-help="Desactiva esta ruta para explorar o grabar sin ruta activa.">⏹ Desactivar</button>
+          <button type="button" class="btn btn-primary btn-diary-primary detail-cmd-primary-btn" id="btnDetailOpenDiary" title="Diario de ruta (PDF visual / vídeo)" aria-label="Diario de ruta" data-help="Abre el panel de Diario de Ruta para elegir plantilla, fotos, comentarios y generar PDF visual o vídeo (siempre disponible en Simple y Experto).">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span>Diario</span>
+          </button>
           <button type="button" class="btn btn-secondary detail-cmd-primary-btn" id="btnDetailOpenAi" title="Analizar con IA" aria-label="Analizar con IA" data-help="Prepara el contexto de esta ruta para analizarla con IA.">🤖 IA</button>
         </div>
         <div class="detail-cmd-bar" role="toolbar" aria-label="Más acciones de la ruta">
@@ -11491,6 +11511,15 @@
     }
     if ($('btnDetailOpenAi')) {
       $('btnDetailOpenAi').addEventListener('click', () => launchAiForRoute(route));
+    }
+    if ($('btnDetailOpenDiary')) {
+      $('btnDetailOpenDiary').addEventListener('click', () => {
+        if (window.GeoDataDiary && typeof window.GeoDataDiary.openRouteDiaryModal === 'function') {
+          window.GeoDataDiary.openRouteDiaryModal(route, isExecView ? activeExec : null, 'pdf');
+        } else {
+          exportJournalPdfForRoute(route, isExecView ? activeExec : null);
+        }
+      });
     }
     if ($('btnDetailExportJournalPdf')) {
       $('btnDetailExportJournalPdf').addEventListener('click', () => exportJournalPdfForRoute(route, isExecView ? activeExec : null));
@@ -21145,7 +21174,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.2.1';
+  const WEB_APP_VERSION = '2.3.0';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -21928,7 +21957,7 @@
     const btnIn = $('btnChartZoomIn');
     const btnOut = $('btnChartZoomOut');
     const btnReset = $('btnChartZoomReset');
-    const hideZoom = state.chartMode === 'live' || state.chartMode === 'gis' || state.chartMode === 'crono' || state.chartMode === 'filters';
+    const hideZoom = state.chartMode === 'live' || state.chartMode === 'gis' || state.chartMode === 'crono' || state.chartMode === 'diary' || state.chartMode === 'filters';
     if (ctrl) ctrl.style.display = hideZoom ? 'none' : 'flex';
     if (btnOut) btnOut.disabled = z <= 1.01;
     if (btnIn) btnIn.disabled = z >= 15.9;
@@ -21946,14 +21975,16 @@
     const isLive = state.chartMode === 'live';
     const isGis = state.chartMode === 'gis';
     const isCrono = state.chartMode === 'crono';
+    const isDiary = state.chartMode === 'diary';
     const isFilters = state.chartMode === 'filters';
-    const hideChart = isLive || isGis || isCrono || isFilters;
+    const hideChart = isLive || isGis || isCrono || isDiary || isFilters;
     const canvas = $('telemetryChart');
     const tip = $('chartTooltip');
     const ovBar = $('chartOverlayBar');
     const livePanel = $('liveTelemetryPanel');
     const gisPanel = $('gisTelemetryPanel');
     const cronoPanel = $('cronoTelemetryPanel');
+    const diaryPanel = $('diaryTelemetryPanel');
     const filtersPanel = $('filtersTelemetryPanel');
     if (canvas) canvas.style.display = hideChart ? 'none' : 'block';
     if (tip) tip.style.display = hideChart ? 'none' : '';
@@ -21961,6 +21992,7 @@
     if (livePanel) livePanel.style.display = isLive ? 'grid' : 'none';
     if (gisPanel) gisPanel.style.display = isGis ? 'block' : 'none';
     if (cronoPanel) cronoPanel.style.display = isCrono ? 'block' : 'none';
+    if (diaryPanel) diaryPanel.style.display = isDiary ? 'block' : 'none';
     if (filtersPanel) filtersPanel.style.display = isFilters ? 'flex' : 'none';
     if (chart) {
       const actRoute = getActiveRoute();
@@ -21986,6 +22018,10 @@
       renderChronologyBottomBar();
       const chDate = (state.chronology && state.chronology.selectedDate) || getLocalDateKey();
       renderChronologyDayOnMap(chDate, false);
+    }
+    if (isDiary && window.GeoDataDiary) {
+      window.GeoDataDiary.renderDiaryBottomBar();
+      window.GeoDataDiary.renderDiaryDayOnMap(null, false);
     }
     if (isFilters) {
       renderBottomFiltersPanel();
@@ -26385,6 +26421,8 @@
       routeNameOverrides: state.routeNameOverrides,
       routeMetaDates: state.routeMetaDates || {},
       chronology: state.chronology,
+      diaryUi: state.diaryUi || null,
+      diaryIndex: state.diaryIndex || {},
       recentRouteIds: state.recentRouteIds,
       userRoutes: state.userRoutes,
       libraryPois: state.libraryPois || [],
@@ -26450,6 +26488,12 @@
         }
         if (data.chronology && typeof data.chronology === 'object') {
           state.chronology = { ...state.chronology, ...data.chronology };
+        }
+        if (data.diaryUi && typeof data.diaryUi === 'object') {
+          state.diaryUi = { ...(state.diaryUi || {}), ...data.diaryUi };
+        }
+        if (data.diaryIndex && typeof data.diaryIndex === 'object') {
+          state.diaryIndex = { ...(state.diaryIndex || {}), ...data.diaryIndex };
         }
         if (Array.isArray(data.recentRouteIds)) {
           state.recentRouteIds = data.recentRouteIds;
@@ -26952,6 +26996,9 @@
       updateHiddenOriginInfo();
       refreshPhotoGalleryDbCount();
       renderStorageUsagePanel();
+      if (window.GeoDataDiary && typeof window.GeoDataDiary.syncDiarySettingsUI === 'function') {
+        window.GeoDataDiary.syncDiarySettingsUI();
+      }
     } else if (tabName === 'activities') {
       renderActivitiesTab();
     } else if (tabName === 'pois') {
@@ -26967,6 +27014,11 @@
       if (typeof renderChronologyPanel === 'function') renderChronologyPanel();
       if (typeof renderChronologyDayOnMap === 'function') {
         renderChronologyDayOnMap((state.chronology && state.chronology.selectedDate) || getLocalDateKey(), true);
+      }
+    } else if (tabName === 'diary') {
+      if (window.GeoDataDiary) {
+        window.GeoDataDiary.renderDiaryPanel();
+        window.GeoDataDiary.renderDiaryDayOnMap(null, true);
       }
     }
   }
@@ -27769,6 +27821,9 @@
     });
     if ($('btnPoiDirectCamera') && $('poiCameraInput')) {
       $('btnPoiDirectCamera').addEventListener('click', () => {
+        if (window.GeoDataDiary && typeof window.GeoDataDiary.prepareCameraDiaryFolderForCurrentContext === 'function') {
+          window.GeoDataDiary.prepareCameraDiaryFolderForCurrentContext();
+        }
         $('poiCameraInput').value = '';
         $('poiCameraInput').click();
       });
@@ -29364,6 +29419,7 @@
       ['chkVisActivities', 'showActivitiesTab'],
       ['chkVisGis', 'showGisTab'],
       ['chkVisChronology', 'showChronologyTab'],
+      ['chkVisDiary', 'showDiaryTab'],
       ['chkVisGallery', 'showGalleryBtn'],
       ['chkVisMeasureBtns', 'showGpsMeasureBtns'],
       ['chkVisRecAddPoi', 'showRecAddPoiBtn']
@@ -29371,7 +29427,15 @@
       const chk = $(elId);
       if (!chk) return;
       chk.addEventListener('change', () => {
-        state.mapSettings[key] = Boolean(chk.checked);
+        const checked = Boolean(chk.checked);
+        state.mapSettings[key] = checked;
+        if (key === 'showChronologyTab' && checked) {
+          state.mapSettings.showDiaryTab = false;
+          if ($('chkVisDiary')) $('chkVisDiary').checked = false;
+        } else if (key === 'showDiaryTab' && checked) {
+          state.mapSettings.showChronologyTab = false;
+          if ($('chkVisChronology')) $('chkVisChronology').checked = false;
+        }
         savePersistedState();
         applyWorkspaceVisibility();
       });
@@ -33355,6 +33419,7 @@
     if ($('chkVisActivities')) $('chkVisActivities').checked = state.mapSettings.showActivitiesTab !== false;
     if ($('chkVisGis')) $('chkVisGis').checked = state.mapSettings.showGisTab !== false;
     if ($('chkVisChronology')) $('chkVisChronology').checked = state.mapSettings.showChronologyTab !== false;
+    if ($('chkVisDiary')) $('chkVisDiary').checked = Boolean(state.mapSettings.showDiaryTab) && state.mapSettings.showChronologyTab === false;
     if ($('chkVisGallery')) $('chkVisGallery').checked = state.mapSettings.showGalleryBtn !== false;
     if ($('chkVisMeasureBtns')) $('chkVisMeasureBtns').checked = state.mapSettings.showGpsMeasureBtns !== false;
     if ($('chkVisRecAddPoi')) $('chkVisRecAddPoi').checked = state.mapSettings.showRecAddPoiBtn !== false;
@@ -33411,6 +33476,7 @@
           showActivitiesTab: ms.showActivitiesTab !== false,
           showGisTab: ms.showGisTab !== false,
           showChronologyTab: ms.showChronologyTab !== false,
+          showDiaryTab: Boolean(ms.showDiaryTab) && ms.showChronologyTab === false,
           showGalleryBtn: ms.showGalleryBtn !== false,
           showGpsMeasureBtns: ms.showGpsMeasureBtns !== false,
           showRecAddPoiBtn: ms.showRecAddPoiBtn !== false
@@ -33419,6 +33485,7 @@
         ms.showPoiTab = false;
         ms.showActivitiesTab = false;
         ms.showChronologyTab = false;
+        ms.showDiaryTab = false;
         ms.showGisTab = false;
         ms.showGalleryBtn = false;
         ms.showGpsMeasureBtns = false;
@@ -33434,6 +33501,7 @@
           ms.showActivitiesTab = saved.showActivitiesTab !== false;
           ms.showGisTab = saved.showGisTab !== false;
           ms.showChronologyTab = saved.showChronologyTab !== false;
+          ms.showDiaryTab = Boolean(saved.showDiaryTab) && !ms.showChronologyTab;
           ms.showGalleryBtn = saved.showGalleryBtn !== false;
           ms.showGpsMeasureBtns = saved.showGpsMeasureBtns !== false;
           ms.showRecAddPoiBtn = saved.showRecAddPoiBtn !== false;
@@ -33443,6 +33511,7 @@
           ms.showActivitiesTab = true;
           ms.showGisTab = true;
           ms.showChronologyTab = true;
+          ms.showDiaryTab = false;
           ms.showGpsMeasureBtns = true;
           ms.showRecAddPoiBtn = true;
         }
@@ -33452,6 +33521,7 @@
       if ($('chkVisActivities')) $('chkVisActivities').checked = ms.showActivitiesTab !== false;
       if ($('chkVisGis')) $('chkVisGis').checked = ms.showGisTab !== false;
       if ($('chkVisChronology')) $('chkVisChronology').checked = ms.showChronologyTab !== false;
+      if ($('chkVisDiary')) $('chkVisDiary').checked = Boolean(ms.showDiaryTab) && ms.showChronologyTab === false;
       if ($('chkVisGallery')) $('chkVisGallery').checked = ms.showGalleryBtn !== false;
       if ($('chkVisMeasureBtns')) $('chkVisMeasureBtns').checked = ms.showGpsMeasureBtns !== false;
       if ($('chkVisRecAddPoi')) $('chkVisRecAddPoi').checked = ms.showRecAddPoiBtn !== false;
@@ -33725,6 +33795,7 @@
     const showAct = ms.showActivitiesTab !== false;
     const showGis = ms.showGisTab !== false;
     const showChrono = ms.showChronologyTab !== false;
+    const showDiary = Boolean(ms.showDiaryTab) && !showChrono;
     const showGallery = ms.showGalleryBtn !== false;
 
     // 1. Topbar tabs (Ajustes / 'share' is ALWAYS visible)
@@ -33735,6 +33806,7 @@
       activities: showAct,
       gis: showGis,
       crono: showChrono,
+      diary: showDiary,
       share: true
     };
     document.querySelectorAll('.topbar-tabs .tab-btn[data-tab]').forEach((btn) => {
@@ -33773,7 +33845,17 @@
     if (!showChrono) {
       if (chronologyLayerGroup) chronologyLayerGroup.clearLayers();
       if (state.chartMode === 'crono') {
-        setTelemetryMode(showRoutes ? 'elevation' : (showGis && window.GisLayersEngine && window.GisLayersEngine.hasVisibleLayers() ? 'gis' : 'live'), false);
+        setTelemetryMode(showDiary ? 'diary' : (showRoutes ? 'elevation' : (showGis && window.GisLayersEngine && window.GisLayersEngine.hasVisibleLayers() ? 'gis' : 'live')), false);
+      }
+    }
+    const diaryBottomTab = $('tabChartDiary');
+    if (diaryBottomTab) diaryBottomTab.style.display = showDiary ? '' : 'none';
+    if (!showDiary) {
+      if (window.GeoDataDiary && typeof window.GeoDataDiary.clearDiaryMapLayer === 'function') {
+        window.GeoDataDiary.clearDiaryMapLayer();
+      }
+      if (state.chartMode === 'diary') {
+        setTelemetryMode(showChrono ? 'crono' : (showRoutes ? 'elevation' : (showGis && window.GisLayersEngine && window.GisLayersEngine.hasVisibleLayers() ? 'gis' : 'live')), false);
       }
     }
     if (typeof renderPoisTab === 'function') renderPoisTab();
@@ -33833,7 +33915,7 @@
 
     // 5. If current active sidebar tab is now hidden, switch to the first visible tab (e.g. Capas or Ajustes)
     if (state.activeTab && tabVisMap[state.activeTab] === false) {
-      const preferredOrder = ['gis', 'library', 'pois', 'activities', 'crono', 'share'];
+      const preferredOrder = ['gis', 'library', 'pois', 'activities', 'crono', 'diary', 'share'];
       const fallbackTab = preferredOrder.find((t) => tabVisMap[t]) || 'share';
       switchTab(fallbackTab, false);
     }
@@ -39045,6 +39127,61 @@
       });
     }
     if ($('btnCalcRouteForecast')) $('btnCalcRouteForecast').addEventListener('click', calculateAndRenderRouteForecast);
+
+    if (window.GeoDataDiary && typeof window.GeoDataDiary.init === 'function') {
+      window.GeoDataDiary.init({
+        getState: () => state,
+        getAllRoutes: () => getAllRoutes(),
+        getActiveRoute: () => getActiveRoute(),
+        getMap: () => map,
+        getNativeBridge: () => getNativeBridge(),
+        savePersistedState: () => savePersistedState(),
+        toast: (msg, ms) => toast(msg, ms),
+        getLocalDateKey: (ts) => getLocalDateKey(ts),
+        shiftLocalDateKey: (dk, delta) => shiftLocalDateKey(dk, delta),
+        buildExportRouteSnapshot: (route) => buildExportRouteSnapshot(route),
+        getEnrichedLibraryPoisForExport: () => getEnrichedLibraryPoisForExport(),
+        enrichPoiForExport: (p, lib) => enrichPoiForExport(p, lib),
+        triggerBlobDownload: (blob, fn) => triggerBlobDownload(blob, fn),
+        triggerNativeOrWebShare: (blob, fn, mime, title) => triggerNativeOrWebShare(blob, fn, mime, title),
+        getActiveTileKey: () => activeTileKey,
+        openRouteById: (routeId, execId) => {
+          const target = getAllRoutes().find((r) => r && r.id === routeId);
+          if (!target) return;
+          selectRoute(target.id, true);
+          if (execId) {
+            state.activeExecutionId = execId;
+            renderRouteDetail(target);
+          }
+          switchTab('detail', true);
+        },
+        openAiWithPrompt: (prompt, label) => {
+          const baseAi = String((state.mapSettings && state.mapSettings.aiUrl) || 'https://chatgpt.com/').trim();
+          const pasteInUrl = !(state.mapSettings && state.mapSettings.aiPasteInUrl === false);
+          const useExternal = Boolean(state.mapSettings && state.mapSettings.aiUseExternalBrowser);
+          let targetUrl = baseAi;
+          if (pasteInUrl) {
+            const enc = encodeURIComponent(String(prompt || ''));
+            if (baseAi.includes('{prompt}')) {
+              targetUrl = baseAi.replace('{prompt}', enc);
+            } else if (enc.length <= 3600) {
+              if (/chatgpt\.com|chat\.openai\.com/i.test(baseAi)) targetUrl = `https://chatgpt.com/?q=${enc}`;
+              else if (/perplexity\.ai/i.test(baseAi)) targetUrl = `https://www.perplexity.ai/search?q=${enc}`;
+              else if (/claude\.ai/i.test(baseAi)) targetUrl = `https://claude.ai/new?q=${enc}`;
+            }
+          }
+          const br = getNativeBridge();
+          if (br && typeof br.openExternalUrl === 'function' && useExternal) {
+            br.openExternalUrl(targetUrl);
+          } else if (br && typeof br.openInAppBrowser === 'function') {
+            br.openInAppBrowser(targetUrl);
+          } else {
+            window.open(targetUrl, '_blank', 'noopener');
+          }
+          toast(`🤖 Prompt «${label || 'Diario de Viaje'}» copiado y enviado a tu IA.`, 3800);
+        }
+      });
+    }
 
     // WebView lifecycle: suspend non-essential redraws & flush incremental draft when screen turns off / app backgrounds
     document.addEventListener('visibilitychange', () => {
