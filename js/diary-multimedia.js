@@ -1,17 +1,19 @@
 /* ==========================================================================
-   geoData GPS — Preparador de Paquetes Multimedia IA (.zip) (v2.5.0)
-   Prepara físicamente todas las fotos de la ruta, mapa, perfil de altitud,
-   comentarios multimedia completos e instrucciones listas para que una IA
-   genere y devuelva para descargar una presentación PPT (.pptx), un cartel
-   (.png/.pdf) o un vídeo (.mp4). Cero codificación local de vídeo.
+   geoData GPS — Preparador de Carpetas IA (PPT / Cartel / Vídeo / PDF) (v2.5.1)
+   Guarda TODOS los archivos físicos sueltos en una única carpeta (SIN .zip):
+     - 00_INSTRUCCIONES_IA.txt
+     - 01_CONTENIDOS_Y_COMENTARIOS.md
+     - 02_DOSSIER_VISUAL.html
+     - mapa_ruta.jpg (si está marcado)
+     - perfil_altitud.png (si está marcado)
+     - foto_01_...jpg, foto_02_...jpg, ... (solo fotos de ESTA ruta)
+   Así el usuario solo tiene que abrir esa carpeta, seleccionar todo y subirlo
+   directamente a su IA para generar y descargar el archivo final.
    ========================================================================== */
 (function (global) {
   'use strict';
 
-  const MIN_DURATION_SEC = 30;
-  const MAX_DURATION_SEC = 300;
   const MAX_ROUTE_GALLERY = 30;
-  const DETAIL_NAMES = ['Resumen', 'Normal', 'Detallado'];
 
   const FORMAT_META = {
     ppt: {
@@ -19,6 +21,7 @@
       label: 'Presentación PPT (.pptx)',
       shortLabel: 'PPT',
       extLabel: '.pptx',
+      folderName: 'ia-ppt',
       icon: '📊'
     },
     poster: {
@@ -26,6 +29,7 @@
       label: 'Cartel / Póster (.png / .pdf)',
       shortLabel: 'Cartel',
       extLabel: '.png y/o .pdf',
+      folderName: 'ia-cartel',
       icon: '🖼'
     },
     video: {
@@ -33,18 +37,21 @@
       label: 'Vídeo Multimedia (.mp4)',
       shortLabel: 'Vídeo',
       extLabel: '.mp4',
+      folderName: 'ia-video',
       icon: '🎬'
+    },
+    pdf: {
+      key: 'pdf',
+      label: 'Diario / Guía PDF (.pdf)',
+      shortLabel: 'PDF',
+      extLabel: '.pdf',
+      folderName: 'ia-pdf',
+      icon: '📄'
     }
   };
 
   function getFormatMeta(format) {
     return FORMAT_META[format] || FORMAT_META.ppt;
-  }
-
-  function getDetailKey(d) {
-    if (d === 0 || d === '0' || d === 'summary') return 0;
-    if (d === 2 || d === '2' || d === 'verbose' || d === 'detail') return 2;
-    return 1;
   }
 
   function slugify(str, fallback = 'foto') {
@@ -81,15 +88,6 @@
     const dLat = (lat2 - lat1) * 111320;
     const dLon = (lon2 - lon1) * 111320 * Math.cos(((lat1 + lat2) * 0.5) * rad);
     return Math.hypot(dLat, dLon);
-  }
-
-  function formatDurationHuman(sec) {
-    const s = Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, Math.round(Number(sec) || 60)));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    if (m === 0) return `${r} segundos`;
-    if (r === 0) return `${m} min`;
-    return `${m} min ${String(r).padStart(2, '0')} s`;
   }
 
   /**
@@ -238,8 +236,8 @@
   }
 
   /**
-   * Collects all unique photos belonging to THIS route, respecting `inc` flags
-   * and grouping gallery URI + thumbDataUrl under one physical file entry.
+   * Collects all unique photos belonging to THIS route, respecting `inc` flags,
+   * using FLAT filenames (`foto_01_...jpg`) and grouping gallery URI + thumbDataUrl.
    */
   function collectPhotoEntries(routeSnap, stops, libraryPois, galleryPhotos, analyzed = null, inc = {}) {
     if (inc && inc.photos === false) return [];
@@ -283,7 +281,7 @@
       const cleanCap = String(caption || stopName || `Foto ${idxNum}`).replace(/\s+/g, ' ').trim();
       const entry = {
         id: `F${idxNum}`,
-        fileName: `fotos/${numStr}_${slugify(cleanCap, `foto_${numStr}`)}.jpg`,
+        fileName: `foto_${numStr}_${slugify(cleanCap, `img_${numStr}`)}.jpg`,
         candidates: cleanCands,
         caption: cleanCap,
         sourceType: sourceType || 'ruta',
@@ -347,7 +345,6 @@
     return entries;
   }
 
-  /** Numbered photo catalog F1..FN for external callers. */
   function collectPhotoCatalog(routeSnap, libraryPois = [], galleryPhotos = [], inc = {}) {
     const analyzed = analyzeRouteSnap(routeSnap);
     const stops = buildStops(routeSnap, analyzed, libraryPois, galleryPhotos, inc);
@@ -362,7 +359,6 @@
     }));
   }
 
-  /** Fast UI summary for live badge in the Multimedia IA tab. */
   function summarizePack(routeSnap, opts = {}) {
     const inc = opts.include || {};
     const libPois = opts.libraryPois || [];
@@ -499,7 +495,6 @@
     ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
     ctx.fillText('Perfil de altitud del recorrido', mL, 38);
 
-    // Grid lines
     ctx.strokeStyle = 'rgba(28,58,45,0.14)';
     ctx.lineWidth = 1.5;
     ctx.fillStyle = '#4f6259';
@@ -529,7 +524,6 @@
       ys.push(mT + ph - fracY * ph);
     }
 
-    // Area fill
     const grad = ctx.createLinearGradient(0, mT, 0, mT + ph);
     grad.addColorStop(0, 'rgba(13,148,136,0.42)');
     grad.addColorStop(1, 'rgba(13,148,136,0.04)');
@@ -541,7 +535,6 @@
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Stroke curve
     ctx.beginPath();
     for (let i = 0; i < xs.length; i++) {
       if (i === 0) ctx.moveTo(xs[i], ys[i]);
@@ -552,7 +545,6 @@
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // X-axis labels
     ctx.fillStyle = '#4f6259';
     ctx.font = '18px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
@@ -570,68 +562,55 @@
 
   function buildAiPrompt(routeSnap, opts = {}, data = {}) {
     const fm = getFormatMeta(opts.format);
-    const detailIdx = getDetailKey(opts.detail);
-    const detailName = DETAIL_NAMES[detailIdx] || 'Normal';
-    const autoDuration = opts.autoDuration !== false;
-    const durationSec = Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, Number(opts.durationSec) || 60));
     const inc = opts.include || {};
     const routeName = String((routeSnap && routeSnap.name) || 'Recorrido').trim();
-    const userInstr = String(opts.instructions || '').trim();
     const savedPhotos = Array.isArray(data.savedPhotos) ? data.savedPhotos : [];
     const hasMap = Boolean(data.hasMap);
     const hasElevation = Boolean(data.hasElevation);
     const commentCount = Number(data.commentCount || 0);
     const stopCount = Number(data.stopCount || 0);
 
-    const durLine = fm.key === 'poster'
-      ? 'Formato estático de alta resolución (cartel vertical u horizontal según quede mejor).'
-      : (autoDuration
-          ? 'Duración automática equilibrada según los contenidos incluidos.'
-          : `Duración objetivo: ${formatDurationHuman(durationSec)}.`);
-
-    const slideHint = durationSec <= 40 ? '5–6 diapositivas' : (durationSec <= 120 ? '8–12 diapositivas' : '14–18 diapositivas');
-
     const lines = [
-      `Eres diseñador editorial, realizador multimedia y redactor de viajes.`,
-      `He adjuntado el paquete ZIP preparado desde geoData con TODOS los materiales físicos de la ruta «${routeName}».`,
+      'Eres diseñador editorial, realizador multimedia y redactor de viajes.',
+      `Te he subido todos los archivos de la carpeta generada desde geoData para la ruta «${routeName}».`,
       '',
-      '=== ENCARGO FINAL (OBLIGATORIO: ENTREGAR ARCHIVO DESCARGABLE) ===',
-      `- Tipo de contenido: ${fm.label}`,
-      `- ${durLine}`,
-      `- Nivel de detalle: ${detailName}`,
+      '=== ENCARGO FINAL (ENTREGAR ARCHIVO DESCARGABLE) ===',
+      `- Tipo de contenido solicitado: ${fm.label}`,
       ''
     ];
 
     if (fm.key === 'ppt') {
       lines.push(
-        `Crea y entrégame un archivo PowerPoint **${fm.extLabel}** listo para descargar.`,
-        `- Estructura sugerida: ${autoDuration ? 'adaptada al número de paradas y fotos' : slideHint}, portada con mapa y título, índice visual, una diapositiva cuidada por cada parada/historia integrando sus fotos reales de \`fotos/\`, diapositivas de comentarios multimedia si hay y cierre.`,
-        '- Tipografía grande y legible, paleta natural elegante, notas del orador en cada diapositiva.'
+        `Crea y entrégame una presentación PowerPoint **${fm.extLabel}** lista para descargar.`,
+        '- Incluye portada con el mapa y título, índice visual, una diapositiva cuidada por cada parada/historia integrando sus fotos reales (`foto_XX_...jpg`), los comentarios multimedia y un cierre elegante.',
+        '- Tipografía grande y legible, paleta natural elegante y notas del orador en cada diapositiva.'
       );
     } else if (fm.key === 'poster') {
       lines.push(
         `Diseña y entrégame un **cartel / póster visual en alta resolución (${fm.extLabel})** listo para descargar.`,
-        '- Jerarquía editorial clara: título principal impactante, mapa de la ruta integrado si está en el paquete, collage visual con las mejores fotos reales de `fotos/`, línea de paradas destacadas y citas seleccionadas de `01_CONTENIDOS_Y_COMENTARIOS.md`.',
+        '- Jerarquía editorial clara: título impactante, mapa de la ruta integrado si está adjunto, collage visual con las mejores fotos reales (`foto_XX_...jpg`), paradas destacadas y citas de `01_CONTENIDOS_Y_COMENTARIOS.md`.',
         '- Listo para compartir por WhatsApp o imprimir en buena calidad.'
+      );
+    } else if (fm.key === 'pdf') {
+      lines.push(
+        `Maqueta y entrégame un **Diario / Guía de Ruta en formato PDF (${fm.extLabel})** listo para descargar.`,
+        '- Pensado para leerse cómodamente en móvil (formato vertical, tipografía grande), con portada visual y mapa, perfil e índice de paradas, desarrollo narrativo con los comentarios multimedia completos y todas las fotos reales (`foto_XX_...jpg`) integradas junto a su lugar.'
       );
     } else {
       lines.push(
         `Genera y entrégame un **vídeo ${fm.extLabel}** listo para descargar.`,
-        `- Formato recomendado: vertical 9:16 (1080×1920 o 720×1280 optimizado para móvil y WhatsApp) salvo que indique otra cosa.`,
-        `- ${autoDuration ? 'Ajusta la duración de forma natural al guión.' : `Duración aproximada: ${formatDurationHuman(durationSec)}.`}`,
-        '- Pon `mapa_ruta.jpg` al inicio (si está incluido), muestra las fotos reales de `fotos/` **en la escena del lugar que les corresponde** (no todas juntas al final), voz en off natural en español, subtítulos legibles y transiciones suaves.'
+        '- Formato vertical 9:16 optimizado para móvil y WhatsApp, con `mapa_ruta.jpg` al inicio (si está adjunto), cada foto real (`foto_XX_...jpg`) en la escena del lugar que le corresponde, voz en off natural en español, subtítulos legibles y transiciones suaves.'
       );
     }
 
-    lines.push('', '=== MATERIALES FÍSICOS ADJUNTOS EN EL ZIP ===');
-    lines.push('- `00_PROMPT_IA.txt`: estas instrucciones.');
+    lines.push('', '=== ARCHIVOS SUBIDOS DE LA CARPETA ===');
+    lines.push('- `00_INSTRUCCIONES_IA.txt`: estas instrucciones.');
     lines.push('- `01_CONTENIDOS_Y_COMENTARIOS.md`: ficha, paradas, índice y **todos los comentarios multimedia seleccionados completos**.');
     lines.push('- `02_DOSSIER_VISUAL.html`: vista previa organizada con fotos y textos enlazados.');
-    lines.push('- `manifest.json`: índice estructurado de archivos y metadatos.');
     if (hasMap) lines.push('- `mapa_ruta.jpg`: mapa real con el trazado de la ruta.');
-    if (hasElevation) lines.push('- `perfil_altitud.png`: gráfico del perfil de elevación.');
+    if (hasElevation) lines.push('- `perfil_altitud.png`: gráfico del perfil de altitud.');
     if (savedPhotos.length > 0) {
-      lines.push(`- Carpeta \`fotos/\` con **${savedPhotos.length} fotografía${savedPhotos.length === 1 ? '' : 's'} física${savedPhotos.length === 1 ? '' : 's'}**:`);
+      lines.push(`- **${savedPhotos.length} fotografía${savedPhotos.length === 1 ? '' : 's'} física${savedPhotos.length === 1 ? '' : 's'}**:`);
       savedPhotos.forEach((p) => {
         lines.push(`  • \`${p.fileName}\` — ${p.caption}${p.stopName && p.stopName !== p.caption ? ` (Parada: ${p.stopName})` : ''}`);
       });
@@ -656,14 +635,10 @@
     lines.push(
       '',
       '=== REGLAS IMPORTANTES ===',
-      '- Usa **EXCLUSIVAMENTE** las fotografías reales incluidas en `fotos/` (no inventes imágenes de otros lugares ni sustituyas los monumentos reales).',
-      '- Aprovecha el contenido de los comentarios multimedia y descripciones de `01_CONTENIDOS_Y_COMENTARIOS.md`.',
-      `- **Devuélveme un enlace o archivo directo para descargar** el resultado final (${fm.extLabel}). Si tu entorno no puede compilar ${fm.extLabel} directamente, dímelo al principio y genera igualmente el código/archivo descargable listo para ejecutar o abrir.`
+      '- Usa **EXCLUSIVAMENTE** las fotografías reales adjuntas (`foto_XX_...jpg`) y los comentarios multimedia de `01_CONTENIDOS_Y_COMENTARIOS.md`.',
+      '- No inventes imágenes de otros lugares ni sustituyas los monumentos reales.',
+      `- **Devuélveme un enlace o archivo directo para descargar** el resultado final (${fm.extLabel}). Si tu entorno no puede compilar ${fm.extLabel} directamente, indícamelo al principio y entrega el archivo o código descargable listo para abrir.`
     );
-
-    if (userInstr) {
-      lines.push('', '=== INSTRUCCIONES PERSONALIZADAS DEL USUARIO ===', userInstr);
-    }
 
     return lines.join('\n');
   }
@@ -772,7 +747,7 @@
     }
 
     if (savedPhotos.length > 0) {
-      lines.push('', '## Inventario completo de fotografías (`fotos/`)', '');
+      lines.push('', '## Inventario completo de fotografías', '');
       savedPhotos.forEach((p) => {
         lines.push(`- \`${p.fileName}\` — ${p.caption} _(${p.sourceType})_`);
       });
@@ -785,7 +760,7 @@
     const name = String((routeSnap && routeSnap.name) || 'Recorrido').trim();
     const parts = [];
     parts.push(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`);
-    parts.push(`<title>${escapeHtml(name)} — Kit Multimedia IA</title>`);
+    parts.push(`<title>${escapeHtml(name)} — Carpeta IA</title>`);
     parts.push(`<style>
       body{font-family:system-ui,-apple-system,sans-serif;max-width:920px;margin:0 auto;padding:24px;background:#faf7f0;color:#1e2a24;line-height:1.55}
       h1{color:#154c3b;margin:0 0 6px} h2{color:#1c3a2d;border-bottom:2px solid #d5e2db;padding-bottom:4px;margin-top:28px}
@@ -828,14 +803,11 @@
   }
 
   /**
-   * Builds a downloadable ZIP archive containing ALL physical photos of THIS route,
-   * optional route map & elevation profile, full selected multimedia comments,
-   * visual HTML dossier, manifest.json, and ready-to-paste AI instructions (00_PROMPT_IA.txt).
+   * Builds a flat list of real files to save directly inside ONE folder (`ia-ppt`,
+   * `ia-cartel`, `ia-video`, or `ia-pdf`) with NO ZIP compression so any user can
+   * open the folder, select all, and upload everything straight into their AI.
    */
-  async function buildMultimediaAiPack(routeSnap, opts = {}, callbacks = {}) {
-    if (typeof global.JSZip !== 'function') {
-      throw new Error('JSZip no está disponible para crear el paquete ZIP.');
-    }
+  async function buildMultimediaFolderFiles(routeSnap, opts = {}, callbacks = {}) {
     const onProgress = typeof callbacks.onProgress === 'function' ? callbacks.onProgress : () => {};
     const inc = opts.include || {};
     const fm = getFormatMeta(opts.format);
@@ -847,20 +819,20 @@
     const stops = buildStops(routeSnap, analyzed, libPois, galPhotos, inc);
     const candidates = collectPhotoEntries(routeSnap || {}, stops, libPois, galPhotos, analyzed, inc);
 
-    const zip = new global.JSZip();
+    const files = [];
     const loadImg = (global.RoutePdfEngine && global.RoutePdfEngine.loadCorsSafeImage)
       ? global.RoutePdfEngine.loadCorsSafeImage
       : (async () => null);
 
-    // 1. Load and embed ALL physical photos in batches of 4
+    // 1. Load and convert ALL physical photos belonging to this route
     const savedPhotos = [];
     const failedPhotos = [];
     if (candidates.length > 0) {
       const batchSize = 4;
       for (let i = 0; i < candidates.length; i += batchSize) {
         const batch = candidates.slice(i, i + batchSize);
-        const pct = 10 + Math.round((i / candidates.length) * 55);
-        onProgress(pct, `Incluyendo fotografías físicas (${Math.min(i + batch.length, candidates.length)}/${candidates.length})...`);
+        const pct = 10 + Math.round((i / candidates.length) * 50);
+        onProgress(pct, `Preparando fotografías físicas (${Math.min(i + batch.length, candidates.length)}/${candidates.length})...`);
         await Promise.all(batch.map(async (entry) => {
           let imgEl = null;
           for (const src of entry.candidates) {
@@ -880,8 +852,8 @@
           }
           const finalIdx = savedPhotos.length + 1;
           const numStr = String(finalIdx).padStart(2, '0');
-          const finalName = `fotos/${numStr}_${slugify(entry.caption, `foto_${numStr}`)}.jpg`;
-          zip.file(finalName, blob, { compression: 'STORE' });
+          const finalName = `foto_${numStr}_${slugify(entry.caption, `img_${numStr}`)}.jpg`;
+          files.push({ filename: finalName, mimeType: 'image/jpeg', blob });
           savedPhotos.push({
             id: `F${finalIdx}`,
             fileName: finalName,
@@ -897,30 +869,30 @@
       }
     }
 
-    // 2. Optional physical map image
+    // 2. Optional physical route map
     let hasMap = false;
     if (inc.map !== false) {
-      onProgress(70, 'Renderizando mapa de la ruta...');
+      onProgress(65, 'Renderizando mapa de la ruta...');
       const mapBlob = await renderMapJpegBlob(routeSnap, analyzed, stops, opts.mapLayer);
       if (mapBlob && mapBlob.size > 200) {
-        zip.file('mapa_ruta.jpg', mapBlob, { compression: 'STORE' });
+        files.push({ filename: 'mapa_ruta.jpg', mimeType: 'image/jpeg', blob: mapBlob });
         hasMap = true;
       }
     }
 
-    // 3. Optional physical elevation chart
+    // 3. Optional physical elevation profile
     let hasElevation = false;
     if (inc.elevation !== false) {
-      onProgress(78, 'Generando perfil de altitud...');
+      onProgress(72, 'Generando perfil de altitud...');
       const eleBlob = await renderElevationPngBlob(analyzed);
       if (eleBlob && eleBlob.size > 200) {
-        zip.file('perfil_altitud.png', eleBlob, { compression: 'STORE' });
+        files.push({ filename: 'perfil_altitud.png', mimeType: 'image/png', blob: eleBlob });
         hasElevation = true;
       }
     }
 
-    // 4. Build prompt, markdown contents, HTML dossier, and manifest
-    onProgress(84, 'Preparando instrucciones para la IA y dossier multimedia...');
+    // 4. Build instructions, markdown contents, and visual HTML dossier
+    onProgress(78, 'Preparando instrucciones y comentarios multimedia...');
     const commentCount = inc.comments !== false && Array.isArray(routeSnap && routeSnap.comments)
       ? routeSnap.comments.length
       : 0;
@@ -933,66 +905,20 @@
     });
     const contentsMd = buildContentsMarkdown(routeSnap, analyzed, stops, savedPhotos, inc, hasMap, hasElevation);
     const dossierHtml = buildVisualDossierHtml(routeSnap, stops, savedPhotos, inc, hasMap, hasElevation, fm);
-    const manifest = {
-      generator: 'geoData GPS v2.5.0',
-      createdAt: new Date().toISOString(),
-      routeName: (routeSnap && routeSnap.name) || 'Recorrido',
-      diaryDate: (routeSnap && routeSnap.diaryDate) || '',
-      requestedFormat: fm.key,
-      requestedFormatLabel: fm.label,
-      downloadableOutputRequested: true,
-      autoDuration: opts.autoDuration !== false,
-      durationSec: opts.autoDuration !== false ? null : Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, Number(opts.durationSec) || 60)),
-      detailLevel: DETAIL_NAMES[getDetailKey(opts.detail)],
-      instructions: String(opts.instructions || '').trim(),
-      includedSections: {
-        map: hasMap,
-        elevation: hasElevation,
-        timeline: inc.timeline !== false,
-        pois: inc.pois !== false,
-        photos: inc.photos !== false,
-        comments: inc.comments !== false,
-        health: inc.health !== false && Boolean(routeSnap && routeSnap.health),
-        turns: inc.turns !== false && Array.isArray(routeSnap && routeSnap.dirPoints) && routeSnap.dirPoints.length > 0
-      },
-      counts: {
-        stops: stops.length,
-        photos: savedPhotos.length,
-        photosFailed: failedPhotos.length,
-        comments: commentCount
-      },
-      photos: savedPhotos.map((p) => ({
-        id: p.id,
-        file: p.fileName,
-        caption: p.caption,
-        sourceType: p.sourceType,
-        stopName: p.stopName,
-        lat: p.lat,
-        lon: p.lon,
-        sizeBytes: p.sizeBytes
-      }))
-    };
 
-    zip.file('00_PROMPT_IA.txt', promptText, { compression: 'DEFLATE' });
-    zip.file('01_CONTENIDOS_Y_COMENTARIOS.md', contentsMd, { compression: 'DEFLATE' });
-    zip.file('02_DOSSIER_VISUAL.html', dossierHtml, { compression: 'DEFLATE' });
-    zip.file('manifest.json', JSON.stringify(manifest, null, 2), { compression: 'DEFLATE' });
+    const textFiles = [
+      { filename: '00_INSTRUCCIONES_IA.txt', mimeType: 'text/plain', blob: new Blob([promptText], { type: 'text/plain;charset=utf-8' }) },
+      { filename: '01_CONTENIDOS_Y_COMENTARIOS.md', mimeType: 'text/markdown', blob: new Blob([contentsMd], { type: 'text/markdown;charset=utf-8' }) },
+      { filename: '02_DOSSIER_VISUAL.html', mimeType: 'text/html', blob: new Blob([dossierHtml], { type: 'text/html;charset=utf-8' }) }
+    ];
 
-    onProgress(92, 'Empaquetando archivo ZIP...');
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const baseName = `${slugify((routeSnap && routeSnap.name) || 'ruta', 'ruta').replace(/_/g, '-')}-kit-ia-${fm.key}`;
-    const filename = `${baseName}.zip`;
-    const filesList = ['00_PROMPT_IA.txt', '01_CONTENIDOS_Y_COMENTARIOS.md', '02_DOSSIER_VISUAL.html', 'manifest.json'];
-    if (hasMap) filesList.push('mapa_ruta.jpg');
-    if (hasElevation) filesList.push('perfil_altitud.png');
-    savedPhotos.forEach((p) => filesList.push(p.fileName));
+    const orderedFiles = [...textFiles, ...files];
+    const totalBytes = orderedFiles.reduce((acc, f) => acc + (f.blob ? f.blob.size : 0), 0);
 
-    onProgress(100, `Paquete IA listo (${savedPhotos.length} fotos físicas)`);
     return {
-      blob,
-      filename,
-      mimeType: 'application/zip',
-      sizeBytes: blob.size,
+      files: orderedFiles,
+      folderName: fm.folderName,
+      formatMeta: fm,
       promptText,
       photoCount: savedPhotos.length,
       failedPhotoCount: failedPhotos.length,
@@ -1000,14 +926,15 @@
       commentCount,
       hasMap,
       hasElevation,
-      filesList
+      totalBytes,
+      filesList: orderedFiles.map((f) => f.filename)
     };
   }
 
   global.GeoDataDiaryMultimedia = {
     summarizePack,
     buildAiPrompt,
-    buildMultimediaAiPack,
+    buildMultimediaFolderFiles,
     collectPhotoCatalog
   };
 })(window);

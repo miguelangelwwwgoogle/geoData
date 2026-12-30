@@ -1,6 +1,6 @@
 /* ==========================================================================
    geoData GPS — Módulo de Diario de Ruta, Calendario Diario, Diario de Viaje
-   y Generador de Vídeo Vertical 9:16 (v2.4.0 — Fase 1 ajustada + Fase 2)
+   y Preparador de Carpetas IA (PPT / Cartel / Vídeo / PDF, sin ZIP) (v2.5.1)
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -12,7 +12,6 @@
     'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
   ];
   const WEEK_DAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
-  const DETAIL_LABELS = ['Resumen', 'Normal', 'Verbose'];
 
   let ctx = null;
   let diaryLayerGroup = null;
@@ -20,14 +19,15 @@
     routeId: null,
     execId: null,
     activeMode: 'pdf',
-    lastKind: 'pdf', // 'pdf' | 'video'
+    lastKind: 'pdf', // 'pdf' | 'multimedia_folder'
     lastBlob: null,
     lastFilename: '',
     lastMimeType: 'application/pdf',
     lastNativeUri: '',
     lastDisplayPath: '',
-    musicUri: '',
-    musicName: '',
+    lastSubDir: '',
+    lastInnerFolder: '',
+    lastPromptText: '',
     generating: false
   };
   let travelLastBlob = null;
@@ -296,7 +296,12 @@
                 name: item.name,
                 uri: item.uri || '',
                 size: Number(item.size || 0),
-                displayPath: `${parsed.rootLabel || 'diario'}/${f.subDir}/${item.name}`,
+                isFolder: Boolean(item.isFolder),
+                innerFolder: item.innerFolder || '',
+                fileCount: Number(item.fileCount || 0),
+                displayPath: item.isFolder
+                  ? `${parsed.rootLabel || 'diario'}/${f.subDir}/${item.innerFolder || ''}/`
+                  : `${parsed.rootLabel || 'diario'}/${f.subDir}/${item.name}`,
                 subDir: f.subDir,
                 savedAt: Number(item.lastModified || Date.now())
               };
@@ -541,9 +546,10 @@
     const sBtn = $('btnDiaryShareLastPdf');
     const oBtn = $('btnDiaryOpenLastPdf');
     const aiBtn = $('btnDiaryOpenAiAfterPack');
-    if (sBtn) sBtn.textContent = kind === 'multimedia' ? '📤 Compartir ZIP' : '📤 Compartir PDF';
-    if (oBtn) oBtn.textContent = kind === 'multimedia' ? '📂 Abrir / Descargar' : '📂 Abrir / Descargar';
-    if (aiBtn) aiBtn.style.display = kind === 'multimedia' ? 'flex' : 'none';
+    const isFolder = kind === 'multimedia_folder';
+    if (sBtn) sBtn.textContent = isFolder ? '📤 Compartir archivos' : '📤 Compartir PDF';
+    if (oBtn) oBtn.textContent = isFolder ? '📋 Copiar instrucciones' : '📂 Abrir / Descargar';
+    if (aiBtn) aiBtn.style.display = isFolder ? 'flex' : 'none';
   }
 
   function renderModalCommentsList(route, exec, scopeMode) {
@@ -624,42 +630,16 @@
   function readMultimediaOptionsFromUI() {
     const fEl = document.querySelector('input[name="diaryMediaFormatRadio"]:checked');
     const format = (fEl && (fEl.value === 'poster' || fEl.value === 'video')) ? fEl.value : 'ppt';
-    const autoDuration = $('chkDiaryMediaAutoDur') ? $('chkDiaryMediaAutoDur').checked : true;
-    const durationSec = $('diaryMediaDurationRange') ? Number($('diaryMediaDurationRange').value) || 60 : 60;
-    const detail = $('diaryMediaDetailRange') ? Number($('diaryMediaDetailRange').value) : 1;
-    const instructions = ($('diaryMediaInstructions') && $('diaryMediaInstructions').value.trim()) || '';
-    return { format, autoDuration, durationSec, detail, instructions };
+    return { format };
   }
 
   function updateMultimediaSummaryUI() {
     const { route, exec } = getActiveModalTarget();
     const opts = readMultimediaOptionsFromUI();
-    const durWrap = $('diaryMultimediaDurationWrap');
-    const posterHint = $('diaryMultimediaPosterHint');
-    const durInp = $('diaryMediaDurationRange');
-    const durVal = $('diaryMediaDurationVal');
-    const detVal = $('diaryMediaDetailVal');
-    const isPoster = opts.format === 'poster';
 
-    if (durWrap) durWrap.style.display = isPoster ? 'none' : '';
-    if (posterHint) posterHint.style.display = isPoster ? 'block' : 'none';
-    if (durInp) durInp.disabled = opts.autoDuration;
-    if (durVal) {
-      const m = Math.floor(opts.durationSec / 60);
-      const sec = opts.durationSec % 60;
-      durVal.textContent = opts.autoDuration ? 'Automático' : (m > 0 ? `${m}m ${String(sec).padStart(2, '0')}s` : `${sec} s`);
-    }
-    if (detVal) detVal.textContent = DETAIL_LABELS[Math.max(0, Math.min(2, opts.detail))] || 'Normal';
-
-    // Persist user multimedia preferences
     try {
       const ui = ensureDiaryState();
-      if (ui) {
-        ui.mediaFormat = opts.format;
-        ui.mediaAutoDur = opts.autoDuration;
-        ui.mediaDurationSec = opts.durationSec;
-        ui.mediaDetail = opts.detail;
-      }
+      if (ui) ui.mediaFormat = opts.format;
     } catch (_) {}
 
     if (!route || !global.GeoDataDiaryMultimedia) return;
@@ -710,15 +690,6 @@
           const r = document.querySelector(`input[name="diaryMediaFormatRadio"][value="${ui.mediaFormat}"]`);
           if (r) r.checked = true;
         }
-        if (ui && typeof ui.mediaAutoDur === 'boolean' && $('chkDiaryMediaAutoDur')) {
-          $('chkDiaryMediaAutoDur').checked = ui.mediaAutoDur;
-        }
-        if (ui && Number.isFinite(Number(ui.mediaDurationSec)) && $('diaryMediaDurationRange')) {
-          $('diaryMediaDurationRange').value = String(ui.mediaDurationSec);
-        }
-        if (ui && Number.isFinite(Number(ui.mediaDetail)) && $('diaryMediaDetailRange')) {
-          $('diaryMediaDetailRange').value = String(ui.mediaDetail);
-        }
       } catch (_) {}
       updateMultimediaSummaryUI();
     }
@@ -737,6 +708,8 @@
     modalState.lastFilename = '';
     modalState.lastNativeUri = '';
     modalState.lastDisplayPath = '';
+    modalState.lastSubDir = '';
+    modalState.lastInnerFolder = '';
     modalState.lastPromptText = '';
     modalState.generating = false;
 
@@ -766,9 +739,11 @@
     renderModalCommentsList(route, exec, scopeSel ? scopeSel.value : 'route_and_current');
 
     if ($('diaryProgressBox')) $('diaryProgressBox').style.display = 'none';
+    if ($('diaryAiUploadGuideBox')) $('diaryAiUploadGuideBox').style.display = 'none';
     if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'none';
     if ($('diaryMediaPromptPreview')) $('diaryMediaPromptPreview').value = '';
     if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').disabled = false;
+    if ($('btnDiaryBuildPdfAiFolder')) $('btnDiaryBuildPdfAiFolder').disabled = false;
     if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').disabled = false;
     if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').disabled = false;
     updateContentSelectSummary();
@@ -849,16 +824,83 @@
     }
   }
 
-  async function handleBuildMultimediaPack(openAiAfter = false) {
+  async function saveFilesToAiFolder(files, subDir, innerFolder, onProgress) {
+    const bridge = getNativeBridge();
+    const list = Array.isArray(files) ? files : [];
+    const cfg = getDiaryStorageConfig();
+    let folderPath = `${cfg.effectivePath}/${subDir}/${innerFolder}/`;
+
+    // 1. Android APK: save every file directly into <diario>/<subDir>/<innerFolder>/
+    if (bridge && typeof bridge.saveDiaryFileInSubfolderBase64 === 'function') {
+      let savedCount = 0;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (!item || !item.blob) continue;
+        onProgress(80 + Math.round((i / Math.max(1, list.length)) * 18), `Guardando ${i + 1}/${list.length}: ${item.filename}`);
+        const b64 = await blobToBase64(item.blob);
+        const isImg = String(item.mimeType || '').startsWith('image/');
+        const raw = bridge.saveDiaryFileInSubfolderBase64(subDir, innerFolder, item.filename, item.mimeType || 'application/octet-stream', b64, isImg);
+        const res = raw ? JSON.parse(raw) : null;
+        if (res && res.ok) {
+          savedCount++;
+          if (res.folderPath) folderPath = `${res.folderPath}/`;
+        }
+      }
+      if (savedCount === 0) throw new Error('No se pudieron guardar los archivos en la carpeta del diario.');
+      return { savedNative: true, folderPath, savedCount, method: 'native' };
+    }
+
+    // 2. Desktop/Web with File System Access API: pick folder and write real flat subfolder
+    if (typeof window.showDirectoryPicker === 'function') {
+      try {
+        onProgress(84, 'Elige dónde crear la carpeta con los archivos...');
+        const rootHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        const targetName = `${subDir}_${innerFolder}`;
+        const dirHandle = await rootHandle.getDirectoryHandle(targetName, { create: true });
+        let savedCount = 0;
+        for (let i = 0; i < list.length; i++) {
+          const item = list[i];
+          if (!item || !item.blob) continue;
+          onProgress(86 + Math.round((i / Math.max(1, list.length)) * 12), `Guardando ${i + 1}/${list.length}: ${item.filename}`);
+          const fileHandle = await dirHandle.getFileHandle(item.filename, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(item.blob);
+          await writable.close();
+          savedCount++;
+        }
+        return { savedNative: false, folderPath: `${rootHandle.name}/${targetName}/`, savedCount, method: 'fsapi' };
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          throw new Error('Guardado cancelado por el usuario.');
+        }
+      }
+    }
+
+    // 3. Fallback web browsers: download individual flat files (NO ZIP!)
+    let savedCount = 0;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!item || !item.blob) continue;
+      onProgress(84 + Math.round((i / Math.max(1, list.length)) * 14), `Descargando ${i + 1}/${list.length}: ${item.filename}`);
+      if (ctx && typeof ctx.triggerBlobDownload === 'function') {
+        ctx.triggerBlobDownload(item.blob, item.filename);
+      }
+      savedCount++;
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    return { savedNative: false, folderPath: `Descargas (${savedCount} archivos sueltos)`, savedCount, method: 'download' };
+  }
+
+  async function handlePrepareAiFolder(forcedFormat = null, openAiAfter = false) {
     if (modalState.generating) return;
     const { route, exec } = getActiveModalTarget();
     if (!route) return;
-    if (!global.GeoDataDiaryMultimedia || typeof global.GeoDataDiaryMultimedia.buildMultimediaAiPack !== 'function') {
-      if (ctx && ctx.toast) ctx.toast('Preparador multimedia IA no disponible.');
+    if (!global.GeoDataDiaryMultimedia || typeof global.GeoDataDiaryMultimedia.buildMultimediaFolderFiles !== 'function') {
+      if (ctx && ctx.toast) ctx.toast('Preparador de carpetas IA no disponible.');
       return;
     }
 
-    const opts = readMultimediaOptionsFromUI();
+    const opts = forcedFormat ? { format: forcedFormat } : readMultimediaOptionsFromUI();
     const scopeSel = $('diaryPoiScopeSelect');
     const scopeMode = scopeSel && scopeSel.closest('#diaryPoiScopeWrap') && scopeSel.closest('#diaryPoiScopeWrap').style.display !== 'none'
       ? scopeSel.value
@@ -872,16 +914,19 @@
     const galleryPhotos = await resolveGalleryPhotosForExport();
 
     modalState.generating = true;
+    if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').disabled = true;
+    if ($('btnDiaryBuildPdfAiFolder')) $('btnDiaryBuildPdfAiFolder').disabled = true;
     if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').disabled = true;
     if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').disabled = true;
     if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'none';
-    setProgress(3, 'Preparando paquete multimedia IA (.zip)...');
+    if ($('diaryAiUploadGuideBox')) $('diaryAiUploadGuideBox').style.display = 'none';
+    setProgress(3, 'Preparando carpeta de archivos para la IA...');
 
     try {
-      const res = await global.GeoDataDiaryMultimedia.buildMultimediaAiPack(
+      const res = await global.GeoDataDiaryMultimedia.buildMultimediaFolderFiles(
         snap,
         {
-          ...opts,
+          format: opts.format,
           include: inc,
           libraryPois,
           galleryPhotos,
@@ -890,18 +935,32 @@
         { onProgress: (pct, msg) => setProgress(pct, msg) }
       );
 
-      const saved = await persistDiaryBlob(res.blob, subDir, res.filename, 'application/zip', 'multimedia', dateKey);
-      modalState.lastKind = 'multimedia';
-      modalState.lastBlob = res.blob;
-      modalState.lastFilename = res.filename;
-      modalState.lastMimeType = 'application/zip';
-      modalState.lastNativeUri = saved.uri;
-      modalState.lastDisplayPath = saved.displayPath;
-      modalState.lastPromptText = res.promptText || '';
-      updateDoneButtonsLabels('multimedia');
+      const saved = await saveFilesToAiFolder(res.files, subDir, res.folderName, (pct, msg) => setProgress(pct, msg));
+      recordDiaryArtifact(dateKey, subDir, 'multimedia', {
+        name: `${res.folderName} (${saved.savedCount} archivos)`,
+        innerFolder: res.folderName,
+        isFolder: true,
+        fileCount: saved.savedCount,
+        uri: '',
+        size: res.totalBytes,
+        displayPath: saved.folderPath
+      });
 
+      modalState.lastKind = 'multimedia_folder';
+      modalState.lastBlob = null;
+      modalState.lastFilename = `${res.formatMeta.shortLabel} · ${snap.name || route.name}`;
+      modalState.lastMimeType = '*/*';
+      modalState.lastNativeUri = '';
+      modalState.lastDisplayPath = saved.folderPath;
+      modalState.lastSubDir = subDir;
+      modalState.lastInnerFolder = res.folderName;
+      modalState.lastPromptText = res.promptText || '';
+      updateDoneButtonsLabels('multimedia_folder');
+
+      if ($('diaryAiGuideFolderPath')) $('diaryAiGuideFolderPath').textContent = `📁 ${saved.folderPath}`;
+      if ($('diaryAiUploadGuideBox')) $('diaryAiUploadGuideBox').style.display = 'block';
       if ($('diaryMediaPromptPreview')) $('diaryMediaPromptPreview').value = res.promptText || '';
-      if ($('diaryMediaPromptPreviewDetails')) $('diaryMediaPromptPreviewDetails').open = true;
+      if ($('diaryMediaPromptPreviewDetails')) $('diaryMediaPromptPreviewDetails').open = false;
 
       try {
         if (res.promptText && navigator.clipboard && navigator.clipboard.writeText) {
@@ -909,22 +968,23 @@
         }
       } catch (_) {}
 
-      const mb = ((res.sizeBytes || 0) / (1024 * 1024)).toFixed(2);
-      setProgress(100, `✅ Paquete IA listo (${res.photoCount} fotos físicas · ${res.commentCount} coment. · ${mb} MB): ${saved.displayPath}`);
+      const mb = ((res.totalBytes || 0) / (1024 * 1024)).toFixed(2);
+      setProgress(100, `✅ Carpeta lista: ${saved.savedCount} archivos (${res.photoCount} fotos · ${mb} MB)`);
       if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'flex';
-      if (ctx.toast) ctx.toast(`📦 Paquete IA guardado (${res.photoCount} fotos · ${mb} MB). Adjunta el ZIP en tu IA.`, 4200);
+      if (ctx.toast) ctx.toast(`📁 ${saved.savedCount} archivos guardados en ${res.folderName}/. Sube todo su contenido a la IA.`, 4500);
       if (ctx.getState().activeTab === 'diary') renderDiaryPanel();
       if (ctx.getState().chartMode === 'diary') renderDiaryBottomBar();
 
       if (openAiAfter && ctx && ctx.openAiWithPrompt) {
-        const label = opts.format === 'ppt' ? 'Kit PPT IA' : (opts.format === 'poster' ? 'Kit Cartel IA' : 'Kit Vídeo IA');
-        ctx.openAiWithPrompt(res.promptText, label);
+        ctx.openAiWithPrompt(res.promptText, `Carpeta ${res.formatMeta.shortLabel} IA`);
       }
     } catch (err) {
       setProgress(0, `Error: ${err && err.message ? err.message : String(err)}`);
-      if (ctx.toast) ctx.toast('Error preparando paquete IA: ' + (err && err.message ? err.message : String(err)), 4500);
+      if (ctx.toast) ctx.toast('Error preparando carpeta IA: ' + (err && err.message ? err.message : String(err)), 4500);
     } finally {
       modalState.generating = false;
+      if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').disabled = false;
+      if ($('btnDiaryBuildPdfAiFolder')) $('btnDiaryBuildPdfAiFolder').disabled = false;
       if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').disabled = false;
       if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').disabled = false;
     }
@@ -1187,21 +1247,26 @@
     const kits = Array.isArray(rec.kits) ? rec.kits : [];
     const videos = Array.isArray(rec.videos) ? rec.videos : [];
     if (!pdfs.length && !kits.length && !videos.length) return '';
-    const renderItem = (it, mime, icon) => `
+    const renderItem = (it, mime, icon) => {
+      const actions = it.isFolder && it.innerFolder
+        ? `<button type="button" class="btn btn-primary btn-sm" data-diary-share-folder="${escapeAttr(it.innerFolder)}" data-diary-share-subdir="${escapeAttr(it.subDir || '')}" data-diary-title="${escapeAttr(it.name || 'Carpeta IA')}" style="padding:3px 7px;font-size:10.5px;flex-shrink:0">📤 Enviar</button>`
+        : (it.uri ? `
+        <div style="display:flex;gap:4px;flex-shrink:0">
+          <button type="button" class="btn btn-secondary btn-sm" data-diary-open-uri="${escapeAttr(it.uri)}" data-diary-mime="${escapeAttr(mime)}" style="padding:3px 7px;font-size:10.5px">Abrir</button>
+          <button type="button" class="btn btn-primary btn-sm" data-diary-share-uri="${escapeAttr(it.uri)}" data-diary-mime="${escapeAttr(mime)}" data-diary-title="${escapeAttr(it.name || 'Diario')}" style="padding:3px 7px;font-size:10.5px">📤</button>
+        </div>` : `<span class="mono" style="font-size:10px;color:var(--ink-muted)">Guardado</span>`);
+      return `
       <div class="diary-artifact-row">
         <div class="diary-artifact-info">
           <strong>${icon} ${escapeHtml(it.name || 'Archivo')}</strong>
           <small class="mono">${escapeHtml(it.displayPath || it.subDir || '')}</small>
         </div>
-        ${it.uri ? `
-        <div style="display:flex;gap:4px;flex-shrink:0">
-          <button type="button" class="btn btn-secondary btn-sm" data-diary-open-uri="${escapeAttr(it.uri)}" data-diary-mime="${escapeAttr(mime)}" style="padding:3px 7px;font-size:10.5px">Abrir</button>
-          <button type="button" class="btn btn-primary btn-sm" data-diary-share-uri="${escapeAttr(it.uri)}" data-diary-mime="${escapeAttr(mime)}" data-diary-title="${escapeAttr(it.name || 'Diario')}" style="padding:3px 7px;font-size:10.5px">📤</button>
-        </div>` : `<span class="mono" style="font-size:10px;color:var(--ink-muted)">Guardado</span>`}
+        ${actions}
       </div>`;
+    };
     return `<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
       ${pdfs.map((p) => renderItem(p, 'application/pdf', '📄')).join('')}
-      ${kits.map((k) => renderItem(k, 'application/zip', '📦')).join('')}
+      ${kits.map((k) => renderItem(k, k.isFolder ? '*/*' : 'application/zip', k.isFolder ? '📁' : '📦')).join('')}
       ${videos.map((v) => renderItem(v, 'video/mp4', '🎬')).join('')}
     </div>`;
   }
@@ -1429,6 +1494,16 @@
         if (br && br.openOrShareDiaryFile) br.openOrShareDiaryFile(btn.dataset.diaryShareUri, btn.dataset.diaryMime || 'application/pdf', true, btn.dataset.diaryTitle || 'Diario');
       });
     });
+    body.querySelectorAll('[data-diary-share-folder]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const br = getNativeBridge();
+        if (br && typeof br.shareDiarySubfolderFiles === 'function') {
+          br.shareDiarySubfolderFiles(btn.dataset.diaryShareSubdir || '', btn.dataset.diaryShareFolder || '', '', btn.dataset.diaryTitle || 'Carpeta IA');
+        } else if (ctx && ctx.toast) {
+          ctx.toast(`📁 Abre la carpeta ${btn.dataset.diaryShareFolder || ''} en tu gestor de archivos y sube todo su contenido a la IA.`, 4000);
+        }
+      });
+    });
     if ($('diaryTravelInstructions')) {
       $('diaryTravelInstructions').addEventListener('input', (e) => { ui.travelInstructions = e.target.value || ''; });
     }
@@ -1640,32 +1715,26 @@
       }
     });
     if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').addEventListener('click', handleGenerateRouteDiaryPdf);
-    if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').addEventListener('click', () => handleBuildMultimediaPack(false));
-    if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').addEventListener('click', () => handleBuildMultimediaPack(true));
+    if ($('btnDiaryBuildPdfAiFolder')) $('btnDiaryBuildPdfAiFolder').addEventListener('click', () => handlePrepareAiFolder('pdf', false));
+    if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').addEventListener('click', () => handlePrepareAiFolder(null, false));
+    if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').addEventListener('click', () => handlePrepareAiFolder(null, true));
 
-    // Multimedia IA controls
+    // Simplified Multimedia IA format picker
     document.querySelectorAll('input[name="diaryMediaFormatRadio"]').forEach((r) => {
       r.addEventListener('change', updateMultimediaSummaryUI);
-    });
-    ['chkDiaryMediaAutoDur', 'diaryMediaDurationRange', 'diaryMediaDetailRange'].forEach((id) => {
-      const el = $(id);
-      if (el) {
-        el.addEventListener('input', updateMultimediaSummaryUI);
-        el.addEventListener('change', updateMultimediaSummaryUI);
-      }
     });
     if ($('btnDiaryCopyMediaPrompt')) {
       $('btnDiaryCopyMediaPrompt').addEventListener('click', async () => {
         const text = ($('diaryMediaPromptPreview') && $('diaryMediaPromptPreview').value) || modalState.lastPromptText || '';
         if (!text) {
-          if (ctx && ctx.toast) ctx.toast('Prepara primero el paquete IA para generar las instrucciones.');
+          if (ctx && ctx.toast) ctx.toast('Prepara primero la carpeta IA para generar las instrucciones.');
           return;
         }
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(text);
           }
-          if (ctx && ctx.toast) ctx.toast('📋 Prompt copiado al portapapeles.');
+          if (ctx && ctx.toast) ctx.toast('📋 Instrucciones copiadas al portapapeles.');
         } catch (_) {
           if (ctx && ctx.toast) ctx.toast('Selecciona y copia el texto del cuadro.');
         }
@@ -1674,9 +1743,7 @@
     if ($('btnDiaryOpenAiAfterPack')) {
       $('btnDiaryOpenAiAfterPack').addEventListener('click', () => {
         if (modalState.lastPromptText && ctx && ctx.openAiWithPrompt) {
-          const opts = readMultimediaOptionsFromUI();
-          const label = opts.format === 'ppt' ? 'Kit PPT IA' : (opts.format === 'poster' ? 'Kit Cartel IA' : 'Kit Vídeo IA');
-          ctx.openAiWithPrompt(modalState.lastPromptText, label);
+          ctx.openAiWithPrompt(modalState.lastPromptText, modalState.lastFilename || 'Carpeta IA');
         }
       });
     }
@@ -1684,6 +1751,14 @@
     if ($('btnDiaryShareLastPdf')) {
       $('btnDiaryShareLastPdf').addEventListener('click', () => {
         const br = getNativeBridge();
+        if (modalState.lastKind === 'multimedia_folder') {
+          if (br && typeof br.shareDiarySubfolderFiles === 'function' && modalState.lastInnerFolder) {
+            br.shareDiarySubfolderFiles(modalState.lastSubDir, modalState.lastInnerFolder, modalState.lastPromptText, modalState.lastFilename);
+          } else if (ctx && ctx.toast) {
+            ctx.toast(`📁 Abre la carpeta ${modalState.lastDisplayPath || modalState.lastInnerFolder} y sube todos sus archivos a la IA.`, 4200);
+          }
+          return;
+        }
         if (modalState.lastNativeUri && br && br.openOrShareDiaryFile) {
           br.openOrShareDiaryFile(modalState.lastNativeUri, modalState.lastMimeType, true, modalState.lastFilename);
         } else if (modalState.lastBlob && ctx.triggerNativeOrWebShare) {
@@ -1692,7 +1767,17 @@
       });
     }
     if ($('btnDiaryOpenLastPdf')) {
-      $('btnDiaryOpenLastPdf').addEventListener('click', () => {
+      $('btnDiaryOpenLastPdf').addEventListener('click', async () => {
+        if (modalState.lastKind === 'multimedia_folder') {
+          const text = modalState.lastPromptText || '';
+          try {
+            if (text && navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(text);
+            }
+          } catch (_) {}
+          if (ctx && ctx.toast) ctx.toast('📋 Instrucciones copiadas. Abre la carpeta y sube todo su contenido a la IA.', 4000);
+          return;
+        }
         const br = getNativeBridge();
         if (modalState.lastNativeUri && br && br.openOrShareDiaryFile) {
           br.openOrShareDiaryFile(modalState.lastNativeUri, modalState.lastMimeType, false, modalState.lastFilename);

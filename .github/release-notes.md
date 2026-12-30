@@ -1,3 +1,9 @@
+## Novedades en v2.5.1 (Carpetas listas para subir a la IA sin `.zip` + Selector simplificado PPT/Cartel/Vídeo + Carpeta PDF para IA)
+- **Sin archivos `.zip`**: tanto desde **✨ Multimedia IA** como desde **📄 Diario PDF**, todos los materiales físicos se guardan ahora **sueltos y planos en una única carpeta** (`<diario>/<fecha_ruta>/ia-ppt/`, `ia-cartel/`, `ia-video/` o `ia-pdf/`), sin subcarpetas ni descompresión: `00_INSTRUCCIONES_IA.txt`, `01_CONTENIDOS_Y_COMENTARIOS.md`, `02_DOSSIER_VISUAL.html`, `mapa_ruta.jpg`, `perfil_altitud.png` y `foto_01..NN.jpg`.
+- **Pestaña «✨ Multimedia IA» simplificada**: solo eliges el tipo (**📊 PPT**, **🖼 Cartel** o **🎬 Vídeo**) y pulsas **«📁 Guardar Carpeta para IA»** o **«🤖 Guardar Carpeta y Abrir IA»**.
+- **Pestaña «📄 Diario PDF»**: añadido el botón **«📁 Preparar Carpeta PDF para IA»** para guardar todos los archivos sueltos y pedirle a tu IA un PDF descargable.
+- **Guía clara paso a paso en pantalla** con la ruta exacta de la carpeta para entrar, pulsar **Seleccionar todo** y subir todo el contenido a la IA (más botón **📤 Compartir archivos** para envío múltiple desde Android).
+
 ## Novedades en v2.5.0 (Eliminada generación local de vídeo + Nuevo preparador de Paquetes Multimedia IA `.zip` para PPT, Cartel y Vídeo)
 - **Eliminada por completo la generación local de vídeo**: retirados el codificador Android `MediaCodec`, el cliente TTS online (`EdgeTtsClient`), `okhttp3`, la grabación web `MediaRecorder`, el selector de voces/música MP3 y el flujo local de vídeo. La APK queda mucho más ligera y sin problemas de memoria ni voces robóticas.
 - **Nueva pestaña «✨ Multimedia IA» en el Diario de Ruta**:

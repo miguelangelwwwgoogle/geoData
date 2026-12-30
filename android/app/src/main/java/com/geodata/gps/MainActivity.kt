@@ -5181,6 +5181,127 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun saveDiaryFileInSubfolderBase64(
+            subDir: String,
+            innerFolder: String,
+            filename: String,
+            mimeType: String,
+            base64Data: String,
+            scanMedia: Boolean
+        ): String {
+            return try {
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                val safeSub = sanitizeDiarySubdir(subDir)
+                val safeInner = innerFolder.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('_').ifBlank { "ia-pack" }
+                val (ok, uri, displayPath) = writeBytesToDiaryFolder(
+                    safeSub,
+                    safeInner,
+                    filename,
+                    mimeType.ifBlank { "application/octet-stream" },
+                    bytes,
+                    scanMedia
+                )
+                val folderPath = if (displayPath.contains('/')) displayPath.substringBeforeLast('/') else displayPath
+                JSONObject().apply {
+                    put("ok", ok)
+                    put("subDir", safeSub)
+                    put("innerFolder", safeInner)
+                    put("filename", filename)
+                    put("displayPath", displayPath)
+                    put("folderPath", folderPath)
+                    put("uri", uri?.toString() ?: "")
+                    put("size", bytes.size)
+                }.toString()
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", e.message ?: "Error al guardar archivo en subcarpeta.")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun shareDiarySubfolderFiles(
+            subDir: String,
+            innerFolder: String,
+            promptText: String,
+            title: String
+        ): Boolean {
+            return try {
+                val safeSub = sanitizeDiarySubdir(subDir)
+                val safeInner = innerFolder.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('_')
+                if (safeInner.isEmpty()) return false
+                val (treeUri, baseSegments, _) = resolveActiveDiaryTreeAndBase()
+                val uris = ArrayList<Uri>()
+                if (treeUri != null) {
+                    val segs = baseSegments.toMutableList()
+                    segs.add(safeSub)
+                    segs.add(safeInner)
+                    val targetDirDocId = ensureSafSubdir(treeUri, segs)
+                    if (targetDirDocId != null) {
+                        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, targetDirDocId)
+                        val proj = arrayOf(
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                            DocumentsContract.Document.COLUMN_MIME_TYPE
+                        )
+                        contentResolver.query(childrenUri, proj, null, null, null)?.use { c ->
+                            while (c.moveToNext()) {
+                                val dId = c.getString(0) ?: continue
+                                val mime = c.getString(2) ?: ""
+                                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                                uris.add(DocumentsContract.buildDocumentUriUsingTree(treeUri, dId))
+                            }
+                        }
+                    }
+                } else {
+                    val targetDir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "geoData/diario/$safeSub/$safeInner"
+                    )
+                    if (targetDir.exists() && targetDir.isDirectory) {
+                        val exportDir = File(cacheDir, "exports/$safeInner").apply {
+                            if (exists()) deleteRecursively()
+                            mkdirs()
+                        }
+                        targetDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
+                            val copy = File(exportDir, f.name)
+                            f.inputStream().use { ins -> FileOutputStream(copy).use { outs -> ins.copyTo(outs) } }
+                            uris.add(FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", copy))
+                        }
+                    }
+                }
+                if (uris.isEmpty()) return false
+                val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "*/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                    if (promptText.isNotBlank()) putExtra(Intent.EXTRA_TEXT, promptText)
+                    val clip = ClipData.newUri(contentResolver, title.ifBlank { "Carpeta IA" }, uris[0])
+                    for (i in 1 until uris.size) {
+                        clip.addItem(ClipData.Item(uris[i]))
+                    }
+                    clipData = clip
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runOnUiThread {
+                    try {
+                        startActivity(Intent.createChooser(intent, title.ifBlank { "Compartir carpeta IA" }))
+                    } catch (ex: Exception) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No hay aplicación compatible para compartir estos archivos: ${ex.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
         fun listDiaryArtifacts(): String {
             return try {
                 val (treeUri, baseSegments, rootLabel) = resolveActiveDiaryTreeAndBase()
@@ -5246,6 +5367,26 @@ class MainActivity : AppCompatActivity() {
                                                     }
                                                 }
                                             }
+                                        } else if (name.startsWith("ia-", ignoreCase = true)) {
+                                            var count = 0
+                                            val fUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dId)
+                                            contentResolver.query(fUri, proj, null, null, null)?.use { fc ->
+                                                while (fc.moveToNext()) {
+                                                    val fMime = fc.getString(2) ?: ""
+                                                    if (fMime != DocumentsContract.Document.MIME_TYPE_DIR) count++
+                                                }
+                                            }
+                                            if (count > 0) {
+                                                kits.put(JSONObject().apply {
+                                                    put("name", "$name ($count archivos)")
+                                                    put("innerFolder", name)
+                                                    put("isFolder", true)
+                                                    put("fileCount", count)
+                                                    put("uri", "")
+                                                    put("size", 0)
+                                                    put("lastModified", lm)
+                                                })
+                                            }
                                         }
                                         continue
                                     }
@@ -5289,19 +5430,34 @@ class MainActivity : AppCompatActivity() {
                             val videos = JSONArray()
                             val kits = JSONArray()
                             val photos = JSONArray()
-                            dir.listFiles()?.filter { it.isFile }?.forEach { f ->
-                                val item = JSONObject().apply {
-                                    put("name", f.name)
-                                    put("uri", Uri.fromFile(f).toString())
-                                    put("size", f.length())
-                                    put("lastModified", f.lastModified())
-                                }
-                                val low = f.name.lowercase(Locale.US)
-                                when {
-                                    low.endsWith(".pdf") -> pdfs.put(item)
-                                    low.endsWith(".mp4") || low.endsWith(".webm") -> videos.put(item)
-                                    low.endsWith(".zip") -> kits.put(item)
-                                    low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") -> photos.put(item)
+                            dir.listFiles()?.forEach { f ->
+                                if (f.isDirectory && f.name.startsWith("ia-", ignoreCase = true)) {
+                                    val count = f.listFiles()?.count { it.isFile } ?: 0
+                                    if (count > 0) {
+                                        kits.put(JSONObject().apply {
+                                            put("name", "${f.name} ($count archivos)")
+                                            put("innerFolder", f.name)
+                                            put("isFolder", true)
+                                            put("fileCount", count)
+                                            put("uri", "")
+                                            put("size", 0)
+                                            put("lastModified", f.lastModified())
+                                        })
+                                    }
+                                } else if (f.isFile) {
+                                    val item = JSONObject().apply {
+                                        put("name", f.name)
+                                        put("uri", Uri.fromFile(f).toString())
+                                        put("size", f.length())
+                                        put("lastModified", f.lastModified())
+                                    }
+                                    val low = f.name.lowercase(Locale.US)
+                                    when {
+                                        low.endsWith(".pdf") -> pdfs.put(item)
+                                        low.endsWith(".mp4") || low.endsWith(".webm") -> videos.put(item)
+                                        low.endsWith(".zip") -> kits.put(item)
+                                        low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") -> photos.put(item)
+                                    }
                                 }
                             }
                             if (pdfs.length() > 0 || videos.length() > 0 || kits.length() > 0 || photos.length() > 0) {
