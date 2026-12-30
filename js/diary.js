@@ -573,14 +573,49 @@
     return { route, exec, execs };
   }
 
+  let deviceVoicesLoaded = false;
+
+  function loadDeviceTtsVoicesOnce() {
+    if (deviceVoicesLoaded) return;
+    const br = getNativeBridge();
+    const grp = $('diaryAndroidVoicesGroup');
+    if (!br || typeof br.listDiaryTtsVoices !== 'function' || !grp) return;
+    deviceVoicesLoaded = true;
+    const cbId = `diary_voices_${Date.now()}`;
+    window.__geoNativeCallbacks = window.__geoNativeCallbacks || {};
+    window.__geoNativeCallbacks[cbId] = (res) => {
+      try {
+        const p = typeof res === 'string' ? JSON.parse(res) : res;
+        if (!p || !p.ok || !Array.isArray(p.voices) || !p.voices.length) return;
+        const sel = $('diaryVideoVoiceSelect');
+        const prev = sel ? sel.value : '';
+        grp.innerHTML = '<option value="android:auto">Mejor voz española del dispositivo (offline)</option>' +
+          p.voices.map((v) => `<option value="${escapeAttr(v.id)}">${escapeHtml(v.label)}</option>`).join('');
+        if (sel && prev) sel.value = prev;
+      } catch (_) {}
+    };
+    try { br.listDiaryTtsVoices(cbId); } catch (_) {}
+  }
+
+  function formatSpeedLabel(rate) {
+    const r = Number(rate) || 0.95;
+    let tag = 'Normal';
+    if (r <= 0.85) tag = 'Pausada';
+    else if (r <= 0.97) tag = 'Documental';
+    else if (r >= 1.15) tag = 'Rápida';
+    return `${r.toFixed(2)}× (${tag})`;
+  }
+
   function readVideoOptionsFromUI() {
     const autoDur = $('chkDiaryVideoAutoDur') ? $('chkDiaryVideoAutoDur').checked : true;
     const durationSec = $('diaryVideoDurationRange') ? Number($('diaryVideoDurationRange').value) || 60 : 60;
     const detail = $('diaryVideoDetailRange') ? Number($('diaryVideoDetailRange').value) : 1;
     const qEl = document.querySelector('input[name="diaryVideoQualityRadio"]:checked');
     const quality = (qEl && qEl.value === 'hd') ? 'hd' : 'whatsapp';
-    const voiceMode = $('diaryVideoVoiceSelect') ? $('diaryVideoVoiceSelect').value : 'neural';
-    return { autoDuration: autoDur, durationSec, detail, quality, voiceMode, musicUri: modalState.musicUri || '' };
+    const voiceId = $('diaryVideoVoiceSelect') ? $('diaryVideoVoiceSelect').value : 'edge:es-ES-AlvaroNeural';
+    const speechRate = $('diaryVideoSpeedRange') ? Number($('diaryVideoSpeedRange').value) || 0.95 : 0.95;
+    const voiceMode = voiceId === 'none' ? 'none' : (voiceId.startsWith('android:') ? 'offline' : 'neural');
+    return { autoDuration: autoDur, durationSec, detail, quality, voiceMode, voiceId, speechRate, musicUri: modalState.musicUri || '' };
   }
 
   function updateVideoEstimateUI() {
@@ -589,6 +624,7 @@
     const durInp = $('diaryVideoDurationRange');
     const durVal = $('diaryVideoDurationVal');
     const detVal = $('diaryVideoDetailVal');
+    const spdVal = $('diaryVideoSpeedVal');
     if (durInp) durInp.disabled = opts.autoDuration;
     if (durVal) {
       const m = Math.floor(opts.durationSec / 60);
@@ -596,6 +632,17 @@
       durVal.textContent = opts.autoDuration ? 'Automático' : (m > 0 ? `${m}m ${String(sec).padStart(2, '0')}s` : `${sec} s`);
     }
     if (detVal) detVal.textContent = DETAIL_LABELS[Math.max(0, Math.min(2, opts.detail))] || 'Normal';
+    if (spdVal) spdVal.textContent = formatSpeedLabel(opts.speechRate);
+
+    // Persist voice & speed preferences
+    try {
+      const ui = ensureDiaryUiState();
+      if (ui) {
+        ui.videoVoiceId = opts.voiceId;
+        ui.videoSpeechRate = opts.speechRate;
+      }
+    } catch (_) {}
+
     if (!route || !global.GeoDataDiaryVideo) return;
 
     const scopeSel = $('diaryPoiScopeSelect');
@@ -611,7 +658,8 @@
     if (estBox) {
       const dm = Math.floor(est.durationSec / 60);
       const ds = est.durationSec % 60;
-      estBox.innerHTML = `<strong>${est.slideCount}</strong> diapositivas · <strong>${dm > 0 ? `${dm}m ${String(ds).padStart(2, '0')}s` : `${ds} s`}</strong> · <code>${est.width}×${est.height}</code> · ~<strong>${est.estimatedMb} MB</strong>`;
+      const pTxt = Number.isFinite(est.photoCount) ? ` · <strong>${est.photoCount}</strong> foto${est.photoCount === 1 ? '' : 's'}` : '';
+      estBox.innerHTML = `<strong>${est.slideCount}</strong> diap.${pTxt} · <strong>${dm > 0 ? `${dm}m ${String(ds).padStart(2, '0')}s` : `${ds} s`}</strong> · <code>${est.width}×${est.height}</code> · ~<strong>${est.estimatedMb} MB</strong>`;
     }
     const warnBox = $('diaryVideoSizeWarning');
     if (warnBox) {
@@ -639,7 +687,19 @@
     const vidPane = $('diaryVideoOptionsPane');
     if (pdfPane) pdfPane.style.display = modalState.activeMode === 'pdf' ? '' : 'none';
     if (vidPane) vidPane.style.display = modalState.activeMode === 'video' ? '' : 'none';
-    if (modalState.activeMode === 'video') updateVideoEstimateUI();
+    if (modalState.activeMode === 'video') {
+      try {
+        const ui = ensureDiaryUiState();
+        if (ui && ui.videoVoiceId && $('diaryVideoVoiceSelect')) {
+          $('diaryVideoVoiceSelect').value = ui.videoVoiceId;
+        }
+        if (ui && Number.isFinite(Number(ui.videoSpeechRate)) && $('diaryVideoSpeedRange')) {
+          $('diaryVideoSpeedRange').value = String(ui.videoSpeechRate);
+        }
+      } catch (_) {}
+      loadDeviceTtsVoicesOnce();
+      updateVideoEstimateUI();
+    }
   }
 
   function openRouteDiaryModal(route, exec = null, initialMode = 'pdf') {
@@ -1533,13 +1593,54 @@
     if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').addEventListener('click', handleGenerateRouteDiaryVideo);
 
     // Phase 2 Video controls
-    ['chkDiaryVideoAutoDur', 'diaryVideoDurationRange', 'diaryVideoDetailRange', 'diaryVideoVoiceSelect'].forEach((id) => {
+    ['chkDiaryVideoAutoDur', 'diaryVideoDurationRange', 'diaryVideoDetailRange', 'diaryVideoVoiceSelect', 'diaryVideoSpeedRange'].forEach((id) => {
       const el = $(id);
       if (el) {
         el.addEventListener('input', updateVideoEstimateUI);
         el.addEventListener('change', updateVideoEstimateUI);
       }
     });
+    if ($('btnDiaryPreviewVoice')) {
+      $('btnDiaryPreviewVoice').addEventListener('click', () => {
+        const opts = readVideoOptionsFromUI();
+        if (opts.voiceId === 'none') {
+          if (ctx && ctx.toast) ctx.toast('Has elegido «Sin voz». Selecciona una voz para probarla.');
+          return;
+        }
+        const { route } = getActiveModalTarget();
+        const sampleText = route && route.name
+          ? `Bienvenidos a ${route.name}. Este es un adelanto de la narración documental para tu diario de ruta.`
+          : 'Bienvenidos. Este es un adelanto de la narración documental para tu diario de ruta en geoData.';
+        const btn = $('btnDiaryPreviewVoice');
+        const br = getNativeBridge();
+        if (br && typeof br.previewDiaryVoice === 'function') {
+          if (btn) { btn.disabled = true; btn.textContent = '⏳...'; }
+          const cbId = `diary_prev_${Date.now()}`;
+          window.__geoNativeCallbacks = window.__geoNativeCallbacks || {};
+          window.__geoNativeCallbacks[cbId] = (res) => {
+            if (btn) { btn.disabled = false; btn.textContent = '▶ Probar'; }
+            try {
+              const p = typeof res === 'string' ? JSON.parse(res) : res;
+              if (!p || !p.ok) {
+                if (ctx && ctx.toast) ctx.toast('No se pudo reproducir la prueba de voz en este momento.');
+              }
+            } catch (_) {}
+          };
+          br.previewDiaryVoice(opts.voiceId, Number(opts.speechRate) || 0.95, sampleText, cbId);
+        } else if (typeof window.speechSynthesis !== 'undefined') {
+          try {
+            window.speechSynthesis.cancel();
+            const utt = new SpeechSynthesisUtterance(sampleText);
+            utt.lang = 'es-ES';
+            utt.rate = Number(opts.speechRate) || 0.95;
+            window.speechSynthesis.speak(utt);
+            if (ctx && ctx.toast) ctx.toast('Reproduciendo prueba en navegador (en la APK usa voz neuronal).', 2800);
+          } catch (_) {}
+        } else if (ctx && ctx.toast) {
+          ctx.toast('La prueba de voz neuronal está disponible en la APK Android.');
+        }
+      });
+    }
     document.querySelectorAll('input[name="diaryVideoQualityRadio"]').forEach((r) => {
       r.addEventListener('change', updateVideoEstimateUI);
     });

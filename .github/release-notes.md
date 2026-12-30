@@ -1,3 +1,14 @@
+## Novedades en v2.4.1 (Vídeo Documental rediseñado: mapa al inicio, índice, varias fotos y voces neuronales naturales)
+- **Vídeo vertical 9:16 sin pantallas vacías**:
+  - **Mapa de la ruta al principio (Diapositiva 1)** con tira de miniaturas fotográficas, **4 indicadores clave** (km, D+, duración y paradas) y perfil de elevación.
+  - **Nuevo Índice del Recorrido (Diapositiva 2)** con mosaico superior de fotos, lista numerada de paradas con miniaturas y sus kilómetros, y perfil de altitud inferior.
+  - **Múltiples fotos y collages (`2×2` / `1+2` / `2-up`)**: cada parada muestra hasta **4 fotos propias** con altura dinámica según el texto (sin huecos vacíos), recoge fotos de **todos los comentarios multimedia** (incluyendo `![...](...)` y `poi:Nombre`), `decorativePhotos` y galería cercana, y añade diapositivas de **Galería Destacada** con las fotos restantes.
+  - Si una parada no tiene foto propia, muestra el **mapa alineado con la ruta y perfil de elevación** (nunca un recuadro vacío con brújula).
+- **Voces neuronales naturales en español (sin efecto robótico) + selector y velocidad**:
+  - Integración nativa **Microsoft Edge Neural TTS** dentro de la APK (`es-ES-AlvaroNeural`, `Elvira`, `Ximena`, `Jorge`, `Dalia`, `Tomás`), con **respaldo automático offline** a la mejor voz española de Android si no hay red.
+  - Lista automática de **todas las voces españolas instaladas en el móvil**.
+  - **Deslizador de velocidad de voz (`0.75× – 1.30×`)** y botón **▶ Probar** para escuchar cada voz antes de generar el vídeo.
+
 ## Novedades en v2.4.0 (Fase 2 — Vídeo Documental Vertical + Fotos forzadas en PDF + Ajustes Diario)
 - **Generador nativo de Vídeo Documental Vertical 9:16 (MP4 offline dentro de la APK)**:
   - Codificación nativa Android `MediaCodec` (H.264 + AAC-LC) y `MediaMuxer` con transiciones suaves entre diapositivas y estética documental vertical (`9:16`).

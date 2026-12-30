@@ -5490,6 +5490,8 @@ class MainActivity : AppCompatActivity() {
                         autoDuration = opts.optBoolean("autoDuration", true),
                         targetTotalMs = opts.optLong("targetTotalMs", 0L),
                         voiceMode = opts.optString("voiceMode", "neural"),
+                        voiceId = opts.optString("voiceId", ""),
+                        speechRate = opts.optDouble("speechRate", 0.95).toFloat(),
                         musicUri = if (musicUriStr.isNotBlank()) Uri.parse(musicUriStr) else null
                     )
                     val res = DiaryVideoEncoder.encode(this@MainActivity, root, slides, encOpts) { pct, msg ->
@@ -5532,6 +5534,51 @@ class MainActivity : AppCompatActivity() {
                 } finally {
                     try { root.deleteRecursively() } catch (_: Exception) {}
                 }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun listDiaryTtsVoices(callbackId: String) {
+            Thread {
+                try {
+                    val voices = DiaryVideoEncoder.listInstalledSpanishVoices(this@MainActivity)
+                    val arr = JSONArray()
+                    for (v in voices) {
+                        arr.put(JSONObject().apply {
+                            put("id", v["id"] ?: "")
+                            put("label", v["label"] ?: "")
+                        })
+                    }
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", true)
+                        put("voices", arr)
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("voices", JSONArray())
+                        put("error", e.message ?: "")
+                    }.toString())
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun previewDiaryVoice(voiceId: String, speechRate: Float, sampleText: String, callbackId: String) {
+            Thread {
+                val ok = try {
+                    DiaryVideoEncoder.previewVoice(
+                        this@MainActivity,
+                        voiceId,
+                        speechRate,
+                        sampleText.ifBlank { "Hola. Este es un adelanto de la narración documental para tu diario de ruta en geoData." }
+                    )
+                } catch (_: Exception) {
+                    false
+                }
+                deliverNativeCallback(callbackId, JSONObject().apply {
+                    put("ok", ok)
+                }.toString())
             }.start()
         }
     }

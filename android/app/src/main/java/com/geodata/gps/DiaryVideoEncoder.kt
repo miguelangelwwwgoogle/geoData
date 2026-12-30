@@ -48,7 +48,9 @@ object DiaryVideoEncoder {
         val maxSizeBytes: Long = 19_000_000L, // 0L = uncapped HD
         val autoDuration: Boolean = true,
         val targetTotalMs: Long = 0L,
-        val voiceMode: String = "neural", // "neural" | "offline" | "none"
+        val voiceMode: String = "neural", // legacy: "neural" | "offline" | "none"
+        val voiceId: String = "", // e.g. "edge:es-ES-AlvaroNeural", "android:auto", "android:<name>", "none"
+        val speechRate: Float = 0.95f,
         val musicUri: Uri? = null
     )
 
@@ -65,7 +67,20 @@ object DiaryVideoEncoder {
     private const val MAX_TOTAL_DURATION_MS = 300_000L // Hard 5-minute cap
     private const val CROSSFADE_MS = 400L
 
+    @Volatile private var previewPlayer: android.media.MediaPlayer? = null
+    @Volatile private var previewTts: TextToSpeech? = null
+
     private class YuvFrame(val y: ByteArray, val u: ByteArray, val v: ByteArray, val width: Int, val height: Int)
+
+    private fun resolveVoiceId(options: EncodeOptions): String {
+        val explicit = options.voiceId.trim()
+        if (explicit.isNotEmpty()) return explicit
+        return when (options.voiceMode) {
+            "none" -> "none"
+            "offline" -> "android:auto"
+            else -> "edge:es-ES-AlvaroNeural"
+        }
+    }
 
     fun encode(
         context: Context,
@@ -89,21 +104,51 @@ object DiaryVideoEncoder {
         var muxerStarted = false
 
         try {
-            // 1. Optional Spanish TextToSpeech narration
-            if (options.voiceMode != "none") {
-                onProgress(10, "Inicializando voz española...")
-                tts = initSpanishTts(context, options.voiceMode)
-                if (tts != null) {
-                    slides.forEachIndexed { i, sl ->
-                        val text = sl.narrationText.trim()
-                        if (text.isNotEmpty()) {
-                            val pct = 12 + ((i * 22) / max(1, slides.size))
-                            onProgress(pct, "Sintetizando voz (${i + 1}/${slides.size})...")
-                            val wavFile = File(workDir, "tts_${sl.index}.wav")
-                            if (synthesizeSlideToWav(tts, text, wavFile)) {
-                                ttsFiles[sl.index] = wavFile
-                                val pcm = readWavAsMono44kPcm(wavFile)
-                                if (pcm.isNotEmpty()) slidePcms[sl.index] = pcm
+            // 1. Optional Spanish narration (Edge Neural TTS first, automatic offline Android TTS fallback)
+            val effectiveVoiceId = resolveVoiceId(options)
+            val speechRate = options.speechRate.coerceIn(0.65f, 1.45f)
+            if (effectiveVoiceId != "none") {
+                val useEdge = effectiveVoiceId.startsWith("edge:")
+                val edgeVoiceName = if (useEdge) effectiveVoiceId.removePrefix("edge:").ifBlank { "es-ES-AlvaroNeural" } else ""
+                if (!useEdge) {
+                    onProgress(10, "Inicializando voz española del dispositivo...")
+                    tts = initSpanishTts(context, effectiveVoiceId, speechRate)
+                } else {
+                    onProgress(10, "Conectando voz neuronal documental...")
+                }
+
+                slides.forEachIndexed { i, sl ->
+                    val text = sl.narrationText.trim()
+                    if (text.isNotEmpty()) {
+                        val pct = 12 + ((i * 22) / max(1, slides.size))
+                        var gotAudio = false
+                        if (useEdge) {
+                            onProgress(pct, "Sintetizando voz neuronal (${i + 1}/${slides.size})...")
+                            val mp3File = File(workDir, "tts_${sl.index}.mp3")
+                            if (EdgeTtsClient.synthesizeToMp3(text, edgeVoiceName, speechRate, mp3File)) {
+                                ttsFiles[sl.index] = mp3File
+                                val pcm = decodeAudioFileToMono44kPcm(mp3File, 90_000L)
+                                if (pcm.isNotEmpty()) {
+                                    slidePcms[sl.index] = pcm
+                                    gotAudio = true
+                                }
+                            }
+                        }
+                        if (!gotAudio) {
+                            if (tts == null) {
+                                onProgress(pct, "Usando voz offline del móvil (${i + 1}/${slides.size})...")
+                                tts = initSpanishTts(context, if (useEdge) "android:auto" else effectiveVoiceId, speechRate)
+                            } else {
+                                onProgress(pct, "Sintetizando voz offline (${i + 1}/${slides.size})...")
+                            }
+                            val localTts = tts
+                            if (localTts != null) {
+                                val wavFile = File(workDir, "tts_${sl.index}.wav")
+                                if (synthesizeSlideToWav(localTts, text, wavFile)) {
+                                    ttsFiles[sl.index] = wavFile
+                                    val pcm = readWavAsMono44kPcm(wavFile)
+                                    if (pcm.isNotEmpty()) slidePcms[sl.index] = pcm
+                                }
                             }
                         }
                     }
@@ -435,7 +480,20 @@ object DiaryVideoEncoder {
         }
     }
 
-    private fun initSpanishTts(context: Context, voiceMode: String): TextToSpeech? {
+    private fun scoreSpanishVoice(v: android.speech.tts.Voice): Int {
+        val nameLow = v.name.lowercase(Locale.ROOT)
+        var score = 0
+        if (v.locale != null && v.locale.country.equals("ES", true)) score += 120
+        score += v.quality
+        // Prefer Google modern WaveNet/neural local Spanish voices over legacy robotic voices
+        if (nameLow.contains("eed") || nameLow.contains("eef") || nameLow.contains("eec") || nameLow.contains("eea") || nameLow.contains("neural") || nameLow.contains("wavenet")) {
+            score += 90
+        }
+        if (v.isNetworkConnectionRequired) score += 25
+        return score
+    }
+
+    private fun initSpanishTts(context: Context, voiceId: String, speechRate: Float = 0.95f): TextToSpeech? {
         val latch = CountDownLatch(1)
         var ok = false
         var engine: TextToSpeech? = null
@@ -453,28 +511,126 @@ object DiaryVideoEncoder {
         try {
             val es = Locale("es", "ES")
             engine.language = es
-            engine.setSpeechRate(0.95f)
+            engine.setSpeechRate(speechRate.coerceIn(0.65f, 1.45f))
             engine.setPitch(1.0f)
             val voices = engine.voices
             if (voices != null && voices.isNotEmpty()) {
                 val esVoices = voices.filter { v ->
                     v.locale != null && v.locale.language.equals("es", ignoreCase = true)
                 }
-                val chosen = if (voiceMode == "offline") {
-                    esVoices.filter { !it.isNetworkConnectionRequired }
-                        .sortedByDescending { (if (it.locale.country.equals("ES", true)) 100 else 0) + it.quality }
-                        .firstOrNull()
+                val wantedName = if (voiceId.startsWith("android:")) voiceId.removePrefix("android:") else ""
+                val chosen = if (wantedName.isNotEmpty() && wantedName != "auto") {
+                    esVoices.firstOrNull { it.name == wantedName }
+                        ?: esVoices.maxByOrNull { scoreSpanishVoice(it) }
                 } else {
-                    esVoices.sortedByDescending {
-                        (if (it.locale.country.equals("ES", true)) 100 else 0) +
-                            (if (it.isNetworkConnectionRequired) 20 else 0) +
-                            it.quality
-                    }.firstOrNull()
+                    esVoices.maxByOrNull { scoreSpanishVoice(it) }
                 }
                 if (chosen != null) engine.voice = chosen
             }
         } catch (_: Exception) {}
         return engine
+    }
+
+    fun listInstalledSpanishVoices(context: Context): List<Map<String, String>> {
+        val engine = initSpanishTts(context, "android:auto", 0.95f) ?: return emptyList()
+        return try {
+            val voices = engine.voices ?: return emptyList()
+            voices
+                .filter { it.locale != null && it.locale.language.equals("es", ignoreCase = true) }
+                .sortedByDescending { scoreSpanishVoice(it) }
+                .take(16)
+                .map { v ->
+                    val country = when (v.locale.country.uppercase(Locale.ROOT)) {
+                        "ES" -> "España"
+                        "MX" -> "México"
+                        "AR" -> "Argentina"
+                        "CO" -> "Colombia"
+                        "US" -> "EE. UU."
+                        else -> v.locale.displayCountry.ifBlank { v.locale.country }
+                    }
+                    val qual = if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) "Alta" else if (v.quality >= android.speech.tts.Voice.QUALITY_NORMAL) "Normal" else "Básica"
+                    val net = if (v.isNetworkConnectionRequired) " · red" else " · offline"
+                    val shortId = v.name.takeLast(14)
+                    mapOf(
+                        "id" to "android:${v.name}",
+                        "label" to "$country · $qual$net ($shortId)"
+                    )
+                }
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            try { engine.stop(); engine.shutdown() } catch (_: Exception) {}
+        }
+    }
+
+    fun stopVoicePreview() {
+        try { previewPlayer?.stop() } catch (_: Exception) {}
+        try { previewPlayer?.release() } catch (_: Exception) {}
+        previewPlayer = null
+        try { previewTts?.stop() } catch (_: Exception) {}
+        try { previewTts?.shutdown() } catch (_: Exception) {}
+        previewTts = null
+    }
+
+    fun previewVoice(context: Context, voiceId: String, speechRate: Float, sampleText: String): Boolean {
+        stopVoicePreview()
+        val rate = speechRate.coerceIn(0.65f, 1.45f)
+        val cleanVoice = voiceId.trim().ifBlank { "edge:es-ES-AlvaroNeural" }
+        if (cleanVoice == "none") return false
+
+        if (cleanVoice.startsWith("edge:")) {
+            val tmpMp3 = File(context.cacheDir, "voice_preview.mp3")
+            val edgeName = cleanVoice.removePrefix("edge:").ifBlank { "es-ES-AlvaroNeural" }
+            if (EdgeTtsClient.synthesizeToMp3(sampleText, edgeName, rate, tmpMp3)) {
+                return try {
+                    val mp = android.media.MediaPlayer()
+                    mp.setDataSource(tmpMp3.absolutePath)
+                    mp.setOnCompletionListener {
+                        try { it.release() } catch (_: Exception) {}
+                        if (previewPlayer === it) previewPlayer = null
+                    }
+                    mp.setOnErrorListener { player, _, _ ->
+                        try { player.release() } catch (_: Exception) {}
+                        if (previewPlayer === player) previewPlayer = null
+                        true
+                    }
+                    mp.prepare()
+                    previewPlayer = mp
+                    mp.start()
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+
+        // Offline fallback or explicit Android voice
+        val engine = initSpanishTts(context, if (cleanVoice.startsWith("android:")) cleanVoice else "android:auto", rate) ?: return false
+        previewTts = engine
+        val uttId = "prev_${System.nanoTime()}"
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId == uttId) {
+                    try { engine.shutdown() } catch (_: Exception) {}
+                    if (previewTts === engine) previewTts = null
+                }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                if (utteranceId == uttId) {
+                    try { engine.shutdown() } catch (_: Exception) {}
+                    if (previewTts === engine) previewTts = null
+                }
+            }
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                if (utteranceId == uttId) {
+                    try { engine.shutdown() } catch (_: Exception) {}
+                    if (previewTts === engine) previewTts = null
+                }
+            }
+        })
+        return engine.speak(sampleText.take(220), TextToSpeech.QUEUE_FLUSH, Bundle(), uttId) == TextToSpeech.SUCCESS
     }
 
     private fun synthesizeSlideToWav(tts: TextToSpeech, text: String, outFile: File): Boolean {
@@ -558,11 +714,31 @@ object DiaryVideoEncoder {
         }
     }
 
+    private fun decodeAudioFileToMono44kPcm(file: File, maxMs: Long): ShortArray {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            decodeExtractorToMono44kPcm(extractor, maxMs)
+        } catch (_: Exception) {
+            try { extractor.release() } catch (_: Exception) {}
+            ShortArray(0)
+        }
+    }
+
     private fun decodeAudioUriToMono44kPcm(context: Context, uri: Uri, maxMs: Long): ShortArray {
         val extractor = MediaExtractor()
-        var codec: MediaCodec? = null
         return try {
             extractor.setDataSource(context, uri, null)
+            decodeExtractorToMono44kPcm(extractor, maxMs)
+        } catch (_: Exception) {
+            try { extractor.release() } catch (_: Exception) {}
+            ShortArray(0)
+        }
+    }
+
+    private fun decodeExtractorToMono44kPcm(extractor: MediaExtractor, maxMs: Long): ShortArray {
+        var codec: MediaCodec? = null
+        return try {
             var trackIdx = -1
             var format: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {

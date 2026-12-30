@@ -1,10 +1,15 @@
 /* ==========================================================================
-   geoData GPS — Fase 2: Generador de Vídeo Documental Vertical (9:16)
-   - Reutiliza fotos cargadas vía RoutePdfEngine (proxy nativo sin CORS en Android)
-   - Sliders: Duración (Automático o 30 s – 5 min) y Detalle (Resumen/Normal/Verbose)
-   - Presupuesto WhatsApp: 720×1280 ≤ 20 MB garantizado (o HD 1080×1920 con aviso)
-   - Android nativo: MediaCodec H.264/AAC + MediaMuxer + TextToSpeech + música MP3 (12%)
-   - Navegador PC / Playwright: fallback real con Canvas + MediaRecorder
+   geoData GPS — Fase 2 v2.4.1: Vídeo Documental Vertical (9:16)
+   - Mapa de la ruta AL PRINCIPIO (Diapositiva 1) + tira de fotos + KPIs
+   - Índice del recorrido (Diapositiva 2) con miniaturas, km y perfil
+   - Paradas con VARIAS FOTOS (1–4 por diapositiva) + altura dinámica (sin huecos)
+   - Collages 2×2 / 1+2 / 2-up con TODAS las fotos de POIs, Biblioteca,
+     todos los comentarios multimedia (incl. inline y poi:Nombre),
+     decorativePhotos y galería cercana
+   - Si una parada no tiene foto propia: mapa alineado + perfil de elevación
+     (NUNCA un recuadro vacío con brújula)
+   - Voces neuronales naturales (Microsoft Edge Neural TTS en Android) +
+     selector de voces instaladas en el móvil + velocidad (0.75× – 1.30×)
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -24,6 +29,15 @@
       .trim();
     if (!s) return '';
     return s.length > maxChars ? s.slice(0, maxChars - 1).replace(/\s+\S*$/, '') + '…' : s;
+  }
+
+  function normName(s) {
+    return String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
   }
 
   function wrapCanvasLines(ctx, text, maxW, maxLines = 4) {
@@ -54,6 +68,73 @@
     return DETAIL_KEYS[idx];
   }
 
+  function resolveInlinePhotosFromText(text, stops, libraryPois) {
+    const out = [];
+    const raw = String(text || '');
+    const re = /!\[[^\]]*\]\(([^)]+)\)/g;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      const ref = String(m[1] || '').trim();
+      if (!ref) continue;
+      if (/^poi:/i.test(ref)) {
+        const key = normName(ref.slice(4));
+        if (!key) continue;
+        const hitStop = (stops || []).find((st) => st && normName(st.name).includes(key));
+        if (hitStop && Array.isArray(hitStop.photoSrcs) && hitStop.photoSrcs[0]) {
+          out.push(hitStop.photoSrcs[0]);
+          continue;
+        }
+        const hitLib = (libraryPois || []).find((lp) => lp && normName(lp.name).includes(key));
+        if (hitLib && global.RoutePdfEngine && global.RoutePdfEngine.collectUniquePhotos) {
+          const ps = global.RoutePdfEngine.collectUniquePhotos(hitLib);
+          if (ps[0]) out.push(ps[0]);
+        }
+      } else {
+        out.push(ref);
+      }
+    }
+    return out;
+  }
+
+  function collectAllPhotosForVideo(routeSnap, stops, libraryPois, galleryPhotos) {
+    const collectPhotos = (global.RoutePdfEngine && global.RoutePdfEngine.collectUniquePhotos)
+      ? global.RoutePdfEngine.collectUniquePhotos
+      : ((o) => (o && o.photo ? [o.photo] : (o && Array.isArray(o.photos) ? o.photos : [])));
+
+    const seen = new Set();
+    const pool = [];
+    const pushPhoto = (src, caption, km) => {
+      const s = typeof src === 'string' ? src.trim() : '';
+      if (!s || seen.has(s)) return;
+      seen.add(s);
+      pool.push({ src: s, caption: String(caption || ''), km: Number.isFinite(km) ? km : null });
+    };
+
+    // 1. All photos from every unified stop (POIs + Library + attached gallery)
+    (stops || []).forEach((st) => {
+      (st.photoSrcs || []).forEach((src) => pushPhoto(src, st.name || 'Parada', st.routeKm));
+    });
+
+    // 2. All comments (attached + inline markdown + poi:Name refs)
+    (Array.isArray(routeSnap.comments) ? routeSnap.comments : []).forEach((c) => {
+      if (!c) return;
+      const cap = c.author ? `Crónica · ${c.author}` : 'Crónica';
+      collectPhotos(c).forEach((src) => pushPhoto(src, cap, null));
+      resolveInlinePhotosFromText(c.text, stops, libraryPois).forEach((src) => pushPhoto(src, cap, null));
+    });
+
+    // 3. Route decorativePhotos / own photos
+    collectPhotos(routeSnap).forEach((src) => pushPhoto(src, routeSnap.name || 'Ruta', null));
+
+    // 4. Extra gallery photos near track / same date (up to 24)
+    (Array.isArray(galleryPhotos) ? galleryPhotos : []).slice(0, 24).forEach((gp) => {
+      const src = gp && (gp.thumbDataUrl || gp.jpegDataUrl || gp.dataUrl || gp.imageUrl || gp.photo || gp.src || '');
+      if (src) pushPhoto(src, gp.placeName || gp.name || 'Galería', null);
+    });
+
+    return pool;
+  }
+
   function buildSlideSpecsData(routeSnap, opts = {}, libraryPois = [], galleryPhotos = []) {
     const detail = getDetailKey(opts.detail);
     const analyzed = routeSnap.analyzed || (global.GPXEngine && Array.isArray(routeSnap.track) && routeSnap.track.length >= 2
@@ -68,118 +149,171 @@
       ? global.RoutePdfEngine.collectUniquePhotos
       : ((o) => (o && o.photo ? [o.photo] : []));
 
-    const maxStopSlides = detail === 'summary' ? 4 : (detail === 'normal' ? 9 : 16);
-    const subtitleMax = detail === 'summary' ? 110 : (detail === 'normal' ? 190 : 310);
-    const narrationMax = detail === 'summary' ? 120 : (detail === 'normal' ? 240 : 480);
+    const allPhotoPool = collectAllPhotosForVideo(routeSnap, stops, libraryPois, galleryPhotos);
+    const usedInMain = new Set();
 
-    // Pick first available hero photo
-    let heroPhoto = '';
-    for (const st of stops) {
-      const p = (st.photoSrcs && st.photoSrcs[0]) || '';
-      if (p) { heroPhoto = p; break; }
-    }
-    if (!heroPhoto) {
-      const extra = collectPhotos(routeSnap);
-      if (extra.length) heroPhoto = extra[0];
-    }
+    const maxStopSlides = detail === 'summary' ? 4 : (detail === 'normal' ? 8 : 14);
+    const maxCommentSlides = detail === 'summary' ? 0 : (detail === 'normal' ? 2 : 4);
+    const subtitleMax = detail === 'summary' ? 120 : (detail === 'normal' ? 220 : 340);
+    const narrationMax = detail === 'summary' ? 130 : (detail === 'normal' ? 260 : 500);
 
-    const slides = [];
-    // Slide 1: Cover
     const distStr = `${Number(s.distanceKm || 0).toFixed(1)} km`;
     const ascStr = `+${Math.round(s.ascentM || 0)} m`;
     const durMin = Math.round(Number(s.durationMin || 0));
-    const coverNarration = detail === 'summary'
-      ? `${routeSnap.name}. Ruta de ${distStr} y ${ascStr} de desnivel.`
-      : `${routeSnap.name}. Un recorrido de ${distStr}, con ${ascStr} de desnivel positivo${durMin ? ` y unos ${durMin} minutos de duración` : ''}. ${cleanText(routeSnap.description || '', narrationMax)}`;
-    slides.push({
-      kind: 'cover',
-      badge: 'DIARIO GEODATA',
-      title: String(routeSnap.name || 'Ruta geoData'),
-      subtitle: `${distStr} · ${ascStr}${durMin ? ` · ${durMin} min` : ''}`,
-      meta: routeSnap.placeInfo || routeSnap.zone || '',
-      photoSrc: heroPhoto,
-      narration: coverNarration
-    });
 
-    // Slide 2: Aligned Map
-    slides.push({
-      kind: 'map',
-      badge: 'TRAZADO DEL RECORRIDO',
-      title: 'Mapa y Paradas',
-      subtitle: `${stops.length} parada${stops.length === 1 ? '' : 's'} destacada${stops.length === 1 ? '' : 's'} a lo largo de ${distStr}.`,
-      meta: `${distStr} · ${ascStr}`,
-      photoSrc: '',
-      narration: `El trazado recorre ${distStr} con ${stops.length} parada${stops.length === 1 ? '' : 's'} de interés.`
-    });
-
-    // Stops (prioritize stops WITH photos first if truncated)
+    // Order stops chronologically by km, prioritizing stops with photos when truncating
     const stopsWithPhoto = stops.filter((st) => st && st.photoSrcs && st.photoSrcs.length > 0);
     const stopsNoPhoto = stops.filter((st) => !st || !st.photoSrcs || !st.photoSrcs.length);
     const orderedStops = [...stopsWithPhoto, ...stopsNoPhoto]
       .slice(0, maxStopSlides)
       .sort((a, b) => (Number(a.routeKm) || 0) - (Number(b.routeKm) || 0));
 
+    const slides = [];
+
+    // --- SLIDE 1: ROUTE MAP FIRST (route_intro) ---
+    const coverStrip = allPhotoPool.slice(0, 3).map((p) => p.src);
+    const introNarration = detail === 'summary'
+      ? `${routeSnap.name}. Ruta de ${distStr} y ${ascStr} de desnivel positivo, con ${stops.length} paradas.`
+      : `${routeSnap.name}. Comenzamos viendo el trazado completo: ${distStr}, ${ascStr} de desnivel${durMin ? ` y unos ${durMin} minutos` : ''}. ${cleanText(routeSnap.description || '', narrationMax)}`;
+    slides.push({
+      kind: 'route_intro',
+      badge: 'MAPA Y PRESENTACIÓN',
+      title: String(routeSnap.name || 'Ruta geoData'),
+      subtitle: cleanText(routeSnap.description || '', 150) || `${stops.length} parada${stops.length === 1 ? '' : 's'} destacada${stops.length === 1 ? '' : 's'} a lo largo de ${distStr}.`,
+      meta: [routeSnap.placeInfo || routeSnap.zone || '', routeSnap.diaryDate || ''].filter(Boolean).join(' · '),
+      kpis: [
+        { icon: '📏', value: distStr, label: 'Distancia' },
+        { icon: '⛰', value: ascStr, label: 'Desnivel +' },
+        { icon: '⏱', value: durMin ? `${durMin} min` : '—', label: 'Duración' },
+        { icon: '📍', value: `${stops.length}`, label: 'Paradas' }
+      ],
+      photoSrcs: coverStrip,
+      photoSrc: coverStrip[0] || '',
+      narration: introNarration
+    });
+
+    // --- SLIDE 2: ÍNDICE DEL RECORRIDO ---
+    const indexItems = orderedStops.slice(0, 8).map((st, idx) => ({
+      num: idx + 1,
+      name: String(st.name || `Parada ${idx + 1}`),
+      km: Number.isFinite(st.routeKm) ? `${st.routeKm.toFixed(1)} km` : '—',
+      photoSrc: (st.photoSrcs && st.photoSrcs[0]) || ''
+    }));
+    const indexHeaderPhotos = allPhotoPool.slice(0, 4).map((p) => p.src);
+    const indexNames = indexItems.slice(0, 5).map((it) => it.name).join(', ');
+    slides.push({
+      kind: 'index',
+      badge: 'ÍNDICE DEL RECORRIDO',
+      title: 'Paradas y Etapas',
+      subtitle: indexItems.length ? `${indexItems.length} hitos principales de la ruta.` : 'Resumen visual y perfil del trazado.',
+      meta: `${distStr} · ${ascStr}`,
+      indexItems,
+      photoSrcs: indexHeaderPhotos,
+      photoSrc: indexHeaderPhotos[0] || '',
+      narration: indexItems.length
+        ? `En el índice del recorrido repasaremos: ${indexNames}.`
+        : `A continuación repasamos el recorrido y su galería fotográfica.`
+    });
+
+    // --- SLIDES 3..K: STOPS WITH UP TO 4 PHOTOS EACH ---
     orderedStops.forEach((st, idx) => {
       const kmLbl = Number.isFinite(st.routeKm) ? `KM ${st.routeKm.toFixed(1)}` : `PARADA ${idx + 1}`;
       const eleLbl = Number.isFinite(st.eleM) ? `${Math.round(st.eleM)} m` : '';
       const descFull = st.description || (st.comments && st.comments[0] && st.comments[0].text) || '';
+      const ownPhotos = Array.isArray(st.photoSrcs) ? st.photoSrcs.filter(Boolean).slice(0, 4) : [];
+      ownPhotos.forEach((p) => usedInMain.add(p));
       slides.push({
         kind: 'stop',
-        badge: `${kmLbl}${eleLbl ? ` · ${eleLbl}` : ''}`,
+        badge: `${idx + 1}. ${kmLbl}${eleLbl ? ` · ${eleLbl}` : ''}`,
         title: String(st.name || `Parada ${idx + 1}`),
-        subtitle: cleanText(descFull, subtitleMax) || 'Punto de interés de la ruta.',
-        meta: st.fromGallery ? 'Galería' : (st.fromLibrary ? 'Biblioteca' : 'POI de ruta'),
-        photoSrc: (st.photoSrcs && st.photoSrcs[0]) || heroPhoto,
+        subtitle: cleanText(descFull, subtitleMax) || 'Punto de interés destacado a lo largo del trazado.',
+        meta: st.fromGallery ? '🖼 Galería' : (st.fromLibrary ? '📚 Biblioteca' : '📍 POI de ruta'),
+        photoSrcs: ownPhotos,
+        photoSrc: ownPhotos[0] || '',
+        routeKm: Number.isFinite(st.routeKm) ? st.routeKm : null,
+        lat: Number.isFinite(Number(st.lat)) ? Number(st.lat) : null,
+        lon: Number.isFinite(Number(st.lon)) ? Number(st.lon) : null,
         narration: `${st.name}. ${cleanText(descFull, narrationMax)}`
       });
     });
 
-    // Extra comments slide in normal/verbose
-    if (detail !== 'summary' && Array.isArray(routeSnap.comments) && routeSnap.comments.length > 0) {
-      const c = routeSnap.comments[0];
-      if (c && c.text) {
-        const cPhotos = collectPhotos(c);
+    // --- COMMENT SLIDES (normal/verbose, ALL comments up to limit, multi-photo!) ---
+    if (maxCommentSlides > 0 && Array.isArray(routeSnap.comments)) {
+      const validComments = routeSnap.comments.filter((c) => c && (c.text || '').trim().length > 8).slice(0, maxCommentSlides);
+      validComments.forEach((c, idx) => {
+        const inlineP = resolveInlinePhotosFromText(c.text, stops, libraryPois);
+        const attP = collectPhotos(c);
+        const cPhotos = Array.from(new Set([...attP, ...inlineP])).filter(Boolean).slice(0, 3);
+        cPhotos.forEach((p) => usedInMain.add(p));
+        const fallbackPhotos = cPhotos.length ? cPhotos : allPhotoPool.slice(idx % Math.max(1, allPhotoPool.length), (idx % Math.max(1, allPhotoPool.length)) + 2).map((p) => p.src);
         slides.push({
           kind: 'comment',
-          badge: c.author ? `CRÓNICA · ${c.author.toUpperCase()}` : 'CRÓNICA DE RUTA',
-          title: 'Notas del Recorrido',
+          badge: c.author ? `CRÓNICA · ${String(c.author).toUpperCase()}` : `CRÓNICA ${idx + 1}`,
+          title: c.title || 'Notas del Recorrido',
           subtitle: cleanText(c.text, subtitleMax),
           meta: c.date || '',
-          photoSrc: cPhotos[0] || heroPhoto,
+          photoSrcs: fallbackPhotos,
+          photoSrc: fallbackPhotos[0] || '',
           narration: cleanText(c.text, narrationMax)
         });
-      }
+      });
     }
 
-    // Closing slide
+    // --- PHOTO COLLAGE SLIDES (remaining photos OR featured gallery when >= 3 photos!) ---
+    const remaining = allPhotoPool.filter((p) => !usedInMain.has(p.src));
+    const collageSource = remaining.length > 0 ? remaining : (allPhotoPool.length >= 3 ? allPhotoPool.slice(0, 4) : []);
+    const maxCollageSlides = detail === 'summary' ? 1 : (detail === 'normal' ? 3 : 5);
+    let collageIdx = 0;
+    for (let p = 0; p < collageSource.length && collageIdx < maxCollageSlides; p += 4) {
+      const batch = collageSource.slice(p, p + 4);
+      if (!batch.length) break;
+      collageIdx++;
+      const captions = Array.from(new Set(batch.map((b) => b.caption).filter(Boolean))).slice(0, 3).join(' · ');
+      slides.push({
+        kind: 'collage',
+        badge: `📸 GALERÍA DESTACADA ${collageIdx > 1 ? collageIdx : ''}`.trim(),
+        title: collageIdx === 1 ? 'Imágenes de la Ruta' : `Más Imágenes (${collageIdx})`,
+        subtitle: captions || `${batch.length} fotografías del recorrido.`,
+        meta: `${batch.length} foto${batch.length === 1 ? '' : 's'}`,
+        photoSrcs: batch.map((b) => b.src),
+        photoSrc: batch[0].src,
+        narration: `Galería fotográfica del recorrido. ${captions || 'Momentos destacados de la jornada.'}`
+      });
+    }
+
+    // --- CLOSING SLIDE (outro with 4-photo mosaic or route map) ---
+    const outroPhotos = allPhotoPool.slice(0, 4).map((p) => p.src);
     slides.push({
       kind: 'outro',
       badge: 'FIN DEL DIARIO',
       title: String(routeSnap.name || 'Ruta completada'),
-      subtitle: `${distStr} · ${ascStr} · ${stops.length} parada${stops.length === 1 ? '' : 's'}`,
-      meta: 'Creado con geoData GPS',
-      photoSrc: heroPhoto,
+      subtitle: `${distStr} · ${ascStr} · ${stops.length} parada${stops.length === 1 ? '' : 's'} · ${allPhotoPool.length} foto${allPhotoPool.length === 1 ? '' : 's'}`,
+      meta: 'Registrado con geoData GPS',
+      photoSrcs: outroPhotos,
+      photoSrc: outroPhotos[0] || '',
       narration: `Fin del diario de ${routeSnap.name}. Registrado con geoData GPS.`
     });
 
-    return { slides, analyzed, stops, stats: s };
+    return { slides, analyzed, stops, stats: s, allPhotoPool };
   }
 
   function estimateVideo(routeSnap, opts = {}) {
-    const detail = getDetailKey(opts.detail);
     const quality = opts.quality === 'hd' ? 'hd' : 'whatsapp';
     const autoDuration = opts.autoDuration !== false;
+    const speechRate = Math.max(0.75, Math.min(1.30, Number(opts.speechRate) || 0.95));
     const width = quality === 'hd' ? 1080 : 720;
     const height = quality === 'hd' ? 1920 : 1280;
     const fps = quality === 'hd' ? 24 : 15;
-    const { slides } = buildSlideSpecsData(routeSnap || {}, opts, opts.libraryPois || [], opts.galleryPhotos || []);
+    const { slides, allPhotoPool } = buildSlideSpecsData(routeSnap || {}, opts, opts.libraryPois || [], opts.galleryPhotos || []);
 
     let estDurationSec = 0;
     if (autoDuration) {
       slides.forEach((sl) => {
         const words = String(sl.narration || '').split(/\s+/).filter(Boolean).length;
-        const speechSec = Math.max(3.5, (words / 2.25) + 1.0);
-        estDurationSec += opts.voiceMode === 'none' ? Math.max(3.5, Math.min(7, speechSec * 0.65)) : speechSec;
+        const speechSec = Math.max(3.5, (words / (2.35 * speechRate)) + 0.9);
+        estDurationSec += (opts.voiceMode === 'none' || opts.voiceId === 'none')
+          ? Math.max(3.2, Math.min(6.0, speechSec * 0.6))
+          : speechSec;
       });
     } else {
       estDurationSec = Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, Number(opts.durationSec) || 60));
@@ -200,6 +334,7 @@
 
     return {
       slideCount: slides.length,
+      photoCount: allPhotoPool.length,
       durationSec: estDurationSec,
       width,
       height,
@@ -212,160 +347,486 @@
   }
 
   function drawRoundedClip(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
     ctx.closePath();
   }
 
-  async function renderSlideToCanvas(slide, width, height, idx, total, imgObj, mapCanvas) {
+  function drawImageCover(ctx, img, x, y, w, h, radius = 14) {
+    ctx.save();
+    drawRoundedClip(ctx, x, y, w, h, radius);
+    ctx.clip();
+    const iw = img.width || 1;
+    const ih = img.height || 1;
+    const fitScale = Math.max(w / iw, h / ih);
+    const sw = w / fitScale;
+    const sh = h / fitScale;
+    ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
+    ctx.restore();
+
+    drawRoundedClip(ctx, x, y, w, h, radius);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function drawElevationChart(ctx, x, y, w, h, analyzed, highlightKm, sc) {
+    const pts = (analyzed && Array.isArray(analyzed.points) ? analyzed.points : [])
+      .filter((p) => p && Number.isFinite(Number(p.ele)));
+    if (pts.length < 2) return false;
+
+    const totalKm = Math.max(0.1, Number((analyzed.stats && analyzed.stats.distanceKm) || 1));
+    let minE = Infinity;
+    let maxE = -Infinity;
+    pts.forEach((p) => {
+      const e = Number(p.ele);
+      if (e < minE) minE = e;
+      if (e > maxE) maxE = e;
+    });
+    const spanE = Math.max(10, maxE - minE);
+
+    ctx.save();
+    drawRoundedClip(ctx, x, y, w, h, 14 * sc);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(94, 234, 212, 0.28)';
+    ctx.lineWidth = 1.5 * sc;
+    ctx.stroke();
+    ctx.clip();
+
+    const px0 = x + 16 * sc;
+    const py0 = y + 22 * sc;
+    const pw = w - 32 * sc;
+    const ph = h - 38 * sc;
+
+    const step = Math.max(1, Math.floor(pts.length / 80));
+    const sampled = [];
+    for (let i = 0; i < pts.length; i += step) sampled.push(pts[i]);
+    if (sampled[sampled.length - 1] !== pts[pts.length - 1]) sampled.push(pts[pts.length - 1]);
+
+    const grad = ctx.createLinearGradient(0, py0, 0, py0 + ph);
+    grad.addColorStop(0, 'rgba(20, 184, 166, 0.55)');
+    grad.addColorStop(1, 'rgba(20, 184, 166, 0.04)');
+
+    ctx.beginPath();
+    sampled.forEach((p, i) => {
+      const d = Number.isFinite(Number(p.distKm)) ? Number(p.distKm) : (i / Math.max(1, sampled.length - 1)) * totalKm;
+      const sx = px0 + (Math.min(1, d / totalKm)) * pw;
+      const sy = py0 + ph - ((Number(p.ele) - minE) / spanE) * ph;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    ctx.lineTo(px0 + pw, py0 + ph);
+    ctx.lineTo(px0, py0 + ph);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    sampled.forEach((p, i) => {
+      const d = Number.isFinite(Number(p.distKm)) ? Number(p.distKm) : (i / Math.max(1, sampled.length - 1)) * totalKm;
+      const sx = px0 + (Math.min(1, d / totalKm)) * pw;
+      const sy = py0 + ph - ((Number(p.ele) - minE) / spanE) * ph;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 2.8 * sc;
+    ctx.stroke();
+
+    if (Number.isFinite(highlightKm)) {
+      const ratio = Math.max(0, Math.min(1, highlightKm / totalKm));
+      const hx = px0 + ratio * pw;
+      const hIdx = Math.min(pts.length - 1, Math.round(ratio * (pts.length - 1)));
+      const hy = py0 + ph - ((Number(pts[hIdx].ele) - minE) / spanE) * ph;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 6.5 * sc, 0, Math.PI * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2 * sc;
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+    ctx.font = `700 ${Math.round(14 * sc)}px monospace`;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText(`PERFIL ALTITUD · ${Math.round(minE)}–${Math.round(maxE)} m`, px0, y + 6 * sc);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${totalKm.toFixed(1)} km`, x + w - 14 * sc, y + 6 * sc);
+    ctx.restore();
+    return true;
+  }
+
+  function drawPhotoStage(ctx, imgs, x, y, w, h, sc, mapCanvas, analyzed, highlightKm) {
+    const gap = Math.round(10 * sc);
+    const rad = Math.round(18 * sc);
+    const valid = (imgs || []).filter((im) => im && im.width && im.height).slice(0, 4);
+
+    if (valid.length === 1) {
+      drawImageCover(ctx, valid[0], x, y, w, h, rad);
+      return;
+    }
+    if (valid.length === 2) {
+      const topH = Math.round((h - gap) * 0.54);
+      const botH = h - gap - topH;
+      drawImageCover(ctx, valid[0], x, y, w, topH, rad);
+      drawImageCover(ctx, valid[1], x, y + topH + gap, w, botH, rad);
+      return;
+    }
+    if (valid.length === 3) {
+      const topH = Math.round((h - gap) * 0.56);
+      const botH = h - gap - topH;
+      const halfW = Math.round((w - gap) / 2);
+      drawImageCover(ctx, valid[0], x, y, w, topH, rad);
+      drawImageCover(ctx, valid[1], x, y + topH + gap, halfW, botH, rad);
+      drawImageCover(ctx, valid[2], x + halfW + gap, y + topH + gap, w - halfW - gap, botH, rad);
+      return;
+    }
+    if (valid.length >= 4) {
+      const halfW = Math.round((w - gap) / 2);
+      const halfH = Math.round((h - gap) / 2);
+      drawImageCover(ctx, valid[0], x, y, halfW, halfH, rad);
+      drawImageCover(ctx, valid[1], x + halfW + gap, y, w - halfW - gap, halfH, rad);
+      drawImageCover(ctx, valid[2], x, y + halfH + gap, halfW, h - halfH - gap, rad);
+      drawImageCover(ctx, valid[3], x + halfW + gap, y + halfH + gap, w - halfW - gap, h - halfH - gap, rad);
+      return;
+    }
+
+    // ZERO photos on this stop: NEVER draw empty dark box! Show aligned route map + elevation chart!
+    const hasEle = analyzed && Array.isArray(analyzed.points) && analyzed.points.length >= 2;
+    const mapH = hasEle ? Math.round(h * 0.78) : h;
+    if (mapCanvas && mapCanvas.width && mapCanvas.height) {
+      drawImageCover(ctx, mapCanvas, x, y, w, mapH, rad);
+    } else {
+      const pg = ctx.createLinearGradient(x, y, x + w, y + mapH);
+      pg.addColorStop(0, '#134e4a');
+      pg.addColorStop(1, '#0f172a');
+      ctx.save();
+      drawRoundedClip(ctx, x, y, w, mapH, rad);
+      ctx.fillStyle = pg;
+      ctx.fill();
+      ctx.restore();
+    }
+    if (hasEle) {
+      drawElevationChart(ctx, x, y + mapH + gap, w, h - mapH - gap, analyzed, highlightKm, sc);
+    }
+  }
+
+  async function renderSlideToCanvas(slide, width, height, idx, total, imgsOrOne, mapCanvas, analyzed) {
+    // Support both old single-img call and new array call cleanly
     const c = document.createElement('canvas');
     c.width = width;
     c.height = height;
     const ctx = c.getContext('2d');
     const sc = width / 720;
+    const imgs = Array.isArray(imgsOrOne)
+      ? imgsOrOne.filter((im) => im && im.width && im.height)
+      : (imgsOrOne && imgsOrOne.width ? [imgsOrOne] : []);
 
-    // 1. Rich dark BBC-documentary gradient background
+    // 1. Rich BBC-documentary dark-emerald background
     const grad = ctx.createLinearGradient(0, 0, 0, height);
-    grad.addColorStop(0, '#0a1814');
-    grad.addColorStop(0.55, '#112922');
-    grad.addColorStop(1, '#08120f');
+    grad.addColorStop(0, '#081512');
+    grad.addColorStop(0.55, '#0f2620');
+    grad.addColorStop(1, '#06100d');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle decorative accent rings
     ctx.save();
-    ctx.strokeStyle = 'rgba(20, 184, 166, 0.10)';
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.08)';
     ctx.lineWidth = 3 * sc;
     ctx.beginPath();
-    ctx.arc(width * 0.9, height * 0.1, 180 * sc, 0, Math.PI * 2);
+    ctx.arc(width * 0.92, height * 0.08, 210 * sc, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
-    // 2. Top badge pill
-    const padX = Math.round(40 * sc);
-    const badgeY = Math.round(52 * sc);
-    ctx.font = `bold ${Math.round(22 * sc)}px "Plus Jakarta Sans", sans-serif`;
+    const padX = Math.round(34 * sc);
+    const contentW = width - padX * 2;
+    const badgeY = Math.round(42 * sc);
+
+    // 2. Top badge pill & counter
+    ctx.font = `bold ${Math.round(21 * sc)}px "Plus Jakarta Sans", sans-serif`;
     const badgeTxt = String(slide.badge || 'GEODATA').toUpperCase();
-    const bw = Math.min(width - padX * 2, ctx.measureText(badgeTxt).width + 40 * sc);
-    drawRoundedClip(ctx, padX, badgeY, bw, 46 * sc, 23 * sc);
-    ctx.fillStyle = 'rgba(13, 148, 136, 0.28)';
+    const bw = Math.min(contentW - 90 * sc, ctx.measureText(badgeTxt).width + 38 * sc);
+    drawRoundedClip(ctx, padX, badgeY, bw, 44 * sc, 22 * sc);
+    ctx.fillStyle = 'rgba(13, 148, 136, 0.30)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(45, 212, 191, 0.65)';
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.72)';
     ctx.lineWidth = 2 * sc;
     ctx.stroke();
     ctx.fillStyle = '#5eead4';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(badgeTxt, padX + 20 * sc, badgeY + 24 * sc);
+    ctx.fillText(badgeTxt, padX + 19 * sc, badgeY + 23 * sc);
 
-    // Slide counter top-right
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
-    ctx.font = `bold ${Math.round(21 * sc)}px monospace`;
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.80)';
+    ctx.font = `bold ${Math.round(20 * sc)}px monospace`;
     ctx.textAlign = 'right';
-    ctx.fillText(`${idx + 1}/${total}`, width - padX, badgeY + 24 * sc);
+    ctx.fillText(`${idx + 1}/${total}`, width - padX, badgeY + 23 * sc);
 
-    // 3. Large hero image or aligned map card (upper 56%)
-    const mediaX = padX;
-    const mediaY = Math.round(126 * sc);
-    const mediaW = width - padX * 2;
-    const mediaH = Math.round(690 * sc);
+    const topY = Math.round(108 * sc);
+    const botLimit = height - Math.round(74 * sc);
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 24 * sc;
-    ctx.shadowOffsetY = 10 * sc;
-    drawRoundedClip(ctx, mediaX, mediaY, mediaW, mediaH, 24 * sc);
-    ctx.fillStyle = '#0f1f1a';
-    ctx.fill();
-    ctx.restore();
+    // --- LAYOUT 1: ROUTE INTRO (MAP FIRST + PHOTO STRIP + 4 KPIs + PROFILE) ---
+    if (slide.kind === 'route_intro') {
+      const mapH = Math.round(620 * sc);
+      if (mapCanvas && mapCanvas.width && mapCanvas.height) {
+        drawImageCover(ctx, mapCanvas, padX, topY, contentW, mapH, 22 * sc);
+      } else {
+        drawPhotoStage(ctx, imgs, padX, topY, contentW, mapH, sc, null, analyzed, null);
+      }
 
-    ctx.save();
-    drawRoundedClip(ctx, mediaX, mediaY, mediaW, mediaH, 24 * sc);
-    ctx.clip();
-    const visualSource = slide.kind === 'map' && mapCanvas ? mapCanvas : imgObj;
-    if (visualSource && visualSource.width && visualSource.height) {
-      const iw = visualSource.width;
-      const ih = visualSource.height;
-      const fitScale = Math.max(mediaW / iw, mediaH / ih);
-      const sw = mediaW / fitScale;
-      const sh = mediaH / fitScale;
-      ctx.drawImage(visualSource, (iw - sw) / 2, (ih - sh) / 2, sw, sh, mediaX, mediaY, mediaW, mediaH);
-    } else {
-      const pg = ctx.createLinearGradient(mediaX, mediaY, mediaX + mediaW, mediaY + mediaH);
-      pg.addColorStop(0, '#134e4a');
-      pg.addColorStop(1, '#0f172a');
-      ctx.fillStyle = pg;
-      ctx.fillRect(mediaX, mediaY, mediaW, mediaH);
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      ctx.font = `bold ${Math.round(92 * sc)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(slide.kind === 'map' ? '🗺' : '🧭', mediaX + mediaW / 2, mediaY + mediaH / 2);
-    }
-    ctx.restore();
+      // Floating mini-photo strip overlapping bottom edge of map
+      if (imgs.length > 0 && mapCanvas) {
+        const thN = Math.min(3, imgs.length);
+        const thW = Math.round(118 * sc);
+        const thH = Math.round(86 * sc);
+        const thGap = Math.round(10 * sc);
+        const sx0 = padX + 16 * sc;
+        const sy0 = topY + mapH - thH - 14 * sc;
+        for (let i = 0; i < thN; i++) {
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.6)';
+          ctx.shadowBlur = 12 * sc;
+          drawImageCover(ctx, imgs[i], sx0 + i * (thW + thGap), sy0, thW, thH, 12 * sc);
+          ctx.restore();
+        }
+      }
 
-    drawRoundedClip(ctx, mediaX, mediaY, mediaW, mediaH, 24 * sc);
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-    ctx.lineWidth = 2.5 * sc;
-    ctx.stroke();
-
-    // 4. High-legibility mobile title & subtitle block (lower section)
-    let ty = mediaY + mediaH + Math.round(44 * sc);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = `800 ${Math.round(44 * sc)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    const titleLines = wrapCanvasLines(ctx, slide.title || '', width - padX * 2, 2);
-    titleLines.forEach((ln) => {
-      ctx.fillText(ln, padX, ty);
-      ty += Math.round(54 * sc);
-    });
-
-    if (slide.meta) {
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = `700 ${Math.round(23 * sc)}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(String(slide.meta), padX, ty + Math.round(4 * sc), width - padX * 2);
-      ty += Math.round(40 * sc);
-    } else {
-      ty += Math.round(12 * sc);
-    }
-
-    if (slide.subtitle) {
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = `500 ${Math.round(28 * sc)}px "Plus Jakarta Sans", sans-serif`;
-      const subLines = wrapCanvasLines(ctx, slide.subtitle, width - padX * 2, 5);
-      subLines.forEach((ln) => {
+      let ty = topY + mapH + Math.round(26 * sc);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `800 ${Math.round(42 * sc)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      wrapCanvasLines(ctx, slide.title || '', contentW, 2).forEach((ln) => {
         ctx.fillText(ln, padX, ty);
-        ty += Math.round(38 * sc);
+        ty += Math.round(50 * sc);
+      });
+
+      if (slide.meta) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = `700 ${Math.round(21 * sc)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(String(slide.meta), padX, ty + 2 * sc, contentW);
+        ty += Math.round(34 * sc);
+      }
+
+      // 4 KPI pills grid
+      const kpis = Array.isArray(slide.kpis) ? slide.kpis : [];
+      if (kpis.length) {
+        const kgap = Math.round(8 * sc);
+        const kw = Math.round((contentW - kgap * (kpis.length - 1)) / kpis.length);
+        const kh = Math.round(74 * sc);
+        kpis.forEach((k, i) => {
+          const kx = padX + i * (kw + kgap);
+          drawRoundedClip(ctx, kx, ty + 6 * sc, kw, kh, 12 * sc);
+          ctx.fillStyle = 'rgba(13, 148, 136, 0.20)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(94, 234, 212, 0.35)';
+          ctx.lineWidth = 1.5 * sc;
+          ctx.stroke();
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `800 ${Math.round(22 * sc)}px "Plus Jakarta Sans", sans-serif`;
+          ctx.fillText(k.value, kx + kw / 2, ty + 24 * sc);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = `600 ${Math.round(14 * sc)}px sans-serif`;
+          ctx.fillText(k.label, kx + kw / 2, ty + 54 * sc);
+        });
+        ty += kh + Math.round(20 * sc);
+      }
+
+      const remH = botLimit - ty;
+      if (remH >= 90 * sc && analyzed && Array.isArray(analyzed.points) && analyzed.points.length >= 2) {
+        drawElevationChart(ctx, padX, ty, contentW, Math.min(remH, 130 * sc), analyzed, null, sc);
+      } else if (slide.subtitle && remH >= 40 * sc) {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.textAlign = 'left';
+        ctx.font = `500 ${Math.round(24 * sc)}px "Plus Jakarta Sans", sans-serif`;
+        wrapCanvasLines(ctx, slide.subtitle, contentW, 2).forEach((ln) => {
+          ctx.fillText(ln, padX, ty);
+          ty += Math.round(32 * sc);
+        });
+      }
+    }
+
+    // --- LAYOUT 2: ÍNDICE DEL RECORRIDO ---
+    else if (slide.kind === 'index') {
+      const topStripH = Math.round(190 * sc);
+      if (imgs.length > 0) {
+        const n = Math.min(4, imgs.length);
+        const gap = Math.round(8 * sc);
+        const tw = Math.round((contentW - gap * (n - 1)) / n);
+        for (let i = 0; i < n; i++) {
+          drawImageCover(ctx, imgs[i], padX + i * (tw + gap), topY, tw, topStripH, 14 * sc);
+        }
+      } else if (mapCanvas) {
+        drawImageCover(ctx, mapCanvas, padX, topY, contentW, topStripH, 14 * sc);
+      }
+
+      let ty = topY + topStripH + Math.round(26 * sc);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `800 ${Math.round(38 * sc)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(slide.title || 'Índice del Recorrido', padX, ty);
+      ty += Math.round(52 * sc);
+
+      const items = Array.isArray(slide.indexItems) ? slide.indexItems : [];
+      const chartH = (analyzed && Array.isArray(analyzed.points) && analyzed.points.length >= 2) ? Math.round(126 * sc) : 0;
+      const listBottom = botLimit - (chartH ? chartH + 16 * sc : 0);
+      const availH = Math.max(120 * sc, listBottom - ty);
+
+      if (items.length > 0) {
+        const rowGap = Math.round(10 * sc);
+        const rowH = Math.min(Math.round(92 * sc), Math.floor((availH - rowGap * (items.length - 1)) / items.length));
+        items.forEach((it, idx2) => {
+          const ry = ty + idx2 * (rowH + rowGap);
+          drawRoundedClip(ctx, padX, ry, contentW, rowH, 14 * sc);
+          ctx.fillStyle = 'rgba(255,255,255,0.07)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(94, 234, 212, 0.25)';
+          ctx.lineWidth = 1.5 * sc;
+          ctx.stroke();
+
+          // Number badge
+          const nbW = Math.round(44 * sc);
+          drawRoundedClip(ctx, padX + 10 * sc, ry + (rowH - nbW) / 2, nbW, nbW, nbW / 2);
+          ctx.fillStyle = '#0d9488';
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `800 ${Math.round(20 * sc)}px monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(it.num).padStart(2, '0'), padX + 10 * sc + nbW / 2, ry + rowH / 2 + 1 * sc);
+
+          let textX = padX + nbW + 24 * sc;
+          if (it.imgObj && it.imgObj.width) {
+            const thS = Math.min(rowH - 12 * sc, Math.round(68 * sc));
+            drawImageCover(ctx, it.imgObj, textX, ry + (rowH - thS) / 2, thS, thS, 10 * sc);
+            textX += thS + 14 * sc;
+          }
+
+          const kmW = Math.round(98 * sc);
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = `700 ${Math.round(Math.min(26, Math.max(19, rowH * 0.34)) * sc)}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          const maxNameW = Math.max(80, width - padX - kmW - 14 * sc - textX);
+          const nameLine = wrapCanvasLines(ctx, it.name, maxNameW, 1)[0] || it.name;
+          ctx.fillText(nameLine, textX, ry + rowH / 2);
+
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = `700 ${Math.round(20 * sc)}px monospace`;
+          ctx.textAlign = 'right';
+          ctx.fillText(it.km, width - padX - 16 * sc, ry + rowH / 2);
+        });
+      }
+
+      if (chartH) {
+        drawElevationChart(ctx, padX, botLimit - chartH, contentW, chartH, analyzed, null, sc);
+      }
+    }
+
+    // --- LAYOUT 3: COLLAGE / GALERÍA & OUTRO (photo-dominant full screen) ---
+    else if (slide.kind === 'collage' || slide.kind === 'outro') {
+      const mediaH = slide.kind === 'collage' ? Math.round(870 * sc) : Math.round(760 * sc);
+      drawPhotoStage(ctx, imgs, padX, topY, contentW, mediaH, sc, mapCanvas, analyzed, null);
+
+      let ty = topY + mediaH + Math.round(26 * sc);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `800 ${Math.round(40 * sc)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      wrapCanvasLines(ctx, slide.title || '', contentW, 2).forEach((ln) => {
+        ctx.fillText(ln, padX, ty);
+        ty += Math.round(48 * sc);
+      });
+      if (slide.meta) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = `700 ${Math.round(22 * sc)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(String(slide.meta), padX, ty + 2 * sc, contentW);
+        ty += Math.round(34 * sc);
+      }
+      if (slide.subtitle && ty < botLimit - 30 * sc) {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = `500 ${Math.round(24 * sc)}px "Plus Jakarta Sans", sans-serif`;
+        wrapCanvasLines(ctx, slide.subtitle, contentW, 2).forEach((ln) => {
+          ctx.fillText(ln, padX, ty);
+          ty += Math.round(32 * sc);
+        });
+      }
+    }
+
+    // --- LAYOUT 4: STOP & COMMENT (DYNAMIC MEDIA HEIGHT — ZERO EMPTY SPACE!) ---
+    else {
+      ctx.font = `800 ${Math.round(40 * sc)}px "Plus Jakarta Sans", sans-serif`;
+      const titleLines = wrapCanvasLines(ctx, slide.title || '', contentW, 2);
+      ctx.font = `500 ${Math.round(26 * sc)}px "Plus Jakarta Sans", sans-serif`;
+      const subLines = slide.subtitle ? wrapCanvasLines(ctx, slide.subtitle, contentW, 6) : [];
+      const textBlockH = Math.round(
+        (titleLines.length * 48 + (slide.meta ? 34 : 10) + subLines.length * 34 + 34) * sc
+      );
+      const minMediaH = Math.round(520 * sc);
+      const maxMediaH = Math.round(840 * sc);
+      const mediaH = Math.max(minMediaH, Math.min(maxMediaH, (botLimit - topY) - textBlockH));
+
+      drawPhotoStage(ctx, imgs, padX, topY, contentW, mediaH, sc, mapCanvas, analyzed, slide.routeKm);
+
+      let ty = topY + mediaH + Math.round(26 * sc);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `800 ${Math.round(40 * sc)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      titleLines.forEach((ln) => {
+        ctx.fillText(ln, padX, ty);
+        ty += Math.round(48 * sc);
+      });
+      if (slide.meta) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = `700 ${Math.round(22 * sc)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(String(slide.meta), padX, ty + 2 * sc, contentW);
+        ty += Math.round(34 * sc);
+      } else {
+        ty += Math.round(10 * sc);
+      }
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = `500 ${Math.round(26 * sc)}px "Plus Jakarta Sans", sans-serif`;
+      subLines.forEach((ln) => {
+        if (ty + 30 * sc <= botLimit) {
+          ctx.fillText(ln, padX, ty);
+          ty += Math.round(34 * sc);
+        }
       });
     }
 
     // 5. Bottom progress bar & branding
-    const barY = height - Math.round(62 * sc);
-    const barW = width - padX * 2;
-    drawRoundedClip(ctx, padX, barY, barW, 8 * sc, 4 * sc);
+    const barY = height - Math.round(52 * sc);
+    drawRoundedClip(ctx, padX, barY, contentW, 8 * sc, 4 * sc);
     ctx.fillStyle = 'rgba(148,163,184,0.28)';
     ctx.fill();
-    const fillW = Math.max(20 * sc, barW * ((idx + 1) / Math.max(1, total)));
+    const fillW = Math.max(20 * sc, contentW * ((idx + 1) / Math.max(1, total)));
     drawRoundedClip(ctx, padX, barY, fillW, 8 * sc, 4 * sc);
     ctx.fillStyle = '#14b8a6';
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(148,163,184,0.75)';
-    ctx.font = `600 ${Math.round(18 * sc)}px monospace`;
+    ctx.fillStyle = 'rgba(148,163,184,0.78)';
+    ctx.font = `600 ${Math.round(17 * sc)}px monospace`;
     ctx.textAlign = 'left';
-    ctx.fillText('GEODATA GPS · DIARIO EN VÍDEO', padX, barY + Math.round(16 * sc));
+    ctx.textBaseline = 'top';
+    ctx.fillText('GEODATA GPS · DIARIO EN VÍDEO', padX, barY + Math.round(14 * sc));
     return c;
   }
 
   async function buildMapSlideCanvas(routeSnap, analyzed, stops, mapLayer, width, height) {
     const mc = document.createElement('canvas');
-    mc.width = Math.round(width * 0.9);
-    mc.height = Math.round(height * 0.56);
+    mc.width = Math.round(width * 0.92);
+    mc.height = Math.round(height * 0.50);
     if (global.RoutePdfEngine && typeof global.RoutePdfEngine.renderAlignedMapCard === 'function') {
       try {
         await global.RoutePdfEngine.renderAlignedMapCard(
@@ -393,23 +854,23 @@
       : null;
 
     const est = estimateVideo(routeSnap, opts);
-    const { slides, analyzed, stops } = buildSlideSpecsData(
+    const { slides, analyzed, stops, allPhotoPool } = buildSlideSpecsData(
       routeSnap,
       opts,
       opts.libraryPois || [],
       opts.galleryPhotos || []
     );
 
-    onProgress(5, `Cargando imágenes (${slides.length} diapositivas)...`);
+    onProgress(5, `Cargando fotografías (${allPhotoPool.length})...`);
     const loadImg = (global.RoutePdfEngine && global.RoutePdfEngine.loadCorsSafeImage)
       ? global.RoutePdfEngine.loadCorsSafeImage
       : (async () => null);
 
-    const uniqueSrcs = Array.from(new Set(slides.map((s) => s.photoSrc).filter(Boolean)));
+    const uniqueSrcs = Array.from(new Set(allPhotoPool.map((p) => p.src).filter(Boolean)));
     const imgMap = new Map();
     await Promise.all(
       uniqueSrcs.map(async (src) => {
-        const im = await loadImg(src, est.width, Math.round(est.height * 0.58), 0.88);
+        const im = await loadImg(src, est.width, Math.round(est.height * 0.65), 0.88);
         if (im) imgMap.set(src, im);
       })
     );
@@ -417,21 +878,29 @@
     onProgress(18, 'Generando mapa alineado de la ruta...');
     const mapCanvas = await buildMapSlideCanvas(routeSnap, analyzed, stops, opts.mapLayer, est.width, est.height);
 
-    // Pre-render all vertical 9:16 slide canvases
+    // Attach loaded imgObj to index items and build slide image arrays
     const renderedCanvases = [];
     for (let i = 0; i < slides.length; i++) {
       onProgress(22 + Math.round((i / Math.max(1, slides.length)) * 18), `Renderizando diapositiva ${i + 1}/${slides.length}...`);
       const sl = slides[i];
-      const im = sl.photoSrc ? imgMap.get(sl.photoSrc) || null : null;
-      const cv = await renderSlideToCanvas(sl, est.width, est.height, i, slides.length, im, mapCanvas);
+      if (sl.kind === 'index' && Array.isArray(sl.indexItems)) {
+        sl.indexItems.forEach((it) => { it.imgObj = it.photoSrc ? imgMap.get(it.photoSrc) || null : null; });
+      }
+      const srcs = Array.isArray(sl.photoSrcs) && sl.photoSrcs.length
+        ? sl.photoSrcs
+        : (sl.photoSrc ? [sl.photoSrc] : []);
+      const imgs = srcs.map((s) => imgMap.get(s)).filter(Boolean);
+      const cv = await renderSlideToCanvas(sl, est.width, est.height, i, slides.length, imgs, mapCanvas, analyzed);
       renderedCanvases.push({ slide: sl, canvas: cv });
     }
 
     const baseName = String(opts.filename || `${(routeSnap.name || 'ruta').toLowerCase().replace(/[^a-z0-9]+/gi, '-')}-diario`);
     const targetDurMs = est.durationSec * 1000;
     const perSlideMs = Math.max(3000, Math.round(targetDurMs / Math.max(1, renderedCanvases.length)));
+    const voiceId = String(opts.voiceId || (opts.voiceMode === 'none' ? 'none' : (opts.voiceMode === 'offline' ? 'android:auto' : 'edge:es-ES-AlvaroNeural')));
+    const speechRate = Math.max(0.75, Math.min(1.30, Number(opts.speechRate) || 0.95));
 
-    // --- PATH A: Native Android MediaCodec H.264 + AAC + TTS + Music MP4 ---
+    // --- PATH A: Native Android MediaCodec H.264 + AAC + Edge Neural TTS / Offline TTS + Music MP4 ---
     if (bridge) {
       const jobId = `dv_${Date.now()}`;
       if (!bridge.beginDiaryVideoJob(jobId)) {
@@ -471,6 +940,8 @@
             autoDuration: opts.autoDuration !== false,
             targetTotalMs: opts.autoDuration !== false ? 0 : targetDurMs,
             voiceMode: opts.voiceMode || 'neural',
+            voiceId,
+            speechRate,
             musicUri: opts.musicUri || ''
           }),
           cbId
@@ -513,7 +984,6 @@
     });
     recorder.start(250);
 
-    // Quick smooth web capture (cap real-time wait in web fallback so UX stays snappy)
     const webSlideMs = opts.fastWebPreview ? 450 : Math.min(2800, Math.max(1200, Math.round(18000 / Math.max(1, renderedCanvases.length))));
     for (let i = 0; i < renderedCanvases.length; i++) {
       onProgress(52 + Math.round((i / Math.max(1, renderedCanvases.length)) * 44), `Grabando diapositiva ${i + 1}/${renderedCanvases.length}...`);
