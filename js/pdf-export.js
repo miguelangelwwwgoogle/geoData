@@ -483,16 +483,18 @@
     ctx.textBaseline = 'middle';
     ctx.fillText('N', crX, crY + 11);
 
-    // Bottom-left topographic summary ribbon (mobile-legible)
-    const s = (analyzed && analyzed.stats) || {};
-    const ribbonText = `${(s.distanceKm || 0).toFixed(2)} km · +${Math.round(s.ascentM || 0)} / -${Math.round(s.descentM || 0)} m`;
-    ctx.font = 'bold 21px sans-serif';
-    const rw = Math.min(mw - 24, Math.max(250, ctx.measureText(ribbonText).width + 36));
-    drawRoundedRect(ctx, mx + 12, my + mh - 54, rw, 42, 10, 'rgba(27, 46, 38, 0.90)', 'rgba(255,255,255,0.32)', 1.2);
-    ctx.fillStyle = '#fffdf7';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(ribbonText, mx + 28, my + mh - 33);
+    // Bottom-left topographic summary ribbon (optional; hidden in clean documentary videos)
+    if (!opts.hideStatsPill) {
+      const s = (analyzed && analyzed.stats) || {};
+      const ribbonText = `${(s.distanceKm || 0).toFixed(2)} km · +${Math.round(s.ascentM || 0)} / -${Math.round(s.descentM || 0)} m`;
+      ctx.font = 'bold 21px sans-serif';
+      const rw = Math.min(mw - 24, Math.max(250, ctx.measureText(ribbonText).width + 36));
+      drawRoundedRect(ctx, mx + 12, my + mh - 54, rw, 42, 10, 'rgba(27, 46, 38, 0.90)', 'rgba(255,255,255,0.32)', 1.2);
+      ctx.fillStyle = '#fffdf7';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ribbonText, mx + 28, my + mh - 33);
+    }
   }
 
   function drawElevationChart(ctx, x, y, w, h, analyzed, stops = []) {
@@ -1840,6 +1842,7 @@
       };
       addCmts(basePoi && basePoi.comments);
       if (libPoi) addCmts(libPoi.comments);
+      mergedCmts.forEach((c) => addPhotos(c));
 
       const src = basePoi || libPoi || {};
       const lat = Number.isFinite(Number(src.lat)) ? Number(src.lat) : (libPoi ? Number(libPoi.lat) : NaN);
@@ -1929,15 +1932,15 @@
         const src = (isNative && gp.uri ? String(gp.uri) : '') || gp.thumbDataUrl || gp.photo || '';
         const fallbackThumb = gp.thumbDataUrl || gp.photo || '';
         if (!src && !fallbackThumb) continue;
-        const nearStop = unified.find((st) => Number.isFinite(st.lat) && Number.isFinite(st.lon) && approxDistMeters(st.lat, st.lon, gp.lat, gp.lon) <= 60);
+        const nearStop = unified.find((st) => Number.isFinite(st.lat) && Number.isFinite(st.lon) && approxDistMeters(st.lat, st.lon, gp.lat, gp.lon) <= 90);
         if (nearStop) {
           if (src && !nearStop.photoSrcs.includes(src)) nearStop.photoSrcs.push(src);
-          else if (fallbackThumb && !nearStop.photoSrcs.includes(fallbackThumb)) nearStop.photoSrcs.push(fallbackThumb);
+          if (fallbackThumb && !nearStop.photoSrcs.includes(fallbackThumb)) nearStop.photoSrcs.push(fallbackThumb);
         } else if (addedGalStops < 18) {
           const pList = [];
           if (src) pList.push(src);
           if (fallbackThumb && !pList.includes(fallbackThumb)) pList.push(fallbackThumb);
-          const nm = String(gp.name || gp.fileName || `Foto Km ${(proj.routeKm || 0).toFixed(1)}`).replace(/\.[a-z0-9]{3,4}$/i, '');
+          const nm = String(gp.placeName || gp.name || gp.fileName || 'Rincón del camino').replace(/\.[a-z0-9]{3,4}$/i, '');
           unified.push({
             id: `gal_${gp.id || addedGalStops}`,
             name: nm,
@@ -1945,7 +1948,7 @@
             lat: Number(gp.lat),
             lon: Number(gp.lon),
             category: 'mirador',
-            description: gpDateStr ? `Foto de galería (${gpDateStr})` : 'Foto de galería de la ruta',
+            description: gp.placeName ? `Vista en ${gp.placeName}.` : 'Instantánea tomada durante el recorrido.',
             fromLibrary: false,
             fromGallery: true,
             photoSrcs: pList,

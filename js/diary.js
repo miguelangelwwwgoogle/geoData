@@ -801,69 +801,69 @@
       : [];
 
     const lines = [
-      'Eres director documental y guionista de vídeo vertical 9:16 y presentaciones PPT para senderismo y viajes.',
-      `RUTA: ${snap.name || 'Ruta geoData'}`,
-      `Datos: ${Number(s.distanceKm || 0).toFixed(1)} km · D+${Math.round(s.ascentM || 0)} m · D-${Math.round(s.descentM || 0)} m · ${Math.round(Number(s.durationMin || 0))} min`,
-      snap.zone ? `Zona: ${snap.zone}` : '',
-      snap.description ? `Descripción: ${String(snap.description).slice(0, 800)}` : '',
+      'Eres director documental y guionista de vídeo vertical 9:16 y presentaciones PPT sobre naturaleza, patrimonio y viajes.',
+      `TÍTULO DEL RECORRIDO: ${snap.name || 'Recorrido'}`,
+      snap.zone ? `Lugar / entorno: ${snap.zone}` : '',
+      snap.description ? `Qué ofrece el recorrido: ${String(snap.description).slice(0, 900)}` : '',
       userInstr ? `\nINSTRUCCIONES DEL USUARIO: ${userInstr}` : '',
-      `\nPreferencias actuales: duración ${opts.autoDuration ? 'automática' : `${opts.durationSec} s`} · detalle ${DETAIL_LABELS[opts.detail] || 'Normal'} · voz ${opts.voiceId} · velocidad ${opts.speechRate}x.`
+      `\nEstilo de locución: duración ${opts.autoDuration ? 'automática' : `${opts.durationSec} s`} · detalle ${DETAIL_LABELS[opts.detail] || 'Normal'} · voz ${opts.voiceId} · velocidad ${opts.speechRate}x.`
     ].filter(Boolean);
 
-    if (inc.health && snap.health) {
-      const h = snap.health;
-      lines.push(`\nSALUD / ESFUERZO: FC media ${h.avgHr || h.avgHeartRate || '—'} ppm · Calorías ${h.calories || '—'} kcal`);
-    }
     if (inc.pois && Array.isArray(snap.pois) && snap.pois.length) {
-      lines.push('\nPARADAS / POIs SELECCIONADOS:');
+      lines.push('\nLUGARES Y PARADAS DEL RECORRIDO:');
       snap.pois.slice(0, 20).forEach((p, i) => {
-        lines.push(`${i + 1}. ${p.name || 'POI'}${p.desc || p.description ? ` — ${String(p.desc || p.description).replace(/\s+/g, ' ').slice(0, 180)}` : ''}`);
+        lines.push(`${i + 1}. ${p.name || 'Lugar'}${p.desc || p.description ? ` — ${String(p.desc || p.description).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
       });
     }
     if (inc.comments && Array.isArray(snap.comments) && snap.comments.length) {
-      lines.push('\nCOMENTARIOS SELECCIONADOS:');
+      lines.push('\nNOTAS Y RELATO DEL VIAJE:');
       snap.comments.slice(0, 12).forEach((c, i) => {
-        lines.push(`${i + 1}. [${c.author || 'Nota'}] ${String(c.text || '').replace(/\s+/g, ' ').slice(0, 320)}`);
+        lines.push(`${i + 1}. ${String(c.text || '').replace(/\s+/g, ' ').slice(0, 340)}`);
       });
     }
     if (inc.photos && catalog.length) {
-      lines.push('\nCATÁLOGO DE FOTOS DISPONIBLES (usa sus IDs exactos F1..FN):');
+      lines.push('\nFOTOGRAFÍAS DISPONIBLES (asigna cada ID F1..FN a la escena del lugar que le corresponde):');
       catalog.slice(0, 40).forEach((p) => {
-        lines.push(`- ${p.id}: ${p.caption}${Number.isFinite(p.km) ? ` (km ${p.km.toFixed(1)})` : ''}`);
+        lines.push(`- ${p.id}: ${p.caption}`);
       });
     }
 
     lines.push(
-      '\nOBJETIVO DOBLE:',
-      '1) Redacta un resumen legible (también válido para crear una presentación PPT con estas diapositivas).',
-      '2) Al final, devuelve EXACTAMENTE este bloque legible por geoData para generar el vídeo MP4 en local:',
+      '\nREGLAS EDITORIALES IMPRESCINDIBLES:',
+      '- NO incluyas datos de GPS, coordenadas, kilómetros, desnivel, altitudes, minutos ni cifras técnicas.',
+      '- NO menciones geoData ni cómo está organizada la ruta (no digas "POI", "biblioteca", "track", "galería", "diapositiva" ni "registrado con").',
+      '- Habla EXCLUSIVAMENTE de qué hay en la ruta: el paisaje, la historia, los rincones, la atmósfera y lo que se disfruta al visitarlo.',
+      '- Asigna las fotos de cada lugar (F#) DIRECTAMENTE a su propia escena, sin dejar todas las fotos juntas al final.',
+      '',
+      'OBJETIVO DOBLE:',
+      '1) Redacta un guión legible (válido también para una presentación PPT).',
+      '2) Al final, devuelve EXACTAMENTE este bloque legible para montar el vídeo en local:',
       '',
       'GEODATA_VIDEO_SCRIPT',
       '{',
-      `  "title": "${String(snap.name || 'Ruta').replace(/"/g, '')}",`,
+      `  "title": "${String(snap.name || 'Recorrido').replace(/"/g, '')}",`,
       `  "voice": "${opts.voiceId}",`,
       `  "speechRate": ${opts.speechRate},`,
       '  "transition": "fade",',
       '  "slides": [',
       '    {',
       '      "kind": "route_intro",',
-      '      "badge": "MAPA Y PRESENTACIÓN",',
-      '      "title": "Título corto",',
-      '      "subtitle": "Subtítulo atractivo",',
+      '      "badge": "RECORRIDO",',
+      '      "title": "Título atractivo",',
+      '      "subtitle": "Subtítulo evocador sin números técnicos",',
       '      "photos": ["F1", "F2"],',
       '      "durationSec": 7,',
       '      "transition": "fade",',
-      '      "narration": "Locución natural y emotiva estilo documental BBC en español."',
+      '      "narration": "Locución documental natural sobre el lugar y lo que descubriremos."',
       '    }',
       '  ]',
       '}',
       'END_GEODATA_VIDEO_SCRIPT',
       '',
-      'Reglas para el JSON:',
-      '- kind permitido: "route_intro" (mapa al inicio), "index" (índice de paradas), "stop", "comment", "collage" (mosaico de 2-4 fotos), "outro".',
+      'Formato JSON:',
+      '- kind permitido: "route_intro" (mapa al inicio), "index" (lugares del camino), "stop", "comment", "collage" (solo si sobran fotos no mostradas), "outro".',
       '- transition permitida: "fade", "slide_left", "zoom", "cut".',
-      '- durationSec entre 3 y 25 segundos por diapositiva (total recomendado ≤ 300 s).',
-      '- Incluye varias fotos (hasta 4 IDs F# por diapositiva) y mejora el diálogo narrado para que sea fluido y ameno.'
+      '- durationSec entre 3 y 25 segundos por escena (total recomendado ≤ 300 s).'
     );
     return lines.join('\n');
   }
@@ -1890,8 +1890,8 @@
         }
         const { route } = getActiveModalTarget();
         const sampleText = route && route.name
-          ? `Bienvenidos a ${route.name}. Este es un adelanto de la narración documental para tu diario de ruta.`
-          : 'Bienvenidos. Este es un adelanto de la narración documental para tu diario de ruta en geoData.';
+          ? `Bienvenidos a ${route.name}. Un recorrido para descubrir sus paisajes, rincones e historia.`
+          : 'Bienvenidos. Un recorrido para descubrir los paisajes, rincones e historia del camino.';
         const btn = $('btnDiaryPreviewVoice');
         const br = getNativeBridge();
         if (br && typeof br.previewDiaryVoice === 'function') {

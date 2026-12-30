@@ -21174,7 +21174,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.4.2';
+  const WEB_APP_VERSION = '2.4.3';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {

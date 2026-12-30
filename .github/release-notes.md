@@ -1,3 +1,11 @@
+## Novedades en v2.4.3 (Vídeo documental limpio: sin datos GPS, fotos dentro de cada parada y narración centrada en el lugar)
+- **Sin datos GPS ni números técnicos en el vídeo**: eliminados kilómetros, desnivel, altitud, minutos, coordenadas, banda numérica del mapa, indicadores numéricos de portada y referencias a *geoData*, *GPS*, *POI* o *Biblioteca*.
+- **Cada foto sale en su propia parada** (sin repetir el mapa en todos los puntos ni acumular todas las fotos al final):
+  - Ahora se precargan **todas las fotos antes de montar las diapositivas**, con respaldo automático de miniatura embebida si una URI `content://` no se puede leer y asociación automática de fotos de comentarios propios del punto y galería cercana (`≤ 90–250 m`).
+  - El **mapa de la ruta** aparece únicamente en la presentación inicial. Si un punto no tiene foto propia, muestra una foto sin usar o una tarjeta editorial limpia (nunca repite el mapa).
+  - La galería final solo muestra fotos verdaderamente inéditas (sin duplicar las ya enseñadas en cada parada).
+- **Narración natural centrada en qué hay en la ruta**: tanto el guión automático como el prompt del **Director IA** hablan exclusivamente de los paisajes, lugares, historia y sensaciones del camino (sin mencionar cómo está organizada la ruta en la app).
+
 ## Novedades en v2.4.2 (Vídeo ultrabajo consumo de RAM + Director IA Vídeo / PPT + Contenidos compartidos)
 - **Corrección de cierre por falta de memoria (`OutOfMemoryError`) al generar vídeo con música MP3**:
   - **Audio 100% en streaming desde disco**: la música MP3/audio y las voces TTS ya no se cargan enteras en RAM (`ArrayList<Short>`/`ShortArray` eliminados); se decodifican y remuestrean por bloques pequeños a ficheros PCM temporales y se mezclan con un único búfer de `2 KB`.
