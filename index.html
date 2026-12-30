@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/leaflet.css" />
 
   <!-- App Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261230-v2610" />
+  <link rel="stylesheet" href="css/styles.css?v=20261230-v2620" />
 </head>
 <body>
   <div class="app-shell">
@@ -1208,7 +1208,7 @@
               <div class="form-row" style="align-items:center;gap:6px">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
                 <button class="btn btn-secondary btn-sm" id="btnShowReleaseNotes" type="button" style="display:none" data-help="Muestra el informe de novedades de la release actual/reciente.">✨ Novedades</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.4.1</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.4.2</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2536,11 +2536,48 @@
 
       <div style="display:flex;gap:6px;margin-bottom:10px" role="tablist" aria-label="Formato del diario">
         <button type="button" class="btn btn-primary btn-sm active" data-diary-out-mode="pdf" style="flex:1">📄 Diario PDF</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-diary-out-mode="video" style="flex:1">🎬 Vídeo 9:16 (Fase 2)</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-diary-out-mode="video" style="flex:1">🎬 Vídeo 9:16</button>
       </div>
 
-      <div id="diaryPdfOptionsPane">
+      <!-- Selección de contenidos COMPARTIDA entre Diario PDF, Vídeo normal y Director IA -->
+      <details id="diaryContentSelectDetails" class="diary-content-details" open>
+        <summary id="diaryContentSelectSummary">📦 Contenidos a incluir (Mapa · Perfil · Paradas · Fotos · Comentarios)</summary>
+        <div class="form-group" id="diaryPoiScopeWrap" style="margin-bottom:8px;display:none">
+          <label class="form-label" for="diaryPoiScopeSelect">Ámbito de POIs y comentarios (ruta con recorridos)</label>
+          <select class="select" id="diaryPoiScopeSelect" style="font-size:12px">
+            <option value="route_and_current" selected>Ruta + recorrido en curso</option>
+            <option value="route_and_all">Ruta + todos los recorridos</option>
+            <option value="current_only">Solo recorrido en curso</option>
+          </select>
+        </div>
+
         <div class="form-group" style="margin-bottom:8px">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;padding:7px 9px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--border-subtle)">
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncMap" checked /><span>🗺 Mapa / inicio</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncElevation" checked /><span>⛰ Perfil altitud</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncTimeline" checked /><span>🧵 Índice / línea</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncPois" checked /><span>📍 Paradas / POIs</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncPhotos" checked /><span>📷 Fotos</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncComments" checked /><span>💬 Comentarios</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncHealth" checked /><span>❤️ Salud/esfuerzo</span></label>
+            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncTurns" checked /><span>↱ Hoja de giros</span></label>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom:2px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+            <label class="form-label" style="margin:0">Comentarios seleccionados</label>
+            <div style="display:flex;gap:4px">
+              <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryCommentsAll" style="padding:2px 6px;font-size:10.5px">Todos</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryCommentsNone" style="padding:2px 6px;font-size:10.5px">Ninguno</button>
+            </div>
+          </div>
+          <div id="diaryCommentsChecklist" style="max-height:130px;overflow-y:auto;padding:6px 8px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:4px"></div>
+        </div>
+      </details>
+
+      <div id="diaryPdfOptionsPane">
+        <div class="form-group" style="margin-bottom:10px">
           <label class="form-label" style="margin-bottom:4px">Estilo de plantilla</label>
           <div class="diary-style-grid">
             <label class="diary-style-card">
@@ -2556,40 +2593,6 @@
               <span><strong>📋 Resumen</strong><small>Portada, línea visual y hasta 8 mejores fotos</small></span>
             </label>
           </div>
-        </div>
-
-        <div class="form-group" id="diaryPoiScopeWrap" style="margin-bottom:8px;display:none">
-          <label class="form-label" for="diaryPoiScopeSelect">Ámbito de POIs y comentarios (ruta con recorridos)</label>
-          <select class="select" id="diaryPoiScopeSelect" style="font-size:12px">
-            <option value="route_and_current" selected>Ruta + recorrido en curso</option>
-            <option value="route_and_all">Ruta + todos los recorridos</option>
-            <option value="current_only">Solo recorrido en curso</option>
-          </select>
-        </div>
-
-        <div class="form-group" style="margin-bottom:8px">
-          <label class="form-label" style="margin-bottom:4px">Apartados a incluir</label>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;padding:7px 9px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
-            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncMap" checked /><span>🗺 Mapa portada</span></label>
-            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncElevation" checked /><span>⛰ Perfil altitud</span></label>
-            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncTimeline" checked /><span>🧵 Línea tiempo</span></label>
-            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncPois" checked /><span>📍 Paradas / POIs</span></label>
-            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncPhotos" checked /><span>📷 Fotos</span></label>
-            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncComments" checked /><span>💬 Comentarios</span></label>
-            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncHealth" checked /><span>❤️ Salud/esfuerzo</span></label>
-            <label class="check-row" style="margin:0;font-size:11.5px"><input type="checkbox" id="chkDiaryIncTurns" checked /><span>↱ Hoja de giros</span></label>
-          </div>
-        </div>
-
-        <div class="form-group" style="margin-bottom:10px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
-            <label class="form-label" style="margin:0">Comentarios seleccionados</label>
-            <div style="display:flex;gap:4px">
-              <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryCommentsAll" style="padding:2px 6px;font-size:10.5px">Todos</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryCommentsNone" style="padding:2px 6px;font-size:10.5px">Ninguno</button>
-            </div>
-          </div>
-          <div id="diaryCommentsChecklist" style="max-height:145px;overflow-y:auto;padding:6px 8px;border-radius:8px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:4px"></div>
         </div>
 
         <button type="button" class="btn btn-primary btn-block" id="btnDiaryGeneratePdf" style="justify-content:center;font-weight:700">
@@ -2680,11 +2683,34 @@
           <input type="file" id="diaryVideoMusicInput" accept="audio/*" hidden />
         </div>
 
+        <!-- Director IA para Vídeo o Presentación PPT -->
+        <div class="diary-ai-video-box">
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px">🤖 Director IA (Vídeo / Presentación PPT)</div>
+          <textarea id="diaryVideoAiInstructions" class="textarea" rows="2" placeholder="Ej: tono documental emotivo, ~90 s, destaca las fotos del acantilado, transiciones zoom/deslizar o guión PPT..." style="width:100%;font-size:11.5px;resize:vertical;margin-bottom:6px"></textarea>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryVideoSendAi" style="flex:1;justify-content:center">🤖 Enviar a IA (Vídeo / PPT)</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryVideoApplyAi" title="Pegar y aplicar guión desde el portapapeles">📋 Pegar</button>
+          </div>
+          <div id="diaryVideoAiReturnWrap" style="margin-top:6px;display:none">
+            <textarea id="diaryVideoAiReturn" class="textarea mono" rows="3" placeholder="Pega aquí la respuesta de la IA con el bloque GEODATA_VIDEO_SCRIPT..." style="width:100%;font-size:10.5px;resize:vertical"></textarea>
+            <div style="display:flex;gap:6px;margin-top:4px">
+              <button type="button" class="btn btn-primary btn-sm" id="btnDiaryVideoParseAi" style="flex:1;justify-content:center">✓ Aplicar guión IA</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryVideoClearAi" style="display:none">✕ Quitar</button>
+            </div>
+          </div>
+          <div id="diaryVideoAiStatus" class="diary-ai-video-status" style="display:none"></div>
+        </div>
+
         <div id="diaryVideoEstimateBox" class="diary-video-est"></div>
 
-        <button type="button" class="btn btn-primary btn-block" id="btnDiaryGenerateVideo" style="justify-content:center;font-weight:700;margin-top:8px">
-          🎬 Generar Vídeo MP4
-        </button>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+          <button type="button" class="btn btn-primary btn-block" id="btnDiaryGenerateVideo" style="justify-content:center;font-weight:700">
+            🎬 Generar Vídeo MP4
+          </button>
+          <button type="button" class="btn btn-diary-primary btn-block" id="btnDiaryGenerateVideoAi" style="display:none;justify-content:center;font-weight:700">
+            🎬✨ Generar Vídeo con Guión IA
+          </button>
+        </div>
       </div>
 
       <div id="diaryProgressBox" class="diary-progress-box" style="display:none;margin-top:10px">
@@ -2729,10 +2755,10 @@
   <script src="js/pdf-export.js?v=20261230-v2600"></script>
   <script src="js/gis-layers.js?v=20261230-v2401"></script>
   <script src="js/ai-assistant.js?v=20261230-v2401"></script>
-  <script src="js/diary-video.js?v=20261230-v2610"></script>
-  <script src="js/diary.js?v=20261230-v2610"></script>
+  <script src="js/diary-video.js?v=20261230-v2620"></script>
+  <script src="js/diary.js?v=20261230-v2620"></script>
   <script src="js/drive-sync.js?v=20261230-v2401"></script>
   <script src="js/live-share.js?v=20261230-v2401"></script>
-  <script src="js/app.js?v=20261230-v2610"></script>
+  <script src="js/app.js?v=20261230-v2620"></script>
 </body>
 </html>

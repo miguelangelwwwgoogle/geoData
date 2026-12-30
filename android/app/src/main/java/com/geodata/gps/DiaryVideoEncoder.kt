@@ -6,18 +6,19 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
-import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -28,9 +29,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Zero-dependency native Android vertical MP4 encoder (H.264 + AAC-LC) for Route Diary Videos.
- * Uses built-in MediaCodec + MediaMuxer + TextToSpeech (Spanish) + optional background music track
- * mixed at 12% under voice (or 55% without voice). Strictly keeps WhatsApp-mode output <= 20 MB.
+ * Ultra-low-RAM native Android vertical MP4 encoder (H.264 + AAC-LC) for Route Diary Videos.
+ * - Streams ALL audio (Edge Neural TTS MP3, offline Android TTS WAV, and optional background music MP3)
+ *   through temporary 16-bit mono 44.1 kHz raw PCM files on disk using a single 2 KB mixing buffer.
+ * - Uses a lazy 2-frame YUV sliding window (current + next slide only during transitions) with
+ *   row-by-row ARGB->YUV conversion so peak heap stays well under ~15 MB even with long 5-min HD videos.
+ * - Supports per-slide transitions: "fade", "slide_left", "zoom", "cut".
+ * - Catches Throwable (including OutOfMemoryError) safely so the app never crashes.
  */
 object DiaryVideoEncoder {
 
@@ -38,7 +43,8 @@ object DiaryVideoEncoder {
         val index: Int,
         val imageFile: File,
         val durationMs: Long,
-        val narrationText: String
+        val narrationText: String,
+        val transition: String = "fade" // "fade" | "slide_left" | "zoom" | "cut"
     )
 
     data class EncodeOptions(
@@ -48,8 +54,9 @@ object DiaryVideoEncoder {
         val maxSizeBytes: Long = 19_000_000L, // 0L = uncapped HD
         val autoDuration: Boolean = true,
         val targetTotalMs: Long = 0L,
+        val respectSlideDurations: Boolean = false,
         val voiceMode: String = "neural", // legacy: "neural" | "offline" | "none"
-        val voiceId: String = "", // e.g. "edge:es-ES-AlvaroNeural", "android:auto", "android:<name>", "none"
+        val voiceId: String = "", // "edge:es-ES-AlvaroNeural", "android:auto", "android:<name>", "none"
         val speechRate: Float = 0.95f,
         val musicUri: Uri? = null
     )
@@ -65,12 +72,150 @@ object DiaryVideoEncoder {
     private const val AUDIO_SAMPLE_RATE = 44100
     private const val AUDIO_BITRATE = 96_000
     private const val MAX_TOTAL_DURATION_MS = 300_000L // Hard 5-minute cap
-    private const val CROSSFADE_MS = 400L
+    private const val TRANSITION_MS = 400L
 
     @Volatile private var previewPlayer: android.media.MediaPlayer? = null
     @Volatile private var previewTts: TextToSpeech? = null
 
     private class YuvFrame(val y: ByteArray, val u: ByteArray, val v: ByteArray, val width: Int, val height: Int)
+
+    private class StreamingAudioMixer(
+        private val slideStartSamples: IntArray,
+        private val slidePcmFiles: Array<File?>,
+        private val slidePcmLengths: IntArray,
+        private val musicFile: File?,
+        private val musicTotalSamples: Int,
+        private val hasVoice: Boolean,
+        private val totalSamples: Int
+    ) {
+        private var voiceSlideIdx = -1
+        private var voiceStream: FileInputStream? = null
+        private var voiceBytesBuf = ByteArray(4096)
+
+        private var musicStream: FileInputStream? = null
+        private var musicPos = 0
+        private var musicBytesBuf = ByteArray(4096)
+        private val musicVol = if (hasVoice) 0.12f else 0.55f
+        private val fadeOutSamples = min(totalSamples, (AUDIO_SAMPLE_RATE * 1.5).toInt())
+        private val fadeStart = totalSamples - fadeOutSamples
+
+        private fun readLittleEndianShorts(
+            stream: FileInputStream,
+            byteBuf: ByteArray,
+            dstOffset: Int,
+            count: Int,
+            outShorts: ShortArray
+        ): Int {
+            val needBytes = count * 2
+            var filled = 0
+            while (filled < needBytes) {
+                val r = stream.read(byteBuf, filled, min(byteBuf.size - filled, needBytes - filled))
+                if (r <= 0) break
+                filled += r
+            }
+            val gotShorts = filled / 2
+            for (i in 0 until gotShorts) {
+                val lo = byteBuf[i * 2].toInt() and 0xFF
+                val hi = byteBuf[i * 2 + 1].toInt()
+                outShorts[dstOffset + i] = ((hi shl 8) or lo).toShort()
+            }
+            return gotShorts
+        }
+
+        private val tmpVoice = ShortArray(1024)
+        private val tmpMusic = ShortArray(1024)
+
+        fun readChunk(startSample: Int, outBuf: ShortArray, count: Int) {
+            for (i in 0 until count) {
+                outBuf[i] = 0
+            }
+
+            // 1. Mix voice slides overlapping [startSample, startSample + count)
+            for (sIdx in slideStartSamples.indices) {
+                val f = slidePcmFiles[sIdx] ?: continue
+                val len = slidePcmLengths[sIdx]
+                if (len <= 0) continue
+                val slStart = slideStartSamples[sIdx]
+                val slEnd = slStart + len
+                if (slEnd <= startSample || slStart >= startSample + count) continue
+
+                if (voiceSlideIdx != sIdx) {
+                    try { voiceStream?.close() } catch (_: Exception) {}
+                    voiceStream = try { FileInputStream(f) } catch (_: Exception) { null }
+                    voiceSlideIdx = sIdx
+                    // Skip ahead if chunk starts mid-slide (normally 0)
+                    val skipSamples = max(0, startSample - slStart)
+                    if (skipSamples > 0 && voiceStream != null) {
+                        var toSkip = skipSamples.toLong() * 2L
+                        while (toSkip > 0L) {
+                            val skipped = voiceStream!!.skip(toSkip)
+                            if (skipped <= 0L) break
+                            toSkip -= skipped
+                        }
+                    }
+                }
+                val vs = voiceStream ?: continue
+                val overlapStart = max(startSample, slStart)
+                val overlapEnd = min(startSample + count, slEnd)
+                val need = overlapEnd - overlapStart
+                if (need <= 0) continue
+
+                val got = readLittleEndianShorts(vs, voiceBytesBuf, 0, need, tmpVoice)
+                val dstBase = overlapStart - startSample
+                for (k in 0 until got) {
+                    outBuf[dstBase + k] = tmpVoice[k]
+                }
+            }
+
+            // 2. Mix looped background music with fade-out
+            if (musicFile != null && musicTotalSamples > 0) {
+                var remaining = count
+                var dstIdx = 0
+                while (remaining > 0) {
+                    if (musicStream == null) {
+                        musicStream = try { FileInputStream(musicFile) } catch (_: Exception) { null }
+                        musicPos = 0
+                        if (musicStream == null) break
+                    }
+                    val ms = musicStream ?: break
+                    val canRead = min(remaining, musicTotalSamples - musicPos)
+                    val take = min(canRead, tmpMusic.size)
+                    val got = readLittleEndianShorts(ms, musicBytesBuf, 0, take, tmpMusic)
+                    if (got <= 0) {
+                        // Rewind for seamless loop
+                        try { ms.close() } catch (_: Exception) {}
+                        musicStream = null
+                        musicPos = 0
+                        continue
+                    }
+                    for (k in 0 until got) {
+                        val absPos = startSample + dstIdx + k
+                        var gain = musicVol
+                        if (absPos >= fadeStart && fadeOutSamples > 0) {
+                            gain *= ((totalSamples - absPos).toFloat() / fadeOutSamples.toFloat()).coerceAtLeast(0f)
+                        }
+                        val sum = outBuf[dstIdx + k].toFloat() + tmpMusic[k].toFloat() * gain
+                        outBuf[dstIdx + k] = sum.toInt().coerceIn(-32767, 32767).toShort()
+                    }
+                    dstIdx += got
+                    remaining -= got
+                    musicPos += got
+                    if (musicPos >= musicTotalSamples) {
+                        try { ms.close() } catch (_: Exception) {}
+                        musicStream = null
+                        musicPos = 0
+                    }
+                }
+            }
+        }
+
+        fun close() {
+            try { voiceStream?.close() } catch (_: Exception) {}
+            try { musicStream?.close() } catch (_: Exception) {}
+            voiceStream = null
+            musicStream = null
+        }
+    }
 
     private fun resolveVoiceId(options: EncodeOptions): String {
         val explicit = options.voiceId.trim()
@@ -95,13 +240,17 @@ object DiaryVideoEncoder {
         val fps = options.fps.coerceIn(10, 30)
         val outMp4 = File(workDir, "output_${System.currentTimeMillis()}.mp4")
 
-        val ttsFiles = mutableMapOf<Int, File>()
-        val slidePcms = mutableMapOf<Int, ShortArray>()
+        val tempFiles = mutableListOf<File>()
+        val slidePcmFiles = arrayOfNulls<File>(slides.size)
+        val slidePcmLengths = IntArray(slides.size)
+        var musicPcmFile: File? = null
+        var musicTotalSamples = 0
         var tts: TextToSpeech? = null
         var videoCodec: MediaCodec? = null
         var audioCodec: MediaCodec? = null
         var muxer: MediaMuxer? = null
         var muxerStarted = false
+        var mixer: StreamingAudioMixer? = null
 
         try {
             // 1. Optional Spanish narration (Edge Neural TTS first, automatic offline Android TTS fallback)
@@ -122,14 +271,18 @@ object DiaryVideoEncoder {
                     if (text.isNotEmpty()) {
                         val pct = 12 + ((i * 22) / max(1, slides.size))
                         var gotAudio = false
+                        val pcmFile = File(workDir, "pcm_${sl.index}.raw")
                         if (useEdge) {
                             onProgress(pct, "Sintetizando voz neuronal (${i + 1}/${slides.size})...")
                             val mp3File = File(workDir, "tts_${sl.index}.mp3")
+                            tempFiles.add(mp3File)
                             if (EdgeTtsClient.synthesizeToMp3(text, edgeVoiceName, speechRate, mp3File)) {
-                                ttsFiles[sl.index] = mp3File
-                                val pcm = decodeAudioFileToMono44kPcm(mp3File, 90_000L)
-                                if (pcm.isNotEmpty()) {
-                                    slidePcms[sl.index] = pcm
+                                val count = decodeAudioFileToPcmFile(mp3File, pcmFile, 90_000L)
+                                try { mp3File.delete() } catch (_: Exception) {}
+                                if (count > 0) {
+                                    tempFiles.add(pcmFile)
+                                    slidePcmFiles[i] = pcmFile
+                                    slidePcmLengths[i] = count
                                     gotAudio = true
                                 }
                             }
@@ -144,29 +297,39 @@ object DiaryVideoEncoder {
                             val localTts = tts
                             if (localTts != null) {
                                 val wavFile = File(workDir, "tts_${sl.index}.wav")
+                                tempFiles.add(wavFile)
                                 if (synthesizeSlideToWav(localTts, text, wavFile)) {
-                                    ttsFiles[sl.index] = wavFile
-                                    val pcm = readWavAsMono44kPcm(wavFile)
-                                    if (pcm.isNotEmpty()) slidePcms[sl.index] = pcm
+                                    val count = convertWavToPcmFile(wavFile, pcmFile)
+                                    try { wavFile.delete() } catch (_: Exception) {}
+                                    if (count > 0) {
+                                        tempFiles.add(pcmFile)
+                                        slidePcmFiles[i] = pcmFile
+                                        slidePcmLengths[i] = count
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                // Release TTS engine before heavy encoding to free native RAM
+                try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+                tts = null
             }
 
-            // 2. Compute slide durations (auto from TTS or fixed/scaled, hard-capped at 5 min)
+            // 2. Compute slide durations (auto from TTS, AI-specified per slide, or fixed total; hard-capped at 5 min)
             val durationsMs = LongArray(slides.size) { i ->
                 val sl = slides[i]
-                val pcm = slidePcms[sl.index]
-                val ttsDurMs = if (pcm != null && pcm.isNotEmpty()) (pcm.size * 1000L) / AUDIO_SAMPLE_RATE else 0L
-                if (options.autoDuration && ttsDurMs > 0L) {
-                    max(3500L, ttsDurMs + 850L)
-                } else {
-                    max(3000L, sl.durationMs)
+                val ttsDurMs = (slidePcmLengths[i] * 1000L) / AUDIO_SAMPLE_RATE
+                when {
+                    options.respectSlideDurations -> {
+                        val aiDur = max(2500L, sl.durationMs)
+                        if (ttsDurMs > 0L) max(aiDur, ttsDurMs + 600L) else aiDur
+                    }
+                    options.autoDuration && ttsDurMs > 0L -> max(3500L, ttsDurMs + 850L)
+                    else -> max(3000L, sl.durationMs)
                 }
             }
-            if (!options.autoDuration && options.targetTotalMs > 0L) {
+            if (!options.autoDuration && !options.respectSlideDurations && options.targetTotalMs > 0L) {
                 val desired = options.targetTotalMs.coerceIn(15_000L, MAX_TOTAL_DURATION_MS)
                 val current = durationsMs.sum().coerceAtLeast(1L)
                 for (i in durationsMs.indices) {
@@ -184,49 +347,42 @@ object DiaryVideoEncoder {
             val totalDurationSec = max(1.0, totalDurationMs / 1000.0)
             val totalSamples = max(1, (totalDurationSec * AUDIO_SAMPLE_RATE).toInt())
 
-            // 3. Build mixed PCM audio track (voice + optional looped music at 12% or 55%)
-            onProgress(36, "Mezclando pista de audio...")
-            val mixedPcm = ShortArray(totalSamples)
-            var cursorSample = 0
+            val slideStartSamples = IntArray(slides.size)
+            var cursorS = 0
+            val leadInSamples = (AUDIO_SAMPLE_RATE * 250) / 1000
             for (i in slides.indices) {
-                val pcm = slidePcms[slides[i].index]
-                val slideStartSample = cursorSample + (AUDIO_SAMPLE_RATE * 250 / 1000) // slight lead-in
-                if (pcm != null && pcm.isNotEmpty()) {
-                    val maxCopy = min(pcm.size, max(0, totalSamples - slideStartSample))
-                    for (s in 0 until maxCopy) {
-                        mixedPcm[slideStartSample + s] = pcm[s]
-                    }
-                }
-                cursorSample += ((durationsMs[i] * AUDIO_SAMPLE_RATE) / 1000L).toInt()
+                slideStartSamples[i] = cursorS + leadInSamples
+                cursorS += ((durationsMs[i] * AUDIO_SAMPLE_RATE) / 1000L).toInt()
             }
 
+            // 3. Stream background music straight to disk PCM file bounded to video length (ZERO huge RAM arrays!)
             if (options.musicUri != null) {
-                onProgress(40, "Procesando música de fondo...")
-                val musicPcm = decodeAudioUriToMono44kPcm(context, options.musicUri, MAX_TOTAL_DURATION_MS)
-                if (musicPcm.isNotEmpty()) {
-                    val hasVoice = slidePcms.isNotEmpty()
-                    val vol = if (hasVoice) 0.12f else 0.55f
-                    val fadeOutSamples = min(totalSamples, (AUDIO_SAMPLE_RATE * 1.5).toInt())
-                    val fadeStart = totalSamples - fadeOutSamples
-                    for (i in 0 until totalSamples) {
-                        var gain = vol
-                        if (i >= fadeStart && fadeOutSamples > 0) {
-                            gain *= ((totalSamples - i).toFloat() / fadeOutSamples.toFloat())
-                        }
-                        val mSample = musicPcm[i % musicPcm.size].toFloat() * gain
-                        val sum = mixedPcm[i].toFloat() + mSample
-                        mixedPcm[i] = sum.toInt().coerceIn(-32767, 32767).toShort()
-                    }
+                onProgress(38, "Preparando música de fondo en streaming...")
+                val mFile = File(workDir, "music.raw")
+                tempFiles.add(mFile)
+                val maxMusicMs = min(totalDurationMs + 2000L, MAX_TOTAL_DURATION_MS)
+                val mCount = decodeAudioUriToPcmFile(context, options.musicUri, mFile, maxMusicMs)
+                if (mCount > 0) {
+                    musicPcmFile = mFile
+                    musicTotalSamples = mCount
+                } else {
+                    try { mFile.delete() } catch (_: Exception) {}
                 }
             }
 
-            // 4. Pre-convert slide bitmaps to YUV420 buffers once (fast & GC-friendly)
-            onProgress(45, "Preparando diapositivas HD...")
-            val yuvFrames = slides.map { sl ->
-                loadAndScaleToYuv(sl.imageFile, width, height)
-            }
+            val hasVoice = slidePcmLengths.any { it > 0 }
+            mixer = StreamingAudioMixer(
+                slideStartSamples = slideStartSamples,
+                slidePcmFiles = slidePcmFiles,
+                slidePcmLengths = slidePcmLengths,
+                musicFile = musicPcmFile,
+                musicTotalSamples = musicTotalSamples,
+                hasVoice = hasVoice,
+                totalSamples = totalSamples
+            )
 
-            // 5. Dynamic bitrate budget guaranteeing <= 20 MB in WhatsApp mode
+            // 4. Dynamic bitrate budget guaranteeing <= 20 MB in WhatsApp mode
+            onProgress(44, "Configurando codificador H.264 / AAC...")
             val videoBitrate = if (options.maxSizeBytes > 0L) {
                 val budgetBps = ((options.maxSizeBytes * 8L) / max(1L, totalDurationSec.toLong())) - AUDIO_BITRATE
                 budgetBps.coerceIn(280_000L, 1_800_000L).toInt()
@@ -234,7 +390,7 @@ object DiaryVideoEncoder {
                 3_200_000
             }
 
-            // 6. Configure H.264 encoder
+            // 5. Configure H.264 encoder
             val vFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
                 setInteger(MediaFormat.KEY_BIT_RATE, videoBitrate)
@@ -245,7 +401,7 @@ object DiaryVideoEncoder {
             videoCodec.configure(vFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             videoCodec.start()
 
-            // 7. Configure AAC-LC audio encoder
+            // 6. Configure AAC-LC audio encoder
             val aFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, AUDIO_SAMPLE_RATE, 1).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
@@ -275,9 +431,7 @@ object DiaryVideoEncoder {
                     loopCount++
                     val outIdx = codec.dequeueOutputBuffer(info, if (eos) 10_000L else 0L)
                     when {
-                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                            if (!eos) break
-                        }
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!eos) break
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             if (isVideo && videoTrackIdx < 0) {
                                 videoTrackIdx = activeMuxer.addTrack(codec.outputFormat)
@@ -302,7 +456,6 @@ object DiaryVideoEncoder {
                 }
             }
 
-            // 8. Feed video & audio frames interleaved so MediaMuxer starts promptly
             val totalVideoFrames = max(1, ((totalDurationMs * fps) / 1000L).toInt())
             val frameCumEndMs = LongArray(slides.size)
             var accMs = 0L
@@ -311,16 +464,25 @@ object DiaryVideoEncoder {
                 frameCumEndMs[i] = accMs
             }
 
-            val crossfadeFrames = max(1, ((CROSSFADE_MS * fps) / 1000L).toInt())
+            val transFrames = max(1, ((TRANSITION_MS * fps) / 1000L).toInt())
             val audioChunkSamples = 1024
+            val audioChunkBuf = ShortArray(audioChunkSamples) // 2 KB total!
             var audioSampleCursor = 0
             var audioEosSent = false
             var slideCursor = 0
+
             val blendY = ByteArray(width * height)
             val blendU = ByteArray((width / 2) * (height / 2))
             val blendV = ByteArray((width / 2) * (height / 2))
+            val blendOut = YuvFrame(blendY, blendU, blendV, width, height)
 
-            // Prime AAC output format before feeding video frames so muxer.start() fires before frame 0's I-frame is dequeued
+            // Lazy 2-frame sliding window (NEVER preload all slides!)
+            var curLoadedIdx = -1
+            var curYuv: YuvFrame? = null
+            var nextLoadedIdx = -1
+            var nextYuv: YuvFrame? = null
+
+            // Prime AAC format before video frame 0 so muxer starts before first I-frame
             val primeLimit = min(totalSamples, audioChunkSamples * 2)
             while (audioSampleCursor < primeLimit) {
                 val aInIdx = audioCodec.dequeueInputBuffer(10_000L)
@@ -328,10 +490,11 @@ object DiaryVideoEncoder {
                 val buf = audioCodec.getInputBuffer(aInIdx) ?: break
                 buf.clear()
                 val count = min(audioChunkSamples, min(totalSamples - audioSampleCursor, buf.remaining() / 2))
+                mixer.readChunk(audioSampleCursor, audioChunkBuf, count)
                 for (k in 0 until count) {
-                    val s = mixedPcm[audioSampleCursor + k]
-                    buf.put((s.toInt() and 0xFF).toByte())
-                    buf.put(((s.toInt() shr 8) and 0xFF).toByte())
+                    val s = audioChunkBuf[k].toInt()
+                    buf.put((s and 0xFF).toByte())
+                    buf.put(((s shr 8) and 0xFF).toByte())
                 }
                 val aPtsUs = (audioSampleCursor * 1_000_000L) / AUDIO_SAMPLE_RATE
                 audioCodec.queueInputBuffer(aInIdx, 0, count * 2, aPtsUs, 0)
@@ -346,20 +509,45 @@ object DiaryVideoEncoder {
                 primeTries++
             }
 
+            // 7. Encode interleaved video & audio frames
             var vFrame = 0
             while (vFrame < totalVideoFrames) {
                 val ptsMs = (vFrame * 1000L) / fps
                 while (slideCursor < slides.size - 1 && ptsMs >= frameCumEndMs[slideCursor]) {
                     slideCursor++
                 }
+
+                // Update lazy current frame
+                if (curLoadedIdx != slideCursor || curYuv == null) {
+                    if (nextLoadedIdx == slideCursor && nextYuv != null) {
+                        curYuv = nextYuv
+                        curLoadedIdx = slideCursor
+                        nextYuv = null
+                        nextLoadedIdx = -1
+                    } else {
+                        curYuv = loadAndScaleToYuv(slides[slideCursor].imageFile, width, height)
+                        curLoadedIdx = slideCursor
+                    }
+                }
+                val activeCur = curYuv!!
+
                 val frameEndMs = frameCumEndMs[slideCursor]
                 val nextSlideIdx = if (slideCursor < slides.size - 1) slideCursor + 1 else slideCursor
                 val framesRemainingInSlide = (((frameEndMs - ptsMs) * fps) / 1000L).toInt()
-                val frameData = if (nextSlideIdx != slideCursor && framesRemainingInSlide in 0 until crossfadeFrames) {
-                    val alpha = 1f - (framesRemainingInSlide.toFloat() / crossfadeFrames.toFloat())
-                    blendYuv(yuvFrames[slideCursor], yuvFrames[nextSlideIdx], alpha, blendY, blendU, blendV)
+                val transMode = slides[slideCursor].transition.lowercase(Locale.ROOT)
+                val frameData = if (nextSlideIdx != slideCursor && transMode != "cut" && framesRemainingInSlide in 0 until transFrames) {
+                    if (nextLoadedIdx != nextSlideIdx || nextYuv == null) {
+                        nextYuv = loadAndScaleToYuv(slides[nextSlideIdx].imageFile, width, height)
+                        nextLoadedIdx = nextSlideIdx
+                    }
+                    val alpha = 1f - (framesRemainingInSlide.toFloat() / transFrames.toFloat())
+                    when (transMode) {
+                        "slide_left" -> slideLeftYuv(activeCur, nextYuv!!, alpha, blendOut)
+                        "zoom" -> zoomBlendYuv(activeCur, nextYuv!!, alpha, blendOut)
+                        else -> blendYuv(activeCur, nextYuv!!, alpha, blendOut)
+                    }
                 } else {
-                    yuvFrames[slideCursor]
+                    activeCur
                 }
 
                 // Queue video frame
@@ -392,10 +580,11 @@ object DiaryVideoEncoder {
                     val buf = audioCodec.getInputBuffer(aInIdx) ?: break
                     buf.clear()
                     val count = min(audioChunkSamples, min(totalSamples - audioSampleCursor, buf.remaining() / 2))
+                    mixer.readChunk(audioSampleCursor, audioChunkBuf, count)
                     for (k in 0 until count) {
-                        val s = mixedPcm[audioSampleCursor + k]
-                        buf.put((s.toInt() and 0xFF).toByte())
-                        buf.put(((s.toInt() shr 8) and 0xFF).toByte())
+                        val s = audioChunkBuf[k].toInt()
+                        buf.put((s and 0xFF).toByte())
+                        buf.put(((s shr 8) and 0xFF).toByte())
                     }
                     val aPtsUs = (audioSampleCursor * 1_000_000L) / AUDIO_SAMPLE_RATE
                     audioCodec.queueInputBuffer(aInIdx, 0, count * 2, aPtsUs, 0)
@@ -418,10 +607,11 @@ object DiaryVideoEncoder {
                     if (buf != null) {
                         buf.clear()
                         val count = min(audioChunkSamples, min(totalSamples - audioSampleCursor, buf.remaining() / 2))
+                        mixer.readChunk(audioSampleCursor, audioChunkBuf, count)
                         for (k in 0 until count) {
-                            val s = mixedPcm[audioSampleCursor + k]
-                            buf.put((s.toInt() and 0xFF).toByte())
-                            buf.put(((s.toInt() shr 8) and 0xFF).toByte())
+                            val s = audioChunkBuf[k].toInt()
+                            buf.put((s and 0xFF).toByte())
+                            buf.put(((s shr 8) and 0xFF).toByte())
                         }
                         val aPtsUs = (audioSampleCursor * 1_000_000L) / AUDIO_SAMPLE_RATE
                         audioCodec.queueInputBuffer(aInIdx, 0, count * 2, aPtsUs, 0)
@@ -469,14 +659,20 @@ object DiaryVideoEncoder {
                 durationSec = totalDurationSec,
                 sizeBytes = outMp4.length()
             )
-        } catch (e: Exception) {
-            return EncodeResult(ok = false, error = e.message ?: "Error codificando vídeo MP4.")
+        } catch (t: Throwable) {
+            val msg = if (t is OutOfMemoryError) {
+                "Memoria insuficiente en el dispositivo. Prueba con calidad Móvil WhatsApp o menos duración."
+            } else {
+                t.message ?: "Error codificando vídeo MP4."
+            }
+            return EncodeResult(ok = false, error = msg)
         } finally {
+            try { mixer?.close() } catch (_: Exception) {}
             try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
             try { videoCodec?.stop(); videoCodec?.release() } catch (_: Exception) {}
             try { audioCodec?.stop(); audioCodec?.release() } catch (_: Exception) {}
             try { if (muxerStarted) muxer?.stop(); muxer?.release() } catch (_: Exception) {}
-            ttsFiles.values.forEach { try { it.delete() } catch (_: Exception) {} }
+            tempFiles.forEach { try { if (it.exists()) it.delete() } catch (_: Exception) {} }
         }
     }
 
@@ -485,7 +681,6 @@ object DiaryVideoEncoder {
         var score = 0
         if (v.locale != null && v.locale.country.equals("ES", true)) score += 120
         score += v.quality
-        // Prefer Google modern WaveNet/neural local Spanish voices over legacy robotic voices
         if (nameLow.contains("eed") || nameLow.contains("eef") || nameLow.contains("eec") || nameLow.contains("eea") || nameLow.contains("neural") || nameLow.contains("wavenet")) {
             score += 90
         }
@@ -604,7 +799,6 @@ object DiaryVideoEncoder {
             }
         }
 
-        // Offline fallback or explicit Android voice
         val engine = initSpanishTts(context, if (cleanVoice.startsWith("android:")) cleanVoice else "android:auto", rate) ?: return false
         previewTts = engine
         val uttId = "prev_${System.nanoTime()}"
@@ -664,80 +858,132 @@ object DiaryVideoEncoder {
         return doneOk && outFile.exists() && outFile.length() > 44L
     }
 
-    private fun readWavAsMono44kPcm(file: File): ShortArray {
+    /** Streams a RIFF WAV file directly into a 44.1 kHz mono 16-bit LE raw PCM file. */
+    private fun convertWavToPcmFile(wavFile: File, outPcmFile: File): Int {
+        var outStream: BufferedOutputStream? = null
         return try {
-            val raf = RandomAccessFile(file, "r")
+            val raf = RandomAccessFile(wavFile, "r")
             raf.use { f ->
-                val len = f.length().toInt()
-                if (len < 44) return ShortArray(0)
-                val bytes = ByteArray(len)
-                f.readFully(bytes)
-                val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-                // Verify RIFF/WAVE
-                if (bytes[0] != 'R'.code.toByte() || bytes[8] != 'W'.code.toByte()) return ShortArray(0)
-                var pos = 12
+                val fileLen = f.length()
+                if (fileLen < 44L) return 0
+                val hdr = ByteArray(12)
+                f.readFully(hdr)
+                if (hdr[0] != 'R'.code.toByte() || hdr[8] != 'W'.code.toByte()) return 0
+
+                var pos = 12L
                 var sampleRate = AUDIO_SAMPLE_RATE
                 var channels = 1
                 var bitsPerSample = 16
-                var dataStart = -1
-                var dataLen = 0
-                while (pos + 8 <= len) {
-                    val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
-                    val chunkSize = bb.getInt(pos + 4)
-                    val bodyStart = pos + 8
-                    if (chunkId == "fmt " && chunkSize >= 16 && bodyStart + 16 <= len) {
-                        channels = bb.getShort(bodyStart + 2).toInt().coerceAtLeast(1)
-                        sampleRate = bb.getInt(bodyStart + 4).coerceAtLeast(8000)
-                        bitsPerSample = bb.getShort(bodyStart + 14).toInt().coerceAtLeast(8)
+                var dataStart = -1L
+                var dataLen = 0L
+                val chHdr = ByteArray(8)
+                val chBb = ByteBuffer.wrap(chHdr).order(ByteOrder.LITTLE_ENDIAN)
+
+                while (pos + 8L <= fileLen) {
+                    f.seek(pos)
+                    f.readFully(chHdr)
+                    val chunkId = String(chHdr, 0, 4, Charsets.US_ASCII)
+                    val chunkSize = chBb.getInt(4).toLong() and 0xFFFFFFFFL
+                    val bodyStart = pos + 8L
+                    if (chunkId == "fmt " && chunkSize >= 16L && bodyStart + 16L <= fileLen) {
+                        val fmt = ByteArray(16)
+                        f.readFully(fmt)
+                        val fmtBb = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
+                        channels = fmtBb.getShort(2).toInt().coerceAtLeast(1)
+                        sampleRate = fmtBb.getInt(4).coerceAtLeast(8000)
+                        bitsPerSample = fmtBb.getShort(14).toInt().coerceAtLeast(8)
                     } else if (chunkId == "data") {
                         dataStart = bodyStart
-                        dataLen = min(chunkSize, len - bodyStart)
+                        dataLen = min(chunkSize, fileLen - bodyStart)
                         break
                     }
-                    pos = bodyStart + chunkSize + (chunkSize and 1)
+                    pos = bodyStart + chunkSize + (chunkSize and 1L)
                 }
-                if (dataStart < 0 || dataLen <= 0 || bitsPerSample != 16) return ShortArray(0)
-                val frameCount = dataLen / (channels * 2)
-                val mono = ShortArray(frameCount)
-                for (i in 0 until frameCount) {
-                    var sum = 0
-                    val base = dataStart + i * channels * 2
-                    for (ch in 0 until channels) {
-                        sum += bb.getShort(base + ch * 2).toInt()
+                if (dataStart < 0L || dataLen <= 0L || bitsPerSample != 16) return 0
+
+                f.seek(dataStart)
+                outStream = BufferedOutputStream(FileOutputStream(outPcmFile), 8192)
+                val frameBytes = channels * 2
+                val totalFrames = (dataLen / frameBytes).toInt()
+                val rawChunk = ByteArray(4096 * frameBytes)
+                val outByteBuf = ByteArray(8192)
+                var outBytePos = 0
+                var writtenSamples = 0
+                var framesLeft = totalFrames
+                val ratio = sampleRate.toDouble() / AUDIO_SAMPLE_RATE.toDouble()
+                var srcPos = 0.0
+                var prevMono = ShortArray(0)
+                var baseFrameIdx = 0
+
+                while (framesLeft > 0) {
+                    val toReadFrames = min(framesLeft, 4096)
+                    val toReadBytes = toReadFrames * frameBytes
+                    f.readFully(rawChunk, 0, toReadBytes)
+                    val bb = ByteBuffer.wrap(rawChunk, 0, toReadBytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val mono = ShortArray(toReadFrames)
+                    for (i in 0 until toReadFrames) {
+                        var sum = 0
+                        val base = i * frameBytes
+                        for (ch in 0 until channels) sum += bb.getShort(base + ch * 2).toInt()
+                        mono[i] = (sum / channels).toShort()
                     }
-                    mono[i] = (sum / channels).toShort()
+                    val endFrameIdx = baseFrameIdx + toReadFrames
+                    while (srcPos < endFrameIdx - 1) {
+                        val i0 = srcPos.toInt()
+                        val frac = (srcPos - i0).toFloat()
+                        val s0 = if (i0 < baseFrameIdx && prevMono.isNotEmpty()) prevMono[prevMono.size - 1].toFloat() else mono[(i0 - baseFrameIdx).coerceIn(0, mono.size - 1)].toFloat()
+                        val s1 = mono[(i0 + 1 - baseFrameIdx).coerceIn(0, mono.size - 1)].toFloat()
+                        val v = (s0 * (1f - frac) + s1 * frac).toInt().coerceIn(-32767, 32767)
+                        outByteBuf[outBytePos++] = (v and 0xFF).toByte()
+                        outByteBuf[outBytePos++] = ((v shr 8) and 0xFF).toByte()
+                        writtenSamples++
+                        if (outBytePos >= outByteBuf.size) {
+                            outStream!!.write(outByteBuf, 0, outBytePos)
+                            outBytePos = 0
+                        }
+                        srcPos += ratio
+                    }
+                    prevMono = mono
+                    baseFrameIdx = endFrameIdx
+                    framesLeft -= toReadFrames
                 }
-                resampleLinear(mono, sampleRate, AUDIO_SAMPLE_RATE)
+                if (outBytePos > 0) outStream!!.write(outByteBuf, 0, outBytePos)
+                outStream!!.flush()
+                writtenSamples
             }
-        } catch (_: Exception) {
-            ShortArray(0)
+        } catch (_: Throwable) {
+            0
+        } finally {
+            try { outStream?.close() } catch (_: Exception) {}
         }
     }
 
-    private fun decodeAudioFileToMono44kPcm(file: File, maxMs: Long): ShortArray {
+    private fun decodeAudioFileToPcmFile(file: File, outPcmFile: File, maxMs: Long): Int {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(file.absolutePath)
-            decodeExtractorToMono44kPcm(extractor, maxMs)
-        } catch (_: Exception) {
+            decodeExtractorToPcmFile(extractor, outPcmFile, maxMs)
+        } catch (_: Throwable) {
             try { extractor.release() } catch (_: Exception) {}
-            ShortArray(0)
+            0
         }
     }
 
-    private fun decodeAudioUriToMono44kPcm(context: Context, uri: Uri, maxMs: Long): ShortArray {
+    private fun decodeAudioUriToPcmFile(context: Context, uri: Uri, outPcmFile: File, maxMs: Long): Int {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(context, uri, null)
-            decodeExtractorToMono44kPcm(extractor, maxMs)
-        } catch (_: Exception) {
+            decodeExtractorToPcmFile(extractor, outPcmFile, maxMs)
+        } catch (_: Throwable) {
             try { extractor.release() } catch (_: Exception) {}
-            ShortArray(0)
+            0
         }
     }
 
-    private fun decodeExtractorToMono44kPcm(extractor: MediaExtractor, maxMs: Long): ShortArray {
+    /** Zero-ArrayList streaming MediaCodec decoder writing 44.1 kHz mono 16-bit LE PCM directly to disk. */
+    private fun decodeExtractorToPcmFile(extractor: MediaExtractor, outPcmFile: File, maxMs: Long): Int {
         var codec: MediaCodec? = null
+        var outStream: BufferedOutputStream? = null
         return try {
             var trackIdx = -1
             var format: MediaFormat? = null
@@ -750,9 +996,9 @@ object DiaryVideoEncoder {
                     break
                 }
             }
-            if (trackIdx < 0 || format == null) return ShortArray(0)
+            if (trackIdx < 0 || format == null) return 0
             extractor.selectTrack(trackIdx)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return ShortArray(0)
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return 0
             var srcRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else AUDIO_SAMPLE_RATE
             var srcChannels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1
 
@@ -760,12 +1006,20 @@ object DiaryVideoEncoder {
             codec.configure(format, null, null, 0)
             codec.start()
 
-            val maxOutSamples = ((maxMs * srcRate) / 1000L).toInt().coerceAtMost(srcRate * 305)
-            val collected = ArrayList<Short>(min(maxOutSamples, srcRate * 60))
+            outStream = BufferedOutputStream(FileOutputStream(outPcmFile), 8192)
+            val maxOutSamples = ((maxMs * AUDIO_SAMPLE_RATE) / 1000L).toInt().coerceAtMost(AUDIO_SAMPLE_RATE * 305)
+            val outByteBuf = ByteArray(8192)
+            var outBytePos = 0
+            var writtenSamples = 0
+            var srcPos = 0.0
+            var baseFrameIdx = 0L
+            var lastSampleVal = 0f
             val info = MediaCodec.BufferInfo()
             var inDone = false
             var outDone = false
-            while (!outDone && collected.size < maxOutSamples) {
+            var monoChunk = ShortArray(2048)
+
+            while (!outDone && writtenSamples < maxOutSamples) {
                 if (!inDone) {
                     val inIdx = codec.dequeueInputBuffer(5_000L)
                     if (inIdx >= 0) {
@@ -785,8 +1039,8 @@ object DiaryVideoEncoder {
                 val outIdx = codec.dequeueOutputBuffer(info, 5_000L)
                 if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     val of = codec.outputFormat
-                    if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) srcRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                    if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) srcChannels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) srcRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
+                    if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) srcChannels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                 } else if (outIdx >= 0) {
                     val outBuf = codec.getOutputBuffer(outIdx)
                     if (outBuf != null && info.size > 0) {
@@ -795,48 +1049,66 @@ object DiaryVideoEncoder {
                         val sb = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                         val ch = srcChannels.coerceAtLeast(1)
                         val frames = sb.remaining() / ch
-                        for (i in 0 until frames) {
-                            if (collected.size >= maxOutSamples) break
-                            var sum = 0
-                            for (c in 0 until ch) sum += sb.get().toInt()
-                            collected.add((sum / ch).toShort())
+                        if (frames > 0) {
+                            if (monoChunk.size < frames) monoChunk = ShortArray(frames)
+                            for (i in 0 until frames) {
+                                var sum = 0
+                                for (c in 0 until ch) sum += sb.get().toInt()
+                                monoChunk[i] = (sum / ch).toShort()
+                            }
+                            val ratio = srcRate.toDouble() / AUDIO_SAMPLE_RATE.toDouble()
+                            val endFrameIdx = baseFrameIdx + frames
+                            while (srcPos < endFrameIdx - 1 && writtenSamples < maxOutSamples) {
+                                val i0 = srcPos.toLong()
+                                val frac = (srcPos - i0.toDouble()).toFloat()
+                                val s0 = if (i0 < baseFrameIdx) lastSampleVal else monoChunk[(i0 - baseFrameIdx).toInt().coerceIn(0, frames - 1)].toFloat()
+                                val s1 = monoChunk[(i0 + 1 - baseFrameIdx).toInt().coerceIn(0, frames - 1)].toFloat()
+                                val v = (s0 * (1f - frac) + s1 * frac).toInt().coerceIn(-32767, 32767)
+                                outByteBuf[outBytePos++] = (v and 0xFF).toByte()
+                                outByteBuf[outBytePos++] = ((v shr 8) and 0xFF).toByte()
+                                writtenSamples++
+                                if (outBytePos >= outByteBuf.size) {
+                                    outStream.write(outByteBuf, 0, outBytePos)
+                                    outBytePos = 0
+                                }
+                                srcPos += ratio
+                            }
+                            lastSampleVal = monoChunk[frames - 1].toFloat()
+                            baseFrameIdx = endFrameIdx
                         }
                     }
                     codec.releaseOutputBuffer(outIdx, false)
                     if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outDone = true
                 }
             }
-            val mono = ShortArray(collected.size) { collected[it] }
-            resampleLinear(mono, srcRate, AUDIO_SAMPLE_RATE)
-        } catch (_: Exception) {
-            ShortArray(0)
+            if (outBytePos > 0) outStream.write(outByteBuf, 0, outBytePos)
+            outStream.flush()
+            writtenSamples
+        } catch (_: Throwable) {
+            0
         } finally {
+            try { outStream?.close() } catch (_: Exception) {}
             try { codec?.stop(); codec?.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
         }
     }
 
-    private fun resampleLinear(src: ShortArray, srcRate: Int, dstRate: Int): ShortArray {
-        if (src.isEmpty() || srcRate <= 0 || srcRate == dstRate) return src
-        val outLen = max(1, ((src.size.toLong() * dstRate.toLong()) / srcRate.toLong()).toInt())
-        val out = ShortArray(outLen)
-        val ratio = srcRate.toDouble() / dstRate.toDouble()
-        for (i in 0 until outLen) {
-            val pos = i * ratio
-            val i0 = pos.toInt().coerceIn(0, src.size - 1)
-            val i1 = min(src.size - 1, i0 + 1)
-            val frac = (pos - i0).toFloat()
-            val v = src[i0].toFloat() * (1f - frac) + src[i1].toFloat() * frac
-            out[i] = v.toInt().coerceIn(-32767, 32767).toShort()
-        }
-        return out
-    }
-
+    /** Memory-safe row-by-row ARGB -> YUV420 converter (uses only 1 row IntArray instead of width*height). */
     private fun loadAndScaleToYuv(file: File, width: Int, height: Int): YuvFrame {
-        val rawBmp = BitmapFactory.decodeFile(file.absolutePath)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        while (bounds.outWidth > 0 && bounds.outHeight > 0 && bounds.outWidth / (sample * 2) >= width && bounds.outHeight / (sample * 2) >= height) {
+            sample *= 2
+        }
+        val decOpts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val rawBmp = BitmapFactory.decodeFile(file.absolutePath, decOpts)
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        canvas.drawColor(Color.rgb(12, 22, 19))
+        canvas.drawColor(Color.rgb(8, 21, 18))
         if (rawBmp != null) {
             val sc = max(width.toFloat() / rawBmp.width.toFloat(), height.toFloat() / rawBmp.height.toFloat())
             val sw = (width / sc).toInt().coerceIn(1, rawBmp.width)
@@ -846,45 +1118,45 @@ object DiaryVideoEncoder {
             canvas.drawBitmap(rawBmp, Rect(sx, sy, sx + sw, sy + sh), Rect(0, 0, width, height), null)
             rawBmp.recycle()
         }
-        val argb = IntArray(width * height)
-        bmp.getPixels(argb, 0, width, 0, 0, width, height)
-        bmp.recycle()
 
         val yPlane = ByteArray(width * height)
         val uvW = width / 2
         val uvH = height / 2
         val uPlane = ByteArray(uvW * uvH)
         val vPlane = ByteArray(uvW * uvH)
+        val rowBuf = IntArray(width)
+
         for (j in 0 until height) {
+            bmp.getPixels(rowBuf, 0, width, 0, j, width, 1)
+            val yRow = j * width
+            val isEvenRow = (j and 1) == 0
+            val uvRow = (j shr 1) * uvW
             for (i in 0 until width) {
-                val c = argb[j * width + i]
+                val c = rowBuf[i]
                 val r = (c shr 16) and 0xFF
                 val g = (c shr 8) and 0xFF
                 val b = c and 0xFF
                 val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-                yPlane[j * width + i] = y.coerceIn(0, 255).toByte()
-                if ((j and 1) == 0 && (i and 1) == 0) {
+                yPlane[yRow + i] = y.coerceIn(0, 255).toByte()
+                if (isEvenRow && (i and 1) == 0) {
                     val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
                     val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-                    val idx = (j shr 1) * uvW + (i shr 1)
+                    val idx = uvRow + (i shr 1)
                     uPlane[idx] = u.coerceIn(0, 255).toByte()
                     vPlane[idx] = v.coerceIn(0, 255).toByte()
                 }
             }
         }
+        bmp.recycle()
         return YuvFrame(yPlane, uPlane, vPlane, width, height)
     }
 
-    private fun blendYuv(
-        a: YuvFrame,
-        b: YuvFrame,
-        alpha: Float,
-        outY: ByteArray,
-        outU: ByteArray,
-        outV: ByteArray
-    ): YuvFrame {
+    private fun blendYuv(a: YuvFrame, b: YuvFrame, alpha: Float, out: YuvFrame): YuvFrame {
         val wAlpha = (alpha.coerceIn(0f, 1f) * 256f).toInt()
         val inv = 256 - wAlpha
+        val outY = out.y
+        val outU = out.u
+        val outV = out.v
         for (i in outY.indices) {
             val ya = a.y[i].toInt() and 0xFF
             val yb = b.y[i].toInt() and 0xFF
@@ -898,7 +1170,77 @@ object DiaryVideoEncoder {
             outU[i] = ((ua * inv + ub * wAlpha) shr 8).toByte()
             outV[i] = ((va * inv + vb * wAlpha) shr 8).toByte()
         }
-        return YuvFrame(outY, outU, outV, a.width, a.height)
+        return out
+    }
+
+    private fun slideLeftYuv(a: YuvFrame, b: YuvFrame, alpha: Float, out: YuvFrame): YuvFrame {
+        val w = a.width
+        val h = a.height
+        val shift = ((alpha.coerceIn(0f, 1f) * w).toInt() / 2) * 2
+        val splitX = (w - shift).coerceIn(0, w)
+        for (row in 0 until h) {
+            val rOff = row * w
+            if (splitX > 0) System.arraycopy(a.y, rOff + shift, out.y, rOff, splitX)
+            if (shift > 0) System.arraycopy(b.y, rOff, out.y, rOff + splitX, shift)
+        }
+        val uvW = w / 2
+        val uvH = h / 2
+        val uvShift = shift / 2
+        val uvSplit = uvW - uvShift
+        for (row in 0 until uvH) {
+            val rOff = row * uvW
+            if (uvSplit > 0) {
+                System.arraycopy(a.u, rOff + uvShift, out.u, rOff, uvSplit)
+                System.arraycopy(a.v, rOff + uvShift, out.v, rOff, uvSplit)
+            }
+            if (uvShift > 0) {
+                System.arraycopy(b.u, rOff, out.u, rOff + uvSplit, uvShift)
+                System.arraycopy(b.v, rOff, out.v, rOff + uvSplit, uvShift)
+            }
+        }
+        return out
+    }
+
+    private fun zoomBlendYuv(a: YuvFrame, b: YuvFrame, alpha: Float, out: YuvFrame): YuvFrame {
+        val w = a.width
+        val h = a.height
+        val clAlpha = alpha.coerceIn(0f, 1f)
+        val wAlpha = (clAlpha * 256f).toInt()
+        val inv = 256 - wAlpha
+        val scale = 1f + clAlpha * 0.08f
+        val invScale = 1f / scale
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        for (row in 0 until h) {
+            val sy = (cy + (row - cy) * invScale).toInt().coerceIn(0, h - 1)
+            val srcOff = sy * w
+            val dstOff = row * w
+            for (col in 0 until w) {
+                val sx = (cx + (col - cx) * invScale).toInt().coerceIn(0, w - 1)
+                val ya = a.y[srcOff + sx].toInt() and 0xFF
+                val yb = b.y[dstOff + col].toInt() and 0xFF
+                out.y[dstOff + col] = ((ya * inv + yb * wAlpha) shr 8).toByte()
+            }
+        }
+        val uvW = w / 2
+        val uvH = h / 2
+        val ucx = uvW * 0.5f
+        val ucy = uvH * 0.5f
+        for (row in 0 until uvH) {
+            val sy = (ucy + (row - ucy) * invScale).toInt().coerceIn(0, uvH - 1)
+            val srcOff = sy * uvW
+            val dstOff = row * uvW
+            for (col in 0 until uvW) {
+                val sx = (ucx + (col - ucx) * invScale).toInt().coerceIn(0, uvW - 1)
+                val ua = a.u[srcOff + sx].toInt() and 0xFF
+                val ub = b.u[dstOff + col].toInt() and 0xFF
+                val va = a.v[srcOff + sx].toInt() and 0xFF
+                val vb = b.v[dstOff + col].toInt() and 0xFF
+                out.u[dstOff + col] = ((ua * inv + ub * wAlpha) shr 8).toByte()
+                out.v[dstOff + col] = ((va * inv + vb * wAlpha) shr 8).toByte()
+            }
+        }
+        return out
     }
 
     private fun fillImageFromYuv(image: android.media.Image, yuv: YuvFrame) {

@@ -1,3 +1,14 @@
+## Novedades en v2.4.2 (Vídeo ultrabajo consumo de RAM + Director IA Vídeo / PPT + Contenidos compartidos)
+- **Corrección de cierre por falta de memoria (`OutOfMemoryError`) al generar vídeo con música MP3**:
+  - **Audio 100% en streaming desde disco**: la música MP3/audio y las voces TTS ya no se cargan enteras en RAM (`ArrayList<Short>`/`ShortArray` eliminados); se decodifican y remuestrean por bloques pequeños a ficheros PCM temporales y se mezclan con un único búfer de `2 KB`.
+  - **Ventana deslizante de vídeo de 2 fotogramas**: solo se cargan en memoria la diapositiva actual y la siguiente durante la transición (con conversión YUV fila a fila), en lugar de precargar todas las imágenes HD en RAM.
+  - **Guardado del MP4 final en streaming** (sin `readBytes()`) y captura segura de `OutOfMemoryError` con mensaje claro en español + `android:largeHeap="true"`.
+- **Selección de contenidos compartida entre PDF y Vídeo**:
+  - El desplegable **«Contenidos a incluir»** (ámbito de recorridos, mapa, perfil, índice/línea de tiempo, paradas/POIs, fotos, comentarios seleccionados, salud y giros) se comparte ahora entre el **Diario PDF**, el **Vídeo normal** y el **Director IA**.
+- **Nuevo Director IA para Vídeo / Presentación PPT (`GEODATA_VIDEO_SCRIPT`)**:
+  - Botón **«🤖 Enviar contenido a IA (Vídeo / PPT)»** que envía los datos seleccionados y el **catálogo numerado de fotos (`F1..FN`)** junto con tus instrucciones para generar un guión de vídeo o presentación PPT.
+  - Al pegar la respuesta de la IA con el bloque `GEODATA_VIDEO_SCRIPT`, se muestra el resumen (diapositivas, duración, fotos asignadas, transiciones y voz) y aparece el botón **«🎬✨ Generar Vídeo con Guión IA»** para compilar el MP4 en local aplicando **exactamente** las duraciones, fotos, narración mejorada y **transiciones reales** (`fade`, `slide_left`, `zoom`, `cut`).
+
 ## Novedades en v2.4.1 (Vídeo Documental rediseñado: mapa al inicio, índice, varias fotos y voces neuronales naturales)
 - **Vídeo vertical 9:16 sin pantallas vacías**:
   - **Mapa de la ruta al principio (Diapositiva 1)** con tira de miniaturas fotográficas, **4 indicadores clave** (km, D+, duración y paradas) y perfil de elevación.

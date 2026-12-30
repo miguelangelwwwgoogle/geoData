@@ -8211,3 +8211,57 @@ body.ui-mode-simple .stats-adv-kpis {
   font-size: 11.5px;
 }
 
+/* v2.4.2 Shared Diary content selector & AI Video/PPT Director */
+.diary-content-details {
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  padding: 6px 8px;
+}
+
+.diary-content-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.diary-content-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.diary-content-details > summary::after {
+  content: '▾';
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.diary-content-details[open] > summary {
+  margin-bottom: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed var(--border-subtle);
+}
+
+.diary-ai-video-box {
+  margin-top: 10px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  background: rgba(13, 148, 136, 0.08);
+}
+
+.diary-ai-video-status {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.35;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+

@@ -71,6 +71,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 
 /**
@@ -794,6 +795,135 @@ class MainActivity : AppCompatActivity() {
                 Triple(true, Uri.fromFile(outFile), "Descargas/geoData/diario/$safeSub/$safeName")
             }
         } catch (_: Exception) {
+            Triple(false, null, "")
+        }
+    }
+
+    /** Streams a file (e.g. large MP4 video) directly to the Diary folder without loading it into RAM. */
+    private fun writeFileToDiaryFolder(
+        subDir: String,
+        innerFolder: String,
+        fileName: String,
+        mimeType: String,
+        srcFile: File,
+        scanMedia: Boolean
+    ): Triple<Boolean, Uri?, String> {
+        if (!srcFile.exists() || !srcFile.isFile) return Triple(false, null, "")
+        val safeSub = sanitizeDiarySubdir(subDir)
+        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "archivo.mp4" }
+        val (treeUri, baseSegments, rootLabel) = resolveActiveDiaryTreeAndBase()
+        val allSegments = baseSegments.toMutableList()
+        allSegments.add(safeSub)
+        if (innerFolder.isNotBlank()) allSegments.add(innerFolder)
+        val relDisplay = if (innerFolder.isNotBlank()) "$rootLabel/$safeSub/$innerFolder/$safeName" else "$rootLabel/$safeSub/$safeName"
+        val buf = ByteArray(64 * 1024)
+
+        if (treeUri != null) {
+            return try {
+                val targetDirDocId = ensureSafSubdir(treeUri, allSegments) ?: return Triple(false, null, "")
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, targetDirDocId)
+                var existingDocId: String? = null
+                val proj = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                contentResolver.query(childrenUri, proj, null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val dId = c.getString(0) ?: continue
+                        val name = c.getString(1) ?: continue
+                        val mime = c.getString(2) ?: ""
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                        if (name.equals(safeName, ignoreCase = false)) {
+                            existingDocId = dId
+                            break
+                        }
+                    }
+                }
+                val targetUri = if (!existingDocId.isNullOrBlank()) {
+                    DocumentsContract.buildDocumentUriUsingTree(treeUri, existingDocId)
+                } else {
+                    val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, targetDirDocId)
+                    DocumentsContract.createDocument(
+                        contentResolver,
+                        parentUri,
+                        mimeType.ifBlank { "video/mp4" },
+                        safeName
+                    )
+                } ?: return Triple(false, null, "")
+
+                val out = try {
+                    contentResolver.openOutputStream(targetUri, "wt")
+                } catch (_: Exception) {
+                    contentResolver.openOutputStream(targetUri, "w")
+                } ?: return Triple(false, null, "")
+                FileInputStream(srcFile).use { ins ->
+                    out.use { os ->
+                        while (true) {
+                            val r = ins.read(buf)
+                            if (r <= 0) break
+                            os.write(buf, 0, r)
+                        }
+                        os.flush()
+                    }
+                }
+                if (scanMedia) {
+                    val absPath = resolvePrimaryStorageFilePath(treeUri, allSegments, safeName)
+                    scanMediaFileIfPossible(absPath, mimeType)
+                }
+                Triple(true, targetUri, relDisplay)
+            } catch (_: Throwable) {
+                Triple(false, null, "")
+            }
+        }
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val relDir = Environment.DIRECTORY_DOWNLOADS + "/geoData/diario/$safeSub" +
+                    if (innerFolder.isNotBlank()) "/$innerFolder" else ""
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "video/mp4" })
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relDir)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return Triple(false, null, "")
+                FileInputStream(srcFile).use { ins ->
+                    contentResolver.openOutputStream(uri)?.use { os ->
+                        while (true) {
+                            val r = ins.read(buf)
+                            if (r <= 0) break
+                            os.write(buf, 0, r)
+                        }
+                        os.flush()
+                    }
+                }
+                if (scanMedia) {
+                    val absPath = File(Environment.getExternalStorageDirectory(), "$relDir/$safeName").absolutePath
+                    scanMediaFileIfPossible(absPath, mimeType)
+                }
+                Triple(true, uri, "$relDir/$safeName")
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "geoData/diario/$safeSub" + if (innerFolder.isNotBlank()) "/$innerFolder" else ""
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, safeName)
+                FileInputStream(srcFile).use { ins ->
+                    FileOutputStream(outFile).use { os ->
+                        while (true) {
+                            val r = ins.read(buf)
+                            if (r <= 0) break
+                            os.write(buf, 0, r)
+                        }
+                        os.flush()
+                    }
+                }
+                if (scanMedia) scanMediaFileIfPossible(outFile.absolutePath, mimeType)
+                Triple(true, Uri.fromFile(outFile), "Descargas/geoData/diario/$safeSub/$safeName")
+            }
+        } catch (_: Throwable) {
             Triple(false, null, "")
         }
     }
@@ -5430,6 +5560,18 @@ class MainActivity : AppCompatActivity() {
             durationMs: Int,
             narrationText: String
         ): Boolean {
+            return addDiaryVideoSlideV2(jobId, index, jpegBase64, durationMs, narrationText, "fade")
+        }
+
+        @JavascriptInterface
+        fun addDiaryVideoSlideV2(
+            jobId: String,
+            index: Int,
+            jpegBase64: String,
+            durationMs: Int,
+            narrationText: String,
+            transition: String
+        ): Boolean {
             return try {
                 val safeId = jobId.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "job" }
                 val root = File(cacheDir, "video_tmp/$safeId").apply { if (!exists()) mkdirs() }
@@ -5437,6 +5579,10 @@ class MainActivity : AppCompatActivity() {
                 val bytes = Base64.decode(cleanB64, Base64.DEFAULT)
                 val imgFile = File(root, "slide_${index}.jpg")
                 FileOutputStream(imgFile).use { it.write(bytes); it.flush() }
+                val safeTrans = when (transition.trim().lowercase(Locale.ROOT)) {
+                    "slide_left", "zoom", "cut", "fade" -> transition.trim().lowercase(Locale.ROOT)
+                    else -> "fade"
+                }
                 val metaFile = File(root, "slides.json")
                 val arr = if (metaFile.exists()) JSONArray(metaFile.readText()) else JSONArray()
                 arr.put(JSONObject().apply {
@@ -5444,10 +5590,11 @@ class MainActivity : AppCompatActivity() {
                     put("path", imgFile.absolutePath)
                     put("durationMs", durationMs.coerceIn(2000, 60000))
                     put("narration", narrationText)
+                    put("transition", safeTrans)
                 })
                 metaFile.writeText(arr.toString())
                 true
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 false
             }
         }
@@ -5475,7 +5622,8 @@ class MainActivity : AppCompatActivity() {
                                     index = o.optInt("index", i),
                                     imageFile = f,
                                     durationMs = o.optLong("durationMs", 5000L),
-                                    narrationText = o.optString("narration", "")
+                                    narrationText = o.optString("narration", ""),
+                                    transition = o.optString("transition", "fade")
                                 )
                             )
                         }
@@ -5489,6 +5637,7 @@ class MainActivity : AppCompatActivity() {
                         maxSizeBytes = opts.optLong("maxSizeBytes", 19_000_000L),
                         autoDuration = opts.optBoolean("autoDuration", true),
                         targetTotalMs = opts.optLong("targetTotalMs", 0L),
+                        respectSlideDurations = opts.optBoolean("respectSlideDurations", false),
                         voiceMode = opts.optString("voiceMode", "neural"),
                         voiceId = opts.optString("voiceId", ""),
                         speechRate = opts.optDouble("speechRate", 0.95).toFloat(),
@@ -5507,13 +5656,13 @@ class MainActivity : AppCompatActivity() {
                         }.toString())
                         return@Thread
                     }
-                    val mp4Bytes = res.mp4File.readBytes()
-                    val (savedOk, savedUri, dispPath) = writeBytesToDiaryFolder(
+                    val mp4Size = res.mp4File.length()
+                    val (savedOk, savedUri, dispPath) = writeFileToDiaryFolder(
                         subDir,
                         "",
                         filename,
                         "video/mp4",
-                        mp4Bytes,
+                        res.mp4File,
                         true
                     )
                     deliverNativeCallback(callbackId, JSONObject().apply {
@@ -5522,14 +5671,19 @@ class MainActivity : AppCompatActivity() {
                         put("subDir", subDir)
                         put("displayPath", dispPath)
                         put("uri", savedUri?.toString() ?: "")
-                        put("sizeBytes", mp4Bytes.size)
+                        put("sizeBytes", mp4Size)
                         put("durationSec", res.durationSec)
                         if (!savedOk) put("error", "Vídeo generado pero no se pudo guardar en la carpeta del diario.")
                     }.toString())
-                } catch (e: Exception) {
+                } catch (t: Throwable) {
+                    val errMsg = if (t is OutOfMemoryError) {
+                        "Memoria insuficiente en el dispositivo. Prueba con calidad Móvil WhatsApp o menos duración."
+                    } else {
+                        t.message ?: "Error procesando vídeo del diario."
+                    }
                     deliverNativeCallback(callbackId, JSONObject().apply {
                         put("ok", false)
-                        put("error", e.message ?: "Error procesando vídeo del diario.")
+                        put("error", errMsg)
                     }.toString())
                 } finally {
                     try { root.deleteRecursively() } catch (_: Exception) {}
