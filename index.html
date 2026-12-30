@@ -1208,7 +1208,7 @@
               <div class="form-row" style="align-items:center;gap:6px">
                 <button class="btn btn-primary btn-sm" id="btnRepoUpdateApp" type="button" data-help="Comprueba la última versión en el repositorio GitHub y reinstala/actualiza la app manteniendo intactos todos tus POIs, fotos, indexación de la galería, rutas y ajustes.">🚀 Actualizar app</button>
                 <button class="btn btn-secondary btn-sm" id="btnShowReleaseNotes" type="button" style="display:none" data-help="Muestra el informe de novedades de la release actual/reciente.">✨ Novedades</button>
-                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.4.4</span>
+                <span class="mono" id="appVersionBadge" style="font-size:11px;color:var(--ink-secondary);text-align:right">v2.5.0</span>
               </div>
               <div id="hiddenOriginInfo" style="display:none"></div>
               <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
@@ -2525,7 +2525,7 @@
     </div>
   </div>
 
-  <!-- Modal: Diario de Ruta (PDF Visual / Historia / Resumen + Vídeo Fase 2) -->
+  <!-- Modal: Diario de Ruta (PDF Visual / Historia / Resumen + Multimedia IA ZIP) -->
   <div class="modal-backdrop" id="routeDiaryOverlay" role="dialog" aria-modal="true" aria-labelledby="diaryModalTitle">
     <div class="modal" style="max-width:520px;max-height:92vh;overflow-y:auto">
       <div class="modal-head">
@@ -2536,10 +2536,10 @@
 
       <div style="display:flex;gap:6px;margin-bottom:10px" role="tablist" aria-label="Formato del diario">
         <button type="button" class="btn btn-primary btn-sm active" data-diary-out-mode="pdf" style="flex:1">📄 Diario PDF</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-diary-out-mode="video" style="flex:1">🎬 Vídeo 9:16</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-diary-out-mode="multimedia" style="flex:1">✨ Multimedia IA</button>
       </div>
 
-      <!-- Selección de contenidos COMPARTIDA entre Diario PDF, Vídeo normal y Director IA -->
+      <!-- Selección de contenidos COMPARTIDA entre Diario PDF y Paquete Multimedia IA -->
       <details id="diaryContentSelectDetails" class="diary-content-details" open>
         <summary id="diaryContentSelectSummary">📦 Contenidos a incluir (Mapa · Perfil · Paradas · Fotos · Comentarios)</summary>
         <div class="form-group" id="diaryPoiScopeWrap" style="margin-bottom:8px;display:none">
@@ -2600,117 +2600,80 @@
         </button>
       </div>
 
-      <div id="diaryVideoOptionsPane" style="display:none;padding:10px;border-radius:10px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
-        <div style="font-size:13px;font-weight:700;margin-bottom:8px">🎬 Vídeo Documental Vertical (9:16)</div>
-
-        <div class="diary-video-row">
-          <label class="checkbox-row" style="margin:0;font-size:12px;font-weight:600">
-            <input type="checkbox" id="chkDiaryVideoAutoDur" checked />
-            <span>Duración automática según contenido</span>
-          </label>
+      <div id="diaryMultimediaOptionsPane" style="display:none;padding:10px;border-radius:10px;background:var(--bg-surface-alt);border:1px solid var(--border-subtle)">
+        <div style="font-size:13px;font-weight:700;margin-bottom:4px">✨ Preparar Contenidos Multimedia para IA</div>
+        <div style="font-size:11px;color:var(--ink-secondary);margin-bottom:8px;line-height:1.4">
+          Genera un paquete <strong>.zip</strong> con <strong>todas las fotos físicas</strong>, mapa, perfil, <strong>comentarios multimedia completos</strong> e instrucciones pidiendo a tu IA el archivo final <strong>listo para descargar</strong>.
         </div>
 
-        <div class="diary-video-slider-group">
-          <div class="diary-video-slider-head">
-            <span>Duración objetivo</span>
-            <strong class="mono" id="diaryVideoDurationVal">Automático</strong>
+        <div class="form-group" style="margin-bottom:8px">
+          <label class="form-label" style="margin-bottom:4px">¿Qué quieres que genere la IA?</label>
+          <div class="diary-style-grid">
+            <label class="diary-style-card">
+              <input type="radio" name="diaryMediaFormatRadio" value="ppt" checked />
+              <span><strong>📊 PPT</strong><small>Presentación .pptx descargable</small></span>
+            </label>
+            <label class="diary-style-card">
+              <input type="radio" name="diaryMediaFormatRadio" value="poster" />
+              <span><strong>🖼 Cartel</strong><small>Póster / infografía .png o .pdf</small></span>
+            </label>
+            <label class="diary-style-card">
+              <input type="radio" name="diaryMediaFormatRadio" value="video" />
+              <span><strong>🎬 Vídeo</strong><small>Vídeo .mp4 con fotos y voz</small></span>
+            </label>
           </div>
-          <input type="range" id="diaryVideoDurationRange" min="30" max="300" step="15" value="60" disabled />
-          <div class="diary-video-slider-scale"><span>30 s</span><span>2 min</span><span>5 min máx.</span></div>
+        </div>
+
+        <div id="diaryMultimediaDurationWrap" style="margin-bottom:8px">
+          <div class="diary-video-row">
+            <label class="checkbox-row" style="margin:0;font-size:12px;font-weight:600">
+              <input type="checkbox" id="chkDiaryMediaAutoDur" checked />
+              <span>Duración automática según contenido</span>
+            </label>
+          </div>
+          <div class="diary-video-slider-group">
+            <div class="diary-video-slider-head">
+              <span>Duración objetivo</span>
+              <strong class="mono" id="diaryMediaDurationVal">Automático</strong>
+            </div>
+            <input type="range" id="diaryMediaDurationRange" min="30" max="300" step="15" value="60" disabled />
+            <div class="diary-video-slider-scale"><span>30 s</span><span>2 min</span><span>5 min máx.</span></div>
+          </div>
+        </div>
+        <div id="diaryMultimediaPosterHint" style="display:none;font-size:11px;color:var(--ink-muted);margin-bottom:8px;padding:5px 8px;border-radius:7px;background:var(--bg-surface);border:1px dashed var(--border-subtle)">
+          ℹ️ En formato <strong>Cartel</strong> no aplica duración: la IA diseñará una lámina de alta resolución lista para descargar.
         </div>
 
         <div class="diary-video-slider-group">
           <div class="diary-video-slider-head">
             <span>Nivel de detalle</span>
-            <strong id="diaryVideoDetailVal">Normal</strong>
+            <strong id="diaryMediaDetailVal">Normal</strong>
           </div>
-          <input type="range" id="diaryVideoDetailRange" min="0" max="2" step="1" value="1" />
-          <div class="diary-video-slider-scale"><span>Resumen</span><span>Normal</span><span>Verbose</span></div>
+          <input type="range" id="diaryMediaDetailRange" min="0" max="2" step="1" value="1" />
+          <div class="diary-video-slider-scale"><span>Resumen</span><span>Normal</span><span>Detallado</span></div>
         </div>
 
-        <div style="margin-top:8px">
-          <div style="font-size:11.5px;font-weight:700;margin-bottom:4px">Calidad y tamaño de salida</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-            <label class="diary-quality-opt">
-              <input type="radio" name="diaryVideoQualityRadio" value="whatsapp" checked />
-              <span><strong>Móvil WhatsApp</strong><small>720×1280 · ≤ 20 MB</small></span>
-            </label>
-            <label class="diary-quality-opt">
-              <input type="radio" name="diaryVideoQualityRadio" value="hd" />
-              <span><strong>Alta (HD)</strong><small>1080×1920 · más peso</small></span>
-            </label>
-          </div>
+        <div class="form-group" style="margin:8px 0 6px">
+          <label class="form-label" for="diaryMediaInstructions" style="font-size:11.5px;margin-bottom:4px">Instrucciones adicionales para la IA (opcional)</label>
+          <textarea id="diaryMediaInstructions" class="textarea" rows="3" placeholder="Ej: estilo documental elegante, destaca la historia y las mejores fotos, subtítulos grandes, entrégamelo listo para descargar..." style="width:100%;font-size:11.5px;resize:vertical"></textarea>
         </div>
 
-        <div id="diaryVideoSizeWarning" class="diary-video-warn" style="display:none"></div>
-
-        <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
-          <label for="diaryVideoVoiceSelect" style="font-size:11.5px;font-weight:700">Voz en off (español)</label>
-          <div class="diary-voice-row">
-            <select id="diaryVideoVoiceSelect" class="select" style="font-size:11.5px;flex:1;min-width:0">
-              <optgroup label="🎙 Voces Neuronales Documental (sin robot)">
-                <option value="edge:es-ES-AlvaroNeural" selected>Álvaro (España · documental grave)</option>
-                <option value="edge:es-ES-ElviraNeural">Elvira (España · cálida natural)</option>
-                <option value="edge:es-ES-XimenaNeural">Ximena (España · joven expresiva)</option>
-                <option value="edge:es-MX-JorgeNeural">Jorge (México · narrador claro)</option>
-                <option value="edge:es-MX-DaliaNeural">Dalia (México · natural)</option>
-                <option value="edge:es-AR-TomasNeural">Tomás (Argentina · cálido)</option>
-              </optgroup>
-              <optgroup id="diaryAndroidVoicesGroup" label="🗣 Voces instaladas en tu móvil (offline)">
-                <option value="android:auto">Mejor voz española del dispositivo (offline)</option>
-              </optgroup>
-              <option value="none">🔇 Sin voz (solo diapositivas / música)</option>
-            </select>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryPreviewVoice" title="Escuchar prueba de voz">▶ Probar</button>
-          </div>
-          <div class="diary-video-slider-group" style="margin-top:5px">
-            <div class="diary-video-slider-head">
-              <span>Velocidad de la voz</span>
-              <strong class="mono" id="diaryVideoSpeedVal">0.95× (Documental)</strong>
-            </div>
-            <input type="range" id="diaryVideoSpeedRange" min="0.75" max="1.30" step="0.05" value="0.95" />
-            <div class="diary-video-slider-scale"><span>0.75× Lenta</span><span>1.0× Normal</span><span>1.30× Rápida</span></div>
-          </div>
-        </div>
-
-        <div style="margin-top:8px">
-          <div style="font-size:11.5px;font-weight:700;margin-bottom:4px">Música de fondo opcional (12% bajo voz)</div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryPickMusic">🎵 Elegir MP3/Audio</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryClearMusic" style="display:none" title="Quitar música">✕</button>
-            <span id="diaryVideoMusicLabel" style="font-size:11px;color:var(--ink-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Sin música de fondo</span>
-          </div>
-          <input type="file" id="diaryVideoMusicInput" accept="audio/*" hidden />
-        </div>
-
-        <!-- Director IA para Vídeo o Presentación PPT -->
-        <div class="diary-ai-video-box">
-          <div style="font-size:12px;font-weight:700;margin-bottom:4px">🤖 Director IA (Vídeo / Presentación PPT)</div>
-          <textarea id="diaryVideoAiInstructions" class="textarea" rows="2" placeholder="Ej: tono documental emotivo, ~90 s, destaca las fotos del acantilado, transiciones zoom/deslizar o guión PPT..." style="width:100%;font-size:11.5px;resize:vertical;margin-bottom:6px"></textarea>
-          <div style="display:flex;gap:6px">
-            <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryVideoSendAi" style="flex:1;justify-content:center">🤖 Enviar a IA (Vídeo / PPT)</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryVideoApplyAi" title="Pegar y aplicar guión desde el portapapeles">📋 Pegar</button>
-          </div>
-          <div id="diaryVideoAiReturnWrap" style="margin-top:6px;display:none">
-            <textarea id="diaryVideoAiReturn" class="textarea mono" rows="3" placeholder="Pega aquí la respuesta de la IA con el bloque GEODATA_VIDEO_SCRIPT..." style="width:100%;font-size:10.5px;resize:vertical"></textarea>
-            <div style="display:flex;gap:6px;margin-top:4px">
-              <button type="button" class="btn btn-primary btn-sm" id="btnDiaryVideoParseAi" style="flex:1;justify-content:center">✓ Aplicar guión IA</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryVideoClearAi" style="display:none">✕ Quitar</button>
-            </div>
-          </div>
-          <div id="diaryVideoAiStatus" class="diary-ai-video-status" style="display:none"></div>
-        </div>
-
-        <div id="diaryVideoEstimateBox" class="diary-video-est"></div>
+        <div id="diaryMultimediaSummaryBox" class="diary-video-est"></div>
 
         <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
-          <button type="button" class="btn btn-primary btn-block" id="btnDiaryGenerateVideo" style="justify-content:center;font-weight:700">
-            🎬 Generar Vídeo MP4
+          <button type="button" class="btn btn-primary btn-block" id="btnDiaryBuildMultimediaPack" style="justify-content:center;font-weight:700">
+            📦 Preparar y Guardar Paquete IA (.zip)
           </button>
-          <button type="button" class="btn btn-diary-primary btn-block" id="btnDiaryGenerateVideoAi" style="display:none;justify-content:center;font-weight:700">
-            🎬✨ Generar Vídeo con Guión IA
+          <button type="button" class="btn btn-diary-primary btn-block" id="btnDiaryBuildAndOpenAi" style="justify-content:center;font-weight:700">
+            🤖 Preparar Paquete y Abrir IA
           </button>
         </div>
+
+        <details id="diaryMediaPromptPreviewDetails" style="margin-top:8px">
+          <summary style="font-size:11.5px;font-weight:600;color:var(--ink-secondary);cursor:pointer">📝 Ver / copiar instrucciones generadas para la IA</summary>
+          <textarea id="diaryMediaPromptPreview" class="textarea mono" rows="6" readonly placeholder="Aquí aparecerá el prompt completo con el listado de todas las fotos físicas incluidas en el ZIP..." style="width:100%;font-size:10.5px;margin-top:5px;resize:vertical"></textarea>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryCopyMediaPrompt" style="margin-top:5px;width:100%;justify-content:center">📋 Copiar prompt al portapapeles</button>
+        </details>
       </div>
 
       <div id="diaryProgressBox" class="diary-progress-box" style="display:none;margin-top:10px">
@@ -2718,8 +2681,9 @@
         <div class="mono" id="diaryProgressText" style="font-size:11px;margin-top:5px"></div>
       </div>
 
-      <div id="diaryDoneActions" style="display:none;gap:8px;margin-top:10px">
+      <div id="diaryDoneActions" style="display:none;gap:6px;margin-top:10px;flex-wrap:wrap">
         <button type="button" class="btn btn-primary btn-sm" id="btnDiaryShareLastPdf" style="flex:1;justify-content:center">📤 Compartir PDF</button>
+        <button type="button" class="btn btn-diary-primary btn-sm" id="btnDiaryOpenAiAfterPack" style="flex:1;justify-content:center;display:none">🤖 Abrir IA</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryOpenLastPdf" style="flex:1;justify-content:center">📂 Abrir / Descargar</button>
       </div>
     </div>
@@ -2755,10 +2719,10 @@
   <script src="js/pdf-export.js?v=20261230-v2630"></script>
   <script src="js/gis-layers.js?v=20261230-v2401"></script>
   <script src="js/ai-assistant.js?v=20261230-v2401"></script>
-  <script src="js/diary-video.js?v=20261230-v2640"></script>
-  <script src="js/diary.js?v=20261230-v2640"></script>
+  <script src="js/diary-multimedia.js?v=20261230-v2700"></script>
+  <script src="js/diary.js?v=20261230-v2700"></script>
   <script src="js/drive-sync.js?v=20261230-v2401"></script>
   <script src="js/live-share.js?v=20261230-v2401"></script>
-  <script src="js/app.js?v=20261230-v2640"></script>
+  <script src="js/app.js?v=20261230-v2700"></script>
 </body>
 </html>

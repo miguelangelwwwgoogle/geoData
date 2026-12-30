@@ -264,8 +264,8 @@
   function recordDiaryArtifact(dateKey, subDir, kind, entry) {
     const idx = getDiaryIndex();
     const dk = dateKey || getTodayKey();
-    if (!idx[dk]) idx[dk] = { pdfs: [], videos: [] };
-    const listKey = kind === 'video' ? 'videos' : 'pdfs';
+    if (!idx[dk]) idx[dk] = { pdfs: [], videos: [], kits: [] };
+    const listKey = kind === 'multimedia' ? 'kits' : (kind === 'video' ? 'videos' : 'pdfs');
     if (!Array.isArray(idx[dk][listKey])) idx[dk][listKey] = [];
     const existing = idx[dk][listKey].findIndex((x) => x && x.name === entry.name && x.subDir === subDir);
     const full = { ...entry, subDir, savedAt: Date.now() };
@@ -286,7 +286,7 @@
         parsed.folders.forEach((f) => {
           const dk = f.dateKey;
           if (!dk) return;
-          if (!idx[dk]) idx[dk] = { pdfs: [], videos: [] };
+          if (!idx[dk]) idx[dk] = { pdfs: [], videos: [], kits: [] };
           const mergeArr = (arr, targetKey) => {
             if (!Array.isArray(arr)) return;
             if (!Array.isArray(idx[dk][targetKey])) idx[dk][targetKey] = [];
@@ -306,6 +306,7 @@
           };
           mergeArr(f.pdfs, 'pdfs');
           mergeArr(f.videos, 'videos');
+          mergeArr(f.kits, 'kits');
         });
       }
     } catch (_) {}
@@ -539,8 +540,10 @@
   function updateDoneButtonsLabels(kind) {
     const sBtn = $('btnDiaryShareLastPdf');
     const oBtn = $('btnDiaryOpenLastPdf');
-    if (sBtn) sBtn.textContent = kind === 'video' ? '📤 Compartir Vídeo' : '📤 Compartir PDF';
-    if (oBtn) oBtn.textContent = kind === 'video' ? '▶ Abrir / Descargar' : '📂 Abrir / Descargar';
+    const aiBtn = $('btnDiaryOpenAiAfterPack');
+    if (sBtn) sBtn.textContent = kind === 'multimedia' ? '📤 Compartir ZIP' : '📤 Compartir PDF';
+    if (oBtn) oBtn.textContent = kind === 'multimedia' ? '📂 Abrir / Descargar' : '📂 Abrir / Descargar';
+    if (aiBtn) aiBtn.style.display = kind === 'multimedia' ? 'flex' : 'none';
   }
 
   function renderModalCommentsList(route, exec, scopeMode) {
@@ -571,118 +574,6 @@
     const execs = (st.routeExecutionsByRoute && st.routeExecutionsByRoute[route.id]) || [];
     const exec = modalState.execId ? execs.find((e) => e && e.id === modalState.execId) || null : null;
     return { route, exec, execs };
-  }
-
-  let deviceVoicesLoaded = false;
-
-  function loadDeviceTtsVoicesOnce() {
-    if (deviceVoicesLoaded) return;
-    const br = getNativeBridge();
-    const grp = $('diaryAndroidVoicesGroup');
-    if (!br || typeof br.listDiaryTtsVoices !== 'function' || !grp) return;
-    deviceVoicesLoaded = true;
-    const cbId = `diary_voices_${Date.now()}`;
-    window.__geoNativeCallbacks = window.__geoNativeCallbacks || {};
-    window.__geoNativeCallbacks[cbId] = (res) => {
-      try {
-        const p = typeof res === 'string' ? JSON.parse(res) : res;
-        if (!p || !p.ok || !Array.isArray(p.voices) || !p.voices.length) return;
-        const sel = $('diaryVideoVoiceSelect');
-        const prev = sel ? sel.value : '';
-        grp.innerHTML = '<option value="android:auto">Mejor voz española del dispositivo (offline)</option>' +
-          p.voices.map((v) => `<option value="${escapeAttr(v.id)}">${escapeHtml(v.label)}</option>`).join('');
-        if (sel && prev) sel.value = prev;
-      } catch (_) {}
-    };
-    try { br.listDiaryTtsVoices(cbId); } catch (_) {}
-  }
-
-  function formatSpeedLabel(rate) {
-    const r = Number(rate) || 0.95;
-    let tag = 'Normal';
-    if (r <= 0.85) tag = 'Pausada';
-    else if (r <= 0.97) tag = 'Documental';
-    else if (r >= 1.15) tag = 'Rápida';
-    return `${r.toFixed(2)}× (${tag})`;
-  }
-
-  function readVideoOptionsFromUI() {
-    const autoDur = $('chkDiaryVideoAutoDur') ? $('chkDiaryVideoAutoDur').checked : true;
-    const durationSec = $('diaryVideoDurationRange') ? Number($('diaryVideoDurationRange').value) || 60 : 60;
-    const detail = $('diaryVideoDetailRange') ? Number($('diaryVideoDetailRange').value) : 1;
-    const qEl = document.querySelector('input[name="diaryVideoQualityRadio"]:checked');
-    const quality = (qEl && qEl.value === 'hd') ? 'hd' : 'whatsapp';
-    const voiceId = $('diaryVideoVoiceSelect') ? $('diaryVideoVoiceSelect').value : 'edge:es-ES-AlvaroNeural';
-    const speechRate = $('diaryVideoSpeedRange') ? Number($('diaryVideoSpeedRange').value) || 0.95 : 0.95;
-    const voiceMode = voiceId === 'none' ? 'none' : (voiceId.startsWith('android:') ? 'offline' : 'neural');
-    return { autoDuration: autoDur, durationSec, detail, quality, voiceMode, voiceId, speechRate, musicUri: modalState.musicUri || '' };
-  }
-
-  function updateVideoEstimateUI() {
-    const { route, exec } = getActiveModalTarget();
-    const opts = readVideoOptionsFromUI();
-    const durInp = $('diaryVideoDurationRange');
-    const durVal = $('diaryVideoDurationVal');
-    const detVal = $('diaryVideoDetailVal');
-    const spdVal = $('diaryVideoSpeedVal');
-    if (durInp) durInp.disabled = opts.autoDuration;
-    if (durVal) {
-      const m = Math.floor(opts.durationSec / 60);
-      const sec = opts.durationSec % 60;
-      durVal.textContent = opts.autoDuration ? 'Automático' : (m > 0 ? `${m}m ${String(sec).padStart(2, '0')}s` : `${sec} s`);
-    }
-    if (detVal) detVal.textContent = DETAIL_LABELS[Math.max(0, Math.min(2, opts.detail))] || 'Normal';
-    if (spdVal) spdVal.textContent = formatSpeedLabel(opts.speechRate);
-
-    // Persist voice & speed preferences
-    try {
-      const ui = ensureDiaryUiState();
-      if (ui) {
-        ui.videoVoiceId = opts.voiceId;
-        ui.videoSpeechRate = opts.speechRate;
-      }
-    } catch (_) {}
-
-    if (!route || !global.GeoDataDiaryVideo) return;
-
-    const scopeSel = $('diaryPoiScopeSelect');
-    const scopeMode = scopeSel && scopeSel.closest('#diaryPoiScopeWrap') && scopeSel.closest('#diaryPoiScopeWrap').style.display !== 'none'
-      ? scopeSel.value
-      : 'route_only';
-    const rawSnap = buildScopedSnapshot(route, exec, scopeMode);
-    const inc = readDiaryIncludeOptions();
-    const snap = filterSnapshotBySelectedComments(rawSnap, inc);
-    const libPois = ctx.getEnrichedLibraryPoisForExport ? ctx.getEnrichedLibraryPoisForExport() : [];
-    const galPhotos = (ctx.getState().photoGalleryCache) || [];
-    const activeAi = modalState.aiVideoScript || null;
-    const est = global.GeoDataDiaryVideo.estimateVideo(snap, {
-      ...opts,
-      include: inc,
-      aiScript: activeAi || undefined,
-      libraryPois: libPois,
-      galleryPhotos: galPhotos
-    });
-
-    const estBox = $('diaryVideoEstimateBox');
-    if (estBox) {
-      const dm = Math.floor(est.durationSec / 60);
-      const ds = est.durationSec % 60;
-      const pTxt = Number.isFinite(est.photoCount) ? ` · <strong>${est.photoCount}</strong> foto${est.photoCount === 1 ? '' : 's'}` : '';
-      const aiBadge = est.isAiScript ? ' <span style="color:#5eead4;font-weight:700">(Guión IA)</span>' : '';
-      estBox.innerHTML = `<strong>${est.slideCount}</strong> diap.${aiBadge}${pTxt} · <strong>${dm > 0 ? `${dm}m ${String(ds).padStart(2, '0')}s` : `${ds} s`}</strong> · <code>${est.width}×${est.height}</code> · ~<strong>${est.estimatedMb} MB</strong>`;
-    }
-    const warnBox = $('diaryVideoSizeWarning');
-    if (warnBox) {
-      const warnings = [];
-      if (est.exceeds20Mb) warnings.push(`⚠️ El tamaño estimado (<strong>${est.estimatedMb} MB</strong>) supera el límite de <strong>20 MB</strong> recomendado para WhatsApp. Cambia a <em>Móvil WhatsApp</em> para ajustarlo automáticamente.`);
-      if (est.cappedAt5Min) warnings.push('ℹ️ La duración se ajustará al máximo permitido de <strong>5 min</strong>.');
-      if (warnings.length) {
-        warnBox.innerHTML = warnings.join('<br/>');
-        warnBox.style.display = 'block';
-      } else {
-        warnBox.style.display = 'none';
-      }
-    }
   }
 
   function readDiaryIncludeOptions() {
@@ -730,56 +621,49 @@
     el.textContent = `📦 Contenidos a incluir (${parts.length ? parts.join(' · ') : 'mínimo'})`;
   }
 
-  function clearAiVideoScript() {
-    modalState.aiVideoScript = null;
-    if ($('diaryVideoAiStatus')) {
-      $('diaryVideoAiStatus').style.display = 'none';
-      $('diaryVideoAiStatus').innerHTML = '';
-    }
-    if ($('btnDiaryVideoClearAi')) $('btnDiaryVideoClearAi').style.display = 'none';
-    if ($('btnDiaryGenerateVideoAi')) $('btnDiaryGenerateVideoAi').style.display = 'none';
-    updateVideoEstimateUI();
+  function readMultimediaOptionsFromUI() {
+    const fEl = document.querySelector('input[name="diaryMediaFormatRadio"]:checked');
+    const format = (fEl && (fEl.value === 'poster' || fEl.value === 'video')) ? fEl.value : 'ppt';
+    const autoDuration = $('chkDiaryMediaAutoDur') ? $('chkDiaryMediaAutoDur').checked : true;
+    const durationSec = $('diaryMediaDurationRange') ? Number($('diaryMediaDurationRange').value) || 60 : 60;
+    const detail = $('diaryMediaDetailRange') ? Number($('diaryMediaDetailRange').value) : 1;
+    const instructions = ($('diaryMediaInstructions') && $('diaryMediaInstructions').value.trim()) || '';
+    return { format, autoDuration, durationSec, detail, instructions };
   }
 
-  function applyAiVideoScript(rawText, quiet = false) {
-    if (!global.GeoDataDiaryVideo || typeof global.GeoDataDiaryVideo.parseAiVideoScript !== 'function') {
-      return false;
-    }
-    const script = global.GeoDataDiaryVideo.parseAiVideoScript(rawText);
-    if (!script) {
-      if (!quiet && ctx && ctx.toast) ctx.toast('No se encontró un bloque GEODATA_VIDEO_SCRIPT válido.', 3800);
-      return false;
-    }
-    modalState.aiVideoScript = script;
-    // Sync optional voice & speed suggested by AI
-    if (script.voice && $('diaryVideoVoiceSelect')) {
-      const sel = $('diaryVideoVoiceSelect');
-      const hasOpt = Array.from(sel.options).some((o) => o.value === script.voice);
-      if (hasOpt) sel.value = script.voice;
-    }
-    if (Number.isFinite(script.speechRate) && $('diaryVideoSpeedRange')) {
-      $('diaryVideoSpeedRange').value = String(script.speechRate);
-    }
-    const photoRefs = new Set();
-    const transSet = new Set();
-    script.slides.forEach((s) => {
-      (s.photos || []).forEach((f) => photoRefs.add(f));
-      if (s.transition) transSet.add(s.transition);
-    });
-    const statusEl = $('diaryVideoAiStatus');
-    if (statusEl) {
-      statusEl.innerHTML = `✅ <strong>Guión IA activo</strong>: ${script.slides.length} diap. · ~<strong>${script.totalDurationSec} s</strong> · <strong>${photoRefs.size}</strong> fotos · transiciones: <code>${Array.from(transSet).join(', ')}</code>${script.voice ? ` · voz: <code>${escapeHtml(script.voice)}</code>` : ''}`;
-      statusEl.style.display = 'block';
-    }
-    if ($('diaryVideoAiReturnWrap')) $('diaryVideoAiReturnWrap').style.display = 'block';
-    if ($('btnDiaryVideoClearAi')) $('btnDiaryVideoClearAi').style.display = '';
-    if ($('btnDiaryGenerateVideoAi')) $('btnDiaryGenerateVideoAi').style.display = 'flex';
-    updateVideoEstimateUI();
-    if (!quiet && ctx && ctx.toast) ctx.toast(`🤖 Guión IA aplicado (${script.slides.length} diapositivas). Pulsa «Generar Vídeo con Guión IA».`, 4000);
-    return true;
-  }
+  function updateMultimediaSummaryUI() {
+    const { route, exec } = getActiveModalTarget();
+    const opts = readMultimediaOptionsFromUI();
+    const durWrap = $('diaryMultimediaDurationWrap');
+    const posterHint = $('diaryMultimediaPosterHint');
+    const durInp = $('diaryMediaDurationRange');
+    const durVal = $('diaryMediaDurationVal');
+    const detVal = $('diaryMediaDetailVal');
+    const isPoster = opts.format === 'poster';
 
-  async function buildVideoAiPrompt(route, exec) {
+    if (durWrap) durWrap.style.display = isPoster ? 'none' : '';
+    if (posterHint) posterHint.style.display = isPoster ? 'block' : 'none';
+    if (durInp) durInp.disabled = opts.autoDuration;
+    if (durVal) {
+      const m = Math.floor(opts.durationSec / 60);
+      const sec = opts.durationSec % 60;
+      durVal.textContent = opts.autoDuration ? 'Automático' : (m > 0 ? `${m}m ${String(sec).padStart(2, '0')}s` : `${sec} s`);
+    }
+    if (detVal) detVal.textContent = DETAIL_LABELS[Math.max(0, Math.min(2, opts.detail))] || 'Normal';
+
+    // Persist user multimedia preferences
+    try {
+      const ui = ensureDiaryState();
+      if (ui) {
+        ui.mediaFormat = opts.format;
+        ui.mediaAutoDur = opts.autoDuration;
+        ui.mediaDurationSec = opts.durationSec;
+        ui.mediaDetail = opts.detail;
+      }
+    } catch (_) {}
+
+    if (!route || !global.GeoDataDiaryMultimedia) return;
+
     const scopeSel = $('diaryPoiScopeSelect');
     const scopeMode = scopeSel && scopeSel.closest('#diaryPoiScopeWrap') && scopeSel.closest('#diaryPoiScopeWrap').style.display !== 'none'
       ? scopeSel.value
@@ -788,88 +672,27 @@
     const inc = readDiaryIncludeOptions();
     const snap = filterSnapshotBySelectedComments(rawSnap, inc);
     const libPois = ctx.getEnrichedLibraryPoisForExport ? ctx.getEnrichedLibraryPoisForExport() : [];
-    const galPhotos = await resolveGalleryPhotosForExport();
-    const opts = readVideoOptionsFromUI();
-    const userInstr = ($('diaryVideoAiInstructions') && $('diaryVideoAiInstructions').value.trim()) || '';
+    const galPhotos = (ctx.getState().photoGalleryCache) || [];
+    const sum = global.GeoDataDiaryMultimedia.summarizePack(snap, {
+      include: inc,
+      libraryPois: libPois,
+      galleryPhotos: galPhotos
+    });
 
-    const analyzed = snap.analyzed || (global.GPXEngine && Array.isArray(snap.track) && snap.track.length >= 2
-      ? global.GPXEngine.analyzeTrack(snap.track, snap.activity || 'senderismo')
-      : null);
-    const s = (analyzed && analyzed.stats) || {};
-    const catalog = (inc.photos && global.GeoDataDiaryVideo && typeof global.GeoDataDiaryVideo.collectPhotoCatalog === 'function')
-      ? global.GeoDataDiaryVideo.collectPhotoCatalog(snap, libPois, galPhotos)
-      : [];
-
-    const lines = [
-      'Eres director documental y guionista de vídeo vertical 9:16 y presentaciones PPT sobre naturaleza, patrimonio y viajes.',
-      `TÍTULO DEL RECORRIDO: ${snap.name || 'Recorrido'}`,
-      snap.zone ? `Lugar / entorno: ${snap.zone}` : '',
-      snap.description ? `Qué ofrece el recorrido: ${String(snap.description).slice(0, 900)}` : '',
-      userInstr ? `\nINSTRUCCIONES DEL USUARIO: ${userInstr}` : '',
-      `\nEstilo de locución: duración ${opts.autoDuration ? 'automática' : `${opts.durationSec} s`} · detalle ${DETAIL_LABELS[opts.detail] || 'Normal'} · voz ${opts.voiceId} · velocidad ${opts.speechRate}x.`
-    ].filter(Boolean);
-
-    if (inc.pois && Array.isArray(snap.pois) && snap.pois.length) {
-      lines.push('\nLUGARES Y PARADAS DEL RECORRIDO:');
-      snap.pois.slice(0, 20).forEach((p, i) => {
-        lines.push(`${i + 1}. ${p.name || 'Lugar'}${p.desc || p.description ? ` — ${String(p.desc || p.description).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
-      });
+    const box = $('diaryMultimediaSummaryBox');
+    if (box) {
+      const fTxt = opts.format === 'ppt' ? '📊 PPT (.pptx)' : (opts.format === 'poster' ? '🖼 Cartel (.png/.pdf)' : '🎬 Vídeo (.mp4)');
+      const extras = [];
+      if (sum.hasMap) extras.push('mapa');
+      if (sum.hasElevation) extras.push('perfil');
+      if (sum.hasHealth) extras.push('salud');
+      if (sum.turnCount > 0 && inc.turns) extras.push('giros');
+      box.innerHTML = `<strong>${fTxt}</strong> · <strong>${sum.photoCount}</strong> foto${sum.photoCount === 1 ? '' : 's'} física${sum.photoCount === 1 ? '' : 's'} · <strong>${sum.stopCount}</strong> parada${sum.stopCount === 1 ? '' : 's'} · <strong>${sum.commentCount}</strong> coment.${extras.length ? ` · + ${extras.join(', ')}` : ''}`;
     }
-    if (inc.comments && Array.isArray(snap.comments) && snap.comments.length) {
-      lines.push('\nNOTAS Y RELATO DEL VIAJE:');
-      snap.comments.slice(0, 12).forEach((c, i) => {
-        lines.push(`${i + 1}. ${String(c.text || '').replace(/\s+/g, ' ').slice(0, 340)}`);
-      });
-    }
-    if (inc.photos && catalog.length) {
-      lines.push('\nFOTOGRAFÍAS DISPONIBLES (asigna cada ID F1..FN a la escena del lugar que le corresponde):');
-      catalog.slice(0, 40).forEach((p) => {
-        lines.push(`- ${p.id}: ${p.caption}`);
-      });
-    }
-
-    lines.push(
-      '\nREGLAS EDITORIALES IMPRESCINDIBLES:',
-      '- NO incluyas datos de GPS, coordenadas, kilómetros, desnivel, altitudes, minutos ni cifras técnicas.',
-      '- NO menciones geoData ni cómo está organizada la ruta (no digas "POI", "biblioteca", "track", "galería", "diapositiva" ni "registrado con").',
-      '- Habla EXCLUSIVAMENTE de qué hay en la ruta: el paisaje, la historia, los rincones, la atmósfera y lo que se disfruta al visitarlo.',
-      '- Asigna las fotos de cada lugar (F#) DIRECTAMENTE a su propia escena, sin dejar todas las fotos juntas al final.',
-      '',
-      'OBJETIVO DOBLE:',
-      '1) Redacta un guión legible (válido también para una presentación PPT).',
-      '2) Al final, devuelve EXACTAMENTE este bloque legible para montar el vídeo en local:',
-      '',
-      'GEODATA_VIDEO_SCRIPT',
-      '{',
-      `  "title": "${String(snap.name || 'Recorrido').replace(/"/g, '')}",`,
-      `  "voice": "${opts.voiceId}",`,
-      `  "speechRate": ${opts.speechRate},`,
-      '  "transition": "fade",',
-      '  "slides": [',
-      '    {',
-      '      "kind": "route_intro",',
-      '      "badge": "RECORRIDO",',
-      '      "title": "Título atractivo",',
-      '      "subtitle": "Subtítulo evocador sin números técnicos",',
-      '      "photos": ["F1", "F2"],',
-      '      "durationSec": 7,',
-      '      "transition": "fade",',
-      '      "narration": "Locución documental natural sobre el lugar y lo que descubriremos."',
-      '    }',
-      '  ]',
-      '}',
-      'END_GEODATA_VIDEO_SCRIPT',
-      '',
-      'Formato JSON:',
-      '- kind permitido: "route_intro" (mapa al inicio), "index" (lugares del camino), "stop", "comment", "collage" (solo si sobran fotos no mostradas), "outro".',
-      '- transition permitida: "fade", "slide_left", "zoom", "cut".',
-      '- durationSec entre 3 y 25 segundos por escena (total recomendado ≤ 300 s).'
-    );
-    return lines.join('\n');
   }
 
   function switchModalOutputMode(mode) {
-    modalState.activeMode = mode === 'video' ? 'video' : 'pdf';
+    modalState.activeMode = (mode === 'multimedia' || mode === 'video') ? 'multimedia' : 'pdf';
     document.querySelectorAll('[data-diary-out-mode]').forEach((b) => {
       const act = b.dataset.diaryOutMode === modalState.activeMode;
       b.classList.toggle('active', act);
@@ -877,21 +700,27 @@
       b.classList.toggle('btn-secondary', !act);
     });
     const pdfPane = $('diaryPdfOptionsPane');
-    const vidPane = $('diaryVideoOptionsPane');
+    const mediaPane = $('diaryMultimediaOptionsPane');
     if (pdfPane) pdfPane.style.display = modalState.activeMode === 'pdf' ? '' : 'none';
-    if (vidPane) vidPane.style.display = modalState.activeMode === 'video' ? '' : 'none';
-    if (modalState.activeMode === 'video') {
+    if (mediaPane) mediaPane.style.display = modalState.activeMode === 'multimedia' ? '' : 'none';
+    if (modalState.activeMode === 'multimedia') {
       try {
-        const ui = ensureDiaryUiState();
-        if (ui && ui.videoVoiceId && $('diaryVideoVoiceSelect')) {
-          $('diaryVideoVoiceSelect').value = ui.videoVoiceId;
+        const ui = ensureDiaryState();
+        if (ui && ui.mediaFormat) {
+          const r = document.querySelector(`input[name="diaryMediaFormatRadio"][value="${ui.mediaFormat}"]`);
+          if (r) r.checked = true;
         }
-        if (ui && Number.isFinite(Number(ui.videoSpeechRate)) && $('diaryVideoSpeedRange')) {
-          $('diaryVideoSpeedRange').value = String(ui.videoSpeechRate);
+        if (ui && typeof ui.mediaAutoDur === 'boolean' && $('chkDiaryMediaAutoDur')) {
+          $('chkDiaryMediaAutoDur').checked = ui.mediaAutoDur;
+        }
+        if (ui && Number.isFinite(Number(ui.mediaDurationSec)) && $('diaryMediaDurationRange')) {
+          $('diaryMediaDurationRange').value = String(ui.mediaDurationSec);
+        }
+        if (ui && Number.isFinite(Number(ui.mediaDetail)) && $('diaryMediaDetailRange')) {
+          $('diaryMediaDetailRange').value = String(ui.mediaDetail);
         }
       } catch (_) {}
-      loadDeviceTtsVoicesOnce();
-      updateVideoEstimateUI();
+      updateMultimediaSummaryUI();
     }
   }
 
@@ -902,13 +731,13 @@
     }
     const overlay = $('routeDiaryOverlay');
     if (!overlay) return;
-    const switchingRoute = modalState.routeId !== route.id;
     modalState.routeId = route.id;
     modalState.execId = exec ? exec.id : null;
     modalState.lastBlob = null;
     modalState.lastFilename = '';
     modalState.lastNativeUri = '';
     modalState.lastDisplayPath = '';
+    modalState.lastPromptText = '';
     modalState.generating = false;
 
     const st = ctx.getState();
@@ -936,17 +765,15 @@
     }
     renderModalCommentsList(route, exec, scopeSel ? scopeSel.value : 'route_and_current');
 
-    if (switchingRoute) {
-      clearAiVideoScript();
-    }
     if ($('diaryProgressBox')) $('diaryProgressBox').style.display = 'none';
     if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'none';
+    if ($('diaryMediaPromptPreview')) $('diaryMediaPromptPreview').value = '';
     if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').disabled = false;
-    if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').disabled = false;
-    if ($('btnDiaryGenerateVideoAi')) $('btnDiaryGenerateVideoAi').disabled = false;
+    if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').disabled = false;
+    if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').disabled = false;
     updateContentSelectSummary();
 
-    switchModalOutputMode(initialMode === 'video' ? 'video' : 'pdf');
+    switchModalOutputMode((initialMode === 'multimedia' || initialMode === 'video') ? 'multimedia' : 'pdf');
     overlay.classList.add('open');
   }
 
@@ -1022,21 +849,16 @@
     }
   }
 
-  async function handleGenerateRouteDiaryVideo(useAiScript = false) {
+  async function handleBuildMultimediaPack(openAiAfter = false) {
     if (modalState.generating) return;
     const { route, exec } = getActiveModalTarget();
     if (!route) return;
-    if (!global.GeoDataDiaryVideo || typeof global.GeoDataDiaryVideo.generateDiaryVideo !== 'function') {
-      ctx.toast('Motor de vídeo no disponible.');
-      return;
-    }
-    const aiScript = useAiScript ? (modalState.aiVideoScript || null) : null;
-    if (useAiScript && !aiScript) {
-      ctx.toast('Primero pega y aplica un guión IA válido (GEODATA_VIDEO_SCRIPT).');
+    if (!global.GeoDataDiaryMultimedia || typeof global.GeoDataDiaryMultimedia.buildMultimediaAiPack !== 'function') {
+      if (ctx && ctx.toast) ctx.toast('Preparador multimedia IA no disponible.');
       return;
     }
 
-    const opts = readVideoOptionsFromUI();
+    const opts = readMultimediaOptionsFromUI();
     const scopeSel = $('diaryPoiScopeSelect');
     const scopeMode = scopeSel && scopeSel.closest('#diaryPoiScopeWrap') && scopeSel.closest('#diaryPoiScopeWrap').style.display !== 'none'
       ? scopeSel.value
@@ -1048,24 +870,19 @@
     const subDir = getRouteDiarySubdir(route, exec);
     const libraryPois = ctx.getEnrichedLibraryPoisForExport ? ctx.getEnrichedLibraryPoisForExport() : [];
     const galleryPhotos = await resolveGalleryPhotosForExport();
-    const baseName = `${slugify(snap.name || route.name)}${aiScript ? '-video-ia' : '-video'}`;
 
     modalState.generating = true;
-    if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').disabled = true;
-    if ($('btnDiaryGenerateVideoAi')) $('btnDiaryGenerateVideoAi').disabled = true;
+    if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').disabled = true;
+    if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').disabled = true;
     if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'none';
-    setProgress(3, aiScript ? 'Preparando vídeo con Guión IA...' : 'Preparando vídeo vertical 9:16...');
+    setProgress(3, 'Preparando paquete multimedia IA (.zip)...');
 
     try {
-      const res = await global.GeoDataDiaryVideo.generateDiaryVideo(
+      const res = await global.GeoDataDiaryMultimedia.buildMultimediaAiPack(
         snap,
         {
           ...opts,
           include: inc,
-          aiScript: aiScript || undefined,
-          health: snap.health || route.health || null,
-          subDir,
-          filename: baseName,
           libraryPois,
           galleryPhotos,
           mapLayer: ctx.getActiveTileKey ? ctx.getActiveTileKey() : 'osm'
@@ -1073,43 +890,43 @@
         { onProgress: (pct, msg) => setProgress(pct, msg) }
       );
 
-      let displayPath = res.displayPath || '';
-      let nativeUri = res.uri || '';
-      if (res.native) {
-        recordDiaryArtifact(dateKey, res.subDir || subDir, 'video', {
-          name: res.filename || `${baseName}.mp4`,
-          uri: nativeUri,
-          size: res.sizeBytes || 0,
-          displayPath
-        });
-      } else if (res.blob) {
-        const saved = await persistDiaryBlob(res.blob, subDir, res.filename, res.mimeType || 'video/webm', 'video', dateKey);
-        displayPath = saved.displayPath;
-        nativeUri = saved.uri;
-      }
+      const saved = await persistDiaryBlob(res.blob, subDir, res.filename, 'application/zip', 'multimedia', dateKey);
+      modalState.lastKind = 'multimedia';
+      modalState.lastBlob = res.blob;
+      modalState.lastFilename = res.filename;
+      modalState.lastMimeType = 'application/zip';
+      modalState.lastNativeUri = saved.uri;
+      modalState.lastDisplayPath = saved.displayPath;
+      modalState.lastPromptText = res.promptText || '';
+      updateDoneButtonsLabels('multimedia');
 
-      modalState.lastKind = 'video';
-      modalState.lastBlob = res.blob || null;
-      modalState.lastFilename = res.filename || `${baseName}.mp4`;
-      modalState.lastMimeType = res.mimeType || 'video/mp4';
-      modalState.lastNativeUri = nativeUri;
-      modalState.lastDisplayPath = displayPath;
-      updateDoneButtonsLabels('video');
+      if ($('diaryMediaPromptPreview')) $('diaryMediaPromptPreview').value = res.promptText || '';
+      if ($('diaryMediaPromptPreviewDetails')) $('diaryMediaPromptPreviewDetails').open = true;
+
+      try {
+        if (res.promptText && navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(res.promptText);
+        }
+      } catch (_) {}
 
       const mb = ((res.sizeBytes || 0) / (1024 * 1024)).toFixed(2);
-      const voiceInfo = res.voiceUsed ? ` · 🎙 ${res.voiceUsed}` : '';
-      setProgress(100, `✅ Vídeo${aiScript ? ' IA' : ''} listo (${res.slideCount} diap. · ${mb} MB${voiceInfo}): ${displayPath}`);
+      setProgress(100, `✅ Paquete IA listo (${res.photoCount} fotos físicas · ${res.commentCount} coment. · ${mb} MB): ${saved.displayPath}`);
       if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'flex';
-      if (ctx.toast) ctx.toast(`🎬 Vídeo${aiScript ? ' IA' : ''} generado (${mb} MB${voiceInfo})`, 4200);
+      if (ctx.toast) ctx.toast(`📦 Paquete IA guardado (${res.photoCount} fotos · ${mb} MB). Adjunta el ZIP en tu IA.`, 4200);
       if (ctx.getState().activeTab === 'diary') renderDiaryPanel();
       if (ctx.getState().chartMode === 'diary') renderDiaryBottomBar();
+
+      if (openAiAfter && ctx && ctx.openAiWithPrompt) {
+        const label = opts.format === 'ppt' ? 'Kit PPT IA' : (opts.format === 'poster' ? 'Kit Cartel IA' : 'Kit Vídeo IA');
+        ctx.openAiWithPrompt(res.promptText, label);
+      }
     } catch (err) {
       setProgress(0, `Error: ${err && err.message ? err.message : String(err)}`);
-      if (ctx.toast) ctx.toast('Error generando vídeo: ' + (err && err.message ? err.message : String(err)), 4500);
+      if (ctx.toast) ctx.toast('Error preparando paquete IA: ' + (err && err.message ? err.message : String(err)), 4500);
     } finally {
       modalState.generating = false;
-      if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').disabled = false;
-      if ($('btnDiaryGenerateVideoAi')) $('btnDiaryGenerateVideoAi').disabled = false;
+      if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').disabled = false;
+      if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').disabled = false;
     }
   }
 
@@ -1365,10 +1182,11 @@
 
   function renderArtifactsListHtml(dateKey) {
     const idx = getDiaryIndex();
-    const rec = idx[dateKey] || { pdfs: [], videos: [] };
+    const rec = idx[dateKey] || { pdfs: [], videos: [], kits: [] };
     const pdfs = Array.isArray(rec.pdfs) ? rec.pdfs : [];
+    const kits = Array.isArray(rec.kits) ? rec.kits : [];
     const videos = Array.isArray(rec.videos) ? rec.videos : [];
-    if (!pdfs.length && !videos.length) return '';
+    if (!pdfs.length && !kits.length && !videos.length) return '';
     const renderItem = (it, mime, icon) => `
       <div class="diary-artifact-row">
         <div class="diary-artifact-info">
@@ -1383,6 +1201,7 @@
       </div>`;
     return `<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
       ${pdfs.map((p) => renderItem(p, 'application/pdf', '📄')).join('')}
+      ${kits.map((k) => renderItem(k, 'application/zip', '📦')).join('')}
       ${videos.map((v) => renderItem(v, 'video/mp4', '🎬')).join('')}
     </div>`;
   }
@@ -1415,6 +1234,7 @@
       const hasRoutes = byDate.has(dk);
       const dIdx = idx[dk] || {};
       const hasPdf = Array.isArray(dIdx.pdfs) && dIdx.pdfs.length > 0;
+      const hasKit = Array.isArray(dIdx.kits) && dIdx.kits.length > 0;
       const hasVid = Array.isArray(dIdx.videos) && dIdx.videos.length > 0;
       const cls = [
         'diary-cal-cell',
@@ -1429,7 +1249,7 @@
           <span class="diary-cal-dots">
             ${hasRoutes ? '<i class="diary-dot-route" title="Con ruta/recorrido"></i>' : ''}
             ${hasPdf ? '<i class="diary-dot-pdf" title="PDF generado">📄</i>' : ''}
-            ${hasVid ? '<i class="diary-dot-vid" title="Vídeo generado">🎬</i>' : ''}
+            ${hasKit ? '<i class="diary-dot-vid" title="Paquete Multimedia IA">📦</i>' : (hasVid ? '<i class="diary-dot-vid" title="Vídeo guardado">🎬</i>' : '')}
           </span>
         </button>`);
     }
@@ -1449,7 +1269,7 @@
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">
               <button type="button" class="btn ${inTrip ? 'btn-primary' : 'btn-secondary'} btn-sm" data-diary-toggle-trip-route="${ei}" style="padding:3px 7px;font-size:10.5px" title="Incluir o quitar esta ruta del Diario de Viaje">${inTrip ? '☑️ En viaje' : '☐ Viaje'}</button>
               <button type="button" class="btn btn-primary btn-sm" data-diary-gen-pdf="${ei}" style="padding:3px 7px;font-size:10.5px">📄 PDF</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-diary-gen-vid="${ei}" style="padding:3px 7px;font-size:10.5px">🎬 Vídeo</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-diary-gen-vid="${ei}" style="padding:3px 7px;font-size:10.5px">✨ IA Pack</button>
               <button type="button" class="btn btn-secondary btn-sm" data-diary-open-route="${escapeAttr(r.id)}" data-diary-open-exec="${escapeAttr(ex ? ex.id : '')}" style="padding:3px 7px;font-size:10.5px">↗ Abrir</button>
             </div>
           </div>`;
@@ -1484,7 +1304,7 @@
           <div class="diary-cal-legend">
             <span><i class="diary-dot-route"></i> Ruta</span>
             <span>📄 PDF</span>
-            <span>🎬 Vídeo</span>
+            <span>📦 Kit IA</span>
             <span>☑️ Viaje</span>
           </div>
         `}
@@ -1582,7 +1402,7 @@
     body.querySelectorAll('[data-diary-gen-vid]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ent = dayEntries[Number(btn.dataset.diaryGenVid)];
-        if (ent) openRouteDiaryModal(ent.route, ent.exec || null, 'video');
+        if (ent) openRouteDiaryModal(ent.route, ent.exec || null, 'multimedia');
       });
     });
     body.querySelectorAll('[data-diary-open-route]').forEach((btn) => {
@@ -1695,7 +1515,7 @@
           <div class="crono-bottom-actions">
             ${entries.length === 1 ? `<button type="button" class="btn ${singleInTrip ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnBottomDiaryTrip" style="padding:4px 7px;font-size:10.5px">${singleInTrip ? '☑️' : '☐'} Viaje (${ui.travelItems.length})</button>` : ''}
             <button type="button" class="btn btn-primary btn-sm" id="btnBottomDiaryPdf" ${!entries.length ? 'disabled' : ''} style="padding:4px 7px;font-size:10.5px">📄 PDF</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnBottomDiaryVid" ${!entries.length ? 'disabled' : ''} style="padding:4px 7px;font-size:10.5px">🎬 Vídeo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBottomDiaryVid" ${!entries.length ? 'disabled' : ''} style="padding:4px 7px;font-size:10.5px">✨ IA Pack</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnBottomDiaryFrame" ${!entries.length ? 'disabled' : ''} style="padding:4px 7px;font-size:10.5px">🗺</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btnBottomDiaryHide" style="padding:4px 7px;font-size:10.5px">🧹</button>
           </div>
@@ -1752,7 +1572,7 @@
       });
     });
     if ($('btnBottomDiaryPdf')) $('btnBottomDiaryPdf').addEventListener('click', () => { if (entries[0]) openRouteDiaryModal(entries[0].route, entries[0].exec || null, 'pdf'); });
-    if ($('btnBottomDiaryVid')) $('btnBottomDiaryVid').addEventListener('click', () => { if (entries[0]) openRouteDiaryModal(entries[0].route, entries[0].exec || null, 'video'); });
+    if ($('btnBottomDiaryVid')) $('btnBottomDiaryVid').addEventListener('click', () => { if (entries[0]) openRouteDiaryModal(entries[0].route, entries[0].exec || null, 'multimedia'); });
     if ($('btnBottomDiaryFrame')) $('btnBottomDiaryFrame').addEventListener('click', () => renderDiaryDayOnMap(selectedDate, true));
     if ($('btnBottomDiaryHide')) $('btnBottomDiaryHide').addEventListener('click', clearDiaryMapLayer);
   }
@@ -1787,27 +1607,27 @@
       $('diaryPoiScopeSelect').addEventListener('change', (e) => {
         const { route, exec } = getActiveModalTarget();
         if (route) renderModalCommentsList(route, exec, e.target.value);
-        if (modalState.activeMode === 'video') updateVideoEstimateUI();
+        if (modalState.activeMode === 'multimedia') updateMultimediaSummaryUI();
       });
     }
     if ($('btnDiaryCommentsAll')) {
       $('btnDiaryCommentsAll').addEventListener('click', () => {
         document.querySelectorAll('.diary-cmt-chk').forEach((c) => { c.checked = true; });
         updateContentSelectSummary();
-        if (modalState.activeMode === 'video') updateVideoEstimateUI();
+        if (modalState.activeMode === 'multimedia') updateMultimediaSummaryUI();
       });
     }
     if ($('btnDiaryCommentsNone')) {
       $('btnDiaryCommentsNone').addEventListener('click', () => {
         document.querySelectorAll('.diary-cmt-chk').forEach((c) => { c.checked = false; });
         updateContentSelectSummary();
-        if (modalState.activeMode === 'video') updateVideoEstimateUI();
+        if (modalState.activeMode === 'multimedia') updateMultimediaSummaryUI();
       });
     }
     if ($('diaryCommentsChecklist')) {
       $('diaryCommentsChecklist').addEventListener('change', () => {
         updateContentSelectSummary();
-        if (modalState.activeMode === 'video') updateVideoEstimateUI();
+        if (modalState.activeMode === 'multimedia') updateMultimediaSummaryUI();
       });
     }
     ['chkDiaryIncMap', 'chkDiaryIncElevation', 'chkDiaryIncTimeline', 'chkDiaryIncPois', 'chkDiaryIncPhotos', 'chkDiaryIncComments', 'chkDiaryIncHealth', 'chkDiaryIncTurns'].forEach((id) => {
@@ -1815,159 +1635,49 @@
       if (el) {
         el.addEventListener('change', () => {
           updateContentSelectSummary();
-          if (modalState.activeMode === 'video') updateVideoEstimateUI();
+          if (modalState.activeMode === 'multimedia') updateMultimediaSummaryUI();
         });
       }
     });
     if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').addEventListener('click', handleGenerateRouteDiaryPdf);
-    if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').addEventListener('click', () => handleGenerateRouteDiaryVideo(false));
-    if ($('btnDiaryGenerateVideoAi')) $('btnDiaryGenerateVideoAi').addEventListener('click', () => handleGenerateRouteDiaryVideo(true));
+    if ($('btnDiaryBuildMultimediaPack')) $('btnDiaryBuildMultimediaPack').addEventListener('click', () => handleBuildMultimediaPack(false));
+    if ($('btnDiaryBuildAndOpenAi')) $('btnDiaryBuildAndOpenAi').addEventListener('click', () => handleBuildMultimediaPack(true));
 
-    // AI Video / PPT Director buttons
-    if ($('btnDiaryVideoSendAi')) {
-      $('btnDiaryVideoSendAi').addEventListener('click', async () => {
-        const { route, exec } = getActiveModalTarget();
-        if (!route) return;
-        const prompt = await buildVideoAiPrompt(route, exec);
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(prompt);
-          }
-        } catch (_) {}
-        if ($('diaryVideoAiReturnWrap')) $('diaryVideoAiReturnWrap').style.display = 'block';
-        if (ctx && ctx.openAiWithPrompt) {
-          ctx.openAiWithPrompt(prompt, 'Director Vídeo / PPT');
-        } else if (ctx && ctx.toast) {
-          ctx.toast('📋 Prompt de Vídeo / PPT copiado al portapapeles.', 3500);
-        }
-      });
-    }
-    if ($('btnDiaryVideoApplyAi')) {
-      $('btnDiaryVideoApplyAi').addEventListener('click', async () => {
-        if ($('diaryVideoAiReturnWrap')) $('diaryVideoAiReturnWrap').style.display = 'block';
-        const ta = $('diaryVideoAiReturn');
-        let text = (ta && ta.value.trim()) || '';
-        if (!text && navigator.clipboard && navigator.clipboard.readText) {
-          try {
-            text = (await navigator.clipboard.readText()) || '';
-            if (ta && text) ta.value = text;
-          } catch (_) {}
-        }
-        if (text) {
-          applyAiVideoScript(text, false);
-        } else if (ctx && ctx.toast) {
-          ctx.toast('Pega la respuesta de la IA en el cuadro y pulsa «Aplicar guión IA».', 3200);
-        }
-      });
-    }
-    if ($('btnDiaryVideoParseAi')) {
-      $('btnDiaryVideoParseAi').addEventListener('click', () => {
-        const ta = $('diaryVideoAiReturn');
-        applyAiVideoScript(ta ? ta.value : '', false);
-      });
-    }
-    if ($('btnDiaryVideoClearAi')) {
-      $('btnDiaryVideoClearAi').addEventListener('click', () => {
-        clearAiVideoScript();
-        if ($('diaryVideoAiReturn')) $('diaryVideoAiReturn').value = '';
-        if (ctx && ctx.toast) ctx.toast('Guión IA quitado. Volviendo al modo automático.');
-      });
-    }
-
-    // Phase 2 Video controls
-    ['chkDiaryVideoAutoDur', 'diaryVideoDurationRange', 'diaryVideoDetailRange', 'diaryVideoVoiceSelect', 'diaryVideoSpeedRange'].forEach((id) => {
+    // Multimedia IA controls
+    document.querySelectorAll('input[name="diaryMediaFormatRadio"]').forEach((r) => {
+      r.addEventListener('change', updateMultimediaSummaryUI);
+    });
+    ['chkDiaryMediaAutoDur', 'diaryMediaDurationRange', 'diaryMediaDetailRange'].forEach((id) => {
       const el = $(id);
       if (el) {
-        el.addEventListener('input', updateVideoEstimateUI);
-        el.addEventListener('change', updateVideoEstimateUI);
+        el.addEventListener('input', updateMultimediaSummaryUI);
+        el.addEventListener('change', updateMultimediaSummaryUI);
       }
     });
-    if ($('btnDiaryPreviewVoice')) {
-      $('btnDiaryPreviewVoice').addEventListener('click', () => {
-        const opts = readVideoOptionsFromUI();
-        if (opts.voiceId === 'none') {
-          if (ctx && ctx.toast) ctx.toast('Has elegido «Sin voz». Selecciona una voz para probarla.');
+    if ($('btnDiaryCopyMediaPrompt')) {
+      $('btnDiaryCopyMediaPrompt').addEventListener('click', async () => {
+        const text = ($('diaryMediaPromptPreview') && $('diaryMediaPromptPreview').value) || modalState.lastPromptText || '';
+        if (!text) {
+          if (ctx && ctx.toast) ctx.toast('Prepara primero el paquete IA para generar las instrucciones.');
           return;
         }
-        const { route } = getActiveModalTarget();
-        const sampleText = route && route.name
-          ? `Bienvenidos a ${route.name}. Un recorrido para descubrir sus paisajes, rincones e historia.`
-          : 'Bienvenidos. Un recorrido para descubrir los paisajes, rincones e historia del camino.';
-        const btn = $('btnDiaryPreviewVoice');
-        const br = getNativeBridge();
-        if (br && typeof br.previewDiaryVoice === 'function') {
-          if (btn) { btn.disabled = true; btn.textContent = '⏳...'; }
-          const cbId = `diary_prev_${Date.now()}`;
-          window.__geoNativeCallbacks = window.__geoNativeCallbacks || {};
-          window.__geoNativeCallbacks[cbId] = (res) => {
-            if (btn) { btn.disabled = false; btn.textContent = '▶ Probar'; }
-            try {
-              const p = typeof res === 'string' ? JSON.parse(res) : res;
-              if (!p || !p.ok) {
-                const detail = p && p.voiceUsed ? ` (${p.voiceUsed})` : '';
-                if (ctx && ctx.toast) ctx.toast(`No se pudo reproducir la prueba de voz${detail}.`, 4000);
-              } else if (p.voiceUsed && ctx && ctx.toast) {
-                ctx.toast(`🎙 ${p.voiceUsed}`, 3400);
-              }
-            } catch (_) {}
-          };
-          br.previewDiaryVoice(opts.voiceId, Number(opts.speechRate) || 0.95, sampleText, cbId);
-        } else if (typeof window.speechSynthesis !== 'undefined') {
-          try {
-            window.speechSynthesis.cancel();
-            const utt = new SpeechSynthesisUtterance(sampleText);
-            utt.lang = 'es-ES';
-            utt.rate = Number(opts.speechRate) || 0.95;
-            window.speechSynthesis.speak(utt);
-            if (ctx && ctx.toast) ctx.toast('Reproduciendo prueba en navegador (en la APK usa voz neuronal).', 2800);
-          } catch (_) {}
-        } else if (ctx && ctx.toast) {
-          ctx.toast('La prueba de voz neuronal está disponible en la APK Android.');
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          }
+          if (ctx && ctx.toast) ctx.toast('📋 Prompt copiado al portapapeles.');
+        } catch (_) {
+          if (ctx && ctx.toast) ctx.toast('Selecciona y copia el texto del cuadro.');
         }
       });
     }
-    document.querySelectorAll('input[name="diaryVideoQualityRadio"]').forEach((r) => {
-      r.addEventListener('change', updateVideoEstimateUI);
-    });
-    if ($('btnDiaryPickMusic')) {
-      $('btnDiaryPickMusic').addEventListener('click', () => {
-        const br = getNativeBridge();
-        if (br && typeof br.pickDiaryMusicFile === 'function') {
-          const cbId = `diary_music_${Date.now()}`;
-          window.__geoNativeCallbacks = window.__geoNativeCallbacks || {};
-          window.__geoNativeCallbacks[cbId] = (res) => {
-            try {
-              const p = typeof res === 'string' ? JSON.parse(res) : res;
-              if (p && p.ok && p.uri) {
-                modalState.musicUri = p.uri;
-                modalState.musicName = p.name || 'musica.mp3';
-                if ($('diaryVideoMusicLabel')) $('diaryVideoMusicLabel').textContent = `🎵 ${modalState.musicName}`;
-                if ($('btnDiaryClearMusic')) $('btnDiaryClearMusic').style.display = '';
-              }
-            } catch (_) {}
-          };
-          br.pickDiaryMusicFile(cbId);
-        } else if ($('diaryVideoMusicInput')) {
-          $('diaryVideoMusicInput').click();
+    if ($('btnDiaryOpenAiAfterPack')) {
+      $('btnDiaryOpenAiAfterPack').addEventListener('click', () => {
+        if (modalState.lastPromptText && ctx && ctx.openAiWithPrompt) {
+          const opts = readMultimediaOptionsFromUI();
+          const label = opts.format === 'ppt' ? 'Kit PPT IA' : (opts.format === 'poster' ? 'Kit Cartel IA' : 'Kit Vídeo IA');
+          ctx.openAiWithPrompt(modalState.lastPromptText, label);
         }
-      });
-    }
-    if ($('diaryVideoMusicInput')) {
-      $('diaryVideoMusicInput').addEventListener('change', (e) => {
-        const f = e.target.files && e.target.files[0];
-        if (f) {
-          modalState.musicName = f.name;
-          if ($('diaryVideoMusicLabel')) $('diaryVideoMusicLabel').textContent = `🎵 ${f.name} (solo APK Android mezcla audio)`;
-          if ($('btnDiaryClearMusic')) $('btnDiaryClearMusic').style.display = '';
-        }
-      });
-    }
-    if ($('btnDiaryClearMusic')) {
-      $('btnDiaryClearMusic').addEventListener('click', () => {
-        modalState.musicUri = '';
-        modalState.musicName = '';
-        if ($('diaryVideoMusicLabel')) $('diaryVideoMusicLabel').textContent = 'Sin música de fondo';
-        if ($('btnDiaryClearMusic')) $('btnDiaryClearMusic').style.display = 'none';
       });
     }
 
@@ -2056,6 +1766,6 @@
     getRouteDiaryDateKey,
     getRouteDiarySubdir,
     toggleTravelRoute,
-    updateVideoEstimateUI
+    updateMultimediaSummaryUI
   };
 })(window);

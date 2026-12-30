@@ -1,3 +1,15 @@
+## Novedades en v2.5.0 (Eliminada generación local de vídeo + Nuevo preparador de Paquetes Multimedia IA `.zip` para PPT, Cartel y Vídeo)
+- **Eliminada por completo la generación local de vídeo**: retirados el codificador Android `MediaCodec`, el cliente TTS online (`EdgeTtsClient`), `okhttp3`, la grabación web `MediaRecorder`, el selector de voces/música MP3 y el flujo local de vídeo. La APK queda mucho más ligera y sin problemas de memoria ni voces robóticas.
+- **Nueva pestaña «✨ Multimedia IA» en el Diario de Ruta**:
+  - Reutiliza exactamente la misma selección de **contenidos y comentarios** que el Diario PDF (`Mapa / inicio`, `Perfil altitud`, `Índice / línea`, `Paradas / POIs`, `Fotos`, `Comentarios` individuales, `Salud/esfuerzo` y `Hoja de giros`, además del ámbito de recorridos).
+  - Permite elegir el **formato que quieres que genere la IA**: **📊 PPT** (`.pptx` descargable), **🖼 Cartel** (`.png`/`.pdf` descargable) o **🎬 Vídeo** (`.mp4` descargable), junto con la **duración objetivo** (`Automática` o `30 s`–`5 min`, para PPT/Vídeo), **nivel de detalle** (`Resumen` / `Normal` / `Detallado`) e **instrucciones adicionales**.
+  - **Paquete `.zip` con todos los materiales físicos incluidos** para adjuntar directamente a la IA:
+    - **`fotos/*.jpg`**: todas las fotografías reales de la ruta (POIs, comentarios multimedia adjuntos/inline y galería cercana `≤ 150 m`), sin fotos ajenas ni duplicados.
+    - **`mapa_ruta.jpg`** y **`perfil_altitud.png`** (si están marcados).
+    - **`01_CONTENIDOS_Y_COMENTARIOS.md`** con todos los comentarios multimedia seleccionados completos y **`02_DOSSIER_VISUAL.html`** + **`manifest.json`**.
+    - **`00_PROMPT_IA.txt`** con instrucciones claras pidiendo a la IA que use el material adjunto y devuelva el archivo final **listo para descargar**.
+  - Botones directos **«📦 Preparar y Guardar Paquete IA (.zip)»**, **«🤖 Preparar Paquete y Abrir IA»**, vista previa/copia del prompt y **listado/compartición de los `.zip`** dentro de la pestaña **Diario**.
+
 ## Novedades en v2.4.4 (Corrección de fotos ajenas en el vídeo + Voz neuronal Álvaro Sec-MS-GEC v2 y selector claro Hombre/Mujer)
 - **Corrección de fotos ajenas a la ruta en el vídeo**:
   - Eliminado el volcado sin filtrar de las primeras 32 fotos generales de la galería del teléfono (`galleryPhotos.slice(0, 32)`). Ahora solo se añaden fotos de galería ubicadas a **`≤ 150 m` del track** de la propia ruta (o del mismo día a `≤ 500 m`, o a `≤ 120 m` de un POI si no hay track), tanto en duración automática como en **30 s**.
