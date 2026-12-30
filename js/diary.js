@@ -1,18 +1,18 @@
 /* ==========================================================================
-   geoData GPS — Módulo de Diario de Ruta, Calendario Diario y Diario de Viaje
-   Fase 1 (v2.3.0): PDF Visual con miniaturas, carpetas diario/, cámara original
-   y pestaña superior/inferior Diario (excluyente con Cronología).
+   geoData GPS — Módulo de Diario de Ruta, Calendario Diario, Diario de Viaje
+   y Generador de Vídeo Vertical 9:16 (v2.4.0 — Fase 1 ajustada + Fase 2)
    ========================================================================== */
 (function (global) {
   'use strict';
 
-  const MAX_TRAVEL_DAYS = 10;
+  const MAX_TRAVEL_ITEMS = 10;
   const DAY_COLORS = ['#0d9488', '#e11d48', '#2563eb', '#d97706', '#7c3aed', '#16a34a'];
   const MONTH_NAMES = [
     'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
     'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
   ];
   const WEEK_DAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+  const DETAIL_LABELS = ['Resumen', 'Normal', 'Verbose'];
 
   let ctx = null;
   let diaryLayerGroup = null;
@@ -20,16 +20,18 @@
     routeId: null,
     execId: null,
     activeMode: 'pdf',
+    lastKind: 'pdf', // 'pdf' | 'video'
     lastBlob: null,
     lastFilename: '',
+    lastMimeType: 'application/pdf',
     lastNativeUri: '',
     lastDisplayPath: '',
+    musicUri: '',
+    musicName: '',
     generating: false
   };
   let travelLastBlob = null;
   let travelLastFilename = '';
-  let travelLastNativeUri = '';
-  let travelLastDisplayPath = '';
   let travelAiParsed = null;
   let nativeArtifactsCache = { loaded: false, rootLabel: '', folders: [] };
 
@@ -60,10 +62,7 @@
   function formatDateKey(d) {
     const dt = d instanceof Date ? d : new Date(d);
     if (Number.isNaN(dt.getTime())) return '';
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const day = String(dt.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
   }
 
   function getTodayKey() {
@@ -82,24 +81,50 @@
     return formatDateKey(dt);
   }
 
+  function makeTravelItemKey(dateKey, routeId, execId) {
+    return `${dateKey}|${routeId}|${execId || ''}`;
+  }
+
   function ensureDiaryState() {
-    if (!ctx) return { selectedDate: getTodayKey(), calendarCollapsed: false, travelDays: [], travelInstructions: '', travelAiRaw: '' };
+    if (!ctx) return { selectedDate: getTodayKey(), calendarMonth: getTodayKey().slice(0, 7), calendarCollapsed: false, travelItems: [], travelInstructions: '', travelAiRaw: '' };
     const st = ctx.getState();
     if (!st.diaryUi || typeof st.diaryUi !== 'object') {
       st.diaryUi = {
         selectedDate: getTodayKey(),
+        calendarMonth: getTodayKey().slice(0, 7),
         calendarCollapsed: false,
-        travelDays: [],
+        travelItems: [],
         travelInstructions: '',
         travelAiRaw: '',
         showDetail: false
       };
     }
-    if (!Array.isArray(st.diaryUi.travelDays)) st.diaryUi.travelDays = [];
-    if (!st.diaryUi.selectedDate) st.diaryUi.selectedDate = getTodayKey();
-    if (!st.diaryIndex || typeof st.diaryIndex !== 'object') {
-      st.diaryIndex = {};
+    if (!Array.isArray(st.diaryUi.travelItems)) {
+      st.diaryUi.travelItems = [];
+      // Migrate legacy day-level travelDays if present
+      if (Array.isArray(st.diaryUi.travelDays) && st.diaryUi.travelDays.length > 0) {
+        const byDate = collectDiaryEntriesByDate();
+        st.diaryUi.travelDays.forEach((dk) => {
+          (byDate.get(dk) || []).forEach((ent) => {
+            if (st.diaryUi.travelItems.length >= MAX_TRAVEL_ITEMS) return;
+            const key = makeTravelItemKey(dk, ent.route.id, ent.exec ? ent.exec.id : '');
+            if (!st.diaryUi.travelItems.some((x) => x.key === key)) {
+              st.diaryUi.travelItems.push({
+                key,
+                dateKey: dk,
+                routeId: ent.route.id,
+                execId: ent.exec ? ent.exec.id : '',
+                label: (ent.exec && ent.exec.name) || ent.route.name || 'Ruta'
+              });
+            }
+          });
+        });
+        delete st.diaryUi.travelDays;
+      }
     }
+    if (!st.diaryUi.selectedDate) st.diaryUi.selectedDate = getTodayKey();
+    if (!st.diaryUi.calendarMonth) st.diaryUi.calendarMonth = st.diaryUi.selectedDate.slice(0, 7);
+    if (!st.diaryIndex || typeof st.diaryIndex !== 'object') st.diaryIndex = {};
     return st.diaryUi;
   }
 
@@ -149,9 +174,7 @@
       if (td) return td;
     }
     if (!route) return getTodayKey();
-    if (route.diaryDate && /^\d{4}-\d{2}-\d{2}$/.test(String(route.diaryDate))) {
-      return String(route.diaryDate);
-    }
+    if (route.diaryDate && /^\d{4}-\d{2}-\d{2}$/.test(String(route.diaryDate))) return String(route.diaryDate);
     const candidates = [
       route.recordedAt ? formatDateKey(route.recordedAt) : '',
       extractFirstTsDate(route.track),
@@ -171,6 +194,17 @@
 
   function getNativeBridge() {
     return (ctx && typeof ctx.getNativeBridge === 'function') ? ctx.getNativeBridge() : null;
+  }
+
+  async function resolveGalleryPhotosForExport() {
+    if (ctx && typeof ctx.getGalleryPhotosForExport === 'function') {
+      try {
+        const arr = await ctx.getGalleryPhotosForExport();
+        return Array.isArray(arr) ? arr : [];
+      } catch (_) {}
+    }
+    const st = ctx && ctx.getState();
+    return (st && Array.isArray(st.photoGalleryCache)) ? st.photoGalleryCache : [];
   }
 
   function getDiaryStorageConfig() {
@@ -211,9 +245,7 @@
     } else {
       const activeRoute = typeof ctx.getActiveRoute === 'function' ? ctx.getActiveRoute() : null;
       if (activeRoute && !activeRoute.isChronology) {
-        if (!activeRoute.diaryDate) {
-          activeRoute.diaryDate = getRouteDiaryDateKey(activeRoute, null) || getTodayKey();
-        }
+        if (!activeRoute.diaryDate) activeRoute.diaryDate = getRouteDiaryDateKey(activeRoute, null) || getTodayKey();
         if (!activeRoute.diaryFolder) {
           activeRoute.diaryFolder = `${activeRoute.diaryDate}_${slugify(activeRoute.name)}`;
           if (typeof ctx.savePersistedState === 'function') ctx.savePersistedState();
@@ -291,7 +323,6 @@
       if (!byDate.has(dateKey)) byDate.set(dateKey, []);
       byDate.get(dateKey).push(entry);
     };
-
     routes.forEach((r) => {
       const execs = Array.isArray(execMap[r.id]) ? execMap[r.id] : [];
       if (execs.length > 0) {
@@ -301,7 +332,6 @@
           addEntry(dk, { route: r, exec: ex, dateKey: dk, isExec: true });
         });
       }
-      // Include base route if it has a recorded/created/diary date (avoid flooding today with 290 static catalog routes!)
       const hasExplicitUserDate = Boolean(
         r.diaryDate ||
         r.recordedAt ||
@@ -317,14 +347,28 @@
     return byDate;
   }
 
+  function getAdjacentDiaryDates(selectedDate, byDate) {
+    const sorted = Array.from(byDate.keys()).sort();
+    let prevDate = null;
+    let nextDate = null;
+    for (const dk of sorted) {
+      if (dk < selectedDate) prevDate = dk;
+      else if (dk > selectedDate && !nextDate) {
+        nextDate = dk;
+        break;
+      }
+    }
+    return { prevDate, nextDate, sorted };
+  }
+
   function collectDayPhotos(entries) {
     const out = [];
     const seen = new Set();
     const pushPhoto = (src, caption) => {
-      const s = String(src || '').trim();
+      const s = typeof src === 'string' ? src.trim() : (src && (src.dataUrl || src.thumbDataUrl || src.src || src.url) || '');
       if (!s || seen.has(s)) return;
       seen.add(s);
-      out.push({ src: s, caption: String(caption || '') });
+      out.push({ src: String(s), caption: String(caption || '') });
     };
     (entries || []).forEach((ent) => {
       const r = ent.route;
@@ -334,14 +378,17 @@
       pois.forEach((p) => {
         if (!p) return;
         if (p.photo) pushPhoto(p.photo, p.name || nm);
-        if (Array.isArray(p.photos)) p.photos.forEach((ph) => pushPhoto(ph && (ph.dataUrl || ph.src || ph), p.name || nm));
+        if (Array.isArray(p.photos)) p.photos.forEach((ph) => pushPhoto(ph, p.name || nm));
       });
       const cmts = (ex && Array.isArray(ex.comments)) ? ex.comments : (Array.isArray(r && r.comments) ? r.comments : []);
       cmts.forEach((c) => {
         if (!c) return;
         if (c.photo) pushPhoto(c.photo, c.author || nm);
-        if (Array.isArray(c.photos)) c.photos.forEach((ph) => pushPhoto(ph && (ph.dataUrl || ph.src || ph), c.author || nm));
+        if (Array.isArray(c.photos)) c.photos.forEach((ph) => pushPhoto(ph, c.author || nm));
       });
+      if (Array.isArray(r && r.decorativePhotos)) {
+        r.decorativePhotos.forEach((dp) => pushPhoto(dp, nm));
+      }
     });
     return out;
   }
@@ -447,20 +494,20 @@
         const idx = res.indexOf(',');
         resolve(idx >= 0 ? res.slice(idx + 1) : res);
       };
-      reader.onerror = () => reject(reader.error || new Error('Error leyendo PDF'));
+      reader.onerror = () => reject(reader.error || new Error('Error leyendo archivo'));
       reader.readAsDataURL(blob);
     });
   }
 
-  async function persistDiaryPdfBlob(blob, subDir, filename, dateKey) {
+  async function persistDiaryBlob(blob, subDir, filename, mimeType, kind, dateKey) {
     const bridge = getNativeBridge();
     if (bridge && typeof bridge.saveDiaryFileBase64 === 'function') {
       try {
         const b64 = await blobToBase64(blob);
-        const raw = bridge.saveDiaryFileBase64(subDir, filename, 'application/pdf', b64, true);
+        const raw = bridge.saveDiaryFileBase64(subDir, filename, mimeType, b64, true);
         const res = raw ? JSON.parse(raw) : null;
         if (res && res.ok) {
-          recordDiaryArtifact(dateKey, res.subDir || subDir, 'pdf', {
+          recordDiaryArtifact(dateKey, res.subDir || subDir, kind, {
             name: filename,
             uri: res.uri || '',
             size: blob.size,
@@ -470,23 +517,15 @@
         }
       } catch (_) {}
     }
-    // Web / fallback download + local index record
-    if (ctx && typeof ctx.triggerBlobDownload === 'function') {
-      ctx.triggerBlobDownload(blob, filename);
-    }
+    if (ctx && typeof ctx.triggerBlobDownload === 'function') ctx.triggerBlobDownload(blob, filename);
     const cfg = getDiaryStorageConfig();
     const disp = `${cfg.effectivePath}/${subDir}/${filename}`;
-    recordDiaryArtifact(dateKey, subDir, 'pdf', {
-      name: filename,
-      uri: '',
-      size: blob.size,
-      displayPath: disp
-    });
+    recordDiaryArtifact(dateKey, subDir, kind, { name: filename, uri: '', size: blob.size, displayPath: disp });
     return { savedNative: false, uri: '', displayPath: disp };
   }
 
   /* ========================================================================
-     ROUTE DIARY MODAL (#routeDiaryOverlay)
+     ROUTE DIARY MODAL (#routeDiaryOverlay) — PDF + Phase 2 Video
      ======================================================================== */
   function setProgress(pct, msg) {
     const box = $('diaryProgressBox');
@@ -495,6 +534,13 @@
     if (box) box.style.display = 'block';
     if (bar) bar.style.width = `${Math.max(4, Math.min(100, Math.round(pct)))}%`;
     if (txt) txt.textContent = msg || '';
+  }
+
+  function updateDoneButtonsLabels(kind) {
+    const sBtn = $('btnDiaryShareLastPdf');
+    const oBtn = $('btnDiaryOpenLastPdf');
+    if (sBtn) sBtn.textContent = kind === 'video' ? '📤 Compartir Vídeo' : '📤 Compartir PDF';
+    if (oBtn) oBtn.textContent = kind === 'video' ? '▶ Abrir / Descargar' : '📂 Abrir / Descargar';
   }
 
   function renderModalCommentsList(route, exec, scopeMode) {
@@ -517,6 +563,70 @@
     }).join('');
   }
 
+  function getActiveModalTarget() {
+    if (!ctx || !modalState.routeId) return { route: null, exec: null, execs: [] };
+    const route = ctx.getAllRoutes().find((r) => r && r.id === modalState.routeId) || null;
+    if (!route) return { route: null, exec: null, execs: [] };
+    const st = ctx.getState();
+    const execs = (st.routeExecutionsByRoute && st.routeExecutionsByRoute[route.id]) || [];
+    const exec = modalState.execId ? execs.find((e) => e && e.id === modalState.execId) || null : null;
+    return { route, exec, execs };
+  }
+
+  function readVideoOptionsFromUI() {
+    const autoDur = $('chkDiaryVideoAutoDur') ? $('chkDiaryVideoAutoDur').checked : true;
+    const durationSec = $('diaryVideoDurationRange') ? Number($('diaryVideoDurationRange').value) || 60 : 60;
+    const detail = $('diaryVideoDetailRange') ? Number($('diaryVideoDetailRange').value) : 1;
+    const qEl = document.querySelector('input[name="diaryVideoQualityRadio"]:checked');
+    const quality = (qEl && qEl.value === 'hd') ? 'hd' : 'whatsapp';
+    const voiceMode = $('diaryVideoVoiceSelect') ? $('diaryVideoVoiceSelect').value : 'neural';
+    return { autoDuration: autoDur, durationSec, detail, quality, voiceMode, musicUri: modalState.musicUri || '' };
+  }
+
+  function updateVideoEstimateUI() {
+    const { route, exec } = getActiveModalTarget();
+    const opts = readVideoOptionsFromUI();
+    const durInp = $('diaryVideoDurationRange');
+    const durVal = $('diaryVideoDurationVal');
+    const detVal = $('diaryVideoDetailVal');
+    if (durInp) durInp.disabled = opts.autoDuration;
+    if (durVal) {
+      const m = Math.floor(opts.durationSec / 60);
+      const sec = opts.durationSec % 60;
+      durVal.textContent = opts.autoDuration ? 'Automático' : (m > 0 ? `${m}m ${String(sec).padStart(2, '0')}s` : `${sec} s`);
+    }
+    if (detVal) detVal.textContent = DETAIL_LABELS[Math.max(0, Math.min(2, opts.detail))] || 'Normal';
+    if (!route || !global.GeoDataDiaryVideo) return;
+
+    const scopeSel = $('diaryPoiScopeSelect');
+    const scopeMode = scopeSel && scopeSel.closest('#diaryPoiScopeWrap') && scopeSel.closest('#diaryPoiScopeWrap').style.display !== 'none'
+      ? scopeSel.value
+      : 'route_only';
+    const snap = buildScopedSnapshot(route, exec, scopeMode);
+    const libPois = ctx.getEnrichedLibraryPoisForExport ? ctx.getEnrichedLibraryPoisForExport() : [];
+    const galPhotos = (ctx.getState().photoGalleryCache) || [];
+    const est = global.GeoDataDiaryVideo.estimateVideo(snap, { ...opts, libraryPois: libPois, galleryPhotos: galPhotos });
+
+    const estBox = $('diaryVideoEstimateBox');
+    if (estBox) {
+      const dm = Math.floor(est.durationSec / 60);
+      const ds = est.durationSec % 60;
+      estBox.innerHTML = `<strong>${est.slideCount}</strong> diapositivas · <strong>${dm > 0 ? `${dm}m ${String(ds).padStart(2, '0')}s` : `${ds} s`}</strong> · <code>${est.width}×${est.height}</code> · ~<strong>${est.estimatedMb} MB</strong>`;
+    }
+    const warnBox = $('diaryVideoSizeWarning');
+    if (warnBox) {
+      const warnings = [];
+      if (est.exceeds20Mb) warnings.push(`⚠️ El tamaño estimado (<strong>${est.estimatedMb} MB</strong>) supera el límite de <strong>20 MB</strong> recomendado para WhatsApp. Cambia a <em>Móvil WhatsApp</em> para ajustarlo automáticamente.`);
+      if (est.cappedAt5Min) warnings.push('ℹ️ La duración se ajustará al máximo permitido de <strong>5 min</strong>.');
+      if (warnings.length) {
+        warnBox.innerHTML = warnings.join('<br/>');
+        warnBox.style.display = 'block';
+      } else {
+        warnBox.style.display = 'none';
+      }
+    }
+  }
+
   function switchModalOutputMode(mode) {
     modalState.activeMode = mode === 'video' ? 'video' : 'pdf';
     document.querySelectorAll('[data-diary-out-mode]').forEach((b) => {
@@ -529,16 +639,7 @@
     const vidPane = $('diaryVideoOptionsPane');
     if (pdfPane) pdfPane.style.display = modalState.activeMode === 'pdf' ? '' : 'none';
     if (vidPane) vidPane.style.display = modalState.activeMode === 'video' ? '' : 'none';
-  }
-
-  function getActiveModalTarget() {
-    if (!ctx || !modalState.routeId) return { route: null, exec: null };
-    const route = ctx.getAllRoutes().find((r) => r && r.id === modalState.routeId) || null;
-    if (!route) return { route: null, exec: null };
-    const st = ctx.getState();
-    const execs = (st.routeExecutionsByRoute && st.routeExecutionsByRoute[route.id]) || [];
-    const exec = modalState.execId ? execs.find((e) => e && e.id === modalState.execId) || null : null;
-    return { route, exec, execs };
+    if (modalState.activeMode === 'video') updateVideoEstimateUI();
   }
 
   function openRouteDiaryModal(route, exec = null, initialMode = 'pdf') {
@@ -584,6 +685,7 @@
     if ($('diaryProgressBox')) $('diaryProgressBox').style.display = 'none';
     if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'none';
     if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').disabled = false;
+    if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').disabled = false;
 
     switchModalOutputMode(initialMode === 'video' ? 'video' : 'pdf');
     overlay.classList.add('open');
@@ -597,11 +699,7 @@
   async function handleGenerateRouteDiaryPdf() {
     if (modalState.generating) return;
     const { route, exec } = getActiveModalTarget();
-    if (!route) return;
-    if (!global.RoutePdfEngine || typeof global.RoutePdfEngine.generateRoutePdfBlob !== 'function') {
-      ctx.toast('Motor PDF no disponible.');
-      return;
-    }
+    if (!route || !global.RoutePdfEngine) return;
 
     const styleEl = document.querySelector('input[name="diaryStyleRadio"]:checked');
     const style = (styleEl && styleEl.value) || 'visual';
@@ -624,18 +722,19 @@
     const dateKey = getRouteDiaryDateKey(route, exec);
     const subDir = getRouteDiarySubdir(route, exec);
     const libraryPois = ctx.getEnrichedLibraryPoisForExport ? ctx.getEnrichedLibraryPoisForExport() : [];
+    const galleryPhotos = await resolveGalleryPhotosForExport();
 
     modalState.generating = true;
-    const genBtn = $('btnDiaryGeneratePdf');
-    if (genBtn) genBtn.disabled = true;
+    if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').disabled = true;
     if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'none';
-    setProgress(4, 'Iniciando generación del diario...');
+    setProgress(4, 'Iniciando generación del diario PDF...');
 
     try {
       const res = await global.RoutePdfEngine.generateRoutePdfBlob(snap, {
         thumbImg: route.thumbImg || null,
         routeMapThumb: route.mapThumb || route.thumbImg || null,
         libraryPois,
+        galleryPhotos,
         health: snap.health || route.health || null,
         mapLayer: ctx.getActiveTileKey ? ctx.getActiveTileKey() : 'osm',
         dirPoints: snap.dirPoints || [],
@@ -647,19 +746,21 @@
           onProgress: (pct, msg) => setProgress(pct, msg)
         }
       });
-
       const styleSuffix = style === 'visual' ? '-visual' : (style === 'summary' ? '-resumen' : '-diario');
       const finalName = `${slugify(snap.name || route.name)}${styleSuffix}.pdf`;
-      const saved = await persistDiaryPdfBlob(res.blob, subDir, finalName, dateKey);
+      const saved = await persistDiaryBlob(res.blob, subDir, finalName, 'application/pdf', 'pdf', dateKey);
 
+      modalState.lastKind = 'pdf';
       modalState.lastBlob = res.blob;
       modalState.lastFilename = finalName;
+      modalState.lastMimeType = 'application/pdf';
       modalState.lastNativeUri = saved.uri;
       modalState.lastDisplayPath = saved.displayPath;
+      updateDoneButtonsLabels('pdf');
 
-      setProgress(100, `✅ Guardado (${res.pageCount} pág.): ${saved.displayPath}`);
+      setProgress(100, `✅ Guardado (${res.pageCount} pág. · ${res.photoCount || 0} fotos): ${saved.displayPath}`);
       if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'flex';
-      if (ctx.toast) ctx.toast(`📔 Diario PDF guardado (${res.pageCount} pág.)`, 3400);
+      if (ctx.toast) ctx.toast(`📔 Diario PDF guardado (${res.pageCount} pág. · ${res.photoCount || 0} fotos)`, 3400);
       if (ctx.getState().activeTab === 'diary') renderDiaryPanel();
       if (ctx.getState().chartMode === 'diary') renderDiaryBottomBar();
     } catch (err) {
@@ -667,7 +768,85 @@
       if (ctx.toast) ctx.toast('Error generando diario PDF: ' + (err && err.message ? err.message : String(err)), 4000);
     } finally {
       modalState.generating = false;
-      if (genBtn) genBtn.disabled = false;
+      if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').disabled = false;
+    }
+  }
+
+  async function handleGenerateRouteDiaryVideo() {
+    if (modalState.generating) return;
+    const { route, exec } = getActiveModalTarget();
+    if (!route) return;
+    if (!global.GeoDataDiaryVideo || typeof global.GeoDataDiaryVideo.generateDiaryVideo !== 'function') {
+      ctx.toast('Motor de vídeo no disponible.');
+      return;
+    }
+
+    const opts = readVideoOptionsFromUI();
+    const scopeSel = $('diaryPoiScopeSelect');
+    const scopeMode = scopeSel && scopeSel.closest('#diaryPoiScopeWrap') && scopeSel.closest('#diaryPoiScopeWrap').style.display !== 'none'
+      ? scopeSel.value
+      : 'route_only';
+    const snap = buildScopedSnapshot(route, exec, scopeMode);
+    const dateKey = getRouteDiaryDateKey(route, exec);
+    const subDir = getRouteDiarySubdir(route, exec);
+    const libraryPois = ctx.getEnrichedLibraryPoisForExport ? ctx.getEnrichedLibraryPoisForExport() : [];
+    const galleryPhotos = await resolveGalleryPhotosForExport();
+    const baseName = `${slugify(snap.name || route.name)}-video`;
+
+    modalState.generating = true;
+    if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').disabled = true;
+    if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'none';
+    setProgress(3, 'Preparando vídeo vertical 9:16...');
+
+    try {
+      const res = await global.GeoDataDiaryVideo.generateDiaryVideo(
+        snap,
+        {
+          ...opts,
+          subDir,
+          filename: baseName,
+          libraryPois,
+          galleryPhotos,
+          mapLayer: ctx.getActiveTileKey ? ctx.getActiveTileKey() : 'osm'
+        },
+        { onProgress: (pct, msg) => setProgress(pct, msg) }
+      );
+
+      let displayPath = res.displayPath || '';
+      let nativeUri = res.uri || '';
+      if (res.native) {
+        recordDiaryArtifact(dateKey, res.subDir || subDir, 'video', {
+          name: res.filename || `${baseName}.mp4`,
+          uri: nativeUri,
+          size: res.sizeBytes || 0,
+          displayPath
+        });
+      } else if (res.blob) {
+        const saved = await persistDiaryBlob(res.blob, subDir, res.filename, res.mimeType || 'video/webm', 'video', dateKey);
+        displayPath = saved.displayPath;
+        nativeUri = saved.uri;
+      }
+
+      modalState.lastKind = 'video';
+      modalState.lastBlob = res.blob || null;
+      modalState.lastFilename = res.filename || `${baseName}.mp4`;
+      modalState.lastMimeType = res.mimeType || 'video/mp4';
+      modalState.lastNativeUri = nativeUri;
+      modalState.lastDisplayPath = displayPath;
+      updateDoneButtonsLabels('video');
+
+      const mb = ((res.sizeBytes || 0) / (1024 * 1024)).toFixed(2);
+      setProgress(100, `✅ Vídeo listo (${res.slideCount} diap. · ${mb} MB): ${displayPath}`);
+      if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'flex';
+      if (ctx.toast) ctx.toast(`🎬 Vídeo generado (${mb} MB)`, 3600);
+      if (ctx.getState().activeTab === 'diary') renderDiaryPanel();
+      if (ctx.getState().chartMode === 'diary') renderDiaryBottomBar();
+    } catch (err) {
+      setProgress(0, `Error: ${err && err.message ? err.message : String(err)}`);
+      if (ctx.toast) ctx.toast('Error generando vídeo: ' + (err && err.message ? err.message : String(err)), 4000);
+    } finally {
+      modalState.generating = false;
+      if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').disabled = false;
     }
   }
 
@@ -678,11 +857,8 @@
     if (!ctx) return null;
     const m = ctx.getMap && ctx.getMap();
     if (!m || !global.L) return null;
-    if (!diaryLayerGroup) {
-      diaryLayerGroup = global.L.layerGroup().addTo(m);
-    } else if (!m.hasLayer(diaryLayerGroup)) {
-      diaryLayerGroup.addTo(m);
-    }
+    if (!diaryLayerGroup) diaryLayerGroup = global.L.layerGroup().addTo(m);
+    else if (!m.hasLayer(diaryLayerGroup)) diaryLayerGroup.addTo(m);
     return diaryLayerGroup;
   }
 
@@ -699,7 +875,6 @@
     const lg = ensureDiaryLayerGroup();
     if (!lg || !global.L) return;
     lg.clearLayers();
-
     const byDate = collectDiaryEntriesByDate();
     const entries = byDate.get(targetDate) || [];
     const latlngsAll = [];
@@ -723,32 +898,30 @@
         }
       }
     });
-
     if (fitBounds && latlngsAll.length >= 2) {
       const m = ctx.getMap && ctx.getMap();
       if (m) {
-        try {
-          m.fitBounds(global.L.latLngBounds(latlngsAll), { padding: [34, 34], maxZoom: 15 });
-        } catch (_) {}
+        try { m.fitBounds(global.L.latLngBounds(latlngsAll), { padding: [34, 34], maxZoom: 15 }); } catch (_) {}
       }
     }
   }
 
   /* ========================================================================
-     TRAVEL DIARY (MULTI-DAY UP TO 10 DAYS + AI COMPENDIUM)
+     TRAVEL DIARY (PER-ROUTE SELECTION, MAX 10 ROUTES + AI COMPENDIUM)
      ======================================================================== */
-  function toggleTravelDay(dateKey) {
+  function toggleTravelRoute(dateKey, routeId, execId = '', label = '') {
     const ui = ensureDiaryState();
-    const idx = ui.travelDays.indexOf(dateKey);
+    const key = makeTravelItemKey(dateKey, routeId, execId);
+    const idx = ui.travelItems.findIndex((x) => x && x.key === key);
     if (idx >= 0) {
-      ui.travelDays.splice(idx, 1);
+      ui.travelItems.splice(idx, 1);
     } else {
-      if (ui.travelDays.length >= MAX_TRAVEL_DAYS) {
-        if (ctx && ctx.toast) ctx.toast(`Máximo ${MAX_TRAVEL_DAYS} días por Diario de Viaje.`, 3200);
+      if (ui.travelItems.length >= MAX_TRAVEL_ITEMS) {
+        if (ctx && ctx.toast) ctx.toast(`Máximo ${MAX_TRAVEL_ITEMS} rutas por Diario de Viaje.`, 3200);
         return false;
       }
-      ui.travelDays.push(dateKey);
-      ui.travelDays.sort();
+      ui.travelItems.push({ key, dateKey, routeId, execId: execId || '', label: label || routeId });
+      ui.travelItems.sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey)));
     }
     if (ctx && ctx.savePersistedState) ctx.savePersistedState();
     renderDiaryPanel();
@@ -756,31 +929,41 @@
     return true;
   }
 
-  function buildTravelAiPrompt(selectedDays, instructions) {
-    const byDate = collectDiaryEntriesByDate();
+  function isRouteInTravel(dateKey, routeId, execId = '') {
+    const ui = ensureDiaryState();
+    const key = makeTravelItemKey(dateKey, routeId, execId);
+    return ui.travelItems.some((x) => x && x.key === key);
+  }
+
+  function resolveTravelItemEntry(item) {
+    if (!ctx || !item) return null;
+    const r = ctx.getAllRoutes().find((x) => x && x.id === item.routeId);
+    if (!r) return null;
+    const st = ctx.getState();
+    const execs = (st.routeExecutionsByRoute && st.routeExecutionsByRoute[r.id]) || [];
+    const ex = item.execId ? execs.find((e) => e && e.id === item.execId) || null : null;
+    return { route: r, exec: ex, dateKey: item.dateKey };
+  }
+
+  function buildTravelAiPrompt(items, instructions) {
     const lines = [
       'Actúa como editor de guías y diarios de viaje de naturaleza y senderismo.',
-      'Con la siguiente lista de jornadas realizadas en geoData GPS, elabora un COMPENDIO narrativo atractivo y un ÍNDICE estructurado para la portada y primera sección del PDF «Diario de Viaje».',
+      'Con la siguiente lista de rutas seleccionadas en geoData GPS, elabora un COMPENDIO narrativo atractivo y un ÍNDICE estructurado para la portada y primera sección del PDF «Diario de Viaje».',
       ''
     ];
     if (instructions && instructions.trim()) {
       lines.push(`INSTRUCCIONES DEL USUARIO:\n${instructions.trim()}\n`);
     }
-    lines.push('JORNADAS SELECCIONADAS:');
-    selectedDays.forEach((dk, i) => {
-      const ents = byDate.get(dk) || [];
-      if (!ents.length) {
-        lines.push(`- Día ${i + 1} (${dk}): sin rutas registradas`);
-        return;
-      }
-      ents.forEach((e) => {
-        const snap = buildScopedSnapshot(e.route, e.exec, e.exec ? 'current_only' : 'route_only');
-        const an = snap.analyzed || (global.GPXEngine && Array.isArray(snap.track) && snap.track.length >= 2 ? global.GPXEngine.analyzeTrack(snap.track, snap.activity || 'senderismo') : null);
-        const s = (an && an.stats) || {};
-        const poiNames = (snap.pois || []).slice(0, 8).map((p) => p.name).filter(Boolean).join(', ');
-        const cmtBrief = (snap.comments || []).slice(0, 2).map((c) => String(c.text || '').replace(/\s+/g, ' ').slice(0, 120)).filter(Boolean).join(' | ');
-        lines.push(`- Día ${i + 1} (${dk}) · ${snap.name}: ${(s.distanceKm || 0).toFixed(1)} km, +${Math.round(s.ascentM || 0)} m.${poiNames ? ` Paradas: ${poiNames}.` : ''}${cmtBrief ? ` Notas: ${cmtBrief}` : ''}`);
-      });
+    lines.push('RUTAS SELECCIONADAS:');
+    items.forEach((it, i) => {
+      const e = resolveTravelItemEntry(it);
+      if (!e) return;
+      const snap = buildScopedSnapshot(e.route, e.exec, e.exec ? 'current_only' : 'route_only');
+      const an = snap.analyzed || (global.GPXEngine && Array.isArray(snap.track) && snap.track.length >= 2 ? global.GPXEngine.analyzeTrack(snap.track, snap.activity || 'senderismo') : null);
+      const s = (an && an.stats) || {};
+      const poiNames = (snap.pois || []).slice(0, 8).map((p) => p.name).filter(Boolean).join(', ');
+      const cmtBrief = (snap.comments || []).slice(0, 2).map((c) => String(c.text || '').replace(/\s+/g, ' ').slice(0, 120)).filter(Boolean).join(' | ');
+      lines.push(`- ${i + 1}. (${it.dateKey}) ${snap.name}: ${(s.distanceKm || 0).toFixed(1)} km, +${Math.round(s.ascentM || 0)} m.${poiNames ? ` Paradas: ${poiNames}.` : ''}${cmtBrief ? ` Notas: ${cmtBrief}` : ''}`);
     });
     lines.push('');
     lines.push('Responde devolviendo este bloque exacto para pegarlo en geoData:');
@@ -790,7 +973,7 @@
     lines.push('- <línea corta de índice 1>');
     lines.push('- <línea corta de índice 2>');
     lines.push('COMPENDIO:');
-    lines.push('<texto en Markdown breve y evocador uniendo todas las jornadas, hitos y recomendaciones>');
+    lines.push('<texto en Markdown breve y evocador uniendo todas las rutas, hitos y recomendaciones>');
     lines.push('END_GEODATA_TRAVEL_DIARY');
     return lines.join('\n');
   }
@@ -802,8 +985,6 @@
     const body = blockMatch ? blockMatch[1].trim() : txt;
     let title = '';
     const indexItems = [];
-    let compendium = '';
-
     const titleM = body.match(/TITULO:\s*(.+)/i);
     if (titleM) title = titleM[1].trim();
     const idxM = body.match(/INDICE:\s*([\s\S]*?)(?=COMPENDIO:|$)/i);
@@ -811,48 +992,46 @@
       idxM[1].split('\n').map((l) => l.replace(/^[-*•\d.]+\s*/, '').trim()).filter(Boolean).forEach((l) => indexItems.push(l));
     }
     const compM = body.match(/COMPENDIO:\s*([\s\S]*)$/i);
-    compendium = compM ? compM[1].trim() : body;
+    const compendium = compM ? compM[1].trim() : body;
     return { title, indexItems, compendium };
   }
 
   async function generateTravelDiaryPdf() {
     const ui = ensureDiaryState();
-    const daysKeys = ui.travelDays.slice().sort();
-    if (!daysKeys.length) {
-      ctx.toast('Marca al menos 1 día (hasta 10) para el Diario de Viaje.');
+    const items = ui.travelItems.slice().sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey)));
+    if (!items.length) {
+      ctx.toast('Marca al menos 1 ruta («☐ Viaje», hasta 10) para el Diario de Viaje.');
       return;
     }
     if (!global.RoutePdfEngine || typeof global.RoutePdfEngine.generateTravelDiaryPdfBlob !== 'function') {
       ctx.toast('Generador de Diario de Viaje no disponible.');
       return;
     }
-    const byDate = collectDiaryEntriesByDate();
     const libPois = ctx.getEnrichedLibraryPoisForExport ? ctx.getEnrichedLibraryPoisForExport() : [];
-    const daysSpec = [];
-    daysKeys.forEach((dk) => {
-      const ents = byDate.get(dk) || [];
-      if (!ents.length) return;
-      daysSpec.push({
-        dateKey: dk,
-        routes: ents.map((e) => {
-          const snap = buildScopedSnapshot(e.route, e.exec, e.exec ? 'current_only' : 'route_only');
-          return {
-            routeSnapshot: snap,
-            analyzed: snap.analyzed || null,
-            libraryPois: libPois,
-            health: snap.health || null,
-            dirPoints: snap.dirPoints || []
-          };
-        })
+    const galleryPhotos = await resolveGalleryPhotosForExport();
+    const grouped = new Map();
+    items.forEach((it) => {
+      const e = resolveTravelItemEntry(it);
+      if (!e) return;
+      if (!grouped.has(it.dateKey)) grouped.set(it.dateKey, []);
+      const snap = buildScopedSnapshot(e.route, e.exec, e.exec ? 'current_only' : 'route_only');
+      grouped.get(it.dateKey).push({
+        routeSnapshot: snap,
+        analyzed: snap.analyzed || null,
+        libraryPois: libPois,
+        galleryPhotos,
+        health: snap.health || null,
+        dirPoints: snap.dirPoints || []
       });
     });
+    const daysSpec = Array.from(grouped.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([dateKey, routes]) => ({ dateKey, routes }));
     if (!daysSpec.length) {
-      ctx.toast('Los días marcados no tienen rutas ni recorridos.');
+      ctx.toast('Las rutas seleccionadas ya no están disponibles.');
       return;
     }
 
     const parsed = travelAiParsed || parseTravelAiResponse(ui.travelAiRaw || '');
-    const title = (parsed && parsed.title) || `Diario de Viaje (${daysKeys[0]} – ${daysKeys[daysKeys.length - 1]})`;
+    const title = (parsed && parsed.title) || `Diario de Viaje (${daysSpec[0].dateKey} – ${daysSpec[daysSpec.length - 1].dateKey})`;
     const progWrap = $('diaryTravelProgress');
     const progBar = $('diaryTravelProgressBar');
     const progTxt = $('diaryTravelProgressText');
@@ -866,8 +1045,8 @@
       showProg(4, 'Iniciando Diario de Viaje...');
       const res = await global.RoutePdfEngine.generateTravelDiaryPdfBlob({
         title,
-        dateFrom: daysKeys[0],
-        dateTo: daysKeys[daysKeys.length - 1],
+        dateFrom: daysSpec[0].dateKey,
+        dateTo: daysSpec[daysSpec.length - 1].dateKey,
         days: daysSpec,
         aiCompendiumMarkdown: (parsed && parsed.compendium) || '',
         aiIndexItems: (parsed && parsed.indexItems) || []
@@ -875,15 +1054,11 @@
         mapLayer: ctx.getActiveTileKey ? ctx.getActiveTileKey() : 'osm',
         onProgress: showProg
       });
-
-      const subDir = 'viajes';
-      const fn = `${daysKeys[0]}_${slugify(title)}.pdf`;
-      const saved = await persistDiaryPdfBlob(res.blob, subDir, fn, daysKeys[daysKeys.length - 1]);
+      const fn = `${daysSpec[0].dateKey}_${slugify(title)}.pdf`;
+      await persistDiaryBlob(res.blob, 'viajes', fn, 'application/pdf', 'pdf', daysSpec[daysSpec.length - 1].dateKey);
       travelLastBlob = res.blob;
       travelLastFilename = fn;
-      travelLastNativeUri = saved.uri;
-      travelLastDisplayPath = saved.displayPath;
-      showProg(100, `✅ Guardado (${res.pageCount} pág.): ${saved.displayPath}`);
+      showProg(100, `✅ Guardado (${res.pageCount} pág.): viajes/${fn}`);
       if ($('diaryTravelDoneBtns')) $('diaryTravelDoneBtns').style.display = 'flex';
       ctx.toast(`📘 Diario de Viaje PDF listo (${res.pageCount} pág.)`, 3600);
     } catch (err) {
@@ -893,11 +1068,12 @@
   }
 
   /* ========================================================================
-     SHARED NAVIGATION & MINI-TIMELINE RENDERING
+     SHARED NAVIGATION & MINI-TIMELINE
      ======================================================================== */
   function navigateDiaryDate(dateKey) {
     const ui = ensureDiaryState();
     ui.selectedDate = dateKey;
+    ui.calendarMonth = dateKey.slice(0, 7);
     if (ctx && ctx.savePersistedState) ctx.savePersistedState();
     renderDiaryPanel();
     if (ctx.getState().chartMode === 'diary') renderDiaryBottomBar();
@@ -958,13 +1134,14 @@
     const ui = ensureDiaryState();
     const selectedDate = ui.selectedDate || getTodayKey();
     const todayKey = getTodayKey();
-    const [yr, mo] = selectedDate.split('-').map(Number);
+    const calYM = ui.calendarMonth || selectedDate.slice(0, 7);
+    const [yr, mo] = calYM.split('-').map(Number);
     const byDate = collectDiaryEntriesByDate();
+    const { prevDate, nextDate } = getAdjacentDiaryDates(selectedDate, byDate);
     const idx = getDiaryIndex();
     const dayEntries = byDate.get(selectedDate) || [];
-    const isSelectedForTravel = ui.travelDays.includes(selectedDate);
+    const tripDatesSet = new Set(ui.travelItems.map((it) => it.dateKey));
 
-    // Calendar cells (Mon-Sun)
     const firstOfMonth = new Date(yr, mo - 1, 1);
     const startOffset = (firstOfMonth.getDay() + 6) % 7;
     const daysInMonth = new Date(yr, mo, 0).getDate();
@@ -976,15 +1153,12 @@
       const dIdx = idx[dk] || {};
       const hasPdf = Array.isArray(dIdx.pdfs) && dIdx.pdfs.length > 0;
       const hasVid = Array.isArray(dIdx.videos) && dIdx.videos.length > 0;
-      const isSel = dk === selectedDate;
-      const isToday = dk === todayKey;
-      const isTrip = ui.travelDays.includes(dk);
       const cls = [
         'diary-cal-cell',
         hasRoutes ? 'has-route' : '',
-        isSel ? 'is-selected' : '',
-        isToday ? 'is-today' : '',
-        isTrip ? 'is-trip-picked' : ''
+        dk === selectedDate ? 'is-selected' : '',
+        dk === todayKey ? 'is-today' : '',
+        tripDatesSet.has(dk) ? 'is-trip-picked' : ''
       ].filter(Boolean).join(' ');
       cellsHtml.push(`
         <button type="button" class="${cls}" data-diary-cal-date="${dk}">
@@ -1003,39 +1177,43 @@
           const ex = ent.exec;
           const title = ex ? `${ex.name || r.name}` : r.name;
           const km = ex && ex.stats ? Number(ex.stats.distanceKm || 0) : Number((r.analyzed && r.analyzed.stats && r.analyzed.stats.distanceKm) || 0);
+          const inTrip = isRouteInTravel(selectedDate, r.id, ex ? ex.id : '');
           return `<div class="diary-route-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
               <strong style="font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ex ? '🏃' : '🗺'} ${escapeHtml(title)}</strong>
               <span class="mono" style="font-size:10.5px;color:var(--ink-muted);flex-shrink:0">${km.toFixed(1)} km</span>
             </div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">
-              <button type="button" class="btn btn-primary btn-sm" data-diary-gen-pdf="${ei}" style="padding:3px 8px;font-size:11px">📄 Diario PDF</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-diary-gen-vid="${ei}" style="padding:3px 8px;font-size:11px">🎬 Vídeo</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-diary-open-route="${escapeAttr(r.id)}" data-diary-open-exec="${escapeAttr(ex ? ex.id : '')}" style="padding:3px 8px;font-size:11px">↗ Abrir</button>
+              <button type="button" class="btn ${inTrip ? 'btn-primary' : 'btn-secondary'} btn-sm" data-diary-toggle-trip-route="${ei}" style="padding:3px 7px;font-size:10.5px" title="Incluir o quitar esta ruta del Diario de Viaje">${inTrip ? '☑️ En viaje' : '☐ Viaje'}</button>
+              <button type="button" class="btn btn-primary btn-sm" data-diary-gen-pdf="${ei}" style="padding:3px 7px;font-size:10.5px">📄 PDF</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-diary-gen-vid="${ei}" style="padding:3px 7px;font-size:10.5px">🎬 Vídeo</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-diary-open-route="${escapeAttr(r.id)}" data-diary-open-exec="${escapeAttr(ex ? ex.id : '')}" style="padding:3px 7px;font-size:10.5px">↗ Abrir</button>
             </div>
           </div>`;
         }).join('')
       : `<div style="font-size:11.5px;color:var(--ink-muted);text-align:center;padding:8px 0">Sin rutas ni recorridos en el <strong>${escapeHtml(selectedDate)}</strong>.</div>`;
 
-    const tripChipsHtml = ui.travelDays.length
-      ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">${ui.travelDays.map((dk) => `<button type="button" class="poi-route-chip" data-diary-rm-trip="${dk}">${dk} ✕</button>`).join('')}</div>`
-      : `<div style="font-size:10.5px;color:var(--ink-muted);margin:4px 0">Pulsa «Incluir en viaje» en los días que quieras unir (máx. ${MAX_TRAVEL_DAYS}).</div>`;
+    const tripChipsHtml = ui.travelItems.length
+      ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">${ui.travelItems.map((it) => `<button type="button" class="poi-route-chip" data-diary-rm-trip="${escapeAttr(it.key)}">${escapeHtml(it.dateKey)} · ${escapeHtml(String(it.label).slice(0, 22))} ✕</button>`).join('')}</div>`
+      : `<div style="font-size:10.5px;color:var(--ink-muted);margin:4px 0">Pulsa «☐ Viaje» en las rutas que quieras unir (máx. ${MAX_TRAVEL_ITEMS}).</div>`;
 
     const cfg = getDiaryStorageConfig();
 
     body.innerHTML = `
       <div class="panel-card" style="padding:9px 10px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
-          <strong style="font-size:13px">📔 Diario · ${MONTH_NAMES[mo - 1]} ${yr}</strong>
+          <div style="display:flex;align-items:center;gap:4px">
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryCalMonthPrev" style="padding:2px 6px;font-size:11px" title="Mes anterior en calendario">‹</button>
+            <strong style="font-size:13px">📔 ${MONTH_NAMES[mo - 1]} ${yr}</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDiaryCalMonthNext" style="padding:2px 6px;font-size:11px" title="Mes siguiente en calendario">›</button>
+          </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryToggleCal" style="padding:3px 8px;font-size:10.5px">${ui.calendarCollapsed ? '📅 Ver cal.' : '▴ Ocultar cal.'}</button>
         </div>
-        <div class="crono-bottom-nav is-day-nav" style="margin-bottom:6px">
-          <button type="button" class="btn btn-sm crono-nav-month" id="btnDiaryPrevMonth">«Mes</button>
-          <button type="button" class="btn btn-sm crono-nav-day" id="btnDiaryPrevDay">‹Día</button>
+        <div class="diary-simple-nav" style="margin-bottom:6px">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryPrevEntry" ${!prevDate ? 'disabled' : ''}>◀ Anterior</button>
           <input type="date" class="input mono" id="diaryTopDatePicker" value="${escapeAttr(selectedDate)}" aria-label="Fecha diario" />
-          <button type="button" class="btn btn-sm crono-nav-today" id="btnDiaryToday">Hoy</button>
-          <button type="button" class="btn btn-sm crono-nav-day" id="btnDiaryNextDay">Día›</button>
-          <button type="button" class="btn btn-sm crono-nav-month" id="btnDiaryNextMonth">Mes»</button>
+          <button type="button" class="btn btn-ochre btn-sm" id="btnDiaryToday">Hoy</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDiaryNextEntry" ${!nextDate ? 'disabled' : ''}>Próxima ▶</button>
         </div>
         ${ui.calendarCollapsed ? '' : `
           <div class="diary-cal-weekdays">${WEEK_DAYS.map((w) => `<span>${w}</span>`).join('')}</div>
@@ -1053,9 +1231,6 @@
       <div class="panel-card" style="padding:9px 10px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
           <strong style="font-size:12.5px">📅 ${escapeHtml(selectedDate)} (${dayEntries.length})</strong>
-          <button type="button" class="btn ${isSelectedForTravel ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnDiaryToggleDayTrip" style="padding:3px 8px;font-size:11px">
-            ${isSelectedForTravel ? '☑️ En viaje' : '☐ Incluir en viaje'} (${ui.travelDays.length}/${MAX_TRAVEL_DAYS})
-          </button>
         </div>
         <div style="display:flex;flex-direction:column;gap:6px">${dayCardsHtml}</div>
         ${renderMiniTimelineHtml(dayEntries)}
@@ -1065,8 +1240,8 @@
 
       <div class="panel-card" style="padding:9px 10px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-          <strong style="font-size:12.5px">📘 Diario de Viaje (${ui.travelDays.length}/${MAX_TRAVEL_DAYS} días)</strong>
-          ${ui.travelDays.length ? `<button type="button" class="btn btn-ghost btn-sm" id="btnDiaryClearTrip" style="padding:2px 6px;font-size:10.5px">Limpiar</button>` : ''}
+          <strong style="font-size:12.5px">📘 Diario de Viaje (${ui.travelItems.length}/${MAX_TRAVEL_ITEMS} rutas)</strong>
+          ${ui.travelItems.length ? `<button type="button" class="btn btn-ghost btn-sm" id="btnDiaryClearTrip" style="padding:2px 6px;font-size:10.5px">Limpiar</button>` : ''}
         </div>
         ${tripChipsHtml}
         <textarea id="diaryTravelInstructions" class="input" rows="2" placeholder="Instrucciones para la IA (ej: tono aventurero, destaca miradores y gastronomía)..." style="width:100%;font-size:11.5px;margin-top:4px;resize:vertical">${escapeHtml(ui.travelInstructions || '')}</textarea>
@@ -1094,30 +1269,46 @@
     `;
 
     // Bindings
+    if ($('btnDiaryCalMonthPrev')) $('btnDiaryCalMonthPrev').addEventListener('click', () => {
+      ui.calendarMonth = shiftDateKey(`${calYM}-15`, { months: -1 }).slice(0, 7);
+      renderDiaryPanel();
+    });
+    if ($('btnDiaryCalMonthNext')) $('btnDiaryCalMonthNext').addEventListener('click', () => {
+      ui.calendarMonth = shiftDateKey(`${calYM}-15`, { months: 1 }).slice(0, 7);
+      renderDiaryPanel();
+    });
     if ($('btnDiaryToggleCal')) $('btnDiaryToggleCal').addEventListener('click', () => {
       ui.calendarCollapsed = !ui.calendarCollapsed;
       if (ctx.savePersistedState) ctx.savePersistedState();
       renderDiaryPanel();
     });
-    if ($('btnDiaryPrevMonth')) $('btnDiaryPrevMonth').addEventListener('click', () => navigateDiaryDate(shiftDateKey(selectedDate, { months: -1 })));
-    if ($('btnDiaryNextMonth')) $('btnDiaryNextMonth').addEventListener('click', () => navigateDiaryDate(shiftDateKey(selectedDate, { months: 1 })));
-    if ($('btnDiaryPrevDay')) $('btnDiaryPrevDay').addEventListener('click', () => navigateDiaryDate(shiftDateKey(selectedDate, { days: -1 })));
-    if ($('btnDiaryNextDay')) $('btnDiaryNextDay').addEventListener('click', () => navigateDiaryDate(shiftDateKey(selectedDate, { days: 1 })));
+    if ($('btnDiaryPrevEntry')) $('btnDiaryPrevEntry').addEventListener('click', () => { if (prevDate) navigateDiaryDate(prevDate); });
+    if ($('btnDiaryNextEntry')) $('btnDiaryNextEntry').addEventListener('click', () => { if (nextDate) navigateDiaryDate(nextDate); });
     if ($('btnDiaryToday')) $('btnDiaryToday').addEventListener('click', () => navigateDiaryDate(getTodayKey()));
-    if ($('diaryTopDatePicker')) $('diaryTopDatePicker').addEventListener('change', (e) => {
-      if (e.target.value) navigateDiaryDate(e.target.value);
-    });
+    if ($('diaryTopDatePicker')) $('diaryTopDatePicker').addEventListener('change', (e) => { if (e.target.value) navigateDiaryDate(e.target.value); });
     body.querySelectorAll('[data-diary-cal-date]').forEach((btn) => {
       btn.addEventListener('click', () => navigateDiaryDate(btn.dataset.diaryCalDate));
     });
-    if ($('btnDiaryToggleDayTrip')) $('btnDiaryToggleDayTrip').addEventListener('click', () => toggleTravelDay(selectedDate));
+    body.querySelectorAll('[data-diary-toggle-trip-route]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ent = dayEntries[Number(btn.dataset.diaryToggleTripRoute)];
+        if (ent) toggleTravelRoute(selectedDate, ent.route.id, ent.exec ? ent.exec.id : '', (ent.exec && ent.exec.name) || ent.route.name);
+      });
+    });
     if ($('btnDiaryClearTrip')) $('btnDiaryClearTrip').addEventListener('click', () => {
-      ui.travelDays = [];
+      ui.travelItems = [];
       if (ctx.savePersistedState) ctx.savePersistedState();
       renderDiaryPanel();
+      if (ctx.getState().chartMode === 'diary') renderDiaryBottomBar();
     });
     body.querySelectorAll('[data-diary-rm-trip]').forEach((btn) => {
-      btn.addEventListener('click', () => toggleTravelDay(btn.dataset.diaryRmTrip));
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.diaryRmTrip;
+        ui.travelItems = ui.travelItems.filter((x) => x.key !== key);
+        if (ctx.savePersistedState) ctx.savePersistedState();
+        renderDiaryPanel();
+        if (ctx.getState().chartMode === 'diary') renderDiaryBottomBar();
+      });
     });
     body.querySelectorAll('[data-diary-gen-pdf]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1156,20 +1347,13 @@
       });
     });
     if ($('diaryTravelInstructions')) {
-      $('diaryTravelInstructions').addEventListener('input', (e) => {
-        ui.travelInstructions = e.target.value || '';
-      });
+      $('diaryTravelInstructions').addEventListener('input', (e) => { ui.travelInstructions = e.target.value || ''; });
     }
     if ($('btnDiaryTravelAi')) {
       $('btnDiaryTravelAi').addEventListener('click', async () => {
-        if (!ui.travelDays.length) {
-          ctx.toast('Marca primero los días del viaje (máx. 10).');
-          return;
-        }
-        const prompt = buildTravelAiPrompt(ui.travelDays, ui.travelInstructions || '');
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(prompt);
-        } catch (_) {}
+        if (!ui.travelItems.length) { ctx.toast('Marca primero las rutas del viaje (máx. 10).'); return; }
+        const prompt = buildTravelAiPrompt(ui.travelItems, ui.travelInstructions || '');
+        try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(prompt); } catch (_) {}
         if (ctx.openAiWithPrompt) ctx.openAiWithPrompt(prompt, 'Compendio Diario de Viaje');
         else ctx.toast('📋 Prompt copiado al portapapeles. Pégalo en tu IA.', 3500);
       });
@@ -1202,9 +1386,7 @@
     if ($('btnDiaryTravelGenerate')) $('btnDiaryTravelGenerate').addEventListener('click', generateTravelDiaryPdf);
     if ($('btnDiaryTravelShare')) {
       $('btnDiaryTravelShare').addEventListener('click', () => {
-        if (travelLastBlob && ctx.triggerNativeOrWebShare) {
-          ctx.triggerNativeOrWebShare(travelLastBlob, travelLastFilename, 'application/pdf', 'Diario de Viaje geoData');
-        }
+        if (travelLastBlob && ctx.triggerNativeOrWebShare) ctx.triggerNativeOrWebShare(travelLastBlob, travelLastFilename, 'application/pdf', 'Diario de Viaje geoData');
       });
     }
     if ($('btnDiaryTravelDownload')) {
@@ -1215,7 +1397,7 @@
   }
 
   /* ========================================================================
-     BOTTOM TAB: 📔 Diario (#diaryTelemetryPanel) — Swipe & Map Sync
+     BOTTOM TAB: 📔 Diario (#diaryTelemetryPanel) — Simplified Nav & Swipe
      ======================================================================== */
   function renderDiaryBottomBar() {
     const panel = $('diaryTelemetryPanel');
@@ -1223,42 +1405,50 @@
     const ui = ensureDiaryState();
     const selectedDate = ui.selectedDate || getTodayKey();
     const byDate = collectDiaryEntriesByDate();
+    const { prevDate, nextDate } = getAdjacentDiaryDates(selectedDate, byDate);
     const entries = byDate.get(selectedDate) || [];
     const totalKm = entries.reduce((acc, e) => {
       const k = (e.exec && e.exec.stats && Number(e.exec.stats.distanceKm)) ||
         (e.route && e.route.analyzed && e.route.analyzed.stats && Number(e.route.analyzed.stats.distanceKm)) || 0;
       return acc + k;
     }, 0);
-    const isTrip = ui.travelDays.includes(selectedDate);
+    const singleInTrip = entries.length === 1 ? isRouteInTravel(selectedDate, entries[0].route.id, entries[0].exec ? entries[0].exec.id : '') : false;
     const summaryText = entries.length
       ? `${selectedDate} · ${entries.length} ruta${entries.length === 1 ? '' : 's'} · ${totalKm.toFixed(1)} km`
       : `${selectedDate} · Sin rutas`;
+
+    const multiTripChipsHtml = entries.length > 1
+      ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${entries.map((ent, ei) => {
+          const lbl = (ent.exec && ent.exec.name) || ent.route.name;
+          const inT = isRouteInTravel(selectedDate, ent.route.id, ent.exec ? ent.exec.id : '');
+          return `<button type="button" class="btn ${inT ? 'btn-primary' : 'btn-secondary'} btn-sm" data-btm-diary-trip-idx="${ei}" style="padding:2px 6px;font-size:10px">${inT ? '☑️' : '☐'} ${escapeHtml(String(lbl).slice(0, 18))}</button>`;
+        }).join('')}</div>`
+      : '';
 
     panel.innerHTML = `
       <div class="crono-bottom-wrap">
         <div class="crono-bottom-head">
           <strong style="font-size:12px;color:var(--ink-primary)">📔 ${escapeHtml(summaryText)}</strong>
           <div class="crono-bottom-actions">
-            <button type="button" class="btn ${isTrip ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnBottomDiaryTrip" style="padding:4px 7px;font-size:10.5px">${isTrip ? '☑️' : '☐'} Viaje (${ui.travelDays.length})</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btnBottomDiaryPdf" ${!entries.length ? 'disabled' : ''} style="padding:4px 7px;font-size:10.5px">📄 Diario</button>
+            ${entries.length === 1 ? `<button type="button" class="btn ${singleInTrip ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnBottomDiaryTrip" style="padding:4px 7px;font-size:10.5px">${singleInTrip ? '☑️' : '☐'} Viaje (${ui.travelItems.length})</button>` : ''}
+            <button type="button" class="btn btn-primary btn-sm" id="btnBottomDiaryPdf" ${!entries.length ? 'disabled' : ''} style="padding:4px 7px;font-size:10.5px">📄 PDF</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnBottomDiaryVid" ${!entries.length ? 'disabled' : ''} style="padding:4px 7px;font-size:10.5px">🎬 Vídeo</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnBottomDiaryFrame" ${!entries.length ? 'disabled' : ''} style="padding:4px 7px;font-size:10.5px">🗺</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btnBottomDiaryHide" style="padding:4px 7px;font-size:10.5px">🧹</button>
           </div>
         </div>
-        <div class="crono-bottom-nav is-day-nav">
-          <button type="button" class="btn btn-sm crono-nav-month" id="btnBottomDiaryPrevMonth">«Mes</button>
-          <button type="button" class="btn btn-sm crono-nav-day" id="btnBottomDiaryPrevDay">‹Día</button>
+        <div class="diary-simple-nav">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomDiaryPrevEntry" ${!prevDate ? 'disabled' : ''}>◀ Anterior</button>
           <input type="date" class="input mono" id="bottomDiaryDatePicker" value="${escapeAttr(selectedDate)}" aria-label="Fecha diario" />
-          <button type="button" class="btn btn-sm crono-nav-today" id="btnBottomDiaryToday">Hoy</button>
-          <button type="button" class="btn btn-sm crono-nav-day" id="btnBottomDiaryNextDay">Día›</button>
-          <button type="button" class="btn btn-sm crono-nav-month" id="btnBottomDiaryNextMonth">Mes»</button>
+          <button type="button" class="btn btn-ochre btn-sm" id="btnBottomDiaryToday">Hoy</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBottomDiaryNextEntry" ${!nextDate ? 'disabled' : ''}>Próxima ▶</button>
         </div>
+        ${multiTripChipsHtml}
         ${entries.length ? renderMiniTimelineHtml(entries) : ''}
       </div>
     `;
 
-    // Bind swipe left/right identical to Cronología
+    // Swipe left/right jumps to Anterior / Próxima entry date
     if (!panel._diarySwipeBound) {
       panel._diarySwipeBound = true;
       let swX = null;
@@ -1277,31 +1467,35 @@
         const dt = Date.now() - swT;
         swX = null;
         if (dt <= 1000 && Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.35) {
-          const cur = (ensureDiaryState().selectedDate) || getTodayKey();
-          navigateDiaryDate(shiftDateKey(cur, { days: dx < 0 ? -1 : 1 }));
+          const curUi = ensureDiaryState();
+          const adj = getAdjacentDiaryDates(curUi.selectedDate || getTodayKey(), collectDiaryEntriesByDate());
+          const target = dx < 0 ? adj.prevDate : adj.nextDate;
+          if (target) navigateDiaryDate(target);
         }
       }, { passive: true });
     }
 
     if ($('bottomDiaryDatePicker')) $('bottomDiaryDatePicker').addEventListener('change', (e) => { if (e.target.value) navigateDiaryDate(e.target.value); });
-    if ($('btnBottomDiaryPrevMonth')) $('btnBottomDiaryPrevMonth').addEventListener('click', () => navigateDiaryDate(shiftDateKey(selectedDate, { months: -1 })));
-    if ($('btnBottomDiaryNextMonth')) $('btnBottomDiaryNextMonth').addEventListener('click', () => navigateDiaryDate(shiftDateKey(selectedDate, { months: 1 })));
-    if ($('btnBottomDiaryPrevDay')) $('btnBottomDiaryPrevDay').addEventListener('click', () => navigateDiaryDate(shiftDateKey(selectedDate, { days: -1 })));
-    if ($('btnBottomDiaryNextDay')) $('btnBottomDiaryNextDay').addEventListener('click', () => navigateDiaryDate(shiftDateKey(selectedDate, { days: 1 })));
+    if ($('btnBottomDiaryPrevEntry')) $('btnBottomDiaryPrevEntry').addEventListener('click', () => { if (prevDate) navigateDiaryDate(prevDate); });
+    if ($('btnBottomDiaryNextEntry')) $('btnBottomDiaryNextEntry').addEventListener('click', () => { if (nextDate) navigateDiaryDate(nextDate); });
     if ($('btnBottomDiaryToday')) $('btnBottomDiaryToday').addEventListener('click', () => navigateDiaryDate(getTodayKey()));
-    if ($('btnBottomDiaryTrip')) $('btnBottomDiaryTrip').addEventListener('click', () => toggleTravelDay(selectedDate));
-    if ($('btnBottomDiaryPdf')) $('btnBottomDiaryPdf').addEventListener('click', () => {
-      if (entries[0]) openRouteDiaryModal(entries[0].route, entries[0].exec || null, 'pdf');
+    if ($('btnBottomDiaryTrip')) $('btnBottomDiaryTrip').addEventListener('click', () => {
+      if (entries[0]) toggleTravelRoute(selectedDate, entries[0].route.id, entries[0].exec ? entries[0].exec.id : '', (entries[0].exec && entries[0].exec.name) || entries[0].route.name);
     });
-    if ($('btnBottomDiaryVid')) $('btnBottomDiaryVid').addEventListener('click', () => {
-      if (entries[0]) openRouteDiaryModal(entries[0].route, entries[0].exec || null, 'video');
+    panel.querySelectorAll('[data-btm-diary-trip-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ent = entries[Number(btn.dataset.btmDiaryTripIdx)];
+        if (ent) toggleTravelRoute(selectedDate, ent.route.id, ent.exec ? ent.exec.id : '', (ent.exec && ent.exec.name) || ent.route.name);
+      });
     });
+    if ($('btnBottomDiaryPdf')) $('btnBottomDiaryPdf').addEventListener('click', () => { if (entries[0]) openRouteDiaryModal(entries[0].route, entries[0].exec || null, 'pdf'); });
+    if ($('btnBottomDiaryVid')) $('btnBottomDiaryVid').addEventListener('click', () => { if (entries[0]) openRouteDiaryModal(entries[0].route, entries[0].exec || null, 'video'); });
     if ($('btnBottomDiaryFrame')) $('btnBottomDiaryFrame').addEventListener('click', () => renderDiaryDayOnMap(selectedDate, true));
     if ($('btnBottomDiaryHide')) $('btnBottomDiaryHide').addEventListener('click', clearDiaryMapLayer);
   }
 
   /* ========================================================================
-     SETTINGS DIARY FOLDER UI
+     SETTINGS & MODAL BINDINGS
      ======================================================================== */
   function syncDiarySettingsUI() {
     const cfg = getDiaryStorageConfig();
@@ -1330,25 +1524,74 @@
       $('diaryPoiScopeSelect').addEventListener('change', (e) => {
         const { route, exec } = getActiveModalTarget();
         if (route) renderModalCommentsList(route, exec, e.target.value);
+        if (modalState.activeMode === 'video') updateVideoEstimateUI();
       });
     }
-    if ($('btnDiaryCommentsAll')) {
-      $('btnDiaryCommentsAll').addEventListener('click', () => {
-        document.querySelectorAll('.diary-cmt-chk').forEach((c) => { c.checked = true; });
+    if ($('btnDiaryCommentsAll')) $('btnDiaryCommentsAll').addEventListener('click', () => document.querySelectorAll('.diary-cmt-chk').forEach((c) => { c.checked = true; }));
+    if ($('btnDiaryCommentsNone')) $('btnDiaryCommentsNone').addEventListener('click', () => document.querySelectorAll('.diary-cmt-chk').forEach((c) => { c.checked = false; }));
+    if ($('btnDiaryGeneratePdf')) $('btnDiaryGeneratePdf').addEventListener('click', handleGenerateRouteDiaryPdf);
+    if ($('btnDiaryGenerateVideo')) $('btnDiaryGenerateVideo').addEventListener('click', handleGenerateRouteDiaryVideo);
+
+    // Phase 2 Video controls
+    ['chkDiaryVideoAutoDur', 'diaryVideoDurationRange', 'diaryVideoDetailRange', 'diaryVideoVoiceSelect'].forEach((id) => {
+      const el = $(id);
+      if (el) {
+        el.addEventListener('input', updateVideoEstimateUI);
+        el.addEventListener('change', updateVideoEstimateUI);
+      }
+    });
+    document.querySelectorAll('input[name="diaryVideoQualityRadio"]').forEach((r) => {
+      r.addEventListener('change', updateVideoEstimateUI);
+    });
+    if ($('btnDiaryPickMusic')) {
+      $('btnDiaryPickMusic').addEventListener('click', () => {
+        const br = getNativeBridge();
+        if (br && typeof br.pickDiaryMusicFile === 'function') {
+          const cbId = `diary_music_${Date.now()}`;
+          window.__geoNativeCallbacks = window.__geoNativeCallbacks || {};
+          window.__geoNativeCallbacks[cbId] = (res) => {
+            try {
+              const p = typeof res === 'string' ? JSON.parse(res) : res;
+              if (p && p.ok && p.uri) {
+                modalState.musicUri = p.uri;
+                modalState.musicName = p.name || 'musica.mp3';
+                if ($('diaryVideoMusicLabel')) $('diaryVideoMusicLabel').textContent = `🎵 ${modalState.musicName}`;
+                if ($('btnDiaryClearMusic')) $('btnDiaryClearMusic').style.display = '';
+              }
+            } catch (_) {}
+          };
+          br.pickDiaryMusicFile(cbId);
+        } else if ($('diaryVideoMusicInput')) {
+          $('diaryVideoMusicInput').click();
+        }
       });
     }
-    if ($('btnDiaryCommentsNone')) {
-      $('btnDiaryCommentsNone').addEventListener('click', () => {
-        document.querySelectorAll('.diary-cmt-chk').forEach((c) => { c.checked = false; });
+    if ($('diaryVideoMusicInput')) {
+      $('diaryVideoMusicInput').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) {
+          modalState.musicName = f.name;
+          if ($('diaryVideoMusicLabel')) $('diaryVideoMusicLabel').textContent = `🎵 ${f.name} (solo APK Android mezcla audio)`;
+          if ($('btnDiaryClearMusic')) $('btnDiaryClearMusic').style.display = '';
+        }
       });
     }
-    if ($('btnDiaryGeneratePdf')) {
-      $('btnDiaryGeneratePdf').addEventListener('click', handleGenerateRouteDiaryPdf);
+    if ($('btnDiaryClearMusic')) {
+      $('btnDiaryClearMusic').addEventListener('click', () => {
+        modalState.musicUri = '';
+        modalState.musicName = '';
+        if ($('diaryVideoMusicLabel')) $('diaryVideoMusicLabel').textContent = 'Sin música de fondo';
+        if ($('btnDiaryClearMusic')) $('btnDiaryClearMusic').style.display = 'none';
+      });
     }
+
     if ($('btnDiaryShareLastPdf')) {
       $('btnDiaryShareLastPdf').addEventListener('click', () => {
-        if (modalState.lastBlob && ctx.triggerNativeOrWebShare) {
-          ctx.triggerNativeOrWebShare(modalState.lastBlob, modalState.lastFilename, 'application/pdf', 'Diario de ruta geoData');
+        const br = getNativeBridge();
+        if (modalState.lastNativeUri && br && br.openOrShareDiaryFile) {
+          br.openOrShareDiaryFile(modalState.lastNativeUri, modalState.lastMimeType, true, modalState.lastFilename);
+        } else if (modalState.lastBlob && ctx.triggerNativeOrWebShare) {
+          ctx.triggerNativeOrWebShare(modalState.lastBlob, modalState.lastFilename, modalState.lastMimeType, 'Diario geoData');
         }
       });
     }
@@ -1356,20 +1599,19 @@
       $('btnDiaryOpenLastPdf').addEventListener('click', () => {
         const br = getNativeBridge();
         if (modalState.lastNativeUri && br && br.openOrShareDiaryFile) {
-          br.openOrShareDiaryFile(modalState.lastNativeUri, 'application/pdf', false, modalState.lastFilename);
+          br.openOrShareDiaryFile(modalState.lastNativeUri, modalState.lastMimeType, false, modalState.lastFilename);
         } else if (modalState.lastBlob && ctx.triggerBlobDownload) {
           ctx.triggerBlobDownload(modalState.lastBlob, modalState.lastFilename);
         }
       });
     }
+
     // Settings diary folder controls
     if ($('btnSaveDiaryDir')) {
       $('btnSaveDiaryDir').addEventListener('click', () => {
         const val = ($('inputDiaryDirPath') && $('inputDiaryDirPath').value.trim()) || '';
         const br = getNativeBridge();
-        if (br && typeof br.setDiaryDirPath === 'function') {
-          br.setDiaryDirPath(val);
-        }
+        if (br && typeof br.setDiaryDirPath === 'function') br.setDiaryDirPath(val);
         const st = ctx.getState();
         if (!st.mapSettings) st.mapSettings = {};
         st.mapSettings.diaryDirPath = val;
@@ -1427,6 +1669,7 @@
     getDiaryStorageConfig,
     getRouteDiaryDateKey,
     getRouteDiarySubdir,
-    toggleTravelDay
+    toggleTravelRoute,
+    updateVideoEstimateUI
   };
 })(window);

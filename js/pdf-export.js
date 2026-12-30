@@ -120,17 +120,39 @@
   async function loadCorsSafeImage(src, maxW = 900, maxH = 860, quality = 0.87) {
     if (!src) return null;
     try {
-      const isRemote = /^https?:\/\//i.test(src);
-      let img = await loadImageFromSrc(src, isRemote ? 5500 : 4000, isRemote);
-      if (img && !isImageCorsSafe(img)) img = null;
+      const cleanSrc = String(src).trim();
+      if (!cleanSrc) return null;
+      const isData = cleanSrc.startsWith('data:image/');
+      const isRemote = /^https?:\/\//i.test(cleanSrc);
+      const isNativeUri = /^(content|file):\/\//i.test(cleanSrc);
+      const bridge = global.GeoDataAndroid && typeof global.GeoDataAndroid.fetchImageAsDataUrl === 'function'
+        ? global.GeoDataAndroid
+        : null;
+
+      let img = null;
+      // 1. On Android native APK: proxy remote & content:// / file:// images natively (no CORS, no 403, EXIF rotated!)
+      if (!isData && bridge && (isRemote || isNativeUri)) {
+        try {
+          const proxied = bridge.fetchImageAsDataUrl(cleanSrc, Math.max(maxW, maxH));
+          if (proxied && proxied.startsWith('data:image/')) {
+            img = await loadImageFromSrc(proxied, 3500, false);
+          }
+        } catch (_) {}
+      }
+
+      // 2. Standard web / fallback path
+      if (!img) {
+        img = await loadImageFromSrc(cleanSrc, isRemote ? 5500 : 4000, isRemote);
+        if (img && !isImageCorsSafe(img)) img = null;
+      }
       if (!img && isRemote) {
-        const fetchedDataUrl = await fetchImageAsDataUrl(src, 5500);
+        const fetchedDataUrl = await fetchImageAsDataUrl(cleanSrc, 5500);
         if (fetchedDataUrl) {
           img = await loadImageFromSrc(fetchedDataUrl, 3000, false);
         }
       }
-      if (!img && !isRemote) {
-        img = await loadImageFromSrc(src, 3000, false);
+      if (!img && !isRemote && !isNativeUri) {
+        img = await loadImageFromSrc(cleanSrc, 3000, false);
       }
       if (!img || !img.width || !img.height || !isImageCorsSafe(img)) return null;
       const ratio = Math.min(1, maxW / img.width, maxH / img.height);
@@ -1682,18 +1704,30 @@
   function collectUniquePhotos(obj) {
     const out = [];
     const seen = new Set();
+    const isNative = Boolean(global.GeoDataAndroid && typeof global.GeoDataAndroid.fetchImageAsDataUrl === 'function');
     const push = (src) => {
       let raw = '';
       if (typeof src === 'string') raw = src;
-      else if (src && typeof src === 'object') raw = src.dataUrl || src.src || src.url || src.img || '';
+      else if (src && typeof src === 'object') {
+        raw = src.dataUrl || src.thumbDataUrl || src.jpegDataUrl || src.src || src.url || src.imageUrl || src.image || src.img || src.imgSrc || '';
+        if (!raw && isNative && src.uri) raw = String(src.uri);
+      }
       const s = typeof raw === 'string' ? raw.trim() : '';
       if (!s || seen.has(s)) return;
       seen.add(s);
       out.push(s);
     };
     if (obj) {
+      if (isNative && obj.exif && obj.exif.nativeOriginUri) push(obj.exif.nativeOriginUri);
       if (obj.photo) push(obj.photo);
       if (Array.isArray(obj.photos)) obj.photos.forEach(push);
+      if (obj.thumbDataUrl) push(obj.thumbDataUrl);
+      if (obj.jpegDataUrl) push(obj.jpegDataUrl);
+      if (obj.dataUrl) push(obj.dataUrl);
+      if (obj.imageUrl) push(obj.imageUrl);
+      if (obj.image) push(obj.image);
+      if (obj.imgSrc) push(obj.imgSrc);
+      if (Array.isArray(obj.decorativePhotos)) obj.decorativePhotos.forEach(push);
       if (obj.thumb) push(obj.thumb);
     }
     return out;
@@ -1763,7 +1797,7 @@
     return out;
   }
 
-  function buildUnifiedGuideStops(route, analyzed, libraryPois, comments) {
+  function buildUnifiedGuideStops(route, analyzed, libraryPois, comments, galleryPhotos = []) {
     const pts = (analyzed && analyzed.points) || (route && route.track) || [];
     const rawRoutePois = Array.isArray(route && route.pois) ? route.pois : [];
     const libList = Array.isArray(libraryPois) ? libraryPois : [];
@@ -1878,6 +1912,53 @@
       if (lp.id) usedLibIds.add(lp.id);
       unified.push(mergeStopFields(null, lp));
     });
+
+    // 3. Include indexed gallery photos near the track (<= 150 m, or same route date <= 500 m)
+    const galList = Array.isArray(galleryPhotos) ? galleryPhotos : [];
+    if (galList.length > 0 && pts.length > 0) {
+      const routeDateStr = String((route && (route.diaryDate || route.recordedAt || '')) || '').slice(0, 10);
+      const isNative = Boolean(global.GeoDataAndroid && typeof global.GeoDataAndroid.fetchImageAsDataUrl === 'function');
+      let addedGalStops = 0;
+      for (const gp of galList) {
+        if (!gp || !Number.isFinite(Number(gp.lat)) || !Number.isFinite(Number(gp.lon))) continue;
+        const proj = projectCoordOntoTrack(gp.lat, gp.lon, pts);
+        const gpDateStr = gp.dateMs ? new Date(gp.dateMs).toISOString().slice(0, 10) : String(gp.date || '').slice(0, 10);
+        const sameDay = Boolean(routeDateStr && gpDateStr && routeDateStr === gpDateStr);
+        const isNear = (Number.isFinite(proj.distM) && proj.distM <= 150) || (sameDay && Number.isFinite(proj.distM) && proj.distM <= 500);
+        if (!isNear) continue;
+        const src = (isNative && gp.uri ? String(gp.uri) : '') || gp.thumbDataUrl || gp.photo || '';
+        const fallbackThumb = gp.thumbDataUrl || gp.photo || '';
+        if (!src && !fallbackThumb) continue;
+        const nearStop = unified.find((st) => Number.isFinite(st.lat) && Number.isFinite(st.lon) && approxDistMeters(st.lat, st.lon, gp.lat, gp.lon) <= 60);
+        if (nearStop) {
+          if (src && !nearStop.photoSrcs.includes(src)) nearStop.photoSrcs.push(src);
+          else if (fallbackThumb && !nearStop.photoSrcs.includes(fallbackThumb)) nearStop.photoSrcs.push(fallbackThumb);
+        } else if (addedGalStops < 18) {
+          const pList = [];
+          if (src) pList.push(src);
+          if (fallbackThumb && !pList.includes(fallbackThumb)) pList.push(fallbackThumb);
+          const nm = String(gp.name || gp.fileName || `Foto Km ${(proj.routeKm || 0).toFixed(1)}`).replace(/\.[a-z0-9]{3,4}$/i, '');
+          unified.push({
+            id: `gal_${gp.id || addedGalStops}`,
+            name: nm,
+            normName: normSearchText(nm),
+            lat: Number(gp.lat),
+            lon: Number(gp.lon),
+            category: 'mirador',
+            description: gpDateStr ? `Foto de galería (${gpDateStr})` : 'Foto de galería de la ruta',
+            fromLibrary: false,
+            fromGallery: true,
+            photoSrcs: pList,
+            comments: [],
+            links: [],
+            routeKm: proj.routeKm,
+            distFromTrackM: proj.distM,
+            eleM: proj.eleM
+          });
+          addedGalStops++;
+        }
+      }
+    }
 
     // Sort chronologically along the route from Start (Km 0) to Finish
     unified.sort((a, b) => {
@@ -2290,9 +2371,10 @@
     const health = inc.health ? (options.health || route.health || null) : null;
     const routeMapThumb = options.routeMapThumb || route.mapThumb || options.thumbImg || route.thumbImg || '';
 
-    // 1. Build unified stops combining Route POIs + Library POIs (ordered along route!)
+    // 1. Build unified stops combining Route POIs + Library POIs + nearby Gallery Photos (ordered along route!)
     const libraryPois = Array.isArray(options.libraryPois) ? options.libraryPois : [];
-    const guideStops = inc.pois ? buildUnifiedGuideStops(route, analyzed, libraryPois, comments) : [];
+    const galleryPhotos = Array.isArray(options.galleryPhotos) ? options.galleryPhotos : [];
+    const guideStops = inc.pois ? buildUnifiedGuideStops(route, analyzed, libraryPois, comments, galleryPhotos) : [];
 
     // Search index of stops with photos (longest name first) for embedding inside multimedia comments
     const searchablePhotoStops = inc.photos
@@ -2302,11 +2384,17 @@
           .sort((a, b) => b.normName.length - a.normName.length)
       : [];
 
-    // 2. Parse comments & gather ALL image sources (comments + inline + route POIs + library POIs + POI comments)
+    // 2. Parse comments & gather ALL image sources (comments + inline + route POIs + library POIs + gallery + decorativePhotos)
     const imgSrcSet = new Set();
     if (routeMapThumb) imgSrcSet.add(routeMapThumb);
 
     if (inc.photos) {
+      if (Array.isArray(route.decorativePhotos)) {
+        route.decorativePhotos.forEach((src) => {
+          const s = typeof src === 'string' ? src.trim() : '';
+          if (s) imgSrcSet.add(s);
+        });
+      }
       guideStops.forEach((st) => {
         (st.photoSrcs || []).forEach((src) => imgSrcSet.add(src));
         (st.comments || []).forEach((pc) => {
@@ -2960,10 +3048,47 @@
       });
     }
 
+    // Guaranteed photo inclusion: if ANY loaded route/POI/library/gallery/decorative photo has not yet been
+    // drawn full-width in the story/stops (e.g. decorativePhotos or comments/pois deselected), append Album section!
+    if (inc.photos && allLoadedPhotoList.length > 0) {
+      const shownInStops = new Set();
+      if (style !== 'summary') {
+        guideStops.forEach((st) => {
+          (st.photoSrcs || []).forEach((s) => shownInStops.add(s));
+          (st.comments || []).forEach((pc) => collectUniquePhotos(pc).forEach((s) => shownInStops.add(s)));
+        });
+      }
+      if (hasStorySection) {
+        parsedComments.forEach(({ extraPhotos, blocks }) => {
+          extraPhotos.forEach((s) => shownInStops.add(s));
+          blocks.forEach((b) => { if (b && b.type === 'image' && b.src) shownInStops.add(b.src); });
+        });
+      }
+      const unshownImgs = [];
+      const unshownCaps = [];
+      imgMap.forEach((im, src) => {
+        if (src === routeMapThumb || !im) return;
+        if (style === 'summary' && allLoadedPhotoList.slice(0, 8).includes(im)) return;
+        if (!shownInStops.has(src)) {
+          unshownImgs.push(im);
+          unshownCaps.push('');
+        }
+      });
+      // Hard guarantee: if summary/story/visual still rendered zero photos, show ALL loaded photos!
+      const fallbackImgs = (unshownImgs.length > 0)
+        ? unshownImgs
+        : ((style !== 'summary' && shownInStops.size === 0) ? allLoadedPhotoList : []);
+      if (fallbackImgs.length > 0) {
+        reportProgress(88, `Añadiendo álbum fotográfico (${fallbackImgs.length} fotos)...`);
+        doc.drawSectionBanner('📷', 'Álbum Fotográfico', `${fallbackImgs.length} foto${fallbackImgs.length === 1 ? '' : 's'}`);
+        drawPhotoGalleryGrid(doc, fallbackImgs, MARGIN_L + 2, CONTENT_W - 4, unshownCaps);
+      }
+    }
+
     reportProgress(92, 'Empaquetando PDF...');
     const pdfPages = doc.finalizeToPdfPages();
     const pdfBlob = packJpegPagesIntoPdf(pdfPages);
-    reportProgress(100, `PDF listo (${pdfPages.length} páginas)`);
+    reportProgress(100, `PDF listo (${pdfPages.length} páginas · ${allLoadedPhotoList.length} fotos)`);
     const slug = String(route.name || 'ruta-geodata')
       .toLowerCase()
       .normalize('NFD')
@@ -2973,7 +3098,8 @@
     return {
       blob: pdfBlob,
       filename: `${slug || 'ruta-geodata'}.pdf`,
-      pageCount: pdfPages.length
+      pageCount: pdfPages.length,
+      photoCount: allLoadedPhotoList.length
     };
   }
 
@@ -3181,8 +3307,15 @@
         totalRoutes += 1;
         const comments = Array.isArray(snap.comments) ? snap.comments : [];
         const libPois = Array.isArray(rItem.libraryPois) ? rItem.libraryPois : [];
-        const stops = buildUnifiedGuideStops(snap, analyzed, libPois, comments);
+        const galPhotos = Array.isArray(rItem.galleryPhotos) ? rItem.galleryPhotos : [];
+        const stops = buildUnifiedGuideStops(snap, analyzed, libPois, comments, galPhotos);
         totalStops += stops.length;
+        if (Array.isArray(snap.decorativePhotos)) {
+          snap.decorativePhotos.forEach((src) => {
+            const s = typeof src === 'string' ? src.trim() : '';
+            if (s) imgSrcSet.add(s);
+          });
+        }
         stops.forEach((st) => (st.photoSrcs || []).forEach((src) => imgSrcSet.add(src)));
         comments.forEach((c) => collectUniquePhotos(c).forEach((src) => imgSrcSet.add(src)));
         pRoutes.push({ snap, analyzed, s, stops, comments, dirPoints: Array.isArray(rItem.dirPoints) ? rItem.dirPoints : [] });
@@ -3391,6 +3524,10 @@
   global.RoutePdfEngine = {
     generateRoutePdfBlob,
     generateJournalPdfBlob,
-    generateTravelDiaryPdfBlob
+    generateTravelDiaryPdfBlob,
+    loadCorsSafeImage,
+    buildUnifiedGuideStops,
+    renderAlignedMapCard,
+    collectUniquePhotos
   };
 })(window);

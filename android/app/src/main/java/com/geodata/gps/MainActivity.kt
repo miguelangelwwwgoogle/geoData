@@ -876,6 +876,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var pendingDiaryMusicCbId: String? = null
+
+    private val diaryMusicPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cbId = pendingDiaryMusicCbId
+        pendingDiaryMusicCbId = null
+        if (cbId.isNullOrBlank()) return@registerForActivityResult
+        if (result.resultCode != RESULT_OK || result.data?.data == null) {
+            deliverNativeCallback(cbId, JSONObject().apply {
+                put("ok", false)
+                put("cancelled", true)
+            }.toString())
+            return@registerForActivityResult
+        }
+        val uri = result.data!!.data!!
+        var displayName = "musica.mp3"
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val n = c.getString(0)
+                    if (!n.isNullOrBlank()) displayName = n
+                }
+            }
+        } catch (_: Exception) {}
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {}
+        deliverNativeCallback(cbId, JSONObject().apply {
+            put("ok", true)
+            put("uri", uri.toString())
+            put("name", displayName)
+        }.toString())
+    }
+
     private fun parseExifDateMs(raw: String?): Long {
         if (raw.isNullOrBlank()) return 0L
         val clean = raw.trim().replace('\u0000', ' ').trim()
@@ -5243,6 +5278,261 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 false
             }
+        }
+
+        // --- Native Image Proxy (guarantees PDF & Video photos load without CORS / 403 / content:// issues) ---
+
+        @JavascriptInterface
+        fun fetchImageAsDataUrl(src: String, maxDim: Int): String {
+            val cleanSrc = src.trim()
+            if (cleanSrc.isEmpty()) return ""
+            val cap = maxDim.coerceIn(200, 1280)
+            return try {
+                val rawBytes: ByteArray?
+                var exifOrient = ExifInterface.ORIENTATION_NORMAL
+                when {
+                    cleanSrc.startsWith("http://", true) || cleanSrc.startsWith("https://", true) -> {
+                        var currentUrl = cleanSrc
+                        var bytes: ByteArray? = null
+                        for (hop in 0..4) {
+                            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                                instanceFollowRedirects = false
+                                connectTimeout = 8000
+                                readTimeout = 10000
+                                setRequestProperty("User-Agent", "geoDataGPS/2.4 (Android; https://github.com/miguelangelwwwgoogle/geoData)")
+                                setRequestProperty("Accept", "image/*,*/*;q=0.8")
+                            }
+                            try {
+                                val code = conn.responseCode
+                                if (code in 300..399) {
+                                    val loc = conn.getHeaderField("Location")
+                                    if (!loc.isNullOrBlank()) {
+                                        currentUrl = URL(URL(currentUrl), loc).toString()
+                                        continue
+                                    }
+                                    break
+                                }
+                                if (code in 200..299) {
+                                    bytes = conn.inputStream.use { it.readBytes() }
+                                }
+                                break
+                            } finally {
+                                conn.disconnect()
+                            }
+                        }
+                        rawBytes = bytes
+                    }
+                    cleanSrc.startsWith("content://", true) -> {
+                        val uri = Uri.parse(cleanSrc)
+                        exifOrient = try {
+                            contentResolver.openInputStream(uri)?.use { ins ->
+                                AndroidXExifInterface(ins).getAttributeInt(
+                                    AndroidXExifInterface.TAG_ORIENTATION,
+                                    ExifInterface.ORIENTATION_NORMAL
+                                )
+                            } ?: ExifInterface.ORIENTATION_NORMAL
+                        } catch (_: Exception) { ExifInterface.ORIENTATION_NORMAL }
+                        rawBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    }
+                    cleanSrc.startsWith("file://", true) -> {
+                        val f = File(Uri.parse(cleanSrc).path ?: return "")
+                        if (!f.exists() || !f.isFile) return ""
+                        exifOrient = try {
+                            AndroidXExifInterface(f.absolutePath).getAttributeInt(
+                                AndroidXExifInterface.TAG_ORIENTATION,
+                                ExifInterface.ORIENTATION_NORMAL
+                            )
+                        } catch (_: Exception) { ExifInterface.ORIENTATION_NORMAL }
+                        rawBytes = f.readBytes()
+                    }
+                    else -> return ""
+                }
+                if (rawBytes == null || rawBytes.isEmpty()) return ""
+
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= cap && bounds.outHeight / (sample * 2) >= cap) {
+                    sample *= 2
+                }
+                val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts) ?: return ""
+                val scale = minOf(1f, cap.toFloat() / maxOf(decoded.width, decoded.height).toFloat())
+                val tw = maxOf(1, (decoded.width * scale).toInt())
+                val th = maxOf(1, (decoded.height * scale).toInt())
+                val scaled = if (tw != decoded.width || th != decoded.height) {
+                    Bitmap.createScaledBitmap(decoded, tw, th, true)
+                } else decoded
+                val rotDeg = when (exifOrient) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+                val finalBmp = if (rotDeg != 0f) {
+                    val m = android.graphics.Matrix().apply { postRotate(rotDeg) }
+                    Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, m, true)
+                } else scaled
+                val baos = ByteArrayOutputStream()
+                finalBmp.compress(Bitmap.CompressFormat.JPEG, 86, baos)
+                if (finalBmp != scaled) finalBmp.recycle()
+                if (scaled != decoded) scaled.recycle()
+                decoded.recycle()
+                "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        // --- Phase 2: Native Vertical MP4 Diary Video Bridge ---
+
+        @JavascriptInterface
+        fun pickDiaryMusicFile(callbackId: String) {
+            runOnUiThread {
+                try {
+                    pendingDiaryMusicCbId = callbackId
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "audio/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    diaryMusicPickerLauncher.launch(intent)
+                } catch (e: Exception) {
+                    pendingDiaryMusicCbId = null
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "No se pudo abrir el selector de música.")
+                    }.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun beginDiaryVideoJob(jobId: String): Boolean {
+            return try {
+                val safeId = jobId.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "job" }
+                val root = File(cacheDir, "video_tmp/$safeId")
+                if (root.exists()) root.deleteRecursively()
+                root.mkdirs()
+                File(root, "slides.json").writeText("[]")
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun addDiaryVideoSlide(
+            jobId: String,
+            index: Int,
+            jpegBase64: String,
+            durationMs: Int,
+            narrationText: String
+        ): Boolean {
+            return try {
+                val safeId = jobId.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "job" }
+                val root = File(cacheDir, "video_tmp/$safeId").apply { if (!exists()) mkdirs() }
+                val cleanB64 = if (jpegBase64.contains(",")) jpegBase64.substringAfter(",") else jpegBase64
+                val bytes = Base64.decode(cleanB64, Base64.DEFAULT)
+                val imgFile = File(root, "slide_${index}.jpg")
+                FileOutputStream(imgFile).use { it.write(bytes); it.flush() }
+                val metaFile = File(root, "slides.json")
+                val arr = if (metaFile.exists()) JSONArray(metaFile.readText()) else JSONArray()
+                arr.put(JSONObject().apply {
+                    put("index", index)
+                    put("path", imgFile.absolutePath)
+                    put("durationMs", durationMs.coerceIn(2000, 60000))
+                    put("narration", narrationText)
+                })
+                metaFile.writeText(arr.toString())
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun encodeDiaryVideoJob(jobId: String, optionsJson: String, callbackId: String) {
+            Thread {
+                val safeId = jobId.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "job" }
+                val root = File(cacheDir, "video_tmp/$safeId")
+                try {
+                    val opts = JSONObject(optionsJson.ifBlank { "{}" })
+                    val subDir = sanitizeDiarySubdir(opts.optString("subDir", ""))
+                    val filename = opts.optString("filename", "diario-video.mp4")
+                        .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                        .let { if (it.endsWith(".mp4", true)) it else "$it.mp4" }
+                    val metaFile = File(root, "slides.json")
+                    val arr = if (metaFile.exists()) JSONArray(metaFile.readText()) else JSONArray()
+                    val slides = mutableListOf<DiaryVideoEncoder.SlideSpec>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val f = File(o.optString("path", ""))
+                        if (f.exists()) {
+                            slides.add(
+                                DiaryVideoEncoder.SlideSpec(
+                                    index = o.optInt("index", i),
+                                    imageFile = f,
+                                    durationMs = o.optLong("durationMs", 5000L),
+                                    narrationText = o.optString("narration", "")
+                                )
+                            )
+                        }
+                    }
+                    slides.sortBy { it.index }
+                    val musicUriStr = opts.optString("musicUri", "")
+                    val encOpts = DiaryVideoEncoder.EncodeOptions(
+                        width = opts.optInt("width", 720),
+                        height = opts.optInt("height", 1280),
+                        fps = opts.optInt("fps", 15),
+                        maxSizeBytes = opts.optLong("maxSizeBytes", 19_000_000L),
+                        autoDuration = opts.optBoolean("autoDuration", true),
+                        targetTotalMs = opts.optLong("targetTotalMs", 0L),
+                        voiceMode = opts.optString("voiceMode", "neural"),
+                        musicUri = if (musicUriStr.isNotBlank()) Uri.parse(musicUriStr) else null
+                    )
+                    val res = DiaryVideoEncoder.encode(this@MainActivity, root, slides, encOpts) { pct, msg ->
+                        runOnUiThread {
+                            val msgQ = JSONObject.quote(msg)
+                            webView.evaluateJavascript("window.__onDiaryVideoProgress && window.__onDiaryVideoProgress($pct, $msgQ);", null)
+                        }
+                    }
+                    if (!res.ok || res.mp4File == null) {
+                        deliverNativeCallback(callbackId, JSONObject().apply {
+                            put("ok", false)
+                            put("error", res.error ?: "Error codificando vídeo MP4.")
+                        }.toString())
+                        return@Thread
+                    }
+                    val mp4Bytes = res.mp4File.readBytes()
+                    val (savedOk, savedUri, dispPath) = writeBytesToDiaryFolder(
+                        subDir,
+                        "",
+                        filename,
+                        "video/mp4",
+                        mp4Bytes,
+                        true
+                    )
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", savedOk)
+                        put("filename", filename)
+                        put("subDir", subDir)
+                        put("displayPath", dispPath)
+                        put("uri", savedUri?.toString() ?: "")
+                        put("sizeBytes", mp4Bytes.size)
+                        put("durationSec", res.durationSec)
+                        if (!savedOk) put("error", "Vídeo generado pero no se pudo guardar en la carpeta del diario.")
+                    }.toString())
+                } catch (e: Exception) {
+                    deliverNativeCallback(callbackId, JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.message ?: "Error procesando vídeo del diario.")
+                    }.toString())
+                } finally {
+                    try { root.deleteRecursively() } catch (_: Exception) {}
+                }
+            }.start()
         }
     }
 }

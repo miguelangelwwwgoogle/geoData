@@ -1,3 +1,19 @@
+## Novedades en v2.4.0 (Fase 2 — Vídeo Documental Vertical + Fotos forzadas en PDF + Ajustes Diario)
+- **Generador nativo de Vídeo Documental Vertical 9:16 (MP4 offline dentro de la APK)**:
+  - Codificación nativa Android `MediaCodec` (H.264 + AAC-LC) y `MediaMuxer` con transiciones suaves entre diapositivas y estética documental vertical (`9:16`).
+  - **Duración configurable**: *Automática* según contenido o manual de **`30 s` a `5 min` máx.**
+  - **Nivel de detalle**: deslizador *Resumen / Normal / Verbose* que adapta las diapositivas y la narración.
+  - **Calidad WhatsApp y HD**: modo *Móvil WhatsApp* (`720×1280`, ajustado automáticamente a **`≤ 20 MB`**) y modo *Alta (HD)* (`1080×1920`) con **aviso previo si supera los `20 MB`**.
+  - **Audio**: narración en español (`TextToSpeech` del dispositivo, ritmo `-5%`) o sin voz + música de fondo MP3/audio opcional mezclada al `12%` bajo la voz (`55%` sin voz).
+  - **Progreso en vivo, guardado y compartir**: barra de progreso en tiempo real, guardado automático en `diario/<fecha_ruta>/` con escaneo multimedia, respaldo web `MediaRecorder` en navegador y botones de **Compartir** y **Abrir/Descargar**.
+- **Fotos forzadas dentro de todos los PDF (Guía, Diario de Ruta y Diario de Viaje)**:
+  - Nueva descarga nativa en Android (`fetchImageAsDataUrl`) que evita bloqueos CORS/403 (Wikimedia, URLs remotas y URIs `content://`/`file://`) y corrige rotación EXIF.
+  - Inclusión automática de fotos de **POIs, Biblioteca, comentarios multimedia, `decorativePhotos` y galería indexada** cercana al recorrido.
+  - Salvaguarda **«📷 Álbum Fotográfico»**: si alguna foto cargada no quedó dibujada en las paradas o comentarios, se añade automáticamente al final del PDF para garantizar que no falte ninguna.
+- **Ajustes en Diario**:
+  - **«Incluir en viaje» por ruta** (no por día): cada tarjeta de ruta en el Diario tiene su propio botón `☐ Viaje` / `☑️ En viaje` (máximo 10 rutas).
+  - **Navegación de fechas simplificada** en ambas pestañas (superior e inferior): solo **◀ Anterior**, selector de fecha, **Hoy** y **Próxima ▶** (saltando directamente entre fechas con rutas).
+
 ## Novedades en v2.3.0 (Fase 1 — Diario de Ruta y Diario de Viaje)
 - **Botón grande «Diario» siempre visible en Ruta y Recorrido** (tanto en modo Simple como en Experto, aunque la pestaña Diario esté oculta en Ajustes): abre el nuevo **Panel de Diario de Ruta** con barra de progreso, compartir y abrir/descargar.
 - **Plantilla PDF «Visual» con línea de tiempo de miniaturas** (además de *Historia* y *Resumen*):

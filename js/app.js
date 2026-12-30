@@ -21174,7 +21174,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.3.0';
+  const WEB_APP_VERSION = '2.4.0';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -26168,11 +26168,13 @@
       toast('Generando guía PDF de la ruta...');
       const snapshot = buildExportRouteSnapshot(route);
       const libraryPois = getEnrichedLibraryPoisForExport();
+      const galleryPhotos = await preloadIndexedGalleryPhotos();
       const health = route.health || state.userRouteHealth[route.id] || null;
       const { blob, filename, pageCount } = await window.RoutePdfEngine.generateRoutePdfBlob(snapshot, {
         thumbImg: route.thumbImg || null,
         routeMapThumb: route.mapThumb || route.thumbImg || null,
         libraryPois,
+        galleryPhotos,
         health,
         mapLayer: activeTileKey,
         dirPoints: snapshot.dirPoints || []
@@ -26287,11 +26289,13 @@
         }
         toast('Generando guía PDF para compartir...');
         const libraryPois = getEnrichedLibraryPoisForExport();
+        const galleryPhotos = await preloadIndexedGalleryPhotos();
         const health = route.health || state.userRouteHealth[route.id] || null;
         const res = await window.RoutePdfEngine.generateRoutePdfBlob(snapshot, {
           thumbImg: route.thumbImg || null,
           routeMapThumb: route.mapThumb || route.thumbImg || null,
           libraryPois,
+          galleryPhotos,
           health,
           mapLayer: activeTileKey,
           dirPoints: snapshot.dirPoints || []
@@ -39141,6 +39145,7 @@
         shiftLocalDateKey: (dk, delta) => shiftLocalDateKey(dk, delta),
         buildExportRouteSnapshot: (route) => buildExportRouteSnapshot(route),
         getEnrichedLibraryPoisForExport: () => getEnrichedLibraryPoisForExport(),
+        getGalleryPhotosForExport: () => preloadIndexedGalleryPhotos(),
         enrichPoiForExport: (p, lib) => enrichPoiForExport(p, lib),
         triggerBlobDownload: (blob, fn) => triggerBlobDownload(blob, fn),
         triggerNativeOrWebShare: (blob, fn, mime, title) => triggerNativeOrWebShare(blob, fn, mime, title),
