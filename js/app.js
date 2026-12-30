@@ -21100,7 +21100,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.1.9';
+  const WEB_APP_VERSION = '2.2.0';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -32978,6 +32978,78 @@
     toast(`📌 Foto «${payload.name}» añadida a la ruta activa «${active.name}».`);
   };
 
+  let activeGalleryClusterIds = [];
+  let activeGalleryClusterMeta = null;
+
+  window.__setGalleryClusterContext = (ids, meta = null) => {
+    activeGalleryClusterIds = Array.isArray(ids) ? ids.slice() : [];
+    activeGalleryClusterMeta = meta || null;
+  };
+
+  window.__openGalleryClusterModal = (ids, meta = null) => {
+    const listIds = Array.isArray(ids) ? ids.slice() : activeGalleryClusterIds.slice();
+    activeGalleryClusterIds = listIds;
+    if (meta) activeGalleryClusterMeta = meta;
+    const byId = new Map((state.photoGalleryCache || []).map((p) => [p.id, p]));
+    const photos = listIds.map((id) => byId.get(id)).filter(Boolean);
+    let overlay = document.getElementById('galleryClusterOverlay');
+    if (!photos.length) {
+      if (overlay) overlay.classList.remove('open');
+      return;
+    }
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'galleryClusterOverlay';
+      overlay.className = 'modal-backdrop';
+      overlay.style.zIndex = '9400';
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.classList.remove('open');
+      });
+      document.body.appendChild(overlay);
+    }
+    if (typeof map !== 'undefined' && map && typeof map.closePopup === 'function') {
+      map.closePopup();
+    }
+    const m = activeGalleryClusterMeta || {};
+    const placeLine = m.placeName
+      ? `<div style="font-size:11.5px;font-weight:700;color:var(--pine);margin-bottom:4px">📍 ${escapeHtml(m.placeName)}</div>`
+      : '';
+    const coordsLine = Number.isFinite(Number(m.lat)) && Number.isFinite(Number(m.lon))
+      ? `<div class="mono" style="font-size:10.5px;color:var(--ink-muted);margin-bottom:8px">GPS: ${Number(m.lat).toFixed(5)}, ${Number(m.lon).toFixed(5)} · Desliza para ver todas</div>`
+      : `<div style="font-size:10.5px;color:var(--ink-muted);margin-bottom:8px">Desliza para ver todas y pulsa cualquiera para ampliar</div>`;
+    const cards = photos.map((p, idx) => {
+      const safeId = encodeURIComponent(p.id);
+      const thumb = p.viewThumb || p.pinThumb || '';
+      return `<div style="background:var(--bg-card,#fff);border:1px solid var(--border-subtle);border-radius:8px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column" onclick="window.__previewGalleryPhoto('${safeId}')">
+        <div style="position:relative;width:100%;aspect-ratio:1/1;background:#0f172a;overflow:hidden">
+          ${thumb ? `<img src="${thumb}" alt="${escapeAttr(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block"/>` : ''}
+          <span style="position:absolute;top:4px;left:4px;background:rgba(15,23,42,0.72);color:#fff;font-size:10px;font-weight:700;padding:1px 5px;border-radius:999px">${idx + 1}</span>
+        </div>
+        <div style="padding:5px 6px">
+          <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-primary)">${escapeHtml(p.name)}</div>
+          <div class="mono" style="font-size:9.5px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.dateFormatted || '')}</div>
+        </div>
+      </div>`;
+    }).join('');
+    overlay.innerHTML = `<div class="modal" style="max-width:460px;width:94vw;padding:12px;max-height:88vh;display:flex;flex-direction:column">
+      <div class="modal-head" style="margin-bottom:6px;flex-shrink:0">
+        <h3 class="modal-title" style="font-size:14px">🖼 ${photos.length} fotos en este punto</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('galleryClusterOverlay').classList.remove('open')">✕</button>
+      </div>
+      <div style="flex-shrink:0">${placeLine}${coordsLine}</div>
+      <div style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:8px;padding-right:2px">
+        ${cards}
+      </div>
+    </div>`;
+    overlay.classList.add('open');
+  };
+
+  window.__openActiveGalleryClusterModal = () => {
+    if (activeGalleryClusterIds.length > 0) {
+      window.__openGalleryClusterModal(activeGalleryClusterIds, activeGalleryClusterMeta);
+    }
+  };
+
   window.__deleteGalleryPhotoFromApp = async (encId) => {
     const photo = findGalleryPhotoByEncodedId(encId);
     if (!photo) return;
@@ -32990,8 +33062,17 @@
         await window.PhotoGalleryEngine.deletePhotosByIds([photo.id]);
       }
       state.photoGalleryCache = (state.photoGalleryCache || []).filter((p) => p && p.id !== photo.id);
+      activeGalleryClusterIds = activeGalleryClusterIds.filter((id) => id !== photo.id);
       const overlay = document.getElementById('galleryLocalPreviewOverlay');
       if (overlay) overlay.classList.remove('open');
+      const clusterOverlay = document.getElementById('galleryClusterOverlay');
+      if (clusterOverlay && clusterOverlay.classList.contains('open')) {
+        if (activeGalleryClusterIds.length > 0) {
+          window.__openGalleryClusterModal(activeGalleryClusterIds, activeGalleryClusterMeta);
+        } else {
+          clusterOverlay.classList.remove('open');
+        }
+      }
       if (typeof map !== 'undefined' && map && typeof map.closePopup === 'function') {
         map.closePopup();
       }
@@ -33030,6 +33111,17 @@
     }
     const img = photo.viewThumb || photo.pinThumb || '';
     const hasActive = Boolean(getActiveRoute());
+    const clusterIdx = activeGalleryClusterIds.indexOf(photo.id);
+    const hasClusterNav = clusterIdx >= 0 && activeGalleryClusterIds.length > 1;
+    const prevId = hasClusterNav ? encodeURIComponent(activeGalleryClusterIds[(clusterIdx - 1 + activeGalleryClusterIds.length) % activeGalleryClusterIds.length]) : '';
+    const nextId = hasClusterNav ? encodeURIComponent(activeGalleryClusterIds[(clusterIdx + 1) % activeGalleryClusterIds.length]) : '';
+    const clusterNavRow = hasClusterNav
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding:4px 6px;border-radius:8px;background:var(--bg-subtle,rgba(15,23,42,0.06))">
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px" onclick="window.__previewGalleryPhoto('${prevId}')">◀ Anterior</button>
+          <span class="mono" style="font-size:11.5px;font-weight:700;color:var(--ink-primary)">${clusterIdx + 1} / ${activeGalleryClusterIds.length}</span>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px" onclick="window.__previewGalleryPhoto('${nextId}')">Siguiente ▶</button>
+        </div>`
+      : '';
     const placeRow = photo.placeName
       ? `<div style="font-size:11.5px;font-weight:700;color:var(--pine);margin-bottom:4px">📍 ${escapeHtml(photo.placeName)}${photo.approxLocation ? ' <span style="color:var(--ochre)">(ubicación aprox.)</span>' : ''}</div>`
       : '';
@@ -33041,7 +33133,8 @@
         <h3 class="modal-title" style="font-size:13px;word-break:break-word">🖼 ${escapeHtml(photo.name)}</h3>
         <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('galleryLocalPreviewOverlay').classList.remove('open')">✕</button>
       </div>
-      ${img ? `<img src="${img}" alt="${escapeAttr(photo.name)}" style="width:100%;max-height:58vh;object-fit:contain;border-radius:8px;background:#0f172a;display:block;margin-bottom:8px"/>` : ''}
+      ${clusterNavRow}
+      ${img ? `<img src="${img}" alt="${escapeAttr(photo.name)}" style="width:100%;max-height:54vh;object-fit:contain;border-radius:8px;background:#0f172a;display:block;margin-bottom:8px"/>` : ''}
       ${placeRow}
       ${cloudHint}
       <div class="mono" style="font-size:11px;color:var(--ink-muted);margin-bottom:8px">

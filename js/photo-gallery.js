@@ -361,16 +361,48 @@
         });
         const mk = L.marker([cl.lat, cl.lon], { icon, zIndexOffset: 620 });
         mk.on('click', () => {
-          if (map.getZoom() < 18) {
-            const b = L.latLngBounds(cl.items.map((x) => [x.lat, x.lon]));
-            if (b.isValid() && b.getNorthEast().distanceTo(b.getSouthWest()) > 8) {
-              map.fitBounds(b.pad(0.35), { maxZoom: 18 });
-              return;
-            }
+          const b = L.latLngBounds(cl.items.map((x) => [x.lat, x.lon]));
+          const spreadMeters = b.isValid() ? b.getNorthEast().distanceTo(b.getSouthWest()) : 0;
+          if (map.getZoom() < 18 && spreadMeters > 8) {
+            map.fitBounds(b.pad(0.35), { maxZoom: 18 });
+            return;
           }
-          // Same spot or max zoom: show compact gallery picker popup
-          const html = buildClusterListPopupHtml(cl.items);
-          mk.bindPopup(html, { maxWidth: 300 }).openPopup();
+          // Same spot (<= 8 m) or max zoom: sort chronologically (newest first)
+          const sortedItems = cl.items.slice().sort((a, bItem) => {
+            const ta = Number(a.dateMs || 0);
+            const tb = Number(bItem.dateMs || 0);
+            if (tb !== ta) return tb - ta;
+            return String(a.name || '').localeCompare(String(bItem.name || ''));
+          });
+          const clusterIds = sortedItems.map((p) => p.id);
+          const firstPlace = sortedItems.find((p) => p.placeName);
+          const clusterMeta = {
+            placeName: firstPlace ? firstPlace.placeName : '',
+            lat: cl.lat,
+            lon: cl.lon
+          };
+          if (typeof global.__setGalleryClusterContext === 'function') {
+            global.__setGalleryClusterContext(clusterIds, clusterMeta);
+          }
+          // For many photos at the exact same spot (> 8), open the full scrollable grid modal directly
+          if (sortedItems.length > 8 && typeof global.__openGalleryClusterModal === 'function') {
+            global.__openGalleryClusterModal(clusterIds, clusterMeta);
+            return;
+          }
+          const html = buildClusterListPopupHtml(sortedItems, clusterMeta);
+          mk.unbindPopup();
+          mk.bindPopup(html, { maxWidth: 320, className: 'gallery-cluster-popup' });
+          mk.once('popupopen', (ev) => {
+            try {
+              const el = ev && ev.popup ? ev.popup.getElement() : null;
+              const scrollBox = el ? el.querySelector('.gallery-cluster-scroll') : null;
+              if (scrollBox && L && L.DomEvent) {
+                L.DomEvent.disableScrollPropagation(scrollBox);
+                L.DomEvent.disableClickPropagation(scrollBox);
+              }
+            } catch (_) {}
+          });
+          mk.openPopup();
         });
         mk.addTo(layerGroup);
       } else {
@@ -382,6 +414,9 @@
         });
         const mk = L.marker([first.lat, first.lon], { icon, zIndexOffset: 610 });
         mk.on('click', () => {
+          if (typeof global.__setGalleryClusterContext === 'function') {
+            global.__setGalleryClusterContext([], null);
+          }
           if (typeof global.__previewGalleryPhoto === 'function') {
             global.__previewGalleryPhoto(encodeURIComponent(first.id));
           } else {
@@ -420,27 +455,36 @@
     </div>`;
   }
 
-  function buildClusterListPopupHtml(items) {
-    const shown = items.slice(0, 12);
+  function buildClusterListPopupHtml(items, meta = {}) {
+    const shown = items.slice(0, 60);
     const rows = shown
       .map((p) => {
         const safeId = encodeURIComponent(p.id);
         const img = p.pinThumb || p.viewThumb || '';
         const placeSnippet = p.placeName ? ` · 📍 ${escapeHtml(p.placeName)}${p.approxLocation ? ' (aprox.)' : ''}` : '';
-        return `<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--border-subtle);cursor:pointer" onclick="window.__previewGalleryPhoto('${safeId}')">
-          ${img ? `<img src="${img}" style="width:36px;height:36px;object-fit:cover;border-radius:4px;flex-shrink:0"/>` : ''}
+        return `<div style="display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--border-subtle);cursor:pointer" onclick="window.__previewGalleryPhoto('${safeId}')">
+          ${img ? `<img src="${img}" style="width:44px;height:44px;object-fit:cover;border-radius:6px;flex-shrink:0"/>` : ''}
           <div style="min-width:0;flex:1">
-            <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.name)}</div>
-            <div class="mono" style="font-size:10px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.dateFormatted || '')}${placeSnippet}</div>
+            <div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.name)}</div>
+            <div class="mono" style="font-size:10.5px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.dateFormatted || '')}${placeSnippet}</div>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" style="padding:2px 6px;font-size:10.5px" onclick="event.stopPropagation();window.__previewGalleryPhoto('${safeId}')">🔍</button>
+          <button type="button" class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:11px" onclick="event.stopPropagation();window.__previewGalleryPhoto('${safeId}')">🔍</button>
         </div>`;
       })
       .join('');
-    return `<div style="min-width:220px;max-height:240px;overflow-y:auto">
-      <div style="font-size:11.5px;font-weight:800;margin-bottom:4px">🖼 ${items.length} fotos en este punto</div>
-      ${rows}
-      ${items.length > 12 ? `<div style="font-size:10px;color:var(--ink-muted);margin-top:4px">…y ${items.length - 12} más (haz zoom)</div>` : ''}
+    const placeHead = meta && meta.placeName
+      ? `<div style="font-size:10.5px;color:var(--pine);font-weight:600;margin-bottom:4px">📍 ${escapeHtml(meta.placeName)}</div>`
+      : '';
+    return `<div style="min-width:240px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+        <div style="font-size:12px;font-weight:800">🖼 ${items.length} fotos en este punto</div>
+        <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px;font-size:10.5px" onclick="window.__openActiveGalleryClusterModal && window.__openActiveGalleryClusterModal()">📂 Cuadrícula</button>
+      </div>
+      ${placeHead}
+      <div class="gallery-cluster-scroll" style="max-height:260px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-right:2px">
+        ${rows}
+      </div>
+      ${items.length > shown.length ? `<button type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:6px;font-size:11px" onclick="window.__openActiveGalleryClusterModal && window.__openActiveGalleryClusterModal()">📂 Ver las ${items.length} fotos</button>` : ''}
     </div>`;
   }
 

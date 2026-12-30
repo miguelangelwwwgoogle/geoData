@@ -1,3 +1,10 @@
+## Novedades en v2.2.0
+- **Visor completo desplazable para muchas fotos en el mismo punto**: cuando hay varias fotos de galería en las mismas coordenadas (donde hacer zoom no puede separarlas), ya no se recortan a 12 ni aparece el aviso inútil de «haz zoom». El popup permite desplazamiento táctil sin mover el mapa y, a partir de 9 fotos (o pulsando **📂 Cuadrícula**), se abre un **visor en cuadrícula desplazable** con **todas las fotos** del punto y botones **◀ Anterior / Siguiente ▶** dentro de la vista ampliada para recorrerlas una a una.
+- **Informe PDF «Cuaderno de Campo» rediseñado para lectura cómoda en móvil**:
+  - **Imágenes grandes a ancho completo**: todas las fotos de los POIs y las imágenes incrustadas o adjuntas de los comentarios multimedia se muestran a gran tamaño (una por fila a todo el ancho de la pantalla móvil, con marco polaroid y sombra suave).
+  - **Tipografía notablemente más grande** en portada, encabezados, textos, comentarios, tablas, citas, enlaces pulsables, fichas de POIs y hoja de giros para leer sin hacer zoom en el teléfono.
+  - **Fondo editorial de viajes con marcas de agua vectoriales**: papel pergamino degradado con marcas de agua sutiles de **rosa de los vientos, curvas de nivel topográficas, matasellos de expedición y siluetas de montaña/sendero** alternadas entre páginas y esquinas ornamentadas en portada.
+
 ## Novedades en v2.1.9
 - **Eliminar fotos de galería incrustadas en geoData (`🗑 Quitar de geoData`)**: añadido botón en el panel de detalle y popup de cualquier foto de galería sobre el mapa para quitarla del índice interno de geoData y del mapa **sin borrar ni modificar la foto original** en la galería del dispositivo.
 - **Nuevo informe PDF de ruta estilo «Cuaderno de Campo» pensado para lectura en móvil (`9:16`)**:

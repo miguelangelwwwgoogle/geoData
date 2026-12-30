@@ -96,7 +96,7 @@
     }
   }
 
-  async function loadCorsSafeImage(src, maxW = 820, maxH = 680, quality = 0.82) {
+  async function loadCorsSafeImage(src, maxW = 900, maxH = 840, quality = 0.86) {
     if (!src) return null;
     try {
       const img = await loadImageFromSrc(src, 3200);
@@ -441,25 +441,25 @@
   }
 
   function drawElevationChart(ctx, x, y, w, h, analyzed) {
-    drawRoundedRect(ctx, x, y, w, h, 14, PALETTE.cardBg, PALETTE.cardBorder, 1.8);
+    drawRoundedRect(ctx, x, y, w, h, 14, 'rgba(255, 253, 247, 0.94)', PALETTE.cardBorder, 1.8);
     const pts = (analyzed && analyzed.points) || [];
     if (pts.length < 2) return;
     const minE = Math.floor(analyzed.stats.minEle || 0);
     const maxE = Math.ceil(Math.max(minE + 10, analyzed.stats.maxEle || 100));
     const totalKm = Math.max(0.1, analyzed.stats.distanceKm || 1);
-    const padL = 72, padR = 24, padT = 44, padB = 42;
+    const padL = 82, padR = 26, padT = 50, padB = 46;
     const gw = w - padL - padR;
     const gh = h - padT - padB;
 
     ctx.fillStyle = PALETTE.forest;
-    ctx.font = 'bold 20px Georgia, serif';
+    ctx.font = 'bold 23px Georgia, serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText('Perfil de altitud (m)', x + 18, y + 12);
 
     ctx.strokeStyle = '#e5dcc8';
     ctx.lineWidth = 1.2;
-    ctx.font = '15px sans-serif';
+    ctx.font = 'bold 17px sans-serif';
     ctx.fillStyle = PALETTE.inkMuted;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -471,7 +471,7 @@
       ctx.moveTo(x + padL, gy);
       ctx.lineTo(x + padL + gw, gy);
       ctx.stroke();
-      ctx.fillText(`${val} m`, x + padL - 8, gy);
+      ctx.fillText(`${val} m`, x + padL - 10, gy);
     }
 
     const step = Math.max(1, Math.floor(pts.length / 240));
@@ -487,7 +487,7 @@
       else ctx.lineTo(px, py);
     });
     ctx.strokeStyle = PALETTE.forest;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3.8;
     ctx.stroke();
 
     ctx.lineTo(x + padL + gw, y + padT + gh);
@@ -500,7 +500,7 @@
     ctx.fill();
 
     ctx.fillStyle = PALETTE.inkMuted;
-    ctx.font = '15px sans-serif';
+    ctx.font = 'bold 17px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     [0, 0.25, 0.5, 0.75, 1].forEach((r) => {
@@ -510,27 +510,334 @@
   }
 
   /* ========================================================================
+     Designer Travel-Journal Watermarks (Vector Art, 100% Offline)
+     ======================================================================== */
+  function drawCompassWatermark(ctx, cx, cy, r, alpha = 0.085) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#5c462d';
+    ctx.fillStyle = '#5c462d';
+
+    // Outer calibrated degree rings
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.64, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Degree ticks every 15 deg
+    for (let deg = 0; deg < 360; deg += 15) {
+      const rad = (deg * Math.PI) / 180;
+      const major = deg % 45 === 0;
+      const r0 = major ? r * 0.80 : r * 0.88;
+      ctx.lineWidth = major ? 2 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(rad) * r0, Math.sin(rad) * r0);
+      ctx.lineTo(Math.cos(rad) * r, Math.sin(rad) * r);
+      ctx.stroke();
+    }
+
+    // 4 secondary ordinal points (NE, SE, SW, NW)
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.rotate(((i * 90 + 45) * Math.PI) / 180);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.62);
+      ctx.lineTo(r * 0.09, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.62);
+      ctx.lineTo(-r * 0.09, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4 primary cardinal points (N, E, S, O)
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.rotate((i * 90 * Math.PI) / 180);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.84);
+      ctx.lineTo(r * 0.14, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fillStyle = i === 0 ? '#1b4d3a' : '#5c462d';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.84);
+      ctx.lineTo(-r * 0.14, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Center pivot rosette
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.08, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.paper;
+    ctx.fill();
+    ctx.stroke();
+
+    // Cardinal letters
+    ctx.fillStyle = '#3f3020';
+    ctx.font = `bold ${Math.round(r * 0.18)}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', 0, -r * 1.13);
+    ctx.fillText('S', 0, r * 1.13);
+    ctx.fillText('E', r * 1.13, 0);
+    ctx.fillText('O', -r * 1.13, 0);
+    ctx.restore();
+  }
+
+  function drawTopographicContoursWatermark(ctx, ox, oy, scale = 1, alpha = 0.075) {
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#6c563a';
+    ctx.fillStyle = '#6c563a';
+
+    // Concentric organic elevation loops
+    const rings = [42, 74, 108, 146, 186, 228, 272];
+    rings.forEach((rad, ri) => {
+      ctx.lineWidth = ri % 2 === 0 ? 1.8 : 1.1;
+      ctx.beginPath();
+      const steps = 48;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const wobble =
+          1 +
+          0.16 * Math.sin(a * 2 + ri * 0.35) +
+          0.10 * Math.cos(a * 3 - ri * 0.4) +
+          0.05 * Math.sin(a * 5 + 0.7);
+        const rx = Math.cos(a) * rad * 1.32 * wobble;
+        const ry = Math.sin(a) * rad * 0.86 * wobble;
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    });
+
+    // Subtle elevation contour numbers
+    ctx.font = 'bold 13px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('520m', 12, -32);
+    ctx.fillText('380m', 96, -78);
+    ctx.fillText('240m', 184, -124);
+    ctx.restore();
+  }
+
+  function drawTravelStampWatermark(ctx, cx, cy, r = 82, angleRad = -0.22, alpha = 0.08) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angleRad);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#7c3f1d';
+    ctx.fillStyle = '#7c3f1d';
+
+    // Double stamp ring + inner dashed ring
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 24, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Banner text inside stamp
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★ EXPEDICIÓN ★', 0, -r + 17);
+    ctx.fillText('GEODATA · CAMPO', 0, r - 17);
+
+    // Mountain peaks emblem in center
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-36, 16);
+    ctx.lineTo(-14, -16);
+    ctx.lineTo(2, 4);
+    ctx.lineTo(16, -12);
+    ctx.lineTo(36, 16);
+    ctx.closePath();
+    ctx.stroke();
+    // Sun over peak
+    ctx.beginPath();
+    ctx.arc(20, -24, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wavy postal cancellation lines trailing right
+    ctx.lineWidth = 1.8;
+    for (let li = -1; li <= 1; li++) {
+      const ly = li * 13;
+      ctx.beginPath();
+      for (let wx = r + 6; wx <= r + 104; wx += 8) {
+        const wy = ly + Math.sin((wx - r) * 0.22) * 3.8;
+        if (wx === r + 6) ctx.moveTo(wx, wy);
+        else ctx.lineTo(wx, wy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawMountainTrailWatermark(ctx, x, y, w, h, alpha = 0.075) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#1b4d3a';
+    ctx.fillStyle = '#1b4d3a';
+
+    // Distant mountain range silhouette
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.72);
+    ctx.lineTo(w * 0.16, h * 0.30);
+    ctx.lineTo(w * 0.28, h * 0.56);
+    ctx.lineTo(w * 0.46, h * 0.14);
+    ctx.lineTo(w * 0.62, h * 0.52);
+    ctx.lineTo(w * 0.78, h * 0.24);
+    ctx.lineTo(w, h * 0.68);
+    ctx.stroke();
+
+    // Winding dashed hiking trail with X destination & pin
+    ctx.setLineDash([9, 7]);
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.05, h * 0.92);
+    ctx.bezierCurveTo(w * 0.28, h * 0.66, w * 0.52, h * 1.02, w * 0.88, h * 0.76);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Trail destination X
+    const dx = w * 0.88, dy = h * 0.76;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(dx - 8, dy - 8);
+    ctx.lineTo(dx + 8, dy + 8);
+    ctx.moveTo(dx + 8, dy - 8);
+    ctx.lineTo(dx - 8, dy + 8);
+    ctx.stroke();
+
+    // Minimalist pine trees along ridge base
+    const pines = [0.12, 0.20, 0.68, 0.74];
+    pines.forEach((pf) => {
+      const px = w * pf;
+      const py = h * 0.78;
+      ctx.beginPath();
+      ctx.moveTo(px, py - 24);
+      ctx.lineTo(px - 10, py);
+      ctx.lineTo(px + 10, py);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  function drawCoverCornerOrnaments(ctx, x, y, w, h, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.2;
+    const sz = 22;
+    const corners = [
+      [x, y, 1, 1],
+      [x + w, y, -1, 1],
+      [x, y + h, 1, -1],
+      [x + w, y + h, -1, -1]
+    ];
+    for (const [cx, cy, sx, sy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx + sx * 10, cy + sy * (10 + sz));
+      ctx.lineTo(cx + sx * 10, cy + sy * 10);
+      ctx.lineTo(cx + sx * (10 + sz), cy + sy * 10);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + sx * 18, cy + sy * 18, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* ========================================================================
      Field Notebook Canvas Document Builder (9:16 mobile + clickable PDF links)
      ======================================================================== */
-  function drawNotebookPaper(ctx, isCover, headerTitle) {
-    ctx.fillStyle = PALETTE.paper;
+  function drawNotebookPaper(ctx, isCover, headerTitle, pageIdx = 0) {
+    // Rich warm archival travel-journal parchment gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, PAGE_W, PAGE_H);
+    bgGrad.addColorStop(0, '#fbf7eb');
+    bgGrad.addColorStop(0.5, '#f6efdd');
+    bgGrad.addColorStop(1, '#eee2c7');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, PAGE_W, PAGE_H);
 
+    // Subtle vintage paper fiber grain
+    ctx.fillStyle = 'rgba(138, 114, 78, 0.03)';
+    for (let gy = 8; gy < PAGE_H; gy += 12) {
+      ctx.fillRect(SPINE_W, gy, PAGE_W - SPINE_W, 1.5);
+    }
+
     // Subtle field-notebook dot grid
-    ctx.fillStyle = PALETTE.paperDot;
-    const dotStep = 34;
-    for (let gx = SPINE_W + 24; gx < PAGE_W - 16; gx += dotStep) {
-      for (let gy = 30; gy < PAGE_H - 36; gy += dotStep) {
+    ctx.fillStyle = 'rgba(130, 112, 82, 0.13)';
+    const dotStep = 36;
+    for (let gx = SPINE_W + 28; gx < PAGE_W - 18; gx += dotStep) {
+      for (let gy = 34; gy < PAGE_H - 40; gy += dotStep) {
         ctx.fillRect(gx, gy, 2, 2);
       }
     }
 
-    // Left leather-green binding spine + ochre stitch line
-    ctx.fillStyle = PALETTE.spine;
-    ctx.fillRect(0, 0, SPINE_W, PAGE_H);
+    // Designer Travel Watermarks (rotated & varied per page, never interfering with legibility)
+    if (isCover) {
+      drawTopographicContoursWatermark(ctx, PAGE_W - 70, 210, 1.05, 0.085);
+      drawTravelStampWatermark(ctx, 175, 255, 76, -0.24, 0.075);
+      drawCompassWatermark(ctx, PAGE_W - 135, PAGE_H - 185, 132, 0.095);
+      drawMountainTrailWatermark(ctx, 74, PAGE_H - 220, 320, 125, 0.085);
+    } else if (pageIdx % 2 === 1) {
+      drawTopographicContoursWatermark(ctx, PAGE_W - 40, 240, 0.98, 0.075);
+      drawCompassWatermark(ctx, PAGE_W - 140, PAGE_H - 205, 138, 0.085);
+      drawMountainTrailWatermark(ctx, 64, PAGE_H - 230, 330, 120, 0.075);
+    } else {
+      drawTravelStampWatermark(ctx, PAGE_W - 185, 210, 80, 0.18, 0.078);
+      drawTopographicContoursWatermark(ctx, 90, PAGE_H - 165, 0.95, 0.075);
+      drawMountainTrailWatermark(ctx, PAGE_W - 390, PAGE_H - 210, 320, 120, 0.072);
+    }
+
+    // Left leather-green binding spine with subtle depth bevel + ochre saddle-stitch
+    const spineGrad = ctx.createLinearGradient(0, 0, SPINE_W + 22, 0);
+    spineGrad.addColorStop(0, '#14382a');
+    spineGrad.addColorStop(0.55, '#1f513e');
+    spineGrad.addColorStop(0.64, 'rgba(20, 45, 34, 0.16)');
+    spineGrad.addColorStop(1, 'rgba(20, 45, 34, 0)');
+    ctx.fillStyle = spineGrad;
+    ctx.fillRect(0, 0, SPINE_W + 22, PAGE_H);
+
     ctx.strokeStyle = PALETTE.spineStitch;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 6]);
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([9, 6]);
     ctx.beginPath();
     ctx.moveTo(SPINE_W + 5, 14);
     ctx.lineTo(SPINE_W + 5, PAGE_H - 14);
@@ -538,26 +845,26 @@
     ctx.setLineDash([]);
 
     if (!isCover) {
-      // Interior running notebook header
+      // Interior running notebook header (larger, crisp for mobile)
       ctx.fillStyle = PALETTE.inkMuted;
-      ctx.font = 'bold 14px sans-serif';
+      ctx.font = 'bold 16px sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText('CUADERNO DE CAMPO', MARGIN_L, 22);
+      ctx.fillText('🧭 CUADERNO DE CAMPO', MARGIN_L, 20);
       ctx.textAlign = 'right';
-      ctx.font = 'italic 15px Georgia, serif';
-      ctx.fillText(String(headerTitle || 'Ruta').slice(0, 42), PAGE_W - MARGIN_R, 21);
+      ctx.font = 'italic 17px Georgia, serif';
+      ctx.fillText(String(headerTitle || 'Ruta').slice(0, 38), PAGE_W - MARGIN_R, 19);
       ctx.strokeStyle = PALETTE.forest;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(MARGIN_L, 45);
-      ctx.lineTo(PAGE_W - MARGIN_R, 45);
+      ctx.moveTo(MARGIN_L, 46);
+      ctx.lineTo(PAGE_W - MARGIN_R, 46);
       ctx.stroke();
       ctx.strokeStyle = PALETTE.spineStitch;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(MARGIN_L, 49);
-      ctx.lineTo(PAGE_W - MARGIN_R, 49);
+      ctx.moveTo(MARGIN_L, 51);
+      ctx.lineTo(PAGE_W - MARGIN_R, 51);
       ctx.stroke();
     }
   }
@@ -572,10 +879,10 @@
       canvas.width = PAGE_W;
       canvas.height = PAGE_H;
       const ctx = canvas.getContext('2d');
-      drawNotebookPaper(ctx, isCover, docTitle);
+      drawNotebookPaper(ctx, isCover, docTitle, pages.length);
       cur = { canvas, ctx, links: [], isCover };
       pages.push(cur);
-      cursorY = isCover ? 34 : MARGIN_TOP + 6;
+      cursorY = isCover ? 34 : MARGIN_TOP + 8;
       return cur;
     };
 
@@ -592,61 +899,62 @@
     };
 
     const drawSectionBanner = (numeral, title, badgeText = '') => {
-      ensureSpace(92);
+      ensureSpace(106);
       const ctx = cur.ctx;
       const y = cursorY;
-      // Warm forest ribbon tab
-      drawRoundedRect(ctx, MARGIN_L, y, CONTENT_W, 56, 12, PALETTE.forest, null);
+      // Warm forest ribbon tab with subtle gold bottom trim
+      drawRoundedRect(ctx, MARGIN_L, y, CONTENT_W, 66, 13, PALETTE.forest, null);
+      ctx.fillStyle = PALETTE.spineStitch;
+      ctx.fillRect(MARGIN_L + 14, y + 62, CONTENT_W - 28, 3);
       // Ochre numeral pill on left
-      drawRoundedRect(ctx, MARGIN_L + 10, y + 10, 52, 36, 8, PALETTE.spineStitch, null);
-      ctx.fillStyle = '#fffdf7';
-      ctx.font = 'bold 20px Georgia, serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(numeral, MARGIN_L + 36, y + 29);
-
+      drawRoundedRect(ctx, MARGIN_L + 12, y + 12, 58, 42, 9, PALETTE.spineStitch, null);
       ctx.fillStyle = '#fffdf7';
       ctx.font = 'bold 24px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(numeral, MARGIN_L + 41, y + 34);
+
+      ctx.fillStyle = '#fffdf7';
+      ctx.font = 'bold 29px Georgia, serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const maxTitleW = CONTENT_W - (badgeText ? 210 : 86);
-      ctx.fillText(title, MARGIN_L + 76, y + 29, maxTitleW);
+      const maxTitleW = CONTENT_W - (badgeText ? 230 : 96);
+      ctx.fillText(title, MARGIN_L + 84, y + 34, maxTitleW);
 
       if (badgeText) {
-        ctx.font = 'bold 15px sans-serif';
-        const bw = Math.min(130, ctx.measureText(badgeText).width + 24);
-        drawRoundedRect(ctx, MARGIN_L + CONTENT_W - bw - 12, y + 14, bw, 28, 14, 'rgba(255,253,247,0.18)', 'rgba(255,253,247,0.4)', 1);
+        ctx.font = 'bold 18px sans-serif';
+        const bw = Math.min(155, ctx.measureText(badgeText).width + 28);
+        drawRoundedRect(ctx, MARGIN_L + CONTENT_W - bw - 12, y + 16, bw, 34, 17, 'rgba(255,253,247,0.20)', 'rgba(255,253,247,0.45)', 1.2);
         ctx.fillStyle = '#fef3c7';
         ctx.textAlign = 'center';
-        ctx.fillText(badgeText, MARGIN_L + CONTENT_W - bw / 2 - 12, y + 29);
+        ctx.fillText(badgeText, MARGIN_L + CONTENT_W - bw / 2 - 12, y + 34);
       }
-      cursorY += 72;
+      cursorY += 84;
     };
 
     const finalizeToPdfPages = () => {
       const total = pages.length;
       return pages.map((pg, idx) => {
         const ctx = pg.ctx;
-        // Draw folio footer on all pages (subtle on cover too)
         if (!pg.isCover) {
           ctx.strokeStyle = PALETTE.rule;
-          ctx.lineWidth = 1.2;
+          ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.moveTo(MARGIN_L, PAGE_H - 50);
-          ctx.lineTo(PAGE_W - MARGIN_R, PAGE_H - 50);
+          ctx.moveTo(MARGIN_L, PAGE_H - 54);
+          ctx.lineTo(PAGE_W - MARGIN_R, PAGE_H - 54);
           ctx.stroke();
         }
         ctx.fillStyle = PALETTE.inkMuted;
-        ctx.font = '15px sans-serif';
+        ctx.font = 'bold 17px sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText('geoData GPS · Cuaderno de Campo', MARGIN_L, PAGE_H - 28);
         ctx.textAlign = 'right';
-        ctx.font = 'bold 15px Georgia, serif';
+        ctx.font = 'bold 18px Georgia, serif';
         ctx.fillStyle = PALETTE.forest;
         ctx.fillText(`pág. ${idx + 1} / ${total}`, PAGE_W - MARGIN_R, PAGE_H - 28);
 
-        const dataUrl = pg.canvas.toDataURL('image/jpeg', 0.86);
+        const dataUrl = pg.canvas.toDataURL('image/jpeg', 0.87);
         return {
           jpg: dataUrlToUint8(dataUrl),
           links: pg.links
@@ -907,26 +1215,37 @@
 
   function drawPolaroidPhoto(doc, img, x, y, maxW, maxH, caption = '') {
     if (!img || !img.width || !img.height) return 0;
-    const pad = 10;
-    const capH = caption ? 30 : 6;
+    const pad = 12;
+    const capH = caption ? 42 : 10;
     const ratio = Math.min((maxW - pad * 2) / img.width, (maxH - pad - capH) / img.height);
-    const dw = Math.max(40, Math.round(img.width * ratio));
-    const dh = Math.max(40, Math.round(img.height * ratio));
-    const frameW = Math.min(maxW, Math.max(dw + pad * 2, Math.min(maxW, 240)));
+    const dw = Math.max(80, Math.round(img.width * ratio));
+    const dh = Math.max(80, Math.round(img.height * ratio));
+    const frameW = Math.min(maxW, Math.max(dw + pad * 2, Math.min(maxW, 300)));
     const frameH = dh + pad + capH + 8;
     const fx = x + Math.round((maxW - frameW) / 2);
 
     const ctx = doc.ctx;
-    drawRoundedRect(ctx, fx, y, frameW, frameH, 10, '#ffffff', PALETTE.cardBorder, 1.5);
+    ctx.save();
+    ctx.shadowColor = 'rgba(38, 33, 28, 0.18)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 5;
+    drawRoundedRect(ctx, fx, y, frameW, frameH, 12, '#ffffff', PALETTE.cardBorder, 1.6);
+    ctx.restore();
+
     const ix = fx + Math.round((frameW - dw) / 2);
     const iy = y + pad;
     ctx.drawImage(img, ix, iy, dw, dh);
+    ctx.strokeStyle = 'rgba(130, 112, 82, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(ix, iy, dw, dh);
+
     if (caption) {
-      ctx.fillStyle = PALETTE.inkMuted;
-      ctx.font = 'italic 16px Georgia, serif';
+      ctx.fillStyle = PALETTE.inkSoft;
+      ctx.font = 'italic 21px Georgia, serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(caption.slice(0, 68), fx + frameW / 2, iy + dh + 8, frameW - 20);
+      ctx.fillText(caption.slice(0, 62), fx + frameW / 2, iy + dh + 11, frameW - 24);
     }
     return frameH;
   }
@@ -934,126 +1253,112 @@
   function drawPhotoGalleryGrid(doc, imgs, x, maxW) {
     const valid = (imgs || []).filter((im) => im && im.width && im.height);
     if (!valid.length) return;
-    if (valid.length === 1) {
-      const im = valid[0];
-      const estH = Math.min(430, Math.round(((maxW - 20) / im.width) * im.height) + 28);
-      doc.ensureSpace(estH + 14);
-      const usedH = drawPolaroidPhoto(doc, im, x, doc.y, maxW, 430, '');
-      doc.y += usedH + 14;
-      return;
-    }
-    // 2-column gallery strip on mobile (crisp, balanced, large enough to inspect)
-    const gap = 14;
-    const cellW = Math.floor((maxW - gap) / 2);
-    const cellH = 260;
-    for (let i = 0; i < valid.length; i += 2) {
-      doc.ensureSpace(cellH + 18);
-      const rowY = doc.y;
-      let maxRowH = 0;
-      for (let j = 0; j < 2 && i + j < valid.length; j++) {
-        const im = valid[i + j];
-        const cx = x + j * (cellW + gap);
-        const hUsed = drawPolaroidPhoto(doc, im, cx, rowY, cellW, cellH, '');
-        if (hUsed > maxRowH) maxRowH = hUsed;
-      }
-      doc.y += maxRowH + 14;
+    // Large full-width mobile-first photo presentation (one big crisp photo per row!)
+    const targetMaxH = 660;
+    for (const im of valid) {
+      const estH = Math.min(targetMaxH, Math.round(((maxW - 24) / im.width) * im.height) + 32);
+      doc.ensureSpace(Math.min(estH + 18, PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - 20));
+      const usedH = drawPolaroidPhoto(doc, im, x, doc.y, maxW, targetMaxH, '');
+      doc.y += usedH + 18;
     }
   }
 
   function drawLinkPills(doc, links, x, maxW) {
     const safe = (links || []).filter((l) => l && l.url && /^https?:\/\//i.test(l.url));
     if (!safe.length) return;
-    const pillH = 34;
-    const gap = 10;
+    const pillH = 44;
+    const gap = 12;
     let cx = x;
-    doc.ensureSpace(pillH + 12);
+    doc.ensureSpace(pillH + 14);
     for (const l of safe) {
       const ctx = doc.ctx;
-      ctx.font = 'bold 16px sans-serif';
+      ctx.font = 'bold 20px sans-serif';
       const lbl = `🔗 ${String(l.label || l.url.replace(/^https?:\/\/(www\.)?/i, '')).slice(0, 34)}`;
-      const pw = Math.min(maxW, Math.max(90, ctx.measureText(lbl).width + 26));
+      const pw = Math.min(maxW, Math.max(110, ctx.measureText(lbl).width + 32));
       if (cx > x && cx + pw > x + maxW) {
-        doc.y += pillH + 8;
-        doc.ensureSpace(pillH + 12);
+        doc.y += pillH + 10;
+        doc.ensureSpace(pillH + 14);
         cx = x;
       }
       const c2 = doc.ctx;
-      drawRoundedRect(c2, cx, doc.y, pw, pillH, 17, PALETTE.linkBg, '#94cbbd', 1.4);
+      drawRoundedRect(c2, cx, doc.y, pw, pillH, 22, PALETTE.linkBg, '#84c2b2', 1.6);
       c2.fillStyle = PALETTE.link;
-      c2.font = 'bold 16px sans-serif';
+      c2.font = 'bold 20px sans-serif';
       c2.textAlign = 'left';
       c2.textBaseline = 'middle';
-      c2.fillText(lbl, cx + 13, doc.y + pillH / 2, pw - 22);
+      c2.fillText(lbl, cx + 16, doc.y + pillH / 2, pw - 28);
       doc.addLinkRect(cx, doc.y, pw, pillH, l.url);
       cx += pw + gap;
     }
-    doc.y += pillH + 14;
+    doc.y += pillH + 16;
   }
 
   function renderMarkdownBlocks(doc, blocks, imgMap, x, maxW, opts = {}) {
-    const baseSize = opts.baseSize || 22;
-    const lineH = Math.round(baseSize * 1.42);
+    const baseSize = opts.baseSize || 26;
+    const lineH = Math.round(baseSize * 1.44);
 
     for (const blk of blocks) {
       if (blk.type === 'hr') {
-        doc.ensureSpace(22);
+        doc.ensureSpace(26);
         const ctx = doc.ctx;
         ctx.strokeStyle = PALETTE.rule;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(x, doc.y + 8);
-        ctx.lineTo(x + maxW, doc.y + 8);
+        ctx.moveTo(x, doc.y + 10);
+        ctx.lineTo(x + maxW, doc.y + 10);
         ctx.stroke();
-        doc.y += 20;
+        doc.y += 24;
         continue;
       }
       if (blk.type === 'heading') {
-        const hSize = blk.level <= 2 ? 26 : 23;
+        const hSize = blk.level <= 2 ? 32 : 28;
         doc.ctx.font = `bold ${hSize}px Georgia, serif`;
         const hLines = wrapLines(doc.ctx, blk.text, maxW);
-        const needH = hLines.length * (hSize + 8) + 18;
+        const needH = hLines.length * (hSize + 9) + 22;
         doc.ensureSpace(needH);
         const ctx = doc.ctx;
         ctx.fillStyle = PALETTE.forest;
         ctx.font = `bold ${hSize}px Georgia, serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        doc.y += 6;
+        doc.y += 8;
         hLines.forEach((ln) => {
           ctx.fillText(ln, x, doc.y);
-          doc.y += hSize + 7;
+          doc.y += hSize + 8;
         });
         if (blk.level <= 2) {
           ctx.strokeStyle = PALETTE.forestBorder;
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
           ctx.moveTo(x, doc.y);
-          ctx.lineTo(x + Math.min(maxW, 240), doc.y);
+          ctx.lineTo(x + Math.min(maxW, 280), doc.y);
           ctx.stroke();
-          doc.y += 8;
+          doc.y += 10;
         } else {
-          doc.y += 4;
+          doc.y += 6;
         }
         continue;
       }
       if (blk.type === 'quote') {
-        const qLines = layoutRichParagraph(doc.ctx, blk.text, maxW - 36, baseSize - 1, 'Georgia, serif');
-        const boxH = qLines.length * (lineH - 1) + 22;
-        doc.ensureSpace(Math.min(boxH + 14, 240));
+        const qSize = baseSize - 1;
+        const qLineH = Math.round(qSize * 1.42);
+        const qLines = layoutRichParagraph(doc.ctx, blk.text, maxW - 40, qSize, 'Georgia, serif');
+        const boxH = qLines.length * qLineH + 26;
+        doc.ensureSpace(Math.min(boxH + 16, 280));
         const startY = doc.y;
         const ctx = doc.ctx;
-        drawRoundedRect(ctx, x, startY, maxW, boxH, 10, PALETTE.ochreLight, PALETTE.ochreBorder, 1.4);
+        drawRoundedRect(ctx, x, startY, maxW, boxH, 12, 'rgba(254, 243, 199, 0.90)', PALETTE.ochreBorder, 1.6);
         ctx.fillStyle = PALETTE.ochre;
-        ctx.fillRect(x, startY + 6, 6, boxH - 12);
-        doc.y = startY + 11;
+        ctx.fillRect(x, startY + 8, 7, boxH - 16);
+        doc.y = startY + 13;
         for (const qLine of qLines) {
-          if (doc.y + lineH > PAGE_H - MARGIN_BOTTOM) {
+          if (doc.y + qLineH > PAGE_H - MARGIN_BOTTOM) {
             doc.startPage(false);
           }
-          drawRichLine(doc, qLine, x + 20, doc.y, baseSize - 1, PALETTE.inkSoft);
-          doc.y += lineH - 1;
+          drawRichLine(doc, qLine, x + 22, doc.y, qSize, PALETTE.inkSoft);
+          doc.y += qLineH;
         }
-        doc.y = Math.max(doc.y + 12, startY + boxH + 12);
+        doc.y = Math.max(doc.y + 14, startY + boxH + 14);
         continue;
       }
       if (blk.type === 'table') {
@@ -1061,13 +1366,15 @@
         if (!rows.length) continue;
         const colCount = Math.max(1, rows[0].length);
         const colW = Math.floor(maxW / colCount);
+        const tFont = 22;
+        const tLineH = 29;
         for (let ri = 0; ri < rows.length; ri++) {
           const row = rows[ri];
-          doc.ctx.font = ri === 0 ? 'bold 17px sans-serif' : '17px sans-serif';
-          const cellLines = row.map((cell) => wrapLines(doc.ctx, String(cell || '').replace(/\*\*/g, ''), colW - 14));
+          doc.ctx.font = ri === 0 ? `bold ${tFont}px sans-serif` : `${tFont}px sans-serif`;
+          const cellLines = row.map((cell) => wrapLines(doc.ctx, String(cell || '').replace(/\*\*/g, ''), colW - 16));
           const maxLn = Math.max(1, ...cellLines.map((cl) => cl.length));
-          const rowH = maxLn * 22 + 14;
-          doc.ensureSpace(rowH + 4);
+          const rowH = maxLn * tLineH + 18;
+          doc.ensureSpace(ri === 0 && rows.length > 1 ? rowH * 2 + 14 : rowH + 5);
           const ctx = doc.ctx;
           drawRoundedRect(
             ctx,
@@ -1075,36 +1382,37 @@
             doc.y,
             maxW,
             rowH,
-            ri === 0 ? 8 : 4,
-            ri === 0 ? PALETTE.forestLight : (ri % 2 === 1 ? '#fffdf7' : '#f4eee0'),
+            ri === 0 ? 9 : 5,
+            ri === 0 ? PALETTE.forestLight : (ri % 2 === 1 ? 'rgba(255,253,247,0.95)' : 'rgba(244,238,224,0.95)'),
             PALETTE.cardBorder,
-            1
+            1.2
           );
           ctx.fillStyle = ri === 0 ? PALETTE.forest : PALETTE.ink;
-          ctx.font = ri === 0 ? 'bold 17px sans-serif' : '17px sans-serif';
+          ctx.font = ri === 0 ? `bold ${tFont}px sans-serif` : `${tFont}px sans-serif`;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';
           cellLines.forEach((cl, ci) => {
             cl.forEach((ln, li) => {
-              ctx.fillText(ln, x + ci * colW + 8, doc.y + 7 + li * 22, colW - 14);
+              ctx.fillText(ln, x + ci * colW + 10, doc.y + 9 + li * tLineH, colW - 16);
             });
           });
-          doc.y += rowH + 3;
+          doc.y += rowH + 4;
         }
-        doc.y += 10;
+        doc.y += 12;
         continue;
       }
       if (blk.type === 'image') {
         const img = imgMap.get(blk.src);
         if (!img) continue;
-        const estH = Math.min(440, Math.round(((maxW - 20) / img.width) * img.height) + (blk.caption ? 54 : 30));
-        doc.ensureSpace(estH + 14);
-        const usedH = drawPolaroidPhoto(doc, img, x, doc.y, maxW, 440, blk.caption || '');
-        doc.y += usedH + 14;
+        const targetMaxH = 680;
+        const estH = Math.min(targetMaxH, Math.round(((maxW - 24) / img.width) * img.height) + (blk.caption ? 62 : 34));
+        doc.ensureSpace(Math.min(estH + 18, PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - 20));
+        const usedH = drawPolaroidPhoto(doc, img, x, doc.y, maxW, targetMaxH, blk.caption || '');
+        doc.y += usedH + 18;
         continue;
       }
       if (blk.type === 'bullet' || blk.type === 'ordered') {
-        const indent = 28;
+        const indent = 34;
         const pLines = layoutRichParagraph(doc.ctx, blk.text, maxW - indent, baseSize, 'sans-serif');
         for (let li = 0; li < pLines.length; li++) {
           doc.ensureSpace(lineH + 4);
@@ -1119,7 +1427,7 @@
           drawRichLine(doc, pLines[li], x + indent, doc.y, baseSize, PALETTE.ink);
           doc.y += lineH;
         }
-        doc.y += 6;
+        doc.y += 8;
         continue;
       }
       // Standard paragraph
@@ -1129,7 +1437,7 @@
         drawRichLine(doc, pLine, x, doc.y, baseSize, PALETTE.ink);
         doc.y += lineH;
       }
-      doc.y += 10;
+      doc.y += 12;
     }
   }
 
@@ -1320,7 +1628,7 @@
     const uniqueSrcs = Array.from(imgSrcSet);
     await Promise.all(
       uniqueSrcs.map(async (src) => {
-        const loaded = await loadCorsSafeImage(src, 820, 620, 0.82);
+        const loaded = await loadCorsSafeImage(src, 900, 840, 0.86);
         if (loaded) imgMap.set(src, loaded);
       })
     );
@@ -1359,39 +1667,40 @@
     doc.startPage(true);
     const cctx = doc.ctx;
 
-    // Outer stitched cover border
-    drawRoundedRect(cctx, MARGIN_L - 10, 26, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.5);
-    drawRoundedRect(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.2);
+    // Outer stitched cover border + brass-ochre corner ornaments
+    drawRoundedRect(cctx, MARGIN_L - 10, 26, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.8);
+    drawRoundedRect(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.4);
+    drawCoverCornerOrnaments(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, PALETTE.spineStitch);
 
     let cy = 50;
     // Top leather header banner
-    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 62, 12, PALETTE.forest, null);
+    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 66, 12, PALETTE.forest, null);
     cctx.fillStyle = '#fef3c7';
-    cctx.font = 'bold 17px sans-serif';
+    cctx.font = 'bold 20px sans-serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'middle';
-    cctx.fillText('CUADERNO DE CAMPO · GEODATA GPS', MARGIN_L + 26, cy + 31);
+    cctx.fillText('🧭 CUADERNO DE CAMPO · GEODATA', MARGIN_L + 24, cy + 33);
     const dateStamp = route.recordedAt
       ? new Date(route.recordedAt).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
       : new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
     cctx.textAlign = 'right';
-    cctx.font = 'bold 15px sans-serif';
+    cctx.font = 'bold 17px sans-serif';
     cctx.fillStyle = '#d1fae5';
-    cctx.fillText(dateStamp.toUpperCase(), MARGIN_L + CONTENT_W - 24, cy + 31);
+    cctx.fillText(dateStamp.toUpperCase(), MARGIN_L + CONTENT_W - 22, cy + 33);
     cy += 84;
 
-    // Editorial Route Title
+    // Editorial Route Title (large & crisp on mobile)
     cctx.fillStyle = PALETTE.ink;
-    cctx.font = 'bold 42px Georgia, serif';
+    cctx.font = 'bold 48px Georgia, serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'top';
     const titleLines = wrapLines(cctx, route.name || 'Ruta geoData', CONTENT_W - 24).slice(0, 3);
     for (const tl of titleLines) {
       cctx.fillText(tl, MARGIN_L + 12, cy);
-      cy += 50;
+      cy += 56;
     }
 
-    // Subtitle pills: Activity, Circular/Linear, Difficulty, Zone
+    // Subtitle pills: Activity, Circular/Linear, Difficulty
     cy += 6;
     const pills = [
       { txt: `${actInfo.icon} ${actInfo.label}`, bg: PALETTE.forestLight, fg: PALETTE.forest, border: PALETTE.forestBorder },
@@ -1401,39 +1710,39 @@
       pills.push({ txt: `⛰ ${route.difficulty}`, bg: PALETTE.ochreLight, fg: PALETTE.ochre, border: PALETTE.ochreBorder });
     }
     let px = MARGIN_L + 12;
-    cctx.font = 'bold 17px sans-serif';
+    cctx.font = 'bold 20px sans-serif';
     for (const pill of pills) {
-      const pw = Math.min(260, cctx.measureText(pill.txt).width + 26);
+      const pw = Math.min(290, cctx.measureText(pill.txt).width + 30);
       if (px + pw > MARGIN_L + CONTENT_W - 12) {
-        cy += 40;
+        cy += 46;
         px = MARGIN_L + 12;
       }
-      drawRoundedRect(cctx, px, cy, pw, 34, 17, pill.bg, pill.border, 1.4);
+      drawRoundedRect(cctx, px, cy, pw, 40, 20, pill.bg, pill.border, 1.5);
       cctx.fillStyle = pill.fg;
       cctx.textAlign = 'left';
       cctx.textBaseline = 'middle';
-      cctx.fillText(pill.txt, px + 13, cy + 17);
+      cctx.fillText(pill.txt, px + 15, cy + 20);
       px += pw + 10;
     }
-    cy += 46;
+    cy += 52;
 
     const placeStr = route.placeLabel || route.zone || '';
     if (placeStr) {
       cctx.fillStyle = PALETTE.inkSoft;
-      cctx.font = 'italic 20px Georgia, serif';
+      cctx.font = 'italic 23px Georgia, serif';
       cctx.textAlign = 'left';
       cctx.textBaseline = 'top';
       cctx.fillText(`📍 ${placeStr}`, MARGIN_L + 14, cy, CONTENT_W - 28);
-      cy += 34;
+      cy += 38;
     }
 
     // Large Full-Width Aligned Topographic Map on Cover
-    const coverMapH = Math.max(430, Math.min(560, PAGE_H - cy - 495));
+    const coverMapH = Math.max(410, Math.min(540, PAGE_H - cy - 525));
     await renderAlignedMapCard(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, coverMapH, route, analyzed, null, pois, {
       mapLayer: options.mapLayer || 'osm',
       dirPoints
     });
-    cy += coverMapH + 22;
+    cy += coverMapH + 20;
 
     // 4 Key Cover KPI Tiles (2x2 large legible mobile tiles)
     const coverKpis = [
@@ -1444,40 +1753,40 @@
     ];
     const kpiGap = 14;
     const kpiW = (CONTENT_W - 16 - kpiGap) / 2;
-    const kpiH = 88;
+    const kpiH = 96;
     coverKpis.forEach(([lbl, val, accent], idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const bx = MARGIN_L + 8 + col * (kpiW + kpiGap);
       const by = cy + row * (kpiH + 12);
-      drawRoundedRect(cctx, bx, by, kpiW, kpiH, 12, PALETTE.cardBg, PALETTE.cardBorder, 1.6);
+      drawRoundedRect(cctx, bx, by, kpiW, kpiH, 12, 'rgba(255, 253, 247, 0.93)', PALETTE.cardBorder, 1.6);
       cctx.fillStyle = accent;
-      cctx.fillRect(bx, by + 12, 5, kpiH - 24);
+      cctx.fillRect(bx, by + 12, 6, kpiH - 24);
       cctx.fillStyle = PALETTE.inkMuted;
-      cctx.font = 'bold 14px sans-serif';
+      cctx.font = 'bold 17px sans-serif';
       cctx.textAlign = 'left';
       cctx.textBaseline = 'top';
-      cctx.fillText(lbl, bx + 18, by + 14);
+      cctx.fillText(lbl, bx + 20, by + 14);
       cctx.fillStyle = PALETTE.ink;
-      cctx.font = 'bold 26px sans-serif';
-      cctx.fillText(val, bx + 18, by + 40, kpiW - 28);
+      cctx.font = 'bold 30px sans-serif';
+      cctx.fillText(val, bx + 20, by + 44, kpiW - 28);
     });
-    cy += kpiH * 2 + 28;
+    cy += kpiH * 2 + 26;
 
     // Cover Table of Contents ("Apartados del cuaderno")
-    const tocBoxH = Math.max(120, Math.min(230, PAGE_H - cy - 72));
-    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, tocBoxH, 12, PALETTE.cardAlt, PALETTE.cardBorder, 1.5);
+    const tocBoxH = Math.max(130, Math.min(250, PAGE_H - cy - 72));
+    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, tocBoxH, 12, 'rgba(242, 234, 215, 0.88)', PALETTE.cardBorder, 1.5);
     cctx.fillStyle = PALETTE.forest;
-    cctx.font = 'bold 16px sans-serif';
+    cctx.font = 'bold 19px sans-serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'top';
     cctx.fillText('ÍNDICE DEL CUADERNO', MARGIN_L + 26, cy + 14);
     cctx.fillStyle = PALETTE.inkSoft;
-    cctx.font = '19px Georgia, serif';
-    const tocRowH = tocItems.length > 4 ? 30 : 34;
+    cctx.font = '22px Georgia, serif';
+    const tocRowH = tocItems.length > 4 ? 33 : 38;
     tocItems.forEach((item, idx) => {
-      const ty = cy + 44 + idx * tocRowH;
-      if (ty + 22 < cy + tocBoxH) {
+      const ty = cy + 48 + idx * tocRowH;
+      if (ty + 24 < cy + tocBoxH) {
         cctx.fillText(item, MARGIN_L + 26, ty, CONTENT_W - 52);
       }
     });
@@ -1488,11 +1797,11 @@
     doc.startPage(false);
     doc.drawSectionBanner(secNums.profile, 'Perfil y Ficha Técnica');
 
-    doc.ensureSpace(315);
-    drawElevationChart(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 295, analyzed);
-    doc.y += 318;
+    doc.ensureSpace(325);
+    drawElevationChart(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 305, analyzed);
+    doc.y += 326;
 
-    // Technical summary card
+    // Technical summary card (large readable rows for mobile)
     const techRows = [];
     const pts = (analyzed && analyzed.points) || (route && route.track) || [];
     if (pts.length >= 2) {
@@ -1514,30 +1823,31 @@
       techRows.push(['Salud / Esfuerzo', hParts.join(' · ')]);
     }
 
-    const techBoxH = techRows.length * 46 + 24;
+    const techRowH = 54;
+    const techBoxH = techRows.length * techRowH + 24;
     doc.ensureSpace(techBoxH + 18);
-    drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, techBoxH, 12, PALETTE.cardBg, PALETTE.cardBorder, 1.5);
+    drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, techBoxH, 12, 'rgba(255, 253, 247, 0.94)', PALETTE.cardBorder, 1.6);
     const tCtx = doc.ctx;
     techRows.forEach(([k, v], i) => {
-      const ry = doc.y + 14 + i * 46;
+      const ry = doc.y + 14 + i * techRowH;
       if (i > 0) {
         tCtx.strokeStyle = '#ece3d0';
-        tCtx.lineWidth = 1;
+        tCtx.lineWidth = 1.2;
         tCtx.beginPath();
         tCtx.moveTo(MARGIN_L + 16, ry - 6);
         tCtx.lineTo(MARGIN_L + CONTENT_W - 16, ry - 6);
         tCtx.stroke();
       }
       tCtx.fillStyle = PALETTE.inkMuted;
-      tCtx.font = 'bold 17px sans-serif';
+      tCtx.font = 'bold 20px sans-serif';
       tCtx.textAlign = 'left';
       tCtx.textBaseline = 'top';
-      tCtx.fillText(k, MARGIN_L + 18, ry + 4);
+      tCtx.fillText(k, MARGIN_L + 18, ry + 6);
       tCtx.fillStyle = PALETTE.ink;
-      tCtx.font = '19px sans-serif';
-      tCtx.fillText(v, MARGIN_L + 210, ry + 3, CONTENT_W - 228);
+      tCtx.font = '22px sans-serif';
+      tCtx.fillText(v, MARGIN_L + 215, ry + 5, CONTENT_W - 232);
     });
-    doc.y += techBoxH + 26;
+    doc.y += techBoxH + 28;
 
     /* ======================================================================
        APARTADO II: Descripción y Consejos de Campo
@@ -1546,25 +1856,27 @@
       doc.drawSectionBanner(secNums.desc, 'Descripción y Notas');
       if (route.description && route.description.trim()) {
         const descParsed = parseMarkdownBlocks(route.description, () => '');
-        renderMarkdownBlocks(doc, descParsed.blocks, imgMap, MARGIN_L + 6, CONTENT_W - 12, { baseSize: 22 });
-        doc.y += 8;
+        renderMarkdownBlocks(doc, descParsed.blocks, imgMap, MARGIN_L + 4, CONTENT_W - 8, { baseSize: 26 });
+        doc.y += 10;
       }
       if (route.tips && route.tips.trim()) {
-        const tipLines = layoutRichParagraph(doc.ctx, route.tips, CONTENT_W - 44, 21, 'sans-serif');
-        const tipH = tipLines.length * 30 + 54;
-        doc.ensureSpace(Math.min(tipH + 16, 260));
+        const tipSize = 25;
+        const tipLineH = 36;
+        const tipLines = layoutRichParagraph(doc.ctx, route.tips, CONTENT_W - 44, tipSize, 'sans-serif');
+        const tipH = tipLines.length * tipLineH + 62;
+        doc.ensureSpace(Math.min(tipH + 18, 280));
         const sy = doc.y;
-        drawRoundedRect(doc.ctx, MARGIN_L, sy, CONTENT_W, tipH, 12, PALETTE.ochreLight, PALETTE.ochreBorder, 1.8);
+        drawRoundedRect(doc.ctx, MARGIN_L, sy, CONTENT_W, tipH, 12, 'rgba(254, 243, 199, 0.92)', PALETTE.ochreBorder, 1.8);
         doc.ctx.fillStyle = PALETTE.ochre;
-        doc.ctx.font = 'bold 18px sans-serif';
+        doc.ctx.font = 'bold 21px sans-serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
         doc.ctx.fillText('💡 CONSEJO DE CAMPO', MARGIN_L + 20, sy + 14);
-        doc.y = sy + 44;
+        doc.y = sy + 50;
         for (const tl of tipLines) {
-          if (doc.y + 32 > PAGE_H - MARGIN_BOTTOM) doc.startPage(false);
-          drawRichLine(doc, tl, MARGIN_L + 20, doc.y, 21, PALETTE.ink);
-          doc.y += 30;
+          if (doc.y + tipLineH > PAGE_H - MARGIN_BOTTOM) doc.startPage(false);
+          drawRichLine(doc, tl, MARGIN_L + 20, doc.y, tipSize, PALETTE.ink);
+          doc.y += tipLineH;
         }
         doc.y = Math.max(doc.y + 18, sy + tipH + 20);
       }
@@ -1578,48 +1890,48 @@
 
       for (let ci = 0; ci < parsedComments.length; ci++) {
         const { comment: c, blocks, extraPhotos, extraLinks } = parsedComments[ci];
-        doc.ensureSpace(110);
+        doc.ensureSpace(125);
 
         // Comment notebook entry header bar
         const isAi = Boolean(c && c.isAiComment);
-        const headBg = isAi ? '#e3f1ec' : PALETTE.cardAlt;
+        const headBg = isAi ? 'rgba(227, 241, 236, 0.94)' : 'rgba(242, 234, 215, 0.92)';
         const headBorder = isAi ? PALETTE.forestBorder : PALETTE.cardBorder;
         const headAccent = isAi ? PALETTE.forest : PALETTE.ochre;
         const hy = doc.y;
-        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 52, 10, headBg, headBorder, 1.5);
+        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 62, 12, headBg, headBorder, 1.6);
         doc.ctx.fillStyle = headAccent;
-        doc.ctx.fillRect(MARGIN_L, hy + 8, 6, 36);
+        doc.ctx.fillRect(MARGIN_L, hy + 8, 7, 46);
 
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 20px Georgia, serif';
+        doc.ctx.font = 'bold 24px Georgia, serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'middle';
         const authorTxt = `${isAi ? '🤖 ' : '✍️ '}${c.author || 'Usuario'}`;
-        doc.ctx.fillText(authorTxt, MARGIN_L + 18, hy + 26, CONTENT_W - 260);
+        doc.ctx.fillText(authorTxt, MARGIN_L + 20, hy + 31, CONTENT_W - 270);
 
         const rightMeta = [c.tag ? `[${c.tag}]` : '', c.date || ''].filter(Boolean).join(' · ');
         if (rightMeta) {
           doc.ctx.fillStyle = PALETTE.inkMuted;
-          doc.ctx.font = 'bold 15px sans-serif';
+          doc.ctx.font = 'bold 18px sans-serif';
           doc.ctx.textAlign = 'right';
-          doc.ctx.fillText(rightMeta, MARGIN_L + CONTENT_W - 14, hy + 26, 250);
+          doc.ctx.fillText(rightMeta, MARGIN_L + CONTENT_W - 16, hy + 31, 260);
         }
-        doc.y = hy + 66;
+        doc.y = hy + 76;
 
-        // Render rich Markdown body (with inline headings, bold, italic, lists, quotes, tables, inline images & links!)
+        // Render rich Markdown body (large mobile text + full-width inline photos & clickable links!)
         if (blocks.length > 0) {
-          renderMarkdownBlocks(doc, blocks, imgMap, MARGIN_L + 12, CONTENT_W - 24, { baseSize: 22 });
+          renderMarkdownBlocks(doc, blocks, imgMap, MARGIN_L + 4, CONTENT_W - 8, { baseSize: 26 });
         }
 
-        // Render ALL remaining attached photos (c.photo + c.photos[])
+        // Render ALL remaining attached photos (c.photo + c.photos[]) full-width
         const loadedExtra = extraPhotos.map((src) => imgMap.get(src)).filter(Boolean);
         if (loadedExtra.length > 0) {
-          drawPhotoGalleryGrid(doc, loadedExtra, MARGIN_L + 12, CONTENT_W - 24);
+          drawPhotoGalleryGrid(doc, loadedExtra, MARGIN_L + 4, CONTENT_W - 8);
         }
 
         // Render attached links as clickable pills
         if (extraLinks.length > 0) {
-          drawLinkPills(doc, extraLinks, MARGIN_L + 12, CONTENT_W - 24);
+          drawLinkPills(doc, extraLinks, MARGIN_L + 4, CONTENT_W - 8);
         }
 
         // Render EXIF strip if present on comment
@@ -1630,32 +1942,32 @@
                 ? global.PhotoExifEngine.formatExifLine(c.exif)
                 : '');
           if (exLine) {
-            doc.ensureSpace(34);
+            doc.ensureSpace(38);
             doc.ctx.fillStyle = PALETTE.inkMuted;
-            doc.ctx.font = '15px monospace';
+            doc.ctx.font = '19px monospace';
             doc.ctx.textAlign = 'left';
             doc.ctx.textBaseline = 'top';
-            doc.ctx.fillText(`📷 ${exLine}`, MARGIN_L + 12, doc.y, CONTENT_W - 24);
-            doc.y += 28;
+            doc.ctx.fillText(`📷 ${exLine}`, MARGIN_L + 6, doc.y, CONTENT_W - 12);
+            doc.y += 34;
           }
         }
 
         // Subtle separator between comments
-        doc.y += 8;
+        doc.y += 10;
         if (ci < parsedComments.length - 1) {
-          doc.ensureSpace(20);
+          doc.ensureSpace(24);
           doc.ctx.strokeStyle = PALETTE.rule;
-          doc.ctx.lineWidth = 1.2;
-          doc.ctx.setLineDash([5, 5]);
+          doc.ctx.lineWidth = 1.4;
+          doc.ctx.setLineDash([6, 6]);
           doc.ctx.beginPath();
           doc.ctx.moveTo(MARGIN_L + 20, doc.y);
           doc.ctx.lineTo(MARGIN_L + CONTENT_W - 20, doc.y);
           doc.ctx.stroke();
           doc.ctx.setLineDash([]);
-          doc.y += 18;
+          doc.y += 22;
         }
       }
-      doc.y += 12;
+      doc.y += 14;
     }
 
     /* ======================================================================
@@ -1669,45 +1981,45 @@
         const cat = cats[poi.category] || { label: 'Punto', icon: '📍', color: PALETTE.forest };
         const loadedPoiImgs = (poiPhotoLists[idx] || []).map((src) => imgMap.get(src)).filter(Boolean);
 
-        doc.ensureSpace(130);
+        doc.ensureSpace(145);
         const hy = doc.y;
-        // POI header card
-        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 74, 12, PALETTE.cardBg, PALETTE.cardBorder, 1.6);
+        // POI header card (large mobile-friendly card)
+        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 88, 13, 'rgba(255, 253, 247, 0.95)', PALETTE.cardBorder, 1.8);
         // Numbered color circle
         doc.ctx.beginPath();
-        doc.ctx.arc(MARGIN_L + 30, hy + 37, 19, 0, Math.PI * 2);
+        doc.ctx.arc(MARGIN_L + 34, hy + 44, 22, 0, Math.PI * 2);
         doc.ctx.fillStyle = cat.color || PALETTE.forest;
         doc.ctx.fill();
         doc.ctx.fillStyle = '#ffffff';
-        doc.ctx.font = 'bold 18px sans-serif';
+        doc.ctx.font = 'bold 22px sans-serif';
         doc.ctx.textAlign = 'center';
         doc.ctx.textBaseline = 'middle';
-        doc.ctx.fillText(String(idx + 1), MARGIN_L + 30, hy + 38);
+        doc.ctx.fillText(String(idx + 1), MARGIN_L + 34, hy + 45);
 
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 23px Georgia, serif';
+        doc.ctx.font = 'bold 28px Georgia, serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
-        doc.ctx.fillText(String(poi.name || `Punto ${idx + 1}`), MARGIN_L + 60, hy + 12, CONTENT_W - 76);
+        doc.ctx.fillText(String(poi.name || `Punto ${idx + 1}`), MARGIN_L + 68, hy + 13, CONTENT_W - 84);
 
         const coordsTxt = Number.isFinite(Number(poi.lat)) && Number.isFinite(Number(poi.lon))
           ? `${Number(poi.lat).toFixed(5)}, ${Number(poi.lon).toFixed(5)}`
           : '';
         doc.ctx.fillStyle = PALETTE.inkMuted;
-        doc.ctx.font = 'bold 15px sans-serif';
-        doc.ctx.fillText(`${cat.icon || '📍'} ${cat.label || 'POI'}${coordsTxt ? ` · ${coordsTxt}` : ''}`, MARGIN_L + 60, hy + 44, CONTENT_W - 76);
-        doc.y = hy + 86;
+        doc.ctx.font = 'bold 19px sans-serif';
+        doc.ctx.fillText(`${cat.icon || '📍'} ${cat.label || 'POI'}${coordsTxt ? ` · ${coordsTxt}` : ''}`, MARGIN_L + 68, hy + 52, CONTENT_W - 84);
+        doc.y = hy + 102;
 
-        // POI photo(s) large & crisp for mobile reading
+        // POI photo(s) HUGE full-width for effortless mobile viewing
         if (loadedPoiImgs.length > 0) {
-          drawPhotoGalleryGrid(doc, loadedPoiImgs, MARGIN_L + 10, CONTENT_W - 20);
+          drawPhotoGalleryGrid(doc, loadedPoiImgs, MARGIN_L + 2, CONTENT_W - 4);
         }
 
-        // POI description (rich Markdown + links)
+        // POI description (large rich Markdown + links)
         const poiDescClean = stripPlainUrls(poi.description || poi.desc || '');
         if (poiDescClean) {
           const pParsed = parseMarkdownBlocks(poiDescClean, () => '');
-          renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 12, CONTENT_W - 24, { baseSize: 21 });
+          renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 6, CONTENT_W - 12, { baseSize: 26 });
         }
 
         // POI links if present (object or array)
@@ -1720,7 +2032,7 @@
           });
         }
         if (poiLinkList.length > 0) {
-          drawLinkPills(doc, poiLinkList, MARGIN_L + 12, CONTENT_W - 24);
+          drawLinkPills(doc, poiLinkList, MARGIN_L + 6, CONTENT_W - 12);
         }
 
         // POI EXIF line
@@ -1731,44 +2043,44 @@
                 ? global.PhotoExifEngine.formatExifLine(poi.exif)
                 : '');
           if (ex) {
-            doc.ensureSpace(32);
+            doc.ensureSpace(38);
             doc.ctx.fillStyle = PALETTE.inkMuted;
-            doc.ctx.font = '15px monospace';
+            doc.ctx.font = '19px monospace';
             doc.ctx.textAlign = 'left';
             doc.ctx.textBaseline = 'top';
-            doc.ctx.fillText(`📷 ${ex}`, MARGIN_L + 12, doc.y, CONTENT_W - 24);
-            doc.y += 28;
+            doc.ctx.fillText(`📷 ${ex}`, MARGIN_L + 6, doc.y, CONTENT_W - 12);
+            doc.y += 34;
           }
         }
 
-        // POI comments (with text & any photos)
+        // POI comments (with large text & full-width photos)
         if (Array.isArray(poi.comments) && poi.comments.length > 0) {
           for (const pc of poi.comments.slice(0, 6)) {
             if (!pc) continue;
             const pcTxt = `${pc.author || 'Usuario'}${pc.date ? ` (${pc.date})` : ''}: ${pc.text || ''}`;
-            const pcLines = layoutRichParagraph(doc.ctx, pcTxt, CONTENT_W - 44, 19, 'sans-serif');
+            const pcLines = layoutRichParagraph(doc.ctx, pcTxt, CONTENT_W - 44, 24, 'sans-serif');
             for (let li = 0; li < pcLines.length; li++) {
-              doc.ensureSpace(28);
+              doc.ensureSpace(36);
               if (li === 0) {
                 doc.ctx.fillStyle = PALETTE.ochre;
-                doc.ctx.font = 'bold 19px sans-serif';
+                doc.ctx.font = 'bold 24px sans-serif';
                 doc.ctx.textAlign = 'left';
                 doc.ctx.textBaseline = 'top';
-                doc.ctx.fillText('•', MARGIN_L + 14, doc.y);
+                doc.ctx.fillText('•', MARGIN_L + 12, doc.y);
               }
-              drawRichLine(doc, pcLines[li], MARGIN_L + 30, doc.y, 19, PALETTE.inkSoft);
-              doc.y += 27;
+              drawRichLine(doc, pcLines[li], MARGIN_L + 32, doc.y, 24, PALETTE.inkSoft);
+              doc.y += 34;
             }
             const pcImgs = collectUniquePhotos(pc).map((src) => imgMap.get(src)).filter(Boolean);
             if (pcImgs.length > 0) {
-              doc.y += 4;
-              drawPhotoGalleryGrid(doc, pcImgs, MARGIN_L + 24, CONTENT_W - 36);
+              doc.y += 8;
+              drawPhotoGalleryGrid(doc, pcImgs, MARGIN_L + 4, CONTENT_W - 8);
             }
-            doc.y += 4;
+            doc.y += 6;
           }
         }
 
-        doc.y += 16;
+        doc.y += 20;
       }
     }
 
@@ -1783,37 +2095,37 @@
         const primaryTxt = String(dp.comment || dp.name || info.label).trim();
         const extraDesc = dp.desc && dp.desc.trim() && dp.desc.trim() !== primaryTxt ? ` — ${dp.desc.trim()}` : '';
         const commentTxt = `${primaryTxt}${extraDesc}`;
-        doc.ctx.font = 'bold 20px sans-serif';
-        const cLines = wrapLines(doc.ctx, commentTxt, CONTENT_W - 102);
-        const cardH = Math.max(66, cLines.length * 26 + 38);
-        doc.ensureSpace(cardH + 12);
+        doc.ctx.font = 'bold 24px sans-serif';
+        const cLines = wrapLines(doc.ctx, commentTxt, CONTENT_W - 110);
+        const cardH = Math.max(82, cLines.length * 32 + 46);
+        doc.ensureSpace(cardH + 14);
 
         const cy2 = doc.y;
-        drawRoundedRect(doc.ctx, MARGIN_L, cy2, CONTENT_W, cardH, 11, PALETTE.cardBg, PALETTE.ochreBorder, 1.5);
+        drawRoundedRect(doc.ctx, MARGIN_L, cy2, CONTENT_W, cardH, 12, 'rgba(255, 253, 247, 0.95)', PALETTE.ochreBorder, 1.6);
         // Arrow badge
-        drawRoundedRect(doc.ctx, MARGIN_L + 12, cy2 + 11, 46, 44, 10, info.color, null);
+        drawRoundedRect(doc.ctx, MARGIN_L + 14, cy2 + 14, 54, 54, 11, info.color, null);
         doc.ctx.fillStyle = '#ffffff';
-        doc.ctx.font = 'bold 26px sans-serif';
+        doc.ctx.font = 'bold 30px sans-serif';
         doc.ctx.textAlign = 'center';
         doc.ctx.textBaseline = 'middle';
-        doc.ctx.fillText(info.arrow, MARGIN_L + 35, cy2 + 34);
+        doc.ctx.fillText(info.arrow, MARGIN_L + 41, cy2 + 42);
 
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 20px sans-serif';
+        doc.ctx.font = 'bold 24px sans-serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
         cLines.forEach((ln, li) => {
-          doc.ctx.fillText(`${li === 0 ? `${i + 1}. ` : ''}${ln}`, MARGIN_L + 72, cy2 + 12 + li * 26);
+          doc.ctx.fillText(`${li === 0 ? `${i + 1}. ` : ''}${ln}`, MARGIN_L + 82, cy2 + 14 + li * 32);
         });
 
         doc.ctx.fillStyle = PALETTE.inkMuted;
-        doc.ctx.font = '14px monospace';
+        doc.ctx.font = '18px monospace';
         doc.ctx.fillText(
           `${info.label} · ${Number(dp.lat).toFixed(5)}, ${Number(dp.lon).toFixed(5)}`,
-          MARGIN_L + 72,
-          cy2 + cardH - 22
+          MARGIN_L + 82,
+          cy2 + cardH - 28
         );
-        doc.y += cardH + 10;
+        doc.y += cardH + 12;
       });
     }
 
@@ -1853,7 +2165,7 @@
     const uniqueSrcs = Array.from(new Set(poiPhotoLists.flat()));
     await Promise.all(
       uniqueSrcs.map(async (src) => {
-        const loaded = await loadCorsSafeImage(src, 800, 600, 0.80);
+        const loaded = await loadCorsSafeImage(src, 900, 840, 0.86);
         if (loaded) imgMap.set(src, loaded);
       })
     );
@@ -1863,36 +2175,37 @@
     // Portada de Diario
     doc.startPage(true);
     const cctx = doc.ctx;
-    drawRoundedRect(cctx, MARGIN_L - 10, 26, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.5);
-    drawRoundedRect(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.2);
+    drawRoundedRect(cctx, MARGIN_L - 10, 26, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.8);
+    drawRoundedRect(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.4);
+    drawCoverCornerOrnaments(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, PALETTE.spineStitch);
 
     let cy = 50;
-    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 60, 12, PALETTE.forest, null);
+    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 66, 12, PALETTE.forest, null);
     cctx.fillStyle = '#fef3c7';
-    cctx.font = 'bold 16px sans-serif';
+    cctx.font = 'bold 20px sans-serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'middle';
-    cctx.fillText(subtitle.toUpperCase().slice(0, 48), MARGIN_L + 24, cy + 30);
-    cy += 82;
+    cctx.fillText(`🧭 ${subtitle.toUpperCase().slice(0, 44)}`, MARGIN_L + 24, cy + 33);
+    cy += 84;
 
     cctx.fillStyle = PALETTE.ink;
-    cctx.font = 'bold 40px Georgia, serif';
+    cctx.font = 'bold 46px Georgia, serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'top';
     const tLines = wrapLines(cctx, title, CONTENT_W - 24).slice(0, 3);
     for (const tl of tLines) {
       cctx.fillText(tl, MARGIN_L + 12, cy);
-      cy += 48;
+      cy += 54;
     }
     if (summaryLine) {
-      cy += 4;
+      cy += 6;
       cctx.fillStyle = PALETTE.inkSoft;
-      cctx.font = 'bold 20px sans-serif';
+      cctx.font = 'bold 23px sans-serif';
       cctx.fillText(summaryLine, MARGIN_L + 12, cy, CONTENT_W - 24);
-      cy += 38;
+      cy += 42;
     }
 
-    const mapH = Math.max(460, Math.min(620, PAGE_H - cy - 280));
+    const mapH = Math.max(450, Math.min(600, PAGE_H - cy - 290));
     await renderAlignedMapCard(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, mapH, { track, name: title, dirPoints: journalData.dirPoints || [] }, analyzed, null, pois, {
       mapLayer: options.mapLayer || journalData.mapLayer || 'osm',
       dirPoints: journalData.dirPoints || []
@@ -1900,12 +2213,13 @@
     cy += mapH + 24;
 
     if (description) {
+      cctx.font = '24px Georgia, serif';
       const dLines = wrapLines(cctx, description, CONTENT_W - 44).slice(0, 5);
-      const boxH = Math.max(84, dLines.length * 28 + 30);
-      drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, boxH, 12, PALETTE.cardBg, PALETTE.cardBorder, 1.5);
+      const boxH = Math.max(96, dLines.length * 34 + 34);
+      drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, boxH, 12, 'rgba(255, 253, 247, 0.94)', PALETTE.cardBorder, 1.6);
       cctx.fillStyle = PALETTE.inkSoft;
-      cctx.font = '20px Georgia, serif';
-      dLines.forEach((ln, li) => cctx.fillText(ln, MARGIN_L + 24, cy + 16 + li * 28));
+      cctx.font = '24px Georgia, serif';
+      dLines.forEach((ln, li) => cctx.fillText(ln, MARGIN_L + 24, cy + 18 + li * 34));
     }
 
     // Interior pages
@@ -1920,16 +2234,16 @@
       trips.forEach((tr, idx) => {
         const icon = tr.mode === 'coche' ? '🚗' : tr.mode === 'bici' ? '🚴' : '🚶';
         const line = `${idx + 1}. ${icon} ${fmtHm(tr.startMs)} → ${fmtHm(tr.endMs)} · ${Number(tr.distKm || 0).toFixed(2)} km · ${tr.durMin || 0} min · ${Number(tr.avgKmh || 0).toFixed(1)} km/h`;
-        doc.ensureSpace(64);
-        drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 54, 10, PALETTE.cardBg, PALETTE.cardBorder, 1.4);
+        doc.ensureSpace(74);
+        drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 64, 11, 'rgba(255, 253, 247, 0.95)', PALETTE.cardBorder, 1.5);
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 18px sans-serif';
+        doc.ctx.font = 'bold 22px sans-serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'middle';
-        doc.ctx.fillText(line, MARGIN_L + 16, doc.y + 27, CONTENT_W - 32);
-        doc.y += 64;
+        doc.ctx.fillText(line, MARGIN_L + 16, doc.y + 32, CONTENT_W - 32);
+        doc.y += 74;
       });
-      doc.y += 10;
+      doc.y += 12;
     }
 
     if (stays.length > 0) {
@@ -1937,19 +2251,19 @@
       stays.forEach((st, idx) => {
         const titleTxt = `${idx + 1}. ⏸ ${st.label || 'Estancia'}`;
         const subTxt = `${fmtHm(st.startMs)} – ${fmtHm(st.endMs)} (${st.durMin || 0} min)${Number.isFinite(st.lat) ? ` · ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)}` : ''}`;
-        doc.ensureSpace(78);
-        drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 68, 10, PALETTE.ochreLight, PALETTE.ochreBorder, 1.4);
+        doc.ensureSpace(92);
+        drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 82, 11, 'rgba(254, 243, 199, 0.92)', PALETTE.ochreBorder, 1.5);
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 19px Georgia, serif';
+        doc.ctx.font = 'bold 24px Georgia, serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
-        doc.ctx.fillText(titleTxt, MARGIN_L + 16, doc.y + 12, CONTENT_W - 32);
+        doc.ctx.fillText(titleTxt, MARGIN_L + 16, doc.y + 13, CONTENT_W - 32);
         doc.ctx.fillStyle = PALETTE.ochre;
-        doc.ctx.font = '16px sans-serif';
-        doc.ctx.fillText(subTxt, MARGIN_L + 16, doc.y + 40, CONTENT_W - 32);
-        doc.y += 78;
+        doc.ctx.font = 'bold 19px sans-serif';
+        doc.ctx.fillText(subTxt, MARGIN_L + 16, doc.y + 48, CONTENT_W - 32);
+        doc.y += 92;
       });
-      doc.y += 10;
+      doc.y += 12;
     }
 
     if (pois.length > 0) {
@@ -1957,29 +2271,29 @@
       pois.forEach((poi, idx) => {
         const cat = cats[poi.category] || { label: 'Lugar', icon: '📍', color: PALETTE.forest };
         const loadedImgs = (poiPhotoLists[idx] || []).map((src) => imgMap.get(src)).filter(Boolean);
-        doc.ensureSpace(110);
+        doc.ensureSpace(125);
         const hy = doc.y;
-        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 68, 12, PALETTE.cardBg, PALETTE.cardBorder, 1.5);
+        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 84, 12, 'rgba(255, 253, 247, 0.95)', PALETTE.cardBorder, 1.6);
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 22px Georgia, serif';
+        doc.ctx.font = 'bold 27px Georgia, serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
-        doc.ctx.fillText(`${idx + 1}. ${cat.icon || '📍'} ${poi.name || `Lugar ${idx + 1}`}`, MARGIN_L + 16, hy + 12, CONTENT_W - 32);
+        doc.ctx.fillText(`${idx + 1}. ${cat.icon || '📍'} ${poi.name || `Lugar ${idx + 1}`}`, MARGIN_L + 18, hy + 13, CONTENT_W - 36);
         const coordsTxt = Number.isFinite(Number(poi.lat)) && Number.isFinite(Number(poi.lon)) ? `${Number(poi.lat).toFixed(5)}, ${Number(poi.lon).toFixed(5)}` : '';
         doc.ctx.fillStyle = PALETTE.inkMuted;
-        doc.ctx.font = '15px sans-serif';
-        doc.ctx.fillText(`${cat.label || ''}${coordsTxt ? ` · ${coordsTxt}` : ''}`, MARGIN_L + 16, hy + 42, CONTENT_W - 32);
-        doc.y = hy + 80;
+        doc.ctx.font = 'bold 19px sans-serif';
+        doc.ctx.fillText(`${cat.label || ''}${coordsTxt ? ` · ${coordsTxt}` : ''}`, MARGIN_L + 18, hy + 50, CONTENT_W - 36);
+        doc.y = hy + 98;
 
         if (loadedImgs.length > 0) {
-          drawPhotoGalleryGrid(doc, loadedImgs, MARGIN_L + 10, CONTENT_W - 20);
+          drawPhotoGalleryGrid(doc, loadedImgs, MARGIN_L + 2, CONTENT_W - 4);
         }
-        const descClean = stripPlainUrls(poi.description || '');
+        const descClean = stripPlainUrls(poi.description || poi.desc || '');
         if (descClean) {
           const pParsed = parseMarkdownBlocks(descClean, () => '');
-          renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 12, CONTENT_W - 24, { baseSize: 21 });
+          renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 6, CONTENT_W - 12, { baseSize: 26 });
         }
-        doc.y += 14;
+        doc.y += 18;
       });
     }
 
