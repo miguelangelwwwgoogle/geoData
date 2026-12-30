@@ -1,3 +1,11 @@
+## Novedades en v2.2.1
+- **Fotos de POIs de Biblioteca («POIs Biblos») integradas dentro de los comentarios multimedia y de la guía PDF**:
+  - Los comentarios multimedia (tanto en pantalla de la app como al exportar el informe PDF) detectan e incrustan automáticamente a gran tamaño las fotos existentes en los **POIs de ruta y POIs de Biblioteca** mencionados en cada apartado del relato (además de soportar `![...](poi:Nombre)`, `[...](https://...jpg)` y URLs remotas con carga reforzada).
+  - En el editor de comentarios multimedia del Asistente IA se añade el botón **📚 +Fotos POIs** para adjuntar en un toque las fotos de los POIs de la ruta y de la biblioteca cercanos.
+- **Informe PDF rediseñado como «Guía Visual de Campo» con letra mucho más grande para móvil**:
+  - **Tipografía extra-grande (`34 px` cuerpo / `54 px` portada)** pensada para leer cómodamente en la pantalla del teléfono sin necesidad de hacer zoom.
+  - **Estructura de guía con hilo narrativo**: Portada con marcas de agua de viajes → **I. Perfil con hitos numerados e Hilo visual de paradas** (`Salida → ① Km X → ② Km Y → ... → Meta`) que conecta la historia completa → **II. Historia del recorrido y crónicas multimedia** con fotos integradas dentro del texto → **III. Guía visual de paradas** (POIs de ruta + POIs de Biblioteca en orden de recorrido, con barra resumida de datos en fichas, fotos a ancho completo, descripción, enlaces pulsables y comentarios) → **IV. Hoja de giros**.
+
 ## Novedades en v2.2.0
 - **Visor completo desplazable para muchas fotos en el mismo punto**: cuando hay varias fotos de galería en las mismas coordenadas (donde hacer zoom no puede separarlas), ya no se recortan a 12 ni aparece el aviso inútil de «haz zoom». El popup permite desplazamiento táctil sin mover el mapa y, a partir de 9 fotos (o pulsando **📂 Cuadrícula**), se abre un **visor en cuadrícula desplazable** con **todas las fotos** del punto y botones **◀ Anterior / Siguiente ▶** dentro de la vista ampliada para recorrerlas una a una.
 - **Informe PDF «Cuaderno de Campo» rediseñado para lectura cómoda en móvil**:

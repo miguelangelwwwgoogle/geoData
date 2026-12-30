@@ -1263,6 +1263,8 @@
     const photos = Array.isArray(opts.photos) ? opts.photos : [];
     const routeMapThumb = typeof opts.routeMapThumb === 'string' ? opts.routeMapThumb.trim() : '';
     const maxInlineMaps = Number.isFinite(Number(opts.maxInlineMaps)) ? Math.max(0, Number(opts.maxInlineMaps)) : 4;
+    const rawPois = Array.isArray(opts.pois) ? opts.pois : [];
+    const autoAttachPoiPhotos = opts.autoAttachPoiPhotos !== false;
     const usedInlinePhotos = new Set();
     const usedInlineLinks = new Set();
     const usedMapKeys = new Set();
@@ -1271,11 +1273,104 @@
     const clean = cleanAiArtifacts(rawText);
     if (!clean) return { html: '', usedInlinePhotos, usedInlineLinks, inlineMapCount };
 
+    const normMatch = (txt) =>
+      String(txt || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const extractPoiPhotos = (p) => {
+      const seen = new Set();
+      const list = [];
+      const add = (x) => {
+        const s = typeof x === 'string' ? x.trim() : (x && typeof x === 'object' ? String(x.dataUrl || x.src || x.url || '').trim() : '');
+        if (s && !seen.has(s)) { seen.add(s); list.push(s); }
+      };
+      if (!p) return list;
+      add(p.photo);
+      if (Array.isArray(p.photos)) p.photos.forEach(add);
+      if (Array.isArray(p.comments)) {
+        p.comments.forEach((cm) => {
+          if (!cm) return;
+          add(cm.photo);
+          if (Array.isArray(cm.photos)) cm.photos.forEach(add);
+        });
+      }
+      return list;
+    };
+
+    // Build deduplicated index of route + library POIs that have photos (longest name first)
+    const poiEntries = [];
+    const seenPoiNorm = new Set();
+    rawPois.forEach((p) => {
+      if (!p || !p.name) return;
+      const pPhotos = extractPoiPhotos(p);
+      if (!pPhotos.length) return;
+      const nName = normMatch(p.name);
+      if (nName.length < 4 || seenPoiNorm.has(nName)) return;
+      seenPoiNorm.add(nName);
+      poiEntries.push({
+        name: String(p.name).trim(),
+        normName: nName,
+        photos: pPhotos,
+        fromLibrary: Boolean(p.fromLibrary || p.isLibRef || p.libraryPoiId || p.source === 'library')
+      });
+    });
+    poiEntries.sort((a, b) => b.normName.length - a.normName.length);
+
+    const shownPoiEntries = new Set();
+    let pendingHeadingPoi = null;
+
+    const findMatchingPois = (textSnippet, limit = 2) => {
+      if (!autoAttachPoiPhotos || !poiEntries.length || !textSnippet) return [];
+      const hay = ` ${normMatch(textSnippet)} `;
+      if (hay.length < 6) return [];
+      const found = [];
+      for (const entry of poiEntries) {
+        if (shownPoiEntries.has(entry.normName)) continue;
+        if (hay.includes(` ${entry.normName} `)) {
+          found.push(entry);
+          if (found.length >= limit) break;
+        }
+      }
+      return found;
+    };
+
+    const renderPoiPhotoFiguresHtml = (entry) => {
+      if (!entry || shownPoiEntries.has(entry.normName)) return '';
+      shownPoiEntries.add(entry.normName);
+      const figs = [];
+      for (const src of entry.photos.slice(0, 2)) {
+        if (!src || usedInlinePhotos.has(src)) continue;
+        usedInlinePhotos.add(src);
+        const cap = `${entry.name}${entry.fromLibrary ? ' · 📚 Biblioteca' : ''}`;
+        figs.push(
+          `<figure class="cmt-md-fig"><img src="${escHtml(src)}" alt="${escHtml(cap)}" loading="lazy" data-lb-title="${escHtml(cap)}" data-lb-src="${escHtml(src)}" onclick="window.__openDirectPhotoLightbox && window.__openDirectPhotoLightbox(this.getAttribute('data-lb-title'), this.getAttribute('data-lb-src'))" /><figcaption>📍 ${escHtml(cap)}</figcaption></figure>`
+        );
+      }
+      return figs.join('');
+    };
+
     const resolveImgSrc = (rawSrc) => {
       const s = String(rawSrc || '').trim();
       if (/^photo:(\d+)$/i.test(s)) {
         const idx = Number(s.slice(6)) - 1;
         return idx >= 0 && idx < photos.length ? String(photos[idx] || '').trim() : '';
+      }
+      if (/^poi:(.+)$/i.test(s)) {
+        const ref = s.slice(4).trim();
+        if (/^\d+$/.test(ref)) {
+          const idx = Number(ref) - 1;
+          const p = rawPois[idx];
+          const pList = extractPoiPhotos(p);
+          return pList[0] || '';
+        }
+        const nRef = normMatch(ref);
+        const match = poiEntries.find((e) => e.normName === nRef || e.normName.includes(nRef) || nRef.includes(e.normName));
+        return match && match.photos[0] ? match.photos[0] : '';
       }
       if (/^route-map$/i.test(s)) return routeMapThumb;
       if (/^(https?:\/\/|data:image\/|thumbs\/)/i.test(s)) return s;
@@ -1386,6 +1481,14 @@
     const out = [];
     let i = 0;
 
+    const flushPendingHeadingPoi = () => {
+      if (pendingHeadingPoi) {
+        const figHtml = renderPoiPhotoFiguresHtml(pendingHeadingPoi);
+        if (figHtml) out.push(figHtml);
+        pendingHeadingPoi = null;
+      }
+    };
+
     while (i < lines.length) {
       const line = lines[i];
       const trimmed = line.trim();
@@ -1406,6 +1509,7 @@
 
       // Horizontal rule
       if (/^[-*_]{3,}\s*$/.test(trimmed)) {
+        flushPendingHeadingPoi();
         out.push('<hr class="cmt-md-hr" />');
         i++;
         continue;
@@ -1414,10 +1518,13 @@
       // Heading
       const hm = trimmed.match(/^(#{1,4})\s+(.+)$/);
       if (hm) {
+        flushPendingHeadingPoi();
         const lvl = hm[1].length;
         const bm = [];
         out.push(`<h4 class="cmt-md-h cmt-md-h${lvl}">${formatInline(hm[2], bm)}</h4>`);
         if (bm.length) out.push(bm.join(''));
+        const hMatches = findMatchingPois(hm[2], 1);
+        if (hMatches.length) pendingHeadingPoi = hMatches[0];
         i++;
         continue;
       }
@@ -1468,6 +1575,7 @@
         const tbody = `<tbody>${bodyRows.map((row) => `<tr>${row.map((c) => `<td>${formatInline(c, bm)}</td>`).join('')}</tr>`).join('')}</tbody>`;
         out.push(`<div class="cmt-md-table-wrap"><table class="cmt-md-table">${thead}${tbody}</table></div>`);
         if (bm.length) out.push(bm.join(''));
+        flushPendingHeadingPoi();
         continue;
       }
 
@@ -1494,6 +1602,11 @@
         }
         out.push(`<ul class="cmt-md-list">${items.map((it) => `<li>${formatInline(it, bm)}</li>`).join('')}</ul>`);
         if (bm.length) out.push(bm.join(''));
+        flushPendingHeadingPoi();
+        findMatchingPois(items.join(' '), 3).forEach((mPoi) => {
+          const figHtml = renderPoiPhotoFiguresHtml(mPoi);
+          if (figHtml) out.push(figHtml);
+        });
         continue;
       }
 
@@ -1507,6 +1620,11 @@
         }
         out.push(`<ol class="cmt-md-list">${items.map((it) => `<li>${formatInline(it, bm)}</li>`).join('')}</ol>`);
         if (bm.length) out.push(bm.join(''));
+        flushPendingHeadingPoi();
+        findMatchingPois(items.join(' '), 3).forEach((mPoi) => {
+          const figHtml = renderPoiPhotoFiguresHtml(mPoi);
+          if (figHtml) out.push(figHtml);
+        });
         continue;
       }
 
@@ -1526,7 +1644,13 @@
       const bm = [];
       out.push(`<p class="cmt-md-p">${pLines.map((pl) => formatInline(pl, bm)).join('<br>')}</p>`);
       if (bm.length) out.push(bm.join(''));
+      flushPendingHeadingPoi();
+      findMatchingPois(pLines.join(' '), 2).forEach((mPoi) => {
+        const figHtml = renderPoiPhotoFiguresHtml(mPoi);
+        if (figHtml) out.push(figHtml);
+      });
     }
+    flushPendingHeadingPoi();
 
     return { html: out.join(''), usedInlinePhotos, usedInlineLinks, inlineMapCount };
   }
@@ -1801,6 +1925,7 @@
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             <button type="button" class="btn btn-secondary btn-sm" id="btnAiRoutePasteClip">📋 Pegar del portapapeles</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnAiRouteInsertMap" title="Insertar el mapa de la ruta en la posición del cursor">🗺 +Mapa ruta</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAiRouteImportPoiPhotos" title="Añadir fotos existentes de los POIs de la ruta y de la biblioteca cercanos">📚 +Fotos POIs</button>
             <span style="font-size:10.5px;color:var(--ink-muted)">Conserva formato Markdown, fotos, tablas y minimapas en su sitio.</span>
           </div>
           <textarea id="aiRouteReplyText" rows="3" placeholder="Pega aquí la respuesta o resumen de tu conversación con la IA..." style="width:100%;font-size:11.5px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--ink-primary);resize:vertical"></textarea>
@@ -2093,6 +2218,49 @@
         } else {
           toast('Esta ruta no tiene vista previa ni coordenadas de inicio.');
         }
+      });
+    }
+
+    const btnImportPoiPhotos = body.querySelector('#btnAiRouteImportPoiPhotos');
+    if (btnImportPoiPhotos) {
+      btnImportPoiPhotos.addEventListener('click', () => {
+        const pts = (route && ((route.analyzed && route.analyzed.points) || route.track || route.points)) || [];
+        const routePois = Array.isArray(route && route.pois) ? route.pois : [];
+        const libPois = Array.isArray(ctx.libraryPois) ? ctx.libraryPois : [];
+        const replyNorm = String(replyTa ? replyTa.value : '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        const nearTrack = (la, lo) => {
+          if (!pts.length || !Number.isFinite(Number(la)) || !Number.isFinite(Number(lo))) return false;
+          const step = Math.max(1, Math.floor(pts.length / 80));
+          for (let k = 0; k < pts.length; k += step) {
+            const p = pts[k];
+            if (!p || !Number.isFinite(Number(p.lat))) continue;
+            const dLat = (Number(la) - Number(p.lat)) * 111320;
+            const dLon = (Number(lo) - Number(p.lon)) * 111320 * Math.cos((Number(la) * Math.PI) / 180);
+            if (Math.hypot(dLat, dLon) <= 220) return true;
+          }
+          return false;
+        };
+        const candidates = [...routePois];
+        libPois.forEach((lp) => {
+          if (!lp) return;
+          const n = String(lp.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+          const mentioned = n.length >= 4 && replyNorm.includes(n);
+          if (mentioned || nearTrack(lp.lat, lp.lon)) candidates.push(lp);
+        });
+        let added = 0;
+        for (const p of candidates) {
+          if (!p) continue;
+          const list = [p.photo, ...(Array.isArray(p.photos) ? p.photos : [])].filter(Boolean);
+          for (const raw of list) {
+            const src = typeof raw === 'string' ? raw.trim() : (raw && typeof raw === 'object' ? String(raw.dataUrl || raw.src || raw.url || '').trim() : '');
+            if (src && mergePhoto(src)) added++;
+          }
+        }
+        renderCapturedPhotos();
+        toast(added > 0 ? `📚 ${added} foto${added === 1 ? '' : 's'} de POIs/Biblioteca añadidas al comentario.` : 'No se encontraron fotos nuevas en los POIs de esta ruta o de la biblioteca cercana.');
       });
     }
 

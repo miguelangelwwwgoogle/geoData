@@ -1748,12 +1748,26 @@
         const effectiveRouteCustom = Boolean((edit && edit.isRouteCustom) || poi.isRouteCustom);
         const libRef = effectiveLibId ? libPoiById.get(effectiveLibId) : null;
         const photoOverride = state.userPoiPhotos[poi.id];
+        const libPhotoOverride = libRef ? state.userPoiPhotos[libRef.id] : null;
+        const mergePoiPhotos = (...lists) => {
+          const seen = new Set();
+          const out = [];
+          for (const item of lists) {
+            const arr = Array.isArray(item) ? item : [item];
+            for (const x of arr) {
+              const s = typeof x === 'string' ? x.trim() : (x && typeof x === 'object' ? String(x.dataUrl || x.src || x.url || '').trim() : '');
+              if (s && !seen.has(s)) { seen.add(s); out.push(s); }
+            }
+          }
+          return out;
+        };
         const resolved = libRef
           ? (effectiveIsLibRef && !effectiveRouteCustom)
             ? {
                 ...poi,
                 libraryPoiId: libRef.id,
                 isLibRef: true,
+                fromLibrary: true,
                 name: libRef.name || poi.name,
                 category: libRef.category || poi.category || 'naturaleza',
                 lat: Number.isFinite(Number(libRef.lat)) ? Number(libRef.lat) : poi.lat,
@@ -1761,21 +1775,40 @@
                 description: libRef.description !== undefined ? libRef.description : (poi.description || ''),
                 author: libRef.author || poi.author || '',
                 photo: libRef.photo || (libRef.photos && libRef.photos[0]) || poi.photo || null,
+                photos: mergePoiPhotos(libPhotoOverride && !libPhotoOverride.removed ? libPhotoOverride.photo : null, libRef.photo, libRef.photos, poi.photo, poi.photos),
+                wikiUrl: libRef.wikiUrl || poi.wikiUrl || '',
+                website: libRef.website || poi.website || '',
+                googleMapsUrl: libRef.googleMapsUrl || poi.googleMapsUrl || '',
+                openingHours: libRef.openingHours || poi.openingHours || '',
+                fee: libRef.fee || poi.fee || '',
+                wheelchair: libRef.wheelchair || poi.wheelchair || '',
+                links: libRef.links || poi.links || null,
                 exif: libRef.exif || poi.exif || null
               }
             : {
                 ...poi,
                 libraryPoiId: libRef.id,
+                fromLibrary: true,
                 name: poi.name || libRef.name,
                 category: poi.category || libRef.category || 'naturaleza',
                 description: poi.description || libRef.description || '',
                 author: poi.author || libRef.author || '',
                 photo: poi.photo || libRef.photo || (libRef.photos && libRef.photos[0]) || null,
+                photos: mergePoiPhotos(poi.photo, poi.photos, libPhotoOverride && !libPhotoOverride.removed ? libPhotoOverride.photo : null, libRef.photo, libRef.photos),
+                wikiUrl: poi.wikiUrl || libRef.wikiUrl || '',
+                website: poi.website || libRef.website || '',
+                googleMapsUrl: poi.googleMapsUrl || libRef.googleMapsUrl || '',
+                openingHours: poi.openingHours || libRef.openingHours || '',
+                fee: poi.fee || libRef.fee || '',
+                wheelchair: poi.wheelchair || libRef.wheelchair || '',
+                links: poi.links || libRef.links || null,
                 exif: poi.exif || libRef.exif || null
               }
-          : { ...poi };
+          : { ...poi, photos: mergePoiPhotos(poi.photo, poi.photos) };
         const base = edit ? { ...resolved, ...edit } : resolved;
         const photoRemoved = Boolean(photoOverride && photoOverride.removed);
+        const effPhoto = photoRemoved ? null : (photoOverride && photoOverride.photo) || base.photo || null;
+        const effPhotos = photoRemoved ? [] : mergePoiPhotos(effPhoto, base.photos);
         const baseComments =
           libRef && effectiveIsLibRef && Array.isArray(libRef.comments) && libRef.comments.length > 0
             ? libRef.comments
@@ -1784,11 +1817,13 @@
               : libRef && Array.isArray(libRef.comments)
                 ? libRef.comments
                 : [];
+        const libExtraComments = libRef && state.userPoiComments[libRef.id] ? state.userPoiComments[libRef.id] : [];
         return {
           ...base,
-          photo: photoRemoved ? null : (photoOverride && photoOverride.photo) || base.photo || null,
+          photo: effPhoto,
+          photos: effPhotos,
           exif: photoRemoved ? null : (photoOverride && photoOverride.exif) || base.exif || null,
-          comments: [...baseComments, ...(state.userPoiComments[poi.id] || [])]
+          comments: [...baseComments, ...libExtraComments, ...(state.userPoiComments[poi.id] || [])]
         };
       });
 
@@ -10905,10 +10940,15 @@
             const cLinks = Array.isArray(c.links) ? c.links.filter((l) => l && l.url && /^https?:\/\//i.test(l.url)) : [];
             const canDel = !isExecView && (c.isUserComment || c.isAiComment) && c.id;
             const hasMdFn = Boolean(window.AiRouteAssistant && typeof window.AiRouteAssistant.renderCommentMarkdownHtml === 'function');
+            const commentPoiPool = [
+              ...(Array.isArray(targetPois) ? targetPois : []),
+              ...(typeof getEnrichedLibraryPoisForExport === 'function' ? getEnrichedLibraryPoisForExport() : (state.libraryPois || []))
+            ];
             const mdRes = c.text && hasMdFn
               ? window.AiRouteAssistant.renderCommentMarkdownHtml(c.text, {
                   photos: cPhotos,
                   routeMapThumb: (route && route.mapThumb) || '',
+                  pois: commentPoiPool,
                   maxInlineMaps: 4
                 })
               : null;
@@ -13547,10 +13587,15 @@
             .map((c) => {
               const cPhotos = getCommentPhotos(c);
               const cLinks = Array.isArray(c.links) ? c.links.filter((l) => l && l.url && /^https?:\/\//i.test(l.url)) : [];
+              const commentPoiPool = [
+                ...(Array.isArray(exec && exec.pois) ? exec.pois : (Array.isArray(route.pois) ? route.pois : [])),
+                ...(typeof getEnrichedLibraryPoisForExport === 'function' ? getEnrichedLibraryPoisForExport() : (state.libraryPois || []))
+              ];
               const mdRes = c.text && hasMdFn
                 ? window.AiRouteAssistant.renderCommentMarkdownHtml(c.text, {
                     photos: cPhotos,
                     routeMapThumb: detailThumb,
+                    pois: commentPoiPool,
                     maxInlineMaps: 4
                   })
                 : null;
@@ -21100,7 +21145,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.2.0';
+  const WEB_APP_VERSION = '2.2.1';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -25911,12 +25956,136 @@
     }
   }
 
+  function collectExportPoiPhotos(...sources) {
+    const seen = new Set();
+    const out = [];
+    for (const src of sources) {
+      const arr = Array.isArray(src) ? src : [src];
+      for (const item of arr) {
+        const s = typeof item === 'string'
+          ? item.trim()
+          : (item && typeof item === 'object' ? String(item.dataUrl || item.src || item.url || '').trim() : '');
+        if (s && !seen.has(s)) {
+          seen.add(s);
+          out.push(s);
+        }
+      }
+    }
+    return out;
+  }
+
+  function getEnrichedLibraryPoisForExport() {
+    const libList = Array.isArray(state.libraryPois) ? state.libraryPois : [];
+    const uPhotos = state.userPoiPhotos || {};
+    const uComments = state.userPoiComments || {};
+    return libList
+      .filter((lp) => lp && Number.isFinite(Number(lp.lat)) && Number.isFinite(Number(lp.lon)))
+      .map((lp) => {
+        const po = uPhotos[lp.id];
+        const removed = Boolean(po && po.removed);
+        const photos = removed
+          ? []
+          : collectExportPoiPhotos(po && po.photo ? po.photo : null, lp.photo, lp.photos, lp.thumb);
+        const baseCmts = Array.isArray(lp.comments) ? lp.comments : [];
+        const extraCmts = Array.isArray(uComments[lp.id]) ? uComments[lp.id] : [];
+        return {
+          ...lp,
+          fromLibrary: true,
+          libraryPoiId: lp.id,
+          photo: photos[0] || null,
+          photos,
+          exif: removed ? null : (po && po.exif) || lp.exif || null,
+          comments: [...baseCmts, ...extraCmts]
+        };
+      });
+  }
+
+  function enrichPoiForExport(poi, enrichedLibPois) {
+    if (!poi) return poi;
+    const uPhotos = state.userPoiPhotos || {};
+    const uComments = state.userPoiComments || {};
+    const uEdits = state.userPoiEdits || {};
+    const edit = uEdits[poi.id];
+    const effLibId = (edit && edit.libraryPoiId !== undefined) ? edit.libraryPoiId : poi.libraryPoiId;
+    const pNorm = normText(poi.name || '');
+
+    let lp = effLibId ? enrichedLibPois.find((x) => x.id === effLibId) : null;
+    if (!lp && pNorm && Number.isFinite(Number(poi.lat)) && Number.isFinite(Number(poi.lon))) {
+      lp = enrichedLibPois.find(
+        (li) =>
+          Math.abs(Number(li.lat) - Number(poi.lat)) <= 0.0008 &&
+          Math.abs(Number(li.lon) - Number(poi.lon)) <= 0.0009 &&
+          normText(li.name || '') === pNorm &&
+          window.GPXEngine && window.GPXEngine.haversineMeters(Number(li.lat), Number(li.lon), Number(poi.lat), Number(poi.lon)) <= 65
+      ) || null;
+    }
+
+    const po = uPhotos[poi.id];
+    const photoRemoved = Boolean(po && po.removed);
+    const mergedPhotos = photoRemoved
+      ? []
+      : collectExportPoiPhotos(
+          po && po.photo ? po.photo : null,
+          poi.photo,
+          poi.photos,
+          lp ? lp.photo : null,
+          lp ? lp.photos : null
+        );
+
+    const seenCmtKey = new Set();
+    const mergedCmts = [];
+    const pushCmts = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (const c of arr) {
+        if (!c) continue;
+        const k = `${c.date || ''}|${c.author || ''}|${c.text || ''}|${c.photo || ''}`;
+        if (!seenCmtKey.has(k)) {
+          seenCmtKey.add(k);
+          mergedCmts.push(c);
+        }
+      }
+    };
+    pushCmts(poi.comments);
+    if (lp) pushCmts(lp.comments);
+    pushCmts(uComments[poi.id]);
+
+    const merged = lp
+      ? {
+          ...lp,
+          ...poi,
+          ...(edit || {}),
+          libraryPoiId: lp.id,
+          fromLibrary: true,
+          name: (edit && edit.name) || poi.name || lp.name,
+          category: (edit && edit.category) || poi.category || lp.category || 'naturaleza',
+          description: (edit && edit.description) || poi.description || lp.description || '',
+          wikiUrl: poi.wikiUrl || lp.wikiUrl || '',
+          website: poi.website || lp.website || '',
+          googleMapsUrl: poi.googleMapsUrl || lp.googleMapsUrl || '',
+          openingHours: poi.openingHours || lp.openingHours || '',
+          fee: poi.fee || lp.fee || '',
+          wheelchair: poi.wheelchair || lp.wheelchair || '',
+          links: poi.links || lp.links || null,
+          exif: photoRemoved ? null : (po && po.exif) || poi.exif || lp.exif || null
+        }
+      : { ...poi, ...(edit || {}) };
+
+    return {
+      ...merged,
+      photo: mergedPhotos[0] || null,
+      photos: mergedPhotos,
+      comments: mergedCmts
+    };
+  }
+
   function buildExportRouteSnapshot(route) {
     if (!route) return null;
+    const enrichedLibPois = getEnrichedLibraryPoisForExport();
     const basePois = Array.isArray(route.pois) ? route.pois : [];
     const extraPois = Array.isArray(state.userPoisByRoute[route.id]) ? state.userPoisByRoute[route.id] : [];
     const seenPoiIds = new Set(basePois.map((p) => p && p.id));
-    const mergedPois = [...basePois, ...extraPois.filter((p) => p && !seenPoiIds.has(p.id))];
+    const mergedPois = [...basePois, ...extraPois.filter((p) => p && !seenPoiIds.has(p.id))]
+      .map((p) => enrichPoiForExport(p, enrichedLibPois));
 
     const baseComments = Array.isArray(route.comments) ? route.comments : [];
     const extraComments = Array.isArray(state.userCommentsByRoute[route.id]) ? state.userCommentsByRoute[route.id] : [];
@@ -25960,18 +26129,20 @@
       return;
     }
     try {
-      toast('Generando informe PDF de la ruta...');
+      toast('Generando guía PDF de la ruta...');
       const snapshot = buildExportRouteSnapshot(route);
+      const libraryPois = getEnrichedLibraryPoisForExport();
       const health = route.health || state.userRouteHealth[route.id] || null;
       const { blob, filename, pageCount } = await window.RoutePdfEngine.generateRoutePdfBlob(snapshot, {
         thumbImg: route.thumbImg || null,
         routeMapThumb: route.mapThumb || route.thumbImg || null,
+        libraryPois,
         health,
         mapLayer: activeTileKey,
         dirPoints: snapshot.dirPoints || []
       });
       triggerBlobDownload(blob, filename);
-      toast(`Cuaderno PDF generado (${pageCount} pág.): ${filename}`);
+      toast(`Guía PDF generada (${pageCount} pág.): ${filename}`);
     } catch (err) {
       toast('Error generando PDF: ' + (err && err.message ? err.message : String(err)));
     }
@@ -25992,11 +26163,9 @@
       const track = Array.isArray(target.track) ? target.track : [];
       const analyzed = target.analyzed || (window.GPXEngine && track.length >= 2 ? window.GPXEngine.analyzeTrack(track, target.activity || route.activity || 'senderismo') : null);
       const s = (analyzed && analyzed.stats) || {};
+      const enrichedLibPois = getEnrichedLibraryPoisForExport();
       const poisRaw = Array.isArray(target.pois) ? target.pois : [];
-      const pois = poisRaw.map((p) => {
-        const lp = p && p.libraryPoiId ? (state.libraryPois || []).find((x) => x.id === p.libraryPoiId) : null;
-        return lp ? { ...lp, ...p, description: p.description || lp.description, comments: (p.comments && p.comments.length ? p.comments : lp.comments) || [], photo: p.photo || lp.photo } : p;
-      });
+      const pois = poisRaw.map((p) => enrichPoiForExport(p, enrichedLibPois));
       const res = await window.RoutePdfEngine.generateJournalPdfBlob({
         title: exec ? `${exec.name || 'Recorrido'} (${route.name})` : (route.name || 'Ruta'),
         subtitle: exec ? 'DIARIO DE RECORRIDO · geoData GPS' : 'DIARIO DE RUTA · geoData GPS',
@@ -26034,10 +26203,8 @@
       const s = (analyzed && analyzed.stats) || {};
       const trips = Array.isArray(dayRoute.trips) ? dayRoute.trips : [];
       const stays = Array.isArray(dayRoute.stays) ? dayRoute.stays : [];
-      const pois = (dayRoute.pois || []).map((p) => {
-        const lp = p && p.libraryPoiId ? (state.libraryPois || []).find((x) => x.id === p.libraryPoiId) : null;
-        return lp ? { ...lp, ...p, description: lp.description || p.description, comments: lp.comments || p.comments || [], photo: lp.photo || p.photo } : p;
-      });
+      const enrichedLibPois = getEnrichedLibraryPoisForExport();
+      const pois = (dayRoute.pois || []).map((p) => enrichPoiForExport(p, enrichedLibPois));
       const res = await window.RoutePdfEngine.generateJournalPdfBlob({
         title: `Cronología · ${dayRoute.chronologyDate || dayRoute.name}`,
         subtitle: 'INFORME DIARIO DE CRONOLOGÍA · geoData GPS',
@@ -26082,11 +26249,13 @@
           toast('Generador PDF no disponible.');
           return;
         }
-        toast('Generando cuaderno PDF para compartir...');
+        toast('Generando guía PDF para compartir...');
+        const libraryPois = getEnrichedLibraryPoisForExport();
         const health = route.health || state.userRouteHealth[route.id] || null;
         const res = await window.RoutePdfEngine.generateRoutePdfBlob(snapshot, {
           thumbImg: route.thumbImg || null,
           routeMapThumb: route.mapThumb || route.thumbImg || null,
+          libraryPois,
           health,
           mapLayer: activeTileKey,
           dirPoints: snapshot.dirPoints || []
@@ -26094,7 +26263,7 @@
         blob = res.blob;
         filename = res.filename;
         mimeType = 'application/pdf';
-        title = `Informe PDF: ${route.name}`;
+        title = `Guía PDF: ${route.name}`;
       } else {
         const xml = window.GPXEngine.generateGPX(snapshot);
         blob = new Blob([xml], { type: 'application/gpx+xml;charset=utf-8' });

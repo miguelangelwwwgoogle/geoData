@@ -53,12 +53,12 @@
     rule: '#dfd4be'
   };
 
-  function loadImageFromSrc(src, timeoutMs = 3000) {
+  function loadImageFromSrc(src, timeoutMs = 4500, useCors = true) {
     return new Promise((resolve) => {
       if (!src) return resolve(null);
       let done = false;
       const img = new Image();
-      if (/^https?:\/\//i.test(src)) img.crossOrigin = 'anonymous';
+      if (useCors && /^https?:\/\//i.test(src)) img.crossOrigin = 'anonymous';
       const timer = setTimeout(() => {
         if (!done) {
           done = true;
@@ -96,12 +96,43 @@
     }
   }
 
-  async function loadCorsSafeImage(src, maxW = 900, maxH = 840, quality = 0.86) {
+  async function fetchImageAsDataUrl(url, timeoutMs = 5500) {
+    if (!/^https?:\/\//i.test(url) || typeof fetch !== 'function') return '';
+    try {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      const resp = await fetch(url, { mode: 'cors', signal: ctrl ? ctrl.signal : undefined });
+      if (timer) clearTimeout(timer);
+      if (!resp || !resp.ok) return '';
+      const blob = await resp.blob();
+      if (!blob || !blob.size) return '';
+      return await new Promise((resolve) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : '');
+        fr.onerror = () => resolve('');
+        fr.readAsDataURL(blob);
+      });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function loadCorsSafeImage(src, maxW = 900, maxH = 860, quality = 0.87) {
     if (!src) return null;
     try {
-      const img = await loadImageFromSrc(src, 3200);
-      if (!img || !img.width || !img.height) return null;
-      if (!isImageCorsSafe(img)) return null;
+      const isRemote = /^https?:\/\//i.test(src);
+      let img = await loadImageFromSrc(src, isRemote ? 5500 : 4000, isRemote);
+      if (img && !isImageCorsSafe(img)) img = null;
+      if (!img && isRemote) {
+        const fetchedDataUrl = await fetchImageAsDataUrl(src, 5500);
+        if (fetchedDataUrl) {
+          img = await loadImageFromSrc(fetchedDataUrl, 3000, false);
+        }
+      }
+      if (!img && !isRemote) {
+        img = await loadImageFromSrc(src, 3000, false);
+      }
+      if (!img || !img.width || !img.height || !isImageCorsSafe(img)) return null;
       const ratio = Math.min(1, maxW / img.width, maxH / img.height);
       const w = Math.max(1, Math.round(img.width * ratio));
       const h = Math.max(1, Math.round(img.height * ratio));
@@ -113,7 +144,7 @@
       cctx.fillRect(0, 0, w, h);
       cctx.drawImage(img, 0, 0, w, h);
       const safeUrl = c.toDataURL('image/jpeg', quality);
-      return await loadImageFromSrc(safeUrl, 1500);
+      return await loadImageFromSrc(safeUrl, 2000, false);
     } catch (_) {
       return null;
     }
@@ -281,9 +312,11 @@
     }
 
     if (Number.isFinite(minLat) && Number.isFinite(maxLat) && Number.isFinite(minLon) && Number.isFinite(maxLon)) {
-      const pad = 34;
-      const fitW = Math.max(40, mw - pad * 2);
-      const fitH = Math.max(40, mh - pad * 2);
+      const padSide = 42;
+      const padTop = 36;
+      const padBot = 72;
+      const fitW = Math.max(40, mw - padSide * 2);
+      const fitH = Math.max(40, mh - padTop - padBot);
 
       let zoom = 14;
       const maxZoom = mapLayer === 'topo' || mapLayer === 'ign' ? 16 : 17;
@@ -303,7 +336,7 @@
       const midLon = (minLon + maxLon) / 2;
       const centerPx = mercatorProject(midLat, midLon, zoom);
       const originX = centerPx.x - mw / 2;
-      const originY = centerPx.y - mh / 2;
+      const originY = centerPx.y - (padTop + fitH / 2);
 
       const toXY = (lat, lon) => {
         const p = mercatorProject(Number(lat), Number(lon), zoom);
@@ -384,21 +417,21 @@
 
         const pStart = toXY(pts[0].lat, pts[0].lon);
         const pEnd = toXY(pts[pts.length - 1].lat, pts[pts.length - 1].lon);
-        drawSmallPin(pEnd.px, pEnd.py, 10.5, '#dc2626', 'M', 11);
-        drawSmallPin(pStart.px, pStart.py, 10.5, '#16a34a', 'S', 11);
+        drawSmallPin(pEnd.px, pEnd.py, 14, '#dc2626', 'M', 15);
+        drawSmallPin(pStart.px, pStart.py, 14, '#16a34a', 'S', 15);
 
         safeDirPts.slice(0, 40).forEach((dp) => {
           if (!dp || !Number.isFinite(Number(dp.lat)) || !Number.isFinite(Number(dp.lon))) return;
           const { px, py } = toXY(dp.lat, dp.lon);
           const isLeft = String(dp.dirType || '').includes('left');
-          drawSmallPin(px, py, 6, isLeft ? '#2563eb' : '#16a34a', isLeft ? '↖' : '↗', 8);
+          drawSmallPin(px, py, 8, isLeft ? '#2563eb' : '#16a34a', isLeft ? '↖' : '↗', 10);
         });
 
         safePois.slice(0, 60).forEach((poi, idx) => {
           if (!poi || !Number.isFinite(Number(poi.lat)) || !Number.isFinite(Number(poi.lon))) return;
           const { px, py } = toXY(poi.lat, poi.lon);
           const cat = cats[poi.category] || {};
-          drawSmallPin(px, py, 8.5, cat.color || '#d97706', idx < 99 ? String(idx + 1) : '', 9.5);
+          drawSmallPin(px, py, 13, cat.color || '#d97706', idx < 99 ? String(idx + 1) : '', 14);
         });
       }
     }
@@ -406,60 +439,60 @@
     ctx.restore();
 
     // Subtle compass rose medallion top-right
-    const crX = mx + mw - 34;
-    const crY = my + 34;
+    const crX = mx + mw - 38;
+    const crY = my + 38;
     ctx.beginPath();
-    ctx.arc(crX, crY, 22, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(247, 242, 228, 0.92)';
+    ctx.arc(crX, crY, 26, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(247, 242, 228, 0.94)';
     ctx.fill();
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 2;
     ctx.strokeStyle = PALETTE.forest;
     ctx.stroke();
     ctx.fillStyle = '#c81e1e';
     ctx.beginPath();
-    ctx.moveTo(crX, crY - 14);
-    ctx.lineTo(crX - 5, crY - 1);
-    ctx.lineTo(crX + 5, crY - 1);
+    ctx.moveTo(crX, crY - 17);
+    ctx.lineTo(crX - 6, crY - 2);
+    ctx.lineTo(crX + 6, crY - 2);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = PALETTE.forest;
-    ctx.font = 'bold 11px sans-serif';
+    ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('N', crX, crY + 9);
+    ctx.fillText('N', crX, crY + 11);
 
-    // Bottom-left topographic summary ribbon
+    // Bottom-left topographic summary ribbon (mobile-legible)
     const s = (analyzed && analyzed.stats) || {};
     const ribbonText = `${(s.distanceKm || 0).toFixed(2)} km · +${Math.round(s.ascentM || 0)} / -${Math.round(s.descentM || 0)} m`;
-    ctx.font = 'bold 16px sans-serif';
-    const rw = Math.min(mw - 24, Math.max(220, ctx.measureText(ribbonText).width + 30));
-    drawRoundedRect(ctx, mx + 12, my + mh - 44, rw, 32, 8, 'rgba(27, 46, 38, 0.88)', 'rgba(255,255,255,0.28)', 1);
+    ctx.font = 'bold 21px sans-serif';
+    const rw = Math.min(mw - 24, Math.max(250, ctx.measureText(ribbonText).width + 36));
+    drawRoundedRect(ctx, mx + 12, my + mh - 54, rw, 42, 10, 'rgba(27, 46, 38, 0.90)', 'rgba(255,255,255,0.32)', 1.2);
     ctx.fillStyle = '#fffdf7';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(ribbonText, mx + 25, my + mh - 28);
+    ctx.fillText(ribbonText, mx + 28, my + mh - 33);
   }
 
-  function drawElevationChart(ctx, x, y, w, h, analyzed) {
+  function drawElevationChart(ctx, x, y, w, h, analyzed, stops = []) {
     drawRoundedRect(ctx, x, y, w, h, 14, 'rgba(255, 253, 247, 0.94)', PALETTE.cardBorder, 1.8);
     const pts = (analyzed && analyzed.points) || [];
     if (pts.length < 2) return;
     const minE = Math.floor(analyzed.stats.minEle || 0);
     const maxE = Math.ceil(Math.max(minE + 10, analyzed.stats.maxEle || 100));
     const totalKm = Math.max(0.1, analyzed.stats.distanceKm || 1);
-    const padL = 82, padR = 26, padT = 50, padB = 46;
+    const padL = 96, padR = 30, padT = 62, padB = 54;
     const gw = w - padL - padR;
     const gh = h - padT - padB;
 
     ctx.fillStyle = PALETTE.forest;
-    ctx.font = 'bold 23px Georgia, serif';
+    ctx.font = 'bold 28px Georgia, serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText('Perfil de altitud (m)', x + 18, y + 12);
+    ctx.fillText('Perfil de altitud (m)', x + 20, y + 14);
 
     ctx.strokeStyle = '#e5dcc8';
-    ctx.lineWidth = 1.2;
-    ctx.font = 'bold 17px sans-serif';
+    ctx.lineWidth = 1.4;
+    ctx.font = 'bold 20px sans-serif';
     ctx.fillStyle = PALETTE.inkMuted;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -471,7 +504,7 @@
       ctx.moveTo(x + padL, gy);
       ctx.lineTo(x + padL + gw, gy);
       ctx.stroke();
-      ctx.fillText(`${val} m`, x + padL - 10, gy);
+      ctx.fillText(`${val} m`, x + padL - 12, gy);
     }
 
     const step = Math.max(1, Math.floor(pts.length / 240));
@@ -487,7 +520,7 @@
       else ctx.lineTo(px, py);
     });
     ctx.strokeStyle = PALETTE.forest;
-    ctx.lineWidth = 3.8;
+    ctx.lineWidth = 4.2;
     ctx.stroke();
 
     ctx.lineTo(x + padL + gw, y + padT + gh);
@@ -499,13 +532,36 @@
     ctx.fillStyle = grad;
     ctx.fill();
 
+    // Plot numbered guide stops along the elevation profile
+    if (Array.isArray(stops) && stops.length > 0) {
+      stops.slice(0, 18).forEach((st, idx) => {
+        if (!st || !Number.isFinite(st.routeKm)) return;
+        const frac = Math.max(0, Math.min(1, st.routeKm / totalKm));
+        const sx = x + padL + frac * gw;
+        const eleVal = Number.isFinite(st.eleM) ? st.eleM : minE;
+        const sy = y + padT + gh - (Math.max(0, Math.min(1, (eleVal - minE) / (maxE - minE)))) * gh;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+        ctx.fillStyle = PALETTE.ochre;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(idx + 1), sx, sy + 0.5);
+      });
+    }
+
     ctx.fillStyle = PALETTE.inkMuted;
-    ctx.font = 'bold 17px sans-serif';
+    ctx.font = 'bold 20px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    [0, 0.25, 0.5, 0.75, 1].forEach((r) => {
+    [0, 0.5, 1].forEach((r) => {
       const px = x + padL + gw * r;
-      ctx.fillText(`${(totalKm * r).toFixed(1)} km`, px, y + padT + gh + 10);
+      ctx.fillText(`${(totalKm * r).toFixed(1)} km`, px, y + padT + gh + 12);
     });
   }
 
@@ -810,20 +866,20 @@
       }
     }
 
-    // Designer Travel Watermarks (rotated & varied per page, never interfering with legibility)
+    // Designer Travel Watermarks (crisp yet subtle so text & photos pop on mobile)
     if (isCover) {
-      drawTopographicContoursWatermark(ctx, PAGE_W - 70, 210, 1.05, 0.085);
-      drawTravelStampWatermark(ctx, 175, 255, 76, -0.24, 0.075);
-      drawCompassWatermark(ctx, PAGE_W - 135, PAGE_H - 185, 132, 0.095);
-      drawMountainTrailWatermark(ctx, 74, PAGE_H - 220, 320, 125, 0.085);
+      drawTopographicContoursWatermark(ctx, PAGE_W - 70, 210, 1.05, 0.11);
+      drawTravelStampWatermark(ctx, 185, 255, 78, -0.24, 0.10);
+      drawCompassWatermark(ctx, PAGE_W - 135, PAGE_H - 185, 138, 0.12);
+      drawMountainTrailWatermark(ctx, 74, PAGE_H - 220, 320, 125, 0.105);
     } else if (pageIdx % 2 === 1) {
-      drawTopographicContoursWatermark(ctx, PAGE_W - 40, 240, 0.98, 0.075);
-      drawCompassWatermark(ctx, PAGE_W - 140, PAGE_H - 205, 138, 0.085);
-      drawMountainTrailWatermark(ctx, 64, PAGE_H - 230, 330, 120, 0.075);
+      drawTopographicContoursWatermark(ctx, PAGE_W - 40, 240, 0.98, 0.095);
+      drawCompassWatermark(ctx, PAGE_W - 140, PAGE_H - 205, 142, 0.11);
+      drawMountainTrailWatermark(ctx, 64, PAGE_H - 230, 330, 120, 0.095);
     } else {
-      drawTravelStampWatermark(ctx, PAGE_W - 185, 210, 80, 0.18, 0.078);
-      drawTopographicContoursWatermark(ctx, 90, PAGE_H - 165, 0.95, 0.075);
-      drawMountainTrailWatermark(ctx, PAGE_W - 390, PAGE_H - 210, 320, 120, 0.072);
+      drawTravelStampWatermark(ctx, PAGE_W - 185, 215, 84, 0.18, 0.10);
+      drawTopographicContoursWatermark(ctx, 90, PAGE_H - 165, 0.95, 0.095);
+      drawMountainTrailWatermark(ctx, PAGE_W - 390, PAGE_H - 210, 320, 120, 0.095);
     }
 
     // Left leather-green binding spine with subtle depth bevel + ochre saddle-stitch
@@ -836,7 +892,7 @@
     ctx.fillRect(0, 0, SPINE_W + 22, PAGE_H);
 
     ctx.strokeStyle = PALETTE.spineStitch;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
     ctx.setLineDash([9, 6]);
     ctx.beginPath();
     ctx.moveTo(SPINE_W + 5, 14);
@@ -845,26 +901,28 @@
     ctx.setLineDash([]);
 
     if (!isCover) {
-      // Interior running notebook header (larger, crisp for mobile)
+      // Interior running notebook header (crisp & large for mobile)
       ctx.fillStyle = PALETTE.inkMuted;
-      ctx.font = 'bold 16px sans-serif';
+      ctx.font = 'bold 20px sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText('🧭 CUADERNO DE CAMPO', MARGIN_L, 20);
+      ctx.fillText('🧭 GUÍA DE CAMPO', MARGIN_L, 18);
+      const rawHdr = String(headerTitle || 'Ruta').trim();
+      const shortHdr = rawHdr.length > 32 ? rawHdr.slice(0, 31).trim() + '…' : rawHdr;
       ctx.textAlign = 'right';
-      ctx.font = 'italic 17px Georgia, serif';
-      ctx.fillText(String(headerTitle || 'Ruta').slice(0, 38), PAGE_W - MARGIN_R, 19);
+      ctx.font = 'italic 20px Georgia, serif';
+      ctx.fillText(shortHdr, PAGE_W - MARGIN_R, 18);
       ctx.strokeStyle = PALETTE.forest;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(MARGIN_L, 46);
-      ctx.lineTo(PAGE_W - MARGIN_R, 46);
+      ctx.moveTo(MARGIN_L, 48);
+      ctx.lineTo(PAGE_W - MARGIN_R, 48);
       ctx.stroke();
       ctx.strokeStyle = PALETTE.spineStitch;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(MARGIN_L, 51);
-      ctx.lineTo(PAGE_W - MARGIN_R, 51);
+      ctx.moveTo(MARGIN_L, 53);
+      ctx.lineTo(PAGE_W - MARGIN_R, 53);
       ctx.stroke();
     }
   }
@@ -882,7 +940,7 @@
       drawNotebookPaper(ctx, isCover, docTitle, pages.length);
       cur = { canvas, ctx, links: [], isCover };
       pages.push(cur);
-      cursorY = isCover ? 34 : MARGIN_TOP + 8;
+      cursorY = isCover ? 34 : MARGIN_TOP + 10;
       return cur;
     };
 
@@ -899,37 +957,37 @@
     };
 
     const drawSectionBanner = (numeral, title, badgeText = '') => {
-      ensureSpace(106);
+      ensureSpace(240);
       const ctx = cur.ctx;
       const y = cursorY;
-      // Warm forest ribbon tab with subtle gold bottom trim
-      drawRoundedRect(ctx, MARGIN_L, y, CONTENT_W, 66, 13, PALETTE.forest, null);
+      // Warm forest ribbon tab with gold bottom trim
+      drawRoundedRect(ctx, MARGIN_L, y, CONTENT_W, 78, 14, PALETTE.forest, null);
       ctx.fillStyle = PALETTE.spineStitch;
-      ctx.fillRect(MARGIN_L + 14, y + 62, CONTENT_W - 28, 3);
+      ctx.fillRect(MARGIN_L + 14, y + 73, CONTENT_W - 28, 3.5);
       // Ochre numeral pill on left
-      drawRoundedRect(ctx, MARGIN_L + 12, y + 12, 58, 42, 9, PALETTE.spineStitch, null);
+      drawRoundedRect(ctx, MARGIN_L + 12, y + 14, 64, 50, 10, PALETTE.spineStitch, null);
       ctx.fillStyle = '#fffdf7';
-      ctx.font = 'bold 24px Georgia, serif';
+      ctx.font = 'bold 28px Georgia, serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(numeral, MARGIN_L + 41, y + 34);
+      ctx.fillText(numeral, MARGIN_L + 44, y + 40);
 
       ctx.fillStyle = '#fffdf7';
-      ctx.font = 'bold 29px Georgia, serif';
+      ctx.font = 'bold 35px Georgia, serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const maxTitleW = CONTENT_W - (badgeText ? 230 : 96);
-      ctx.fillText(title, MARGIN_L + 84, y + 34, maxTitleW);
+      const maxTitleW = CONTENT_W - (badgeText ? 255 : 102);
+      ctx.fillText(title, MARGIN_L + 90, y + 40, maxTitleW);
 
       if (badgeText) {
-        ctx.font = 'bold 18px sans-serif';
-        const bw = Math.min(155, ctx.measureText(badgeText).width + 28);
-        drawRoundedRect(ctx, MARGIN_L + CONTENT_W - bw - 12, y + 16, bw, 34, 17, 'rgba(255,253,247,0.20)', 'rgba(255,253,247,0.45)', 1.2);
+        ctx.font = 'bold 21px sans-serif';
+        const bw = Math.min(180, ctx.measureText(badgeText).width + 32);
+        drawRoundedRect(ctx, MARGIN_L + CONTENT_W - bw - 12, y + 20, bw, 38, 19, 'rgba(255,253,247,0.22)', 'rgba(255,253,247,0.48)', 1.4);
         ctx.fillStyle = '#fef3c7';
         ctx.textAlign = 'center';
-        ctx.fillText(badgeText, MARGIN_L + CONTENT_W - bw / 2 - 12, y + 34);
+        ctx.fillText(badgeText, MARGIN_L + CONTENT_W - bw / 2 - 12, y + 40);
       }
-      cursorY += 84;
+      cursorY += 98;
     };
 
     const finalizeToPdfPages = () => {
@@ -938,21 +996,21 @@
         const ctx = pg.ctx;
         if (!pg.isCover) {
           ctx.strokeStyle = PALETTE.rule;
-          ctx.lineWidth = 1.4;
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(MARGIN_L, PAGE_H - 54);
-          ctx.lineTo(PAGE_W - MARGIN_R, PAGE_H - 54);
+          ctx.moveTo(MARGIN_L, PAGE_H - 58);
+          ctx.lineTo(PAGE_W - MARGIN_R, PAGE_H - 58);
           ctx.stroke();
         }
         ctx.fillStyle = PALETTE.inkMuted;
-        ctx.font = 'bold 17px sans-serif';
+        ctx.font = 'bold 20px sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText('geoData GPS · Cuaderno de Campo', MARGIN_L, PAGE_H - 28);
+        ctx.fillText('geoData GPS · Guía de Campo', MARGIN_L, PAGE_H - 29);
         ctx.textAlign = 'right';
-        ctx.font = 'bold 18px Georgia, serif';
+        ctx.font = 'bold 21px Georgia, serif';
         ctx.fillStyle = PALETTE.forest;
-        ctx.fillText(`pág. ${idx + 1} / ${total}`, PAGE_W - MARGIN_R, PAGE_H - 28);
+        ctx.fillText(`pág. ${idx + 1} / ${total}`, PAGE_W - MARGIN_R, PAGE_H - 29);
 
         const dataUrl = pg.canvas.toDataURL('image/jpeg', 0.87);
         return {
@@ -1096,6 +1154,16 @@
     }
   }
 
+  function normSearchText(txt) {
+    return String(txt || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function parseMarkdownBlocks(rawText, resolveImgSrc) {
     const clean = cleanCommentText(rawText);
     if (!clean) return { blocks: [], usedPhotos: new Set(), usedLinks: new Set() };
@@ -1105,18 +1173,22 @@
     const usedLinks = new Set();
 
     const extractInlineImageOrText = (line) => {
-      // Check if line contains ![alt](src) or image link [alt](https://...jpg)
-      const imgRe = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+      // Match ![alt](src), image links [alt](https://...jpg|png|webp|gif), or bare image URLs
+      const imgRe = /!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(((?:https?:\/\/|data:image\/)[^)\s]+\.(?:jpe?g|png|webp|gif)(?:\?[^)\s]*)?)\)|(https?:\/\/[^\s<>"')\]}]+\.(?:jpe?g|png|webp|gif)(?:\?[^\s<>"')\]}]*)?)/gi;
       let m;
       let last = 0;
       const pieces = [];
       while ((m = imgRe.exec(line)) !== null) {
         const before = line.slice(last, m.index).trim();
         if (before) pieces.push({ type: 'text', text: before });
-        const src = resolveImgSrc(m[2]);
+        const rawAlt = m[1] !== undefined ? m[1] : (m[3] || '');
+        const rawSrc = m[2] || m[4] || m[5] || '';
+        const src = resolveImgSrc(rawSrc);
         if (src) {
           usedPhotos.add(src);
-          pieces.push({ type: 'image', src, caption: (m[1] || '').trim() });
+          pieces.push({ type: 'image', src, caption: String(rawAlt || '').trim() });
+        } else if (rawAlt) {
+          pieces.push({ type: 'text', text: String(rawAlt).trim() });
         }
         last = imgRe.lastIndex;
       }
@@ -1129,7 +1201,8 @@
       const lre = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/gi;
       let lm;
       while ((lm = lre.exec(str)) !== null) {
-        usedLinks.add(lm[2].replace(/[),.;]+$/, ''));
+        const u = lm[2].replace(/[),.;]+$/, '');
+        if (!/\.(jpe?g|png|webp|gif)(\?|$)/i.test(u)) usedLinks.add(u);
       }
     };
 
@@ -1216,21 +1289,21 @@
   function drawPolaroidPhoto(doc, img, x, y, maxW, maxH, caption = '') {
     if (!img || !img.width || !img.height) return 0;
     const pad = 12;
-    const capH = caption ? 42 : 10;
+    const capH = caption ? 48 : 10;
     const ratio = Math.min((maxW - pad * 2) / img.width, (maxH - pad - capH) / img.height);
-    const dw = Math.max(80, Math.round(img.width * ratio));
-    const dh = Math.max(80, Math.round(img.height * ratio));
-    const frameW = Math.min(maxW, Math.max(dw + pad * 2, Math.min(maxW, 300)));
-    const frameH = dh + pad + capH + 8;
+    const dw = Math.max(90, Math.round(img.width * ratio));
+    const dh = Math.max(90, Math.round(img.height * ratio));
+    const frameW = Math.min(maxW, Math.max(dw + pad * 2, Math.min(maxW, 340)));
+    const frameH = dh + pad + capH + 10;
     const fx = x + Math.round((maxW - frameW) / 2);
 
     const ctx = doc.ctx;
     ctx.save();
-    ctx.shadowColor = 'rgba(38, 33, 28, 0.18)';
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = 'rgba(38, 33, 28, 0.19)';
+    ctx.shadowBlur = 18;
     ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 5;
-    drawRoundedRect(ctx, fx, y, frameW, frameH, 12, '#ffffff', PALETTE.cardBorder, 1.6);
+    ctx.shadowOffsetY = 6;
+    drawRoundedRect(ctx, fx, y, frameW, frameH, 13, '#ffffff', PALETTE.cardBorder, 1.8);
     ctx.restore();
 
     const ix = fx + Math.round((frameW - dw) / 2);
@@ -1242,123 +1315,177 @@
 
     if (caption) {
       ctx.fillStyle = PALETTE.inkSoft;
-      ctx.font = 'italic 21px Georgia, serif';
+      ctx.font = 'italic 25px Georgia, serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(caption.slice(0, 62), fx + frameW / 2, iy + dh + 11, frameW - 24);
+      ctx.fillText(caption.slice(0, 56), fx + frameW / 2, iy + dh + 12, frameW - 24);
     }
     return frameH;
   }
 
-  function drawPhotoGalleryGrid(doc, imgs, x, maxW) {
-    const valid = (imgs || []).filter((im) => im && im.width && im.height);
+  function drawPhotoGalleryGrid(doc, imgs, x, maxW, captions = []) {
+    const valid = [];
+    (imgs || []).forEach((im, idx) => {
+      if (im && im.width && im.height) valid.push({ im, cap: captions[idx] || '' });
+    });
     if (!valid.length) return;
-    // Large full-width mobile-first photo presentation (one big crisp photo per row!)
-    const targetMaxH = 660;
-    for (const im of valid) {
-      const estH = Math.min(targetMaxH, Math.round(((maxW - 24) / im.width) * im.height) + 32);
-      doc.ensureSpace(Math.min(estH + 18, PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - 20));
-      const usedH = drawPolaroidPhoto(doc, im, x, doc.y, maxW, targetMaxH, '');
-      doc.y += usedH + 18;
+    // Huge full-width mobile-first photo presentation (one big crisp photo per row!)
+    const targetMaxH = 700;
+    for (const { im, cap } of valid) {
+      const estH = Math.min(targetMaxH, Math.round(((maxW - 24) / im.width) * im.height) + (cap ? 70 : 34));
+      doc.ensureSpace(Math.min(estH + 20, PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - 20));
+      const usedH = drawPolaroidPhoto(doc, im, x, doc.y, maxW, targetMaxH, cap);
+      doc.y += usedH + 20;
     }
   }
 
   function drawLinkPills(doc, links, x, maxW) {
     const safe = (links || []).filter((l) => l && l.url && /^https?:\/\//i.test(l.url));
     if (!safe.length) return;
-    const pillH = 44;
+    const pillH = 52;
     const gap = 12;
     let cx = x;
-    doc.ensureSpace(pillH + 14);
+    doc.ensureSpace(pillH + 16);
     for (const l of safe) {
       const ctx = doc.ctx;
-      ctx.font = 'bold 20px sans-serif';
-      const lbl = `🔗 ${String(l.label || l.url.replace(/^https?:\/\/(www\.)?/i, '')).slice(0, 34)}`;
-      const pw = Math.min(maxW, Math.max(110, ctx.measureText(lbl).width + 32));
+      ctx.font = 'bold 24px sans-serif';
+      const lbl = `🔗 ${String(l.label || l.url.replace(/^https?:\/\/(www\.)?/i, '')).slice(0, 32)}`;
+      const pw = Math.min(maxW, Math.max(130, ctx.measureText(lbl).width + 36));
       if (cx > x && cx + pw > x + maxW) {
-        doc.y += pillH + 10;
-        doc.ensureSpace(pillH + 14);
+        doc.y += pillH + 12;
+        doc.ensureSpace(pillH + 16);
         cx = x;
       }
       const c2 = doc.ctx;
-      drawRoundedRect(c2, cx, doc.y, pw, pillH, 22, PALETTE.linkBg, '#84c2b2', 1.6);
+      drawRoundedRect(c2, cx, doc.y, pw, pillH, 26, PALETTE.linkBg, '#84c2b2', 1.8);
       c2.fillStyle = PALETTE.link;
-      c2.font = 'bold 20px sans-serif';
+      c2.font = 'bold 24px sans-serif';
       c2.textAlign = 'left';
       c2.textBaseline = 'middle';
-      c2.fillText(lbl, cx + 16, doc.y + pillH / 2, pw - 28);
+      c2.fillText(lbl, cx + 18, doc.y + pillH / 2, pw - 32);
       doc.addLinkRect(cx, doc.y, pw, pillH, l.url);
       cx += pw + gap;
     }
-    doc.y += pillH + 16;
+    doc.y += pillH + 18;
   }
 
   function renderMarkdownBlocks(doc, blocks, imgMap, x, maxW, opts = {}) {
-    const baseSize = opts.baseSize || 26;
+    const baseSize = opts.baseSize || 34;
     const lineH = Math.round(baseSize * 1.44);
+    const poiEntries = Array.isArray(opts.poiEntries) ? opts.poiEntries : [];
+    const shownPoiSet = opts.shownPoiSet || new Set();
+    const shownImgSrcs = opts.shownImgSrcs || new Set();
+    let pendingHeadingPoi = null;
+
+    const findMatchingPois = (snippet, limit = 2) => {
+      if (!poiEntries.length || !snippet) return [];
+      const hay = ` ${normSearchText(snippet)} `;
+      if (hay.length < 6) return [];
+      const found = [];
+      for (const entry of poiEntries) {
+        if (!entry || !entry.normName || shownPoiSet.has(entry.normName)) continue;
+        if (hay.includes(` ${entry.normName} `)) {
+          found.push(entry);
+          if (found.length >= limit) break;
+        }
+      }
+      return found;
+    };
+
+    const drawEmbeddedPoiPhotos = (entry) => {
+      if (!entry || shownPoiSet.has(entry.normName)) return;
+      shownPoiSet.add(entry.normName);
+      const kmTxt = Number.isFinite(entry.routeKm) ? ` · Km ${entry.routeKm.toFixed(1)}` : '';
+      const libTxt = entry.fromLibrary ? ' · 📚 Biblioteca' : '';
+      const caption = `📍 ${entry.name}${kmTxt}${libTxt}`;
+      const imgsToDraw = [];
+      const caps = [];
+      for (const src of (entry.photoSrcs || []).slice(0, 2)) {
+        if (!src || shownImgSrcs.has(src)) continue;
+        const im = imgMap.get(src);
+        if (!im) continue;
+        shownImgSrcs.add(src);
+        imgsToDraw.push(im);
+        caps.push(caps.length === 0 ? caption : `${entry.name} (${caps.length + 1})`);
+      }
+      if (imgsToDraw.length > 0) {
+        drawPhotoGalleryGrid(doc, imgsToDraw, x, maxW, caps);
+      }
+    };
+
+    const flushPendingHeadingPoi = () => {
+      if (pendingHeadingPoi) {
+        drawEmbeddedPoiPhotos(pendingHeadingPoi);
+        pendingHeadingPoi = null;
+      }
+    };
 
     for (const blk of blocks) {
       if (blk.type === 'hr') {
-        doc.ensureSpace(26);
+        flushPendingHeadingPoi();
+        doc.ensureSpace(28);
         const ctx = doc.ctx;
         ctx.strokeStyle = PALETTE.rule;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(x, doc.y + 10);
-        ctx.lineTo(x + maxW, doc.y + 10);
+        ctx.moveTo(x, doc.y + 12);
+        ctx.lineTo(x + maxW, doc.y + 12);
         ctx.stroke();
-        doc.y += 24;
+        doc.y += 28;
         continue;
       }
       if (blk.type === 'heading') {
-        const hSize = blk.level <= 2 ? 32 : 28;
+        flushPendingHeadingPoi();
+        const hSize = blk.level <= 2 ? 41 : 37;
         doc.ctx.font = `bold ${hSize}px Georgia, serif`;
         const hLines = wrapLines(doc.ctx, blk.text, maxW);
-        const needH = hLines.length * (hSize + 9) + 22;
+        const needH = hLines.length * (hSize + 10) + 28;
         doc.ensureSpace(needH);
         const ctx = doc.ctx;
         ctx.fillStyle = PALETTE.forest;
         ctx.font = `bold ${hSize}px Georgia, serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        doc.y += 8;
+        doc.y += 10;
         hLines.forEach((ln) => {
           ctx.fillText(ln, x, doc.y);
-          doc.y += hSize + 8;
+          doc.y += hSize + 9;
         });
         if (blk.level <= 2) {
           ctx.strokeStyle = PALETTE.forestBorder;
-          ctx.lineWidth = 1.8;
+          ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(x, doc.y);
-          ctx.lineTo(x + Math.min(maxW, 280), doc.y);
+          ctx.lineTo(x + Math.min(maxW, 320), doc.y);
           ctx.stroke();
-          doc.y += 10;
+          doc.y += 12;
         } else {
-          doc.y += 6;
+          doc.y += 8;
         }
+        const hm = findMatchingPois(blk.text, 1);
+        if (hm.length) pendingHeadingPoi = hm[0];
         continue;
       }
       if (blk.type === 'quote') {
-        const qSize = baseSize - 1;
+        const qSize = Math.max(26, baseSize - 2);
         const qLineH = Math.round(qSize * 1.42);
-        const qLines = layoutRichParagraph(doc.ctx, blk.text, maxW - 40, qSize, 'Georgia, serif');
-        const boxH = qLines.length * qLineH + 26;
-        doc.ensureSpace(Math.min(boxH + 16, 280));
+        const qLines = layoutRichParagraph(doc.ctx, blk.text, maxW - 44, qSize, 'Georgia, serif');
+        const boxH = qLines.length * qLineH + 30;
+        doc.ensureSpace(Math.min(boxH + 18, 340));
         const startY = doc.y;
         const ctx = doc.ctx;
-        drawRoundedRect(ctx, x, startY, maxW, boxH, 12, 'rgba(254, 243, 199, 0.90)', PALETTE.ochreBorder, 1.6);
+        drawRoundedRect(ctx, x, startY, maxW, boxH, 13, 'rgba(254, 243, 199, 0.92)', PALETTE.ochreBorder, 1.8);
         ctx.fillStyle = PALETTE.ochre;
-        ctx.fillRect(x, startY + 8, 7, boxH - 16);
-        doc.y = startY + 13;
+        ctx.fillRect(x, startY + 8, 8, boxH - 16);
+        doc.y = startY + 15;
         for (const qLine of qLines) {
           if (doc.y + qLineH > PAGE_H - MARGIN_BOTTOM) {
             doc.startPage(false);
           }
-          drawRichLine(doc, qLine, x + 22, doc.y, qSize, PALETTE.inkSoft);
+          drawRichLine(doc, qLine, x + 24, doc.y, qSize, PALETTE.inkSoft);
           doc.y += qLineH;
         }
-        doc.y = Math.max(doc.y + 14, startY + boxH + 14);
+        doc.y = Math.max(doc.y + 16, startY + boxH + 16);
         continue;
       }
       if (blk.type === 'table') {
@@ -1366,15 +1493,15 @@
         if (!rows.length) continue;
         const colCount = Math.max(1, rows[0].length);
         const colW = Math.floor(maxW / colCount);
-        const tFont = 22;
-        const tLineH = 29;
+        const tFont = colCount >= 4 ? 22 : 25;
+        const tLineH = colCount >= 4 ? 30 : 34;
         for (let ri = 0; ri < rows.length; ri++) {
           const row = rows[ri];
           doc.ctx.font = ri === 0 ? `bold ${tFont}px sans-serif` : `${tFont}px sans-serif`;
-          const cellLines = row.map((cell) => wrapLines(doc.ctx, String(cell || '').replace(/\*\*/g, ''), colW - 16));
+          const cellLines = row.map((cell) => wrapLines(doc.ctx, String(cell || '').replace(/\*\*/g, ''), colW - 18));
           const maxLn = Math.max(1, ...cellLines.map((cl) => cl.length));
-          const rowH = maxLn * tLineH + 18;
-          doc.ensureSpace(ri === 0 && rows.length > 1 ? rowH * 2 + 14 : rowH + 5);
+          const rowH = maxLn * tLineH + 20;
+          doc.ensureSpace(ri === 0 && rows.length > 1 ? rowH * 2 + 16 : rowH + 6);
           const ctx = doc.ctx;
           drawRoundedRect(
             ctx,
@@ -1382,10 +1509,10 @@
             doc.y,
             maxW,
             rowH,
-            ri === 0 ? 9 : 5,
+            ri === 0 ? 10 : 6,
             ri === 0 ? PALETTE.forestLight : (ri % 2 === 1 ? 'rgba(255,253,247,0.95)' : 'rgba(244,238,224,0.95)'),
             PALETTE.cardBorder,
-            1.2
+            1.3
           );
           ctx.fillStyle = ri === 0 ? PALETTE.forest : PALETTE.ink;
           ctx.font = ri === 0 ? `bold ${tFont}px sans-serif` : `${tFont}px sans-serif`;
@@ -1393,29 +1520,31 @@
           ctx.textBaseline = 'top';
           cellLines.forEach((cl, ci) => {
             cl.forEach((ln, li) => {
-              ctx.fillText(ln, x + ci * colW + 10, doc.y + 9 + li * tLineH, colW - 16);
+              ctx.fillText(ln, x + ci * colW + 10, doc.y + 10 + li * tLineH, colW - 18);
             });
           });
           doc.y += rowH + 4;
         }
-        doc.y += 12;
+        doc.y += 14;
+        flushPendingHeadingPoi();
         continue;
       }
       if (blk.type === 'image') {
         const img = imgMap.get(blk.src);
         if (!img) continue;
-        const targetMaxH = 680;
-        const estH = Math.min(targetMaxH, Math.round(((maxW - 24) / img.width) * img.height) + (blk.caption ? 62 : 34));
-        doc.ensureSpace(Math.min(estH + 18, PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - 20));
+        shownImgSrcs.add(blk.src);
+        const targetMaxH = 700;
+        const estH = Math.min(targetMaxH, Math.round(((maxW - 24) / img.width) * img.height) + (blk.caption ? 70 : 36));
+        doc.ensureSpace(Math.min(estH + 20, PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - 20));
         const usedH = drawPolaroidPhoto(doc, img, x, doc.y, maxW, targetMaxH, blk.caption || '');
-        doc.y += usedH + 18;
+        doc.y += usedH + 20;
         continue;
       }
       if (blk.type === 'bullet' || blk.type === 'ordered') {
-        const indent = 34;
+        const indent = 40;
         const pLines = layoutRichParagraph(doc.ctx, blk.text, maxW - indent, baseSize, 'sans-serif');
         for (let li = 0; li < pLines.length; li++) {
-          doc.ensureSpace(lineH + 4);
+          doc.ensureSpace(lineH + 6);
           if (li === 0) {
             const ctx = doc.ctx;
             ctx.fillStyle = PALETTE.forest;
@@ -1427,18 +1556,23 @@
           drawRichLine(doc, pLines[li], x + indent, doc.y, baseSize, PALETTE.ink);
           doc.y += lineH;
         }
-        doc.y += 8;
+        doc.y += 10;
+        flushPendingHeadingPoi();
+        findMatchingPois(blk.text, 2).forEach(drawEmbeddedPoiPhotos);
         continue;
       }
       // Standard paragraph
       const pLines = layoutRichParagraph(doc.ctx, blk.text, maxW, baseSize, 'sans-serif');
       for (const pLine of pLines) {
-        doc.ensureSpace(lineH + 4);
+        doc.ensureSpace(lineH + 6);
         drawRichLine(doc, pLine, x, doc.y, baseSize, PALETTE.ink);
         doc.y += lineH;
       }
-      doc.y += 12;
+      doc.y += 14;
+      flushPendingHeadingPoi();
+      findMatchingPois(blk.text, 2).forEach(drawEmbeddedPoiPhotos);
     }
+    flushPendingHeadingPoi();
   }
 
   /* ========================================================================
@@ -1576,21 +1710,381 @@
   }
 
   /* ========================================================================
-     MAIN EXPORT 1: Mobile "Cuaderno de Campo" Route Report PDF
+     Unified Guide Stops Builder (Route POIs + Library POIs in route order)
+     ======================================================================== */
+  function approxDistMeters(lat1, lon1, lat2, lon2) {
+    const dLat = (Number(lat2) - Number(lat1)) * 111320;
+    const dLon = (Number(lon2) - Number(lon1)) * 111320 * Math.cos((((Number(lat1) + Number(lat2)) * 0.5) * Math.PI) / 180);
+    return Math.hypot(dLat, dLon);
+  }
+
+  function projectCoordOntoTrack(lat, lon, pts) {
+    if (!Array.isArray(pts) || !pts.length || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
+      return { routeKm: null, distM: Infinity, eleM: null };
+    }
+    let bestDist = Infinity;
+    let bestKm = 0;
+    let bestEle = null;
+    const step = pts.length > 600 ? Math.floor(pts.length / 400) : 1;
+    for (let i = 0; i < pts.length; i += step) {
+      const p = pts[i];
+      if (!p || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lon))) continue;
+      const d = approxDistMeters(lat, lon, p.lat, p.lon);
+      if (d < bestDist) {
+        bestDist = d;
+        bestKm = Number.isFinite(Number(p.distKm)) ? Number(p.distKm) : 0;
+        bestEle = Number.isFinite(Number(p.ele)) ? Number(p.ele) : null;
+      }
+    }
+    return { routeKm: bestKm, distM: bestDist, eleM: bestEle };
+  }
+
+  function collectPoiAllLinks(poi) {
+    const out = [];
+    const seen = new Set();
+    const push = (label, url) => {
+      const u = typeof url === 'string' ? url.trim() : '';
+      if (!/^https?:\/\//i.test(u) || seen.has(u)) return;
+      seen.add(u);
+      out.push({ label: String(label || 'Enlace').trim(), url: u });
+    };
+    if (!poi) return out;
+    if (Array.isArray(poi.links)) {
+      poi.links.forEach((l) => { if (l && l.url) push(l.label || 'Enlace', l.url); });
+    } else if (poi.links && typeof poi.links === 'object') {
+      Object.entries(poi.links).forEach(([k, u]) => push(k, u));
+    }
+    if (poi.wikiUrl) push('Wikipedia', poi.wikiUrl);
+    if (poi.website) push('Web oficial', poi.website);
+    if (poi.googleMapsUrl) push('Google Maps', poi.googleMapsUrl);
+    if (poi.externalUrls && typeof poi.externalUrls === 'object') {
+      Object.entries(poi.externalUrls).forEach(([k, u]) => push(k, u));
+    }
+    return out;
+  }
+
+  function buildUnifiedGuideStops(route, analyzed, libraryPois, comments) {
+    const pts = (analyzed && analyzed.points) || (route && route.track) || [];
+    const rawRoutePois = Array.isArray(route && route.pois) ? route.pois : [];
+    const libList = Array.isArray(libraryPois) ? libraryPois : [];
+
+    // Full text corpus of route description + multimedia comments to catch mentioned Library POIs
+    const corpusNorm = ` ${normSearchText(
+      [
+        route && route.description,
+        route && route.tips,
+        ...(Array.isArray(comments) ? comments.map((c) => (c && c.text) || '') : [])
+      ].filter(Boolean).join(' ')
+    )} `;
+
+    const usedLibIds = new Set();
+    const unified = [];
+
+    const mergeStopFields = (basePoi, libPoi) => {
+      const photoSeen = new Set();
+      const photoSrcs = [];
+      const addPhotos = (obj) => {
+        collectUniquePhotos(obj).forEach((s) => {
+          if (!photoSeen.has(s)) { photoSeen.add(s); photoSrcs.push(s); }
+        });
+      };
+      addPhotos(basePoi);
+      if (libPoi) addPhotos(libPoi);
+
+      const cmtSeen = new Set();
+      const mergedCmts = [];
+      const addCmts = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (const c of arr) {
+          if (!c) continue;
+          const k = `${c.date || ''}|${c.author || ''}|${c.text || ''}`;
+          if (!cmtSeen.has(k)) {
+            cmtSeen.add(k);
+            mergedCmts.push(c);
+          }
+        }
+      };
+      addCmts(basePoi && basePoi.comments);
+      if (libPoi) addCmts(libPoi.comments);
+
+      const src = basePoi || libPoi || {};
+      const lat = Number.isFinite(Number(src.lat)) ? Number(src.lat) : (libPoi ? Number(libPoi.lat) : NaN);
+      const lon = Number.isFinite(Number(src.lon)) ? Number(src.lon) : (libPoi ? Number(libPoi.lon) : NaN);
+      const proj = projectCoordOntoTrack(lat, lon, pts);
+      const eleOwn = Number.isFinite(Number(src.ele)) ? Number(src.ele) : (libPoi && Number.isFinite(Number(libPoi.ele)) ? Number(libPoi.ele) : null);
+      const links = collectPoiAllLinks(src);
+      if (libPoi) {
+        const libLinks = collectPoiAllLinks(libPoi);
+        const seenU = new Set(links.map((x) => x.url));
+        libLinks.forEach((l) => { if (!seenU.has(l.url)) { seenU.add(l.url); links.push(l); } });
+      }
+
+      const name = String((basePoi && basePoi.name) || (libPoi && libPoi.name) || 'Punto de interés').trim();
+      return {
+        ...(libPoi || {}),
+        ...(basePoi || {}),
+        name,
+        normName: normSearchText(name),
+        lat,
+        lon,
+        category: (basePoi && basePoi.category) || (libPoi && libPoi.category) || 'naturaleza',
+        description: (basePoi && (basePoi.description || basePoi.desc)) || (libPoi && (libPoi.description || libPoi.desc)) || '',
+        openingHours: (basePoi && basePoi.openingHours) || (libPoi && libPoi.openingHours) || '',
+        fee: (basePoi && basePoi.fee) || (libPoi && libPoi.fee) || '',
+        wheelchair: (basePoi && basePoi.wheelchair) || (libPoi && libPoi.wheelchair) || '',
+        exif: (basePoi && basePoi.exif) || (libPoi && libPoi.exif) || null,
+        fromLibrary: Boolean(libPoi || (basePoi && (basePoi.fromLibrary || basePoi.isLibRef || basePoi.libraryPoiId))),
+        photoSrcs,
+        comments: mergedCmts,
+        links,
+        routeKm: proj.routeKm,
+        distFromTrackM: proj.distM,
+        eleM: eleOwn !== null ? eleOwn : proj.eleM
+      };
+    };
+
+    // 1. All route POIs enriched with matching Library POIs
+    rawRoutePois.forEach((p) => {
+      if (!p) return;
+      let matchedLib = p.libraryPoiId ? libList.find((lp) => lp && lp.id === p.libraryPoiId) : null;
+      if (!matchedLib && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))) {
+        const pn = normSearchText(p.name || '');
+        matchedLib = libList.find((lp) => {
+          if (!lp || !Number.isFinite(Number(lp.lat)) || !Number.isFinite(Number(lp.lon))) return false;
+          const d = approxDistMeters(p.lat, p.lon, lp.lat, lp.lon);
+          if (d <= 25) return true;
+          return d <= 70 && pn.length >= 3 && normSearchText(lp.name || '') === pn;
+        }) || null;
+      }
+      if (matchedLib && matchedLib.id) usedLibIds.add(matchedLib.id);
+      unified.push(mergeStopFields(p, matchedLib));
+    });
+
+    // 2. Include Library POIs near the track (<= 200 m) OR explicitly mentioned in comments/description
+    libList.forEach((lp) => {
+      if (!lp || (lp.id && usedLibIds.has(lp.id))) return;
+      const nName = normSearchText(lp.name || '');
+      const mentioned = nName.length >= 4 && corpusNorm.includes(` ${nName} `);
+      const proj = projectCoordOntoTrack(lp.lat, lp.lon, pts);
+      const near = Number.isFinite(proj.distM) && proj.distM <= 200;
+      if (!mentioned && !near) return;
+      // Avoid duplicates against already-added stops
+      const dup = unified.some((ex) => {
+        if (nName.length >= 4 && ex.normName === nName) return true;
+        if (Number.isFinite(ex.lat) && Number.isFinite(lp.lat) && approxDistMeters(ex.lat, ex.lon, lp.lat, lp.lon) <= 30) return true;
+        return false;
+      });
+      if (dup) return;
+      if (lp.id) usedLibIds.add(lp.id);
+      unified.push(mergeStopFields(null, lp));
+    });
+
+    // Sort chronologically along the route from Start (Km 0) to Finish
+    unified.sort((a, b) => {
+      const ka = Number.isFinite(a.routeKm) ? a.routeKm : 1e9;
+      const kb = Number.isFinite(b.routeKm) ? b.routeKm : 1e9;
+      return ka - kb;
+    });
+    return unified;
+  }
+
+  function summarizeOneLine(rawText, maxChars = 96) {
+    if (!rawText) return '';
+    const plain = stripPlainUrls(String(rawText))
+      .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[#*_`>~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!plain) return '';
+    return plain.length > maxChars ? plain.slice(0, maxChars - 1).trim() + '…' : plain;
+  }
+
+  function drawStopDataChips(doc, chips, x, maxW) {
+    const safe = (chips || []).filter(Boolean);
+    if (!safe.length) return;
+    const chipH = 42;
+    const gap = 10;
+    let cx = x;
+    doc.ensureSpace(chipH + 12);
+    for (const ch of safe) {
+      const ctx = doc.ctx;
+      ctx.font = 'bold 21px sans-serif';
+      const txt = String(ch.txt || '').slice(0, 38);
+      const pw = Math.min(maxW, Math.max(96, ctx.measureText(txt).width + 28));
+      if (cx > x && cx + pw > x + maxW) {
+        doc.y += chipH + 8;
+        doc.ensureSpace(chipH + 12);
+        cx = x;
+      }
+      const c2 = doc.ctx;
+      drawRoundedRect(c2, cx, doc.y, pw, chipH, 21, ch.bg || PALETTE.cardAlt, ch.border || PALETTE.cardBorder, 1.4);
+      c2.fillStyle = ch.fg || PALETTE.inkSoft;
+      c2.font = 'bold 21px sans-serif';
+      c2.textAlign = 'left';
+      c2.textBaseline = 'middle';
+      c2.fillText(txt, cx + 14, doc.y + chipH / 2, pw - 24);
+      cx += pw + gap;
+    }
+    doc.y += chipH + 14;
+  }
+
+  function drawRouteStopsTimeline(doc, stops, cats, totalKm) {
+    if (!Array.isArray(stops) || stops.length === 0) return;
+
+    doc.ensureSpace(120);
+    // Timeline title card
+    const ctx0 = doc.ctx;
+    ctx0.fillStyle = PALETTE.forest;
+    ctx0.font = 'bold 31px Georgia, serif';
+    ctx0.textAlign = 'left';
+    ctx0.textBaseline = 'top';
+    ctx0.fillText('🗺 Hilo del recorrido: paradas en orden', MARGIN_L, doc.y);
+    doc.y += 44;
+
+    const lineX = MARGIN_L + 26;
+    // Start node
+    doc.ensureSpace(56);
+    drawRoundedRect(doc.ctx, MARGIN_L + 64, doc.y, CONTENT_W - 64, 46, 10, PALETTE.forestLight, PALETTE.forestBorder, 1.4);
+    doc.ctx.beginPath();
+    doc.ctx.arc(lineX, doc.y + 23, 18, 0, Math.PI * 2);
+    doc.ctx.fillStyle = '#16a34a';
+    doc.ctx.fill();
+    doc.ctx.fillStyle = '#ffffff';
+    doc.ctx.font = 'bold 18px sans-serif';
+    doc.ctx.textAlign = 'center';
+    doc.ctx.textBaseline = 'middle';
+    doc.ctx.fillText('S', lineX, doc.y + 24);
+    doc.ctx.fillStyle = PALETTE.forest;
+    doc.ctx.font = 'bold 24px sans-serif';
+    doc.ctx.textAlign = 'left';
+    doc.ctx.fillText('Salida · Km 0.0', MARGIN_L + 82, doc.y + 24);
+    doc.y += 56;
+
+    stops.forEach((st, idx) => {
+      const cat = cats[st.category] || { label: 'Parada', icon: '📍', color: PALETTE.forest };
+      const sumTxt = summarizeOneLine(st.description || (st.comments && st.comments[0] && st.comments[0].text) || '', 68);
+      const itemH = sumTxt ? 104 : 74;
+      doc.ensureSpace(itemH + 14);
+      const y0 = doc.y;
+      const ctx = doc.ctx;
+
+      // Vertical spine connector
+      ctx.strokeStyle = PALETTE.forestBorder;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(lineX, y0 - 12);
+      ctx.lineTo(lineX, y0 + itemH + 8);
+      ctx.stroke();
+
+      // Numbered stop circle
+      ctx.beginPath();
+      ctx.arc(lineX, y0 + 34, 21, 0, Math.PI * 2);
+      ctx.fillStyle = cat.color || PALETTE.forest;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 21px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(idx + 1), lineX, y0 + 35);
+
+      // Stop summary card
+      const cardX = MARGIN_L + 64;
+      const cardW = CONTENT_W - 64;
+      drawRoundedRect(ctx, cardX, y0, cardW, itemH, 12, 'rgba(255, 253, 247, 0.95)', PALETTE.cardBorder, 1.5);
+
+      const kmBadge = Number.isFinite(st.routeKm) ? `Km ${st.routeKm.toFixed(1)}` : '';
+      let rightReserve = 16;
+      if (kmBadge) {
+        ctx.font = 'bold 20px sans-serif';
+        const bw = ctx.measureText(kmBadge).width + 24;
+        drawRoundedRect(ctx, cardX + cardW - bw - 12, y0 + 11, bw, 32, 16, PALETTE.ochreLight, PALETTE.ochreBorder, 1.2);
+        ctx.fillStyle = PALETTE.ochre;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(kmBadge, cardX + cardW - bw / 2 - 12, y0 + 27);
+        rightReserve = bw + 26;
+      }
+
+      ctx.fillStyle = PALETTE.ink;
+      ctx.font = 'bold 27px Georgia, serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(st.name, cardX + 16, y0 + 11, cardW - rightReserve - 22);
+
+      const flags = [];
+      flags.push(`${cat.icon || '📍'} ${cat.label || 'POI'}`);
+      if (st.fromLibrary) flags.push('📚 Biblioteca');
+      if (st.photoSrcs && st.photoSrcs.length) flags.push(`📷 ${st.photoSrcs.length}`);
+      ctx.fillStyle = PALETTE.inkMuted;
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText(flags.join(' · '), cardX + 16, y0 + 44, cardW - 32);
+
+      if (sumTxt) {
+        ctx.fillStyle = PALETTE.inkSoft;
+        ctx.font = '21px sans-serif';
+        ctx.fillText(sumTxt, cardX + 16, y0 + 70, cardW - 32);
+      }
+
+      doc.y += itemH + 10;
+    });
+
+    // Finish node
+    doc.ensureSpace(64);
+    drawRoundedRect(doc.ctx, MARGIN_L + 64, doc.y, CONTENT_W - 64, 46, 10, '#fee2e2', '#fca5a5', 1.4);
+    doc.ctx.beginPath();
+    doc.ctx.arc(lineX, doc.y + 23, 18, 0, Math.PI * 2);
+    doc.ctx.fillStyle = '#dc2626';
+    doc.ctx.fill();
+    doc.ctx.fillStyle = '#ffffff';
+    doc.ctx.font = 'bold 18px sans-serif';
+    doc.ctx.textAlign = 'center';
+    doc.ctx.textBaseline = 'middle';
+    doc.ctx.fillText('M', lineX, doc.y + 24);
+    doc.ctx.fillStyle = '#991b1b';
+    doc.ctx.font = 'bold 24px sans-serif';
+    doc.ctx.textAlign = 'left';
+    doc.ctx.fillText(`Meta · Km ${Number(totalKm || 0).toFixed(2)}`, MARGIN_L + 82, doc.y + 24);
+    doc.y += 66;
+  }
+
+  /* ========================================================================
+     MAIN EXPORT 1: Mobile Visual Field Guide ("Guía / Cuaderno de Campo") PDF
      ======================================================================== */
   async function generateRoutePdfBlob(route, options = {}) {
     if (!route) throw new Error('No hay ruta activa para generar el PDF.');
     const analyzed = route.analyzed || (global.GPXEngine && global.GPXEngine.analyzeTrack(route.track, route.activity));
     const s = (analyzed && analyzed.stats) || {};
     const cats = (global.SanlucarLibrary && global.SanlucarLibrary.POI_CATEGORIES) || {};
-    const pois = Array.isArray(route.pois) ? route.pois : [];
     const comments = Array.isArray(route.comments) ? route.comments : [];
     const dirPoints = Array.isArray(options.dirPoints) ? options.dirPoints : (Array.isArray(route.dirPoints) ? route.dirPoints : []);
     const health = options.health || route.health || null;
     const routeMapThumb = options.routeMapThumb || route.mapThumb || options.thumbImg || route.thumbImg || '';
 
-    // 1. Parse comments & gather ALL image sources (comment photos, inline Markdown images, POI photos, POI comment photos)
+    // 1. Build unified stops combining Route POIs + Library POIs (ordered along route!)
+    const libraryPois = Array.isArray(options.libraryPois) ? options.libraryPois : [];
+    const guideStops = buildUnifiedGuideStops(route, analyzed, libraryPois, comments);
+
+    // Search index of stops with photos (longest name first) for embedding inside multimedia comments
+    const searchablePhotoStops = guideStops
+      .filter((st) => st && st.normName && st.normName.length >= 4 && st.photoSrcs && st.photoSrcs.length > 0)
+      .slice()
+      .sort((a, b) => b.normName.length - a.normName.length);
+
+    // 2. Parse comments & gather ALL image sources (comments + inline + route POIs + library POIs + POI comments)
     const imgSrcSet = new Set();
+    if (routeMapThumb) imgSrcSet.add(routeMapThumb);
+
+    guideStops.forEach((st) => {
+      (st.photoSrcs || []).forEach((src) => imgSrcSet.add(src));
+      (st.comments || []).forEach((pc) => {
+        collectUniquePhotos(pc).forEach((src) => imgSrcSet.add(src));
+      });
+    });
+
     const parsedComments = comments.map((c) => {
       const cPhotos = collectUniquePhotos(c);
       cPhotos.forEach((src) => imgSrcSet.add(src));
@@ -1599,6 +2093,17 @@
         if (/^photo:(\d+)$/i.test(rs)) {
           const idx = Number(rs.slice(6)) - 1;
           return idx >= 0 && idx < cPhotos.length ? cPhotos[idx] : '';
+        }
+        if (/^poi:(.+)$/i.test(rs)) {
+          const ref = rs.slice(4).trim();
+          if (/^\d+$/.test(ref)) {
+            const idx = Number(ref) - 1;
+            const st = guideStops[idx];
+            return st && st.photoSrcs && st.photoSrcs[0] ? st.photoSrcs[0] : '';
+          }
+          const nRef = normSearchText(ref);
+          const match = searchablePhotoStops.find((st) => st.normName === nRef || st.normName.includes(nRef) || nRef.includes(st.normName));
+          return match && match.photoSrcs[0] ? match.photoSrcs[0] : '';
         }
         if (/^route-map$/i.test(rs)) return routeMapThumb;
         if (/^(https?:\/\/|data:image\/|thumbs\/)/i.test(rs)) return rs;
@@ -1612,23 +2117,12 @@
       return { comment: c, blocks: parsed.blocks, extraPhotos, extraLinks };
     });
 
-    const poiPhotoLists = pois.map((p) => {
-      const list = collectUniquePhotos(p);
-      list.forEach((src) => imgSrcSet.add(src));
-      if (p && Array.isArray(p.comments)) {
-        p.comments.forEach((pc) => {
-          collectUniquePhotos(pc).forEach((src) => imgSrcSet.add(src));
-        });
-      }
-      return list;
-    });
-
-    // Preload all unique images safely (CORS-checked) in parallel
+    // Preload all unique images safely in parallel
     const imgMap = new Map();
     const uniqueSrcs = Array.from(imgSrcSet);
     await Promise.all(
       uniqueSrcs.map(async (src) => {
-        const loaded = await loadCorsSafeImage(src, 900, 840, 0.86);
+        const loaded = await loadCorsSafeImage(src, 900, 860, 0.87);
         if (loaded) imgMap.set(src, loaded);
       })
     );
@@ -1636,25 +2130,23 @@
     const doc = createNotebookDocument(route.name || 'Ruta geoData');
     const actInfo = activityBadgeInfo(route.activity);
     const hasDescOrTips = Boolean((route.description && route.description.trim()) || (route.tips && route.tips.trim()));
+    const hasStorySection = hasDescOrTips || parsedComments.length > 0;
+    const totalPhotosLoaded = imgMap.size;
 
-    // Compute dynamic Roman numerals for the Table of Contents & sections
+    // Dynamic Roman numerals for the Guide Table of Contents
     const tocItems = [];
-    const romanList = ['I', 'II', 'III', 'IV', 'V'];
+    const romanList = ['I', 'II', 'III', 'IV'];
     let secCursor = 0;
     const secNums = {};
-    secNums.profile = romanList[secCursor++];
-    tocItems.push(`${secNums.profile}. Perfil altitudinal y ficha técnica`);
-    if (hasDescOrTips) {
-      secNums.desc = romanList[secCursor++];
-      tocItems.push(`${secNums.desc}. Descripción y consejos de campo`);
+    secNums.overview = romanList[secCursor++];
+    tocItems.push(`${secNums.overview}. Perfil y hoja de ruta de paradas`);
+    if (hasStorySection) {
+      secNums.story = romanList[secCursor++];
+      tocItems.push(`${secNums.story}. Historia del recorrido y crónicas${parsedComments.length ? ` (${parsedComments.length})` : ''}`);
     }
-    if (comments.length > 0) {
-      secNums.comments = romanList[secCursor++];
-      tocItems.push(`${secNums.comments}. Comentarios y multimedia (${comments.length})`);
-    }
-    if (pois.length > 0) {
-      secNums.pois = romanList[secCursor++];
-      tocItems.push(`${secNums.pois}. Puntos de interés y fotos (${pois.length})`);
+    if (guideStops.length > 0) {
+      secNums.stops = romanList[secCursor++];
+      tocItems.push(`${secNums.stops}. Guía de paradas: datos y fotos (${guideStops.length})`);
     }
     if (dirPoints.length > 0) {
       secNums.turns = romanList[secCursor++];
@@ -1662,42 +2154,41 @@
     }
 
     /* ======================================================================
-       PORTADA (Cover Page — Page 1, dedicated mobile full-screen cover)
+       PORTADA (Cover Page — Page 1, dedicated mobile full-screen guide cover)
        ====================================================================== */
     doc.startPage(true);
     const cctx = doc.ctx;
 
-    // Outer stitched cover border + brass-ochre corner ornaments
-    drawRoundedRect(cctx, MARGIN_L - 10, 26, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.8);
-    drawRoundedRect(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.4);
-    drawCoverCornerOrnaments(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, PALETTE.spineStitch);
+    drawRoundedRect(cctx, MARGIN_L - 10, 24, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.8);
+    drawRoundedRect(cctx, MARGIN_L - 3, 31, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.5);
+    drawCoverCornerOrnaments(cctx, MARGIN_L - 3, 31, CONTENT_W + 6, PAGE_H - 94, PALETTE.spineStitch);
 
-    let cy = 50;
+    let cy = 48;
     // Top leather header banner
-    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 66, 12, PALETTE.forest, null);
+    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 70, 13, PALETTE.forest, null);
     cctx.fillStyle = '#fef3c7';
-    cctx.font = 'bold 20px sans-serif';
+    cctx.font = 'bold 23px sans-serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'middle';
-    cctx.fillText('🧭 CUADERNO DE CAMPO · GEODATA', MARGIN_L + 24, cy + 33);
+    cctx.fillText('🧭 GUÍA DE CAMPO · GEODATA', MARGIN_L + 24, cy + 35);
     const dateStamp = route.recordedAt
       ? new Date(route.recordedAt).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
       : new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
     cctx.textAlign = 'right';
-    cctx.font = 'bold 17px sans-serif';
+    cctx.font = 'bold 19px sans-serif';
     cctx.fillStyle = '#d1fae5';
-    cctx.fillText(dateStamp.toUpperCase(), MARGIN_L + CONTENT_W - 22, cy + 33);
-    cy += 84;
+    cctx.fillText(dateStamp.toUpperCase(), MARGIN_L + CONTENT_W - 22, cy + 35);
+    cy += 88;
 
-    // Editorial Route Title (large & crisp on mobile)
+    // Large Editorial Route Title
     cctx.fillStyle = PALETTE.ink;
-    cctx.font = 'bold 48px Georgia, serif';
+    cctx.font = 'bold 54px Georgia, serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'top';
     const titleLines = wrapLines(cctx, route.name || 'Ruta geoData', CONTENT_W - 24).slice(0, 3);
     for (const tl of titleLines) {
       cctx.fillText(tl, MARGIN_L + 12, cy);
-      cy += 56;
+      cy += 63;
     }
 
     // Subtitle pills: Activity, Circular/Linear, Difficulty
@@ -1710,98 +2201,98 @@
       pills.push({ txt: `⛰ ${route.difficulty}`, bg: PALETTE.ochreLight, fg: PALETTE.ochre, border: PALETTE.ochreBorder });
     }
     let px = MARGIN_L + 12;
-    cctx.font = 'bold 20px sans-serif';
+    cctx.font = 'bold 23px sans-serif';
     for (const pill of pills) {
-      const pw = Math.min(290, cctx.measureText(pill.txt).width + 30);
+      const pw = Math.min(320, cctx.measureText(pill.txt).width + 34);
       if (px + pw > MARGIN_L + CONTENT_W - 12) {
-        cy += 46;
+        cy += 52;
         px = MARGIN_L + 12;
       }
-      drawRoundedRect(cctx, px, cy, pw, 40, 20, pill.bg, pill.border, 1.5);
+      drawRoundedRect(cctx, px, cy, pw, 44, 22, pill.bg, pill.border, 1.6);
       cctx.fillStyle = pill.fg;
       cctx.textAlign = 'left';
       cctx.textBaseline = 'middle';
-      cctx.fillText(pill.txt, px + 15, cy + 20);
+      cctx.fillText(pill.txt, px + 17, cy + 22);
       px += pw + 10;
     }
-    cy += 52;
+    cy += 56;
 
     const placeStr = route.placeLabel || route.zone || '';
     if (placeStr) {
       cctx.fillStyle = PALETTE.inkSoft;
-      cctx.font = 'italic 23px Georgia, serif';
+      cctx.font = 'italic 27px Georgia, serif';
       cctx.textAlign = 'left';
       cctx.textBaseline = 'top';
       cctx.fillText(`📍 ${placeStr}`, MARGIN_L + 14, cy, CONTENT_W - 28);
-      cy += 38;
+      cy += 42;
     }
 
-    // Large Full-Width Aligned Topographic Map on Cover
-    const coverMapH = Math.max(410, Math.min(540, PAGE_H - cy - 525));
-    await renderAlignedMapCard(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, coverMapH, route, analyzed, null, pois, {
+    // Large Full-Width Aligned Topographic Map on Cover (with unified ordered stop numbers!)
+    const coverMapH = Math.max(380, Math.min(490, PAGE_H - cy - 555));
+    await renderAlignedMapCard(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, coverMapH, route, analyzed, null, guideStops, {
       mapLayer: options.mapLayer || 'osm',
       dirPoints
     });
-    cy += coverMapH + 20;
+    cy += coverMapH + 18;
 
-    // 4 Key Cover KPI Tiles (2x2 large legible mobile tiles)
+    // 4 Key Cover KPI Tiles (2x2 huge legible mobile tiles)
     const coverKpis = [
       ['DISTANCIA', `${(s.distanceKm || 0).toFixed(2)} km`, PALETTE.forest],
       ['DESNIVEL', `+${Math.round(s.ascentM || 0)} / -${Math.round(s.descentM || 0)} m`, PALETTE.ochre],
       ['TIEMPO · VEL.', `${formatDurationMin(s.durationMin || 0)} · ${s.avgSpeedKmh || 0} km/h`, PALETTE.ink],
-      ['COTAS MÍN / MÁX', `${Math.round(s.minEle || 0)} m – ${Math.round(s.maxEle || 0)} m`, PALETTE.ink]
+      ['PARADAS · FOTOS', `${guideStops.length} paradas · ${totalPhotosLoaded} fotos`, PALETTE.forest]
     ];
     const kpiGap = 14;
     const kpiW = (CONTENT_W - 16 - kpiGap) / 2;
-    const kpiH = 96;
+    const kpiH = 104;
     coverKpis.forEach(([lbl, val, accent], idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const bx = MARGIN_L + 8 + col * (kpiW + kpiGap);
       const by = cy + row * (kpiH + 12);
-      drawRoundedRect(cctx, bx, by, kpiW, kpiH, 12, 'rgba(255, 253, 247, 0.93)', PALETTE.cardBorder, 1.6);
+      drawRoundedRect(cctx, bx, by, kpiW, kpiH, 13, 'rgba(255, 253, 247, 0.93)', PALETTE.cardBorder, 1.7);
       cctx.fillStyle = accent;
-      cctx.fillRect(bx, by + 12, 6, kpiH - 24);
+      cctx.fillRect(bx, by + 14, 7, kpiH - 28);
       cctx.fillStyle = PALETTE.inkMuted;
-      cctx.font = 'bold 17px sans-serif';
+      cctx.font = 'bold 19px sans-serif';
       cctx.textAlign = 'left';
       cctx.textBaseline = 'top';
       cctx.fillText(lbl, bx + 20, by + 14);
       cctx.fillStyle = PALETTE.ink;
-      cctx.font = 'bold 30px sans-serif';
-      cctx.fillText(val, bx + 20, by + 44, kpiW - 28);
+      cctx.font = 'bold 33px sans-serif';
+      cctx.fillText(val, bx + 20, by + 48, kpiW - 28);
     });
-    cy += kpiH * 2 + 26;
+    cy += kpiH * 2 + 24;
 
-    // Cover Table of Contents ("Apartados del cuaderno")
-    const tocBoxH = Math.max(130, Math.min(250, PAGE_H - cy - 72));
-    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, tocBoxH, 12, 'rgba(242, 234, 215, 0.88)', PALETTE.cardBorder, 1.5);
+    // Cover Table of Contents ("Índice de la Guía")
+    const tocBoxH = Math.max(140, Math.min(255, PAGE_H - cy - 72));
+    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, tocBoxH, 13, 'rgba(242, 234, 215, 0.90)', PALETTE.cardBorder, 1.6);
     cctx.fillStyle = PALETTE.forest;
-    cctx.font = 'bold 19px sans-serif';
+    cctx.font = 'bold 22px sans-serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'top';
-    cctx.fillText('ÍNDICE DEL CUADERNO', MARGIN_L + 26, cy + 14);
+    cctx.fillText('ÍNDICE DE LA GUÍA', MARGIN_L + 26, cy + 16);
     cctx.fillStyle = PALETTE.inkSoft;
-    cctx.font = '22px Georgia, serif';
-    const tocRowH = tocItems.length > 4 ? 33 : 38;
+    cctx.font = '26px Georgia, serif';
+    const tocRowH = tocItems.length > 3 ? 40 : 46;
     tocItems.forEach((item, idx) => {
-      const ty = cy + 48 + idx * tocRowH;
-      if (ty + 24 < cy + tocBoxH) {
+      const ty = cy + 52 + idx * tocRowH;
+      if (ty + 28 < cy + tocBoxH) {
         cctx.fillText(item, MARGIN_L + 26, ty, CONTENT_W - 52);
       }
     });
 
     /* ======================================================================
-       APARTADO I: Perfil Altitudinal y Ficha Técnica (Page 2+)
+       APARTADO I: Perfil, Ficha Técnica e Hilo Visual de Paradas
        ====================================================================== */
     doc.startPage(false);
-    doc.drawSectionBanner(secNums.profile, 'Perfil y Ficha Técnica');
+    doc.drawSectionBanner(secNums.overview, 'Perfil y Hoja de Ruta');
 
-    doc.ensureSpace(325);
-    drawElevationChart(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 305, analyzed);
-    doc.y += 326;
+    doc.ensureSpace(340);
+    drawElevationChart(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 320, analyzed, guideStops);
+    doc.y += 342;
 
-    // Technical summary card (large readable rows for mobile)
+    // Technical summary card (mobile-large)
     const techRows = [];
     const pts = (analyzed && analyzed.points) || (route && route.track) || [];
     if (pts.length >= 2) {
@@ -1810,128 +2301,148 @@
       techRows.push(['Inicio (S)', `${Number(p0.lat).toFixed(5)}, ${Number(p0.lon).toFixed(5)}`]);
       techRows.push(['Meta (M)', `${Number(p1.lat).toFixed(5)}, ${Number(p1.lon).toFixed(5)}`]);
     }
-    techRows.push(['Elementos', `${pois.length} punto(s) de interés · ${comments.length} comentario(s)${dirPoints.length ? ` · ${dirPoints.length} giro(s)` : ''}`]);
+    techRows.push(['Cotas', `${Math.round(s.minEle || 0)} m mín. · ${Math.round(s.maxEle || 0)} m máx.`]);
     if (s.maxSlopePct || s.avgSlopePct) {
       techRows.push(['Pendiente', `Máx. ${Math.round(s.maxSlopePct || 0)}% · Media ${Number(s.avgSlopePct || 0).toFixed(1)}%`]);
     }
+    const libCount = guideStops.filter((st) => st.fromLibrary).length;
+    techRows.push([
+      'Contenido',
+      `${guideStops.length} parada${guideStops.length === 1 ? '' : 's'}${libCount ? ` (${libCount} Bibl.)` : ''} · ${totalPhotosLoaded} foto${totalPhotosLoaded === 1 ? '' : 's'} · ${parsedComments.length} nota${parsedComments.length === 1 ? '' : 's'}`
+    ]);
     if (health && (health.avgHr || health.maxHr || health.calories || health.steps)) {
       const hParts = [];
-      if (health.avgHr) hParts.push(`FC media ${Math.round(health.avgHr)} lpm`);
-      if (health.maxHr) hParts.push(`Máx ${Math.round(health.maxHr)} lpm`);
+      if (health.avgHr) hParts.push(`FC ${Math.round(health.avgHr)} lpm`);
       if (health.calories) hParts.push(`${Math.round(health.calories)} kcal`);
       if (health.steps) hParts.push(`${Math.round(health.steps)} pasos`);
-      techRows.push(['Salud / Esfuerzo', hParts.join(' · ')]);
+      techRows.push(['Esfuerzo', hParts.join(' · ')]);
     }
 
-    const techRowH = 54;
+    const techRowH = 62;
     const techBoxH = techRows.length * techRowH + 24;
-    doc.ensureSpace(techBoxH + 18);
-    drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, techBoxH, 12, 'rgba(255, 253, 247, 0.94)', PALETTE.cardBorder, 1.6);
+    doc.ensureSpace(techBoxH + 20);
+    drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, techBoxH, 13, 'rgba(255, 253, 247, 0.94)', PALETTE.cardBorder, 1.7);
     const tCtx = doc.ctx;
     techRows.forEach(([k, v], i) => {
       const ry = doc.y + 14 + i * techRowH;
       if (i > 0) {
         tCtx.strokeStyle = '#ece3d0';
-        tCtx.lineWidth = 1.2;
+        tCtx.lineWidth = 1.4;
         tCtx.beginPath();
         tCtx.moveTo(MARGIN_L + 16, ry - 6);
         tCtx.lineTo(MARGIN_L + CONTENT_W - 16, ry - 6);
         tCtx.stroke();
       }
       tCtx.fillStyle = PALETTE.inkMuted;
-      tCtx.font = 'bold 20px sans-serif';
+      tCtx.font = 'bold 23px sans-serif';
       tCtx.textAlign = 'left';
       tCtx.textBaseline = 'top';
-      tCtx.fillText(k, MARGIN_L + 18, ry + 6);
+      tCtx.fillText(k, MARGIN_L + 18, ry + 8);
       tCtx.fillStyle = PALETTE.ink;
-      tCtx.font = '22px sans-serif';
-      tCtx.fillText(v, MARGIN_L + 215, ry + 5, CONTENT_W - 232);
+      tCtx.font = '25px sans-serif';
+      tCtx.fillText(v, MARGIN_L + 195, ry + 7, CONTENT_W - 212);
     });
-    doc.y += techBoxH + 28;
+    doc.y += techBoxH + 30;
 
-    /* ======================================================================
-       APARTADO II: Descripción y Consejos de Campo
-       ====================================================================== */
-    if (hasDescOrTips) {
-      doc.drawSectionBanner(secNums.desc, 'Descripción y Notas');
-      if (route.description && route.description.trim()) {
-        const descParsed = parseMarkdownBlocks(route.description, () => '');
-        renderMarkdownBlocks(doc, descParsed.blocks, imgMap, MARGIN_L + 4, CONTENT_W - 8, { baseSize: 26 });
-        doc.y += 10;
-      }
-      if (route.tips && route.tips.trim()) {
-        const tipSize = 25;
-        const tipLineH = 36;
-        const tipLines = layoutRichParagraph(doc.ctx, route.tips, CONTENT_W - 44, tipSize, 'sans-serif');
-        const tipH = tipLines.length * tipLineH + 62;
-        doc.ensureSpace(Math.min(tipH + 18, 280));
-        const sy = doc.y;
-        drawRoundedRect(doc.ctx, MARGIN_L, sy, CONTENT_W, tipH, 12, 'rgba(254, 243, 199, 0.92)', PALETTE.ochreBorder, 1.8);
-        doc.ctx.fillStyle = PALETTE.ochre;
-        doc.ctx.font = 'bold 21px sans-serif';
-        doc.ctx.textAlign = 'left';
-        doc.ctx.textBaseline = 'top';
-        doc.ctx.fillText('💡 CONSEJO DE CAMPO', MARGIN_L + 20, sy + 14);
-        doc.y = sy + 50;
-        for (const tl of tipLines) {
-          if (doc.y + tipLineH > PAGE_H - MARGIN_BOTTOM) doc.startPage(false);
-          drawRichLine(doc, tl, MARGIN_L + 20, doc.y, tipSize, PALETTE.ink);
-          doc.y += tipLineH;
-        }
-        doc.y = Math.max(doc.y + 18, sy + tipH + 20);
-      }
+    // Visual story timeline uniting all stops from Start to Finish
+    if (guideStops.length > 0) {
+      drawRouteStopsTimeline(doc, guideStops, cats, s.distanceKm || 0);
     }
 
     /* ======================================================================
-       APARTADO III: Comentarios, Análisis y Multimedia
+       APARTADO II: La Historia del Recorrido (Relato y Comentarios Multimedia)
        ====================================================================== */
-    if (parsedComments.length > 0) {
-      doc.drawSectionBanner(secNums.comments, 'Comentarios y Multimedia', `${parsedComments.length} nota${parsedComments.length === 1 ? '' : 's'}`);
+    if (hasStorySection) {
+      doc.drawSectionBanner(
+        secNums.story,
+        'Historia y Crónicas',
+        parsedComments.length ? `${parsedComments.length} nota${parsedComments.length === 1 ? '' : 's'}` : ''
+      );
 
+      if (route.description && route.description.trim()) {
+        const descParsed = parseMarkdownBlocks(route.description, () => '');
+        renderMarkdownBlocks(doc, descParsed.blocks, imgMap, MARGIN_L + 2, CONTENT_W - 4, {
+          baseSize: 34,
+          poiEntries: searchablePhotoStops
+        });
+        doc.y += 10;
+      }
+
+      if (route.tips && route.tips.trim()) {
+        const tipSize = 31;
+        const tipLineH = 44;
+        const tipLines = layoutRichParagraph(doc.ctx, route.tips, CONTENT_W - 44, tipSize, 'sans-serif');
+        const tipH = tipLines.length * tipLineH + 74;
+        doc.ensureSpace(Math.min(tipH + 18, 340));
+        const sy = doc.y;
+        drawRoundedRect(doc.ctx, MARGIN_L, sy, CONTENT_W, tipH, 13, 'rgba(254, 243, 199, 0.93)', PALETTE.ochreBorder, 2);
+        doc.ctx.fillStyle = PALETTE.ochre;
+        doc.ctx.font = 'bold 25px sans-serif';
+        doc.ctx.textAlign = 'left';
+        doc.ctx.textBaseline = 'top';
+        doc.ctx.fillText('💡 CONSEJO DE CAMPO', MARGIN_L + 22, sy + 16);
+        doc.y = sy + 58;
+        for (const tl of tipLines) {
+          if (doc.y + tipLineH > PAGE_H - MARGIN_BOTTOM) doc.startPage(false);
+          drawRichLine(doc, tl, MARGIN_L + 22, doc.y, tipSize, PALETTE.ink);
+          doc.y += tipLineH;
+        }
+        doc.y = Math.max(doc.y + 18, sy + tipH + 22);
+      }
+
+      // Multimedia comments — automatically embedding Route + Library POI photos right inside the story!
       for (let ci = 0; ci < parsedComments.length; ci++) {
         const { comment: c, blocks, extraPhotos, extraLinks } = parsedComments[ci];
-        doc.ensureSpace(125);
+        doc.ensureSpace(140);
 
-        // Comment notebook entry header bar
         const isAi = Boolean(c && c.isAiComment);
-        const headBg = isAi ? 'rgba(227, 241, 236, 0.94)' : 'rgba(242, 234, 215, 0.92)';
+        const headBg = isAi ? 'rgba(227, 241, 236, 0.95)' : 'rgba(242, 234, 215, 0.94)';
         const headBorder = isAi ? PALETTE.forestBorder : PALETTE.cardBorder;
         const headAccent = isAi ? PALETTE.forest : PALETTE.ochre;
         const hy = doc.y;
-        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 62, 12, headBg, headBorder, 1.6);
+        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 74, 13, headBg, headBorder, 1.8);
         doc.ctx.fillStyle = headAccent;
-        doc.ctx.fillRect(MARGIN_L, hy + 8, 7, 46);
+        doc.ctx.fillRect(MARGIN_L, hy + 10, 8, 54);
 
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 24px Georgia, serif';
+        doc.ctx.font = 'bold 29px Georgia, serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'middle';
         const authorTxt = `${isAi ? '🤖 ' : '✍️ '}${c.author || 'Usuario'}`;
-        doc.ctx.fillText(authorTxt, MARGIN_L + 20, hy + 31, CONTENT_W - 270);
+        doc.ctx.fillText(authorTxt, MARGIN_L + 22, hy + 37, CONTENT_W - 280);
 
         const rightMeta = [c.tag ? `[${c.tag}]` : '', c.date || ''].filter(Boolean).join(' · ');
         if (rightMeta) {
           doc.ctx.fillStyle = PALETTE.inkMuted;
-          doc.ctx.font = 'bold 18px sans-serif';
+          doc.ctx.font = 'bold 21px sans-serif';
           doc.ctx.textAlign = 'right';
-          doc.ctx.fillText(rightMeta, MARGIN_L + CONTENT_W - 16, hy + 31, 260);
+          doc.ctx.fillText(rightMeta, MARGIN_L + CONTENT_W - 16, hy + 37, 265);
         }
-        doc.y = hy + 76;
+        doc.y = hy + 90;
 
-        // Render rich Markdown body (large mobile text + full-width inline photos & clickable links!)
+        const commentShownImgs = new Set();
+        const commentShownPois = new Set();
         if (blocks.length > 0) {
-          renderMarkdownBlocks(doc, blocks, imgMap, MARGIN_L + 4, CONTENT_W - 8, { baseSize: 26 });
+          renderMarkdownBlocks(doc, blocks, imgMap, MARGIN_L + 2, CONTENT_W - 4, {
+            baseSize: 34,
+            poiEntries: searchablePhotoStops,
+            shownPoiSet: commentShownPois,
+            shownImgSrcs: commentShownImgs
+          });
         }
 
-        // Render ALL remaining attached photos (c.photo + c.photos[]) full-width
-        const loadedExtra = extraPhotos.map((src) => imgMap.get(src)).filter(Boolean);
+        // Render any remaining attached photos (c.photo + c.photos[]) full-width
+        const loadedExtra = extraPhotos
+          .filter((src) => !commentShownImgs.has(src))
+          .map((src) => imgMap.get(src))
+          .filter(Boolean);
         if (loadedExtra.length > 0) {
-          drawPhotoGalleryGrid(doc, loadedExtra, MARGIN_L + 4, CONTENT_W - 8);
+          drawPhotoGalleryGrid(doc, loadedExtra, MARGIN_L + 2, CONTENT_W - 4);
         }
 
-        // Render attached links as clickable pills
+        // Render attached links as large clickable pills
         if (extraLinks.length > 0) {
-          drawLinkPills(doc, extraLinks, MARGIN_L + 4, CONTENT_W - 8);
+          drawLinkPills(doc, extraLinks, MARGIN_L + 2, CONTENT_W - 4);
         }
 
         // Render EXIF strip if present on comment
@@ -1942,97 +2453,132 @@
                 ? global.PhotoExifEngine.formatExifLine(c.exif)
                 : '');
           if (exLine) {
-            doc.ensureSpace(38);
+            doc.ensureSpace(44);
             doc.ctx.fillStyle = PALETTE.inkMuted;
-            doc.ctx.font = '19px monospace';
+            doc.ctx.font = '22px monospace';
             doc.ctx.textAlign = 'left';
             doc.ctx.textBaseline = 'top';
-            doc.ctx.fillText(`📷 ${exLine}`, MARGIN_L + 6, doc.y, CONTENT_W - 12);
-            doc.y += 34;
+            doc.ctx.fillText(`📷 ${exLine}`, MARGIN_L + 4, doc.y, CONTENT_W - 8);
+            doc.y += 38;
           }
         }
 
-        // Subtle separator between comments
-        doc.y += 10;
+        doc.y += 12;
         if (ci < parsedComments.length - 1) {
-          doc.ensureSpace(24);
+          doc.ensureSpace(28);
           doc.ctx.strokeStyle = PALETTE.rule;
-          doc.ctx.lineWidth = 1.4;
-          doc.ctx.setLineDash([6, 6]);
+          doc.ctx.lineWidth = 1.6;
+          doc.ctx.setLineDash([7, 7]);
           doc.ctx.beginPath();
           doc.ctx.moveTo(MARGIN_L + 20, doc.y);
           doc.ctx.lineTo(MARGIN_L + CONTENT_W - 20, doc.y);
           doc.ctx.stroke();
           doc.ctx.setLineDash([]);
-          doc.y += 22;
+          doc.y += 26;
         }
       }
-      doc.y += 14;
+      doc.y += 16;
     }
 
     /* ======================================================================
-       APARTADO IV: Puntos de Interés y Fotografías
+       APARTADO III: Guía Visual de Paradas (Datos y Fotos Punto a Punto)
        ====================================================================== */
-    if (pois.length > 0) {
-      doc.drawSectionBanner(secNums.pois, 'Puntos de Interés', `${pois.length} punto${pois.length === 1 ? '' : 's'}`);
+    if (guideStops.length > 0) {
+      doc.drawSectionBanner(secNums.stops, 'Guía de Paradas', `${guideStops.length} parada${guideStops.length === 1 ? '' : 's'}`);
 
-      for (let idx = 0; idx < pois.length; idx++) {
-        const poi = pois[idx];
-        const cat = cats[poi.category] || { label: 'Punto', icon: '📍', color: PALETTE.forest };
-        const loadedPoiImgs = (poiPhotoLists[idx] || []).map((src) => imgMap.get(src)).filter(Boolean);
+      for (let idx = 0; idx < guideStops.length; idx++) {
+        const poi = guideStops[idx];
+        const cat = cats[poi.category] || { label: 'Parada', icon: '📍', color: PALETTE.forest };
+        const loadedPoiImgs = (poi.photoSrcs || []).map((src) => imgMap.get(src)).filter(Boolean);
 
-        doc.ensureSpace(145);
+        const firstImg = loadedPoiImgs[0] || null;
+        const estFirstPhotoH = firstImg
+          ? Math.min(700, Math.round(((CONTENT_W - 28) / firstImg.width) * firstImg.height) + 70)
+          : 120;
+        const keepTogetherH = Math.min(PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - 20, 120 + 60 + estFirstPhotoH);
+        doc.ensureSpace(keepTogetherH);
         const hy = doc.y;
-        // POI header card (large mobile-friendly card)
-        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 88, 13, 'rgba(255, 253, 247, 0.95)', PALETTE.cardBorder, 1.8);
+        // Stop header card (huge, crisp, scannable on mobile)
+        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 106, 14, 'rgba(255, 253, 247, 0.96)', PALETTE.cardBorder, 2);
         // Numbered color circle
         doc.ctx.beginPath();
-        doc.ctx.arc(MARGIN_L + 34, hy + 44, 22, 0, Math.PI * 2);
+        doc.ctx.arc(MARGIN_L + 38, hy + 53, 26, 0, Math.PI * 2);
         doc.ctx.fillStyle = cat.color || PALETTE.forest;
         doc.ctx.fill();
         doc.ctx.fillStyle = '#ffffff';
-        doc.ctx.font = 'bold 22px sans-serif';
+        doc.ctx.font = 'bold 26px sans-serif';
         doc.ctx.textAlign = 'center';
         doc.ctx.textBaseline = 'middle';
-        doc.ctx.fillText(String(idx + 1), MARGIN_L + 34, hy + 45);
+        doc.ctx.fillText(String(idx + 1), MARGIN_L + 38, hy + 54);
+
+        const kmTag = Number.isFinite(poi.routeKm) ? `Km ${poi.routeKm.toFixed(1)}` : '';
+        let rightSpace = 18;
+        if (kmTag) {
+          doc.ctx.font = 'bold 22px sans-serif';
+          const kw = doc.ctx.measureText(kmTag).width + 26;
+          drawRoundedRect(doc.ctx, MARGIN_L + CONTENT_W - kw - 14, hy + 14, kw, 38, 19, PALETTE.ochreLight, PALETTE.ochreBorder, 1.4);
+          doc.ctx.fillStyle = PALETTE.ochre;
+          doc.ctx.textAlign = 'center';
+          doc.ctx.textBaseline = 'middle';
+          doc.ctx.fillText(kmTag, MARGIN_L + CONTENT_W - kw / 2 - 14, hy + 33);
+          rightSpace = kw + 28;
+        }
 
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 28px Georgia, serif';
+        doc.ctx.font = 'bold 34px Georgia, serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
-        doc.ctx.fillText(String(poi.name || `Punto ${idx + 1}`), MARGIN_L + 68, hy + 13, CONTENT_W - 84);
+        doc.ctx.fillText(String(poi.name || `Parada ${idx + 1}`), MARGIN_L + 78, hy + 15, CONTENT_W - 88 - rightSpace);
 
-        const coordsTxt = Number.isFinite(Number(poi.lat)) && Number.isFinite(Number(poi.lon))
-          ? `${Number(poi.lat).toFixed(5)}, ${Number(poi.lon).toFixed(5)}`
-          : '';
+        const subTags = [`${cat.icon || '📍'} ${cat.label || 'POI'}`];
+        if (poi.fromLibrary) subTags.push('📚 Biblioteca');
+        if (loadedPoiImgs.length > 0) subTags.push(`📷 ${loadedPoiImgs.length} foto${loadedPoiImgs.length === 1 ? '' : 's'}`);
         doc.ctx.fillStyle = PALETTE.inkMuted;
-        doc.ctx.font = 'bold 19px sans-serif';
-        doc.ctx.fillText(`${cat.icon || '📍'} ${cat.label || 'POI'}${coordsTxt ? ` · ${coordsTxt}` : ''}`, MARGIN_L + 68, hy + 52, CONTENT_W - 84);
-        doc.y = hy + 102;
+        doc.ctx.font = 'bold 22px sans-serif';
+        doc.ctx.fillText(subTags.join(' · '), MARGIN_L + 78, hy + 62, CONTENT_W - 94);
+        doc.y = hy + 120;
 
-        // POI photo(s) HUGE full-width for effortless mobile viewing
-        if (loadedPoiImgs.length > 0) {
-          drawPhotoGalleryGrid(doc, loadedPoiImgs, MARGIN_L + 2, CONTENT_W - 4);
+        // Visual summary data chips strip (coords, elevation, hours, fee, accessibility)
+        const dataChips = [];
+        if (Number.isFinite(poi.lat) && Number.isFinite(poi.lon)) {
+          dataChips.push({ txt: `📍 ${poi.lat.toFixed(5)}, ${poi.lon.toFixed(5)}`, bg: PALETTE.cardAlt, fg: PALETTE.inkSoft, border: PALETTE.cardBorder });
+        }
+        if (Number.isFinite(poi.eleM)) {
+          dataChips.push({ txt: `⛰ ${Math.round(poi.eleM)} m`, bg: PALETTE.forestLight, fg: PALETTE.forest, border: PALETTE.forestBorder });
+        }
+        if (poi.openingHours) {
+          dataChips.push({ txt: `🕒 ${poi.openingHours}`, bg: PALETTE.ochreLight, fg: PALETTE.ochre, border: PALETTE.ochreBorder });
+        }
+        if (poi.fee) {
+          dataChips.push({ txt: `💶 ${poi.fee}`, bg: PALETTE.cardAlt, fg: PALETTE.inkSoft, border: PALETTE.cardBorder });
+        }
+        if (poi.wheelchair) {
+          dataChips.push({ txt: `♿ ${poi.wheelchair}`, bg: PALETTE.forestLight, fg: PALETTE.forest, border: PALETTE.forestBorder });
+        }
+        if (dataChips.length > 0) {
+          drawStopDataChips(doc, dataChips, MARGIN_L + 2, CONTENT_W - 4);
         }
 
-        // POI description (large rich Markdown + links)
-        const poiDescClean = stripPlainUrls(poi.description || poi.desc || '');
+        // POI photo(s) HUGE full-width (Route + Library photos!)
+        if (loadedPoiImgs.length > 0) {
+          const captions = loadedPoiImgs.map((_, pi) =>
+            pi === 0
+              ? `${poi.name}${poi.fromLibrary ? ' · 📚 Biblioteca' : ''}`
+              : `${poi.name} (${pi + 1}/${loadedPoiImgs.length})`
+          );
+          drawPhotoGalleryGrid(doc, loadedPoiImgs, MARGIN_L + 2, CONTENT_W - 4, captions);
+        }
+
+        // POI description (large mobile Markdown + links)
+        const poiDescClean = stripPlainUrls(poi.description || '');
         if (poiDescClean) {
           const pParsed = parseMarkdownBlocks(poiDescClean, () => '');
-          renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 6, CONTENT_W - 12, { baseSize: 26 });
+          renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 4, CONTENT_W - 8, { baseSize: 34 });
         }
 
-        // POI links if present (object or array)
-        const poiLinkList = [];
-        if (Array.isArray(poi.links)) {
-          poi.links.forEach((l) => { if (l && l.url) poiLinkList.push(l); });
-        } else if (poi.links && typeof poi.links === 'object') {
-          Object.entries(poi.links).forEach(([k, u]) => {
-            if (typeof u === 'string' && /^https?:\/\//i.test(u)) poiLinkList.push({ label: k, url: u });
-          });
-        }
-        if (poiLinkList.length > 0) {
-          drawLinkPills(doc, poiLinkList, MARGIN_L + 6, CONTENT_W - 12);
+        // POI links (Wikipedia, Web, Google Maps) as big clickable pills
+        if (poi.links && poi.links.length > 0) {
+          drawLinkPills(doc, poi.links, MARGIN_L + 4, CONTENT_W - 8);
         }
 
         // POI EXIF line
@@ -2043,13 +2589,13 @@
                 ? global.PhotoExifEngine.formatExifLine(poi.exif)
                 : '');
           if (ex) {
-            doc.ensureSpace(38);
+            doc.ensureSpace(44);
             doc.ctx.fillStyle = PALETTE.inkMuted;
-            doc.ctx.font = '19px monospace';
+            doc.ctx.font = '22px monospace';
             doc.ctx.textAlign = 'left';
             doc.ctx.textBaseline = 'top';
-            doc.ctx.fillText(`📷 ${ex}`, MARGIN_L + 6, doc.y, CONTENT_W - 12);
-            doc.y += 34;
+            doc.ctx.fillText(`📷 ${ex}`, MARGIN_L + 4, doc.y, CONTENT_W - 8);
+            doc.y += 38;
           }
         }
 
@@ -2057,35 +2603,35 @@
         if (Array.isArray(poi.comments) && poi.comments.length > 0) {
           for (const pc of poi.comments.slice(0, 6)) {
             if (!pc) continue;
-            const pcTxt = `${pc.author || 'Usuario'}${pc.date ? ` (${pc.date})` : ''}: ${pc.text || ''}`;
-            const pcLines = layoutRichParagraph(doc.ctx, pcTxt, CONTENT_W - 44, 24, 'sans-serif');
+            const pcTxt = `**${pc.author || 'Usuario'}**${pc.date ? ` (${pc.date})` : ''}: ${pc.text || ''}`;
+            const pcLines = layoutRichParagraph(doc.ctx, pcTxt, CONTENT_W - 44, 30, 'sans-serif');
             for (let li = 0; li < pcLines.length; li++) {
-              doc.ensureSpace(36);
+              doc.ensureSpace(44);
               if (li === 0) {
                 doc.ctx.fillStyle = PALETTE.ochre;
-                doc.ctx.font = 'bold 24px sans-serif';
+                doc.ctx.font = 'bold 30px sans-serif';
                 doc.ctx.textAlign = 'left';
                 doc.ctx.textBaseline = 'top';
-                doc.ctx.fillText('•', MARGIN_L + 12, doc.y);
+                doc.ctx.fillText('•', MARGIN_L + 10, doc.y);
               }
-              drawRichLine(doc, pcLines[li], MARGIN_L + 32, doc.y, 24, PALETTE.inkSoft);
-              doc.y += 34;
+              drawRichLine(doc, pcLines[li], MARGIN_L + 34, doc.y, 30, PALETTE.inkSoft);
+              doc.y += 42;
             }
             const pcImgs = collectUniquePhotos(pc).map((src) => imgMap.get(src)).filter(Boolean);
             if (pcImgs.length > 0) {
               doc.y += 8;
-              drawPhotoGalleryGrid(doc, pcImgs, MARGIN_L + 4, CONTENT_W - 8);
+              drawPhotoGalleryGrid(doc, pcImgs, MARGIN_L + 2, CONTENT_W - 4);
             }
-            doc.y += 6;
+            doc.y += 8;
           }
         }
 
-        doc.y += 20;
+        doc.y += 24;
       }
     }
 
     /* ======================================================================
-       APARTADO V: Hoja de Giros e Indicaciones
+       APARTADO IV: Hoja de Giros e Indicaciones
        ====================================================================== */
     if (dirPoints.length > 0) {
       doc.drawSectionBanner(secNums.turns, 'Hoja de Giros', `${dirPoints.length} giro${dirPoints.length === 1 ? '' : 's'}`);
@@ -2095,37 +2641,40 @@
         const primaryTxt = String(dp.comment || dp.name || info.label).trim();
         const extraDesc = dp.desc && dp.desc.trim() && dp.desc.trim() !== primaryTxt ? ` — ${dp.desc.trim()}` : '';
         const commentTxt = `${primaryTxt}${extraDesc}`;
-        doc.ctx.font = 'bold 24px sans-serif';
-        const cLines = wrapLines(doc.ctx, commentTxt, CONTENT_W - 110);
-        const cardH = Math.max(82, cLines.length * 32 + 46);
-        doc.ensureSpace(cardH + 14);
+        const proj = projectCoordOntoTrack(dp.lat, dp.lon, pts);
+        const kmStr = Number.isFinite(proj.routeKm) ? `Km ${proj.routeKm.toFixed(1)} · ` : '';
+        doc.ctx.font = 'bold 30px sans-serif';
+        const cLines = wrapLines(doc.ctx, commentTxt, CONTENT_W - 122);
+        const cardH = Math.max(98, cLines.length * 40 + 54);
+        doc.ensureSpace(cardH + 16);
 
         const cy2 = doc.y;
-        drawRoundedRect(doc.ctx, MARGIN_L, cy2, CONTENT_W, cardH, 12, 'rgba(255, 253, 247, 0.95)', PALETTE.ochreBorder, 1.6);
+        drawRoundedRect(doc.ctx, MARGIN_L, cy2, CONTENT_W, cardH, 13, 'rgba(255, 253, 247, 0.96)', PALETTE.ochreBorder, 1.8);
         // Arrow badge
-        drawRoundedRect(doc.ctx, MARGIN_L + 14, cy2 + 14, 54, 54, 11, info.color, null);
+        drawRoundedRect(doc.ctx, MARGIN_L + 14, cy2 + 16, 62, 62, 12, info.color, null);
         doc.ctx.fillStyle = '#ffffff';
-        doc.ctx.font = 'bold 30px sans-serif';
+        doc.ctx.font = 'bold 36px sans-serif';
         doc.ctx.textAlign = 'center';
         doc.ctx.textBaseline = 'middle';
-        doc.ctx.fillText(info.arrow, MARGIN_L + 41, cy2 + 42);
+        doc.ctx.fillText(info.arrow, MARGIN_L + 45, cy2 + 48);
 
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 24px sans-serif';
+        doc.ctx.font = 'bold 30px sans-serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
         cLines.forEach((ln, li) => {
-          doc.ctx.fillText(`${li === 0 ? `${i + 1}. ` : ''}${ln}`, MARGIN_L + 82, cy2 + 14 + li * 32);
+          doc.ctx.fillText(`${li === 0 ? `${i + 1}. ` : ''}${ln}`, MARGIN_L + 92, cy2 + 14 + li * 40);
         });
 
         doc.ctx.fillStyle = PALETTE.inkMuted;
-        doc.ctx.font = '18px monospace';
+        doc.ctx.font = '21px monospace';
         doc.ctx.fillText(
-          `${info.label} · ${Number(dp.lat).toFixed(5)}, ${Number(dp.lon).toFixed(5)}`,
-          MARGIN_L + 82,
-          cy2 + cardH - 28
+          `${kmStr}${info.label} · ${Number(dp.lat).toFixed(5)}, ${Number(dp.lon).toFixed(5)}`,
+          MARGIN_L + 92,
+          cy2 + cardH - 32,
+          CONTENT_W - 108
         );
-        doc.y += cardH + 12;
+        doc.y += cardH + 14;
       });
     }
 
@@ -2145,11 +2694,11 @@
   }
 
   /* ========================================================================
-     MAIN EXPORT 2: Mobile "Cuaderno de Campo" Journal / Chronology PDF
+     MAIN EXPORT 2: Mobile Visual Field Guide Journal / Chronology PDF
      ======================================================================== */
   async function generateJournalPdfBlob(journalData = {}, options = {}) {
     const title = String(journalData.title || 'Diario geoData').trim();
-    const subtitle = String(journalData.subtitle || 'CUADERNO DE CAMPO · DIARIO').trim();
+    const subtitle = String(journalData.subtitle || 'GUÍA DE CAMPO · DIARIO').trim();
     const summaryLine = String(journalData.summaryLine || '').trim();
     const description = stripPlainUrls(journalData.description || '');
     const track = Array.isArray(journalData.track) ? journalData.track : [];
@@ -2165,7 +2714,7 @@
     const uniqueSrcs = Array.from(new Set(poiPhotoLists.flat()));
     await Promise.all(
       uniqueSrcs.map(async (src) => {
-        const loaded = await loadCorsSafeImage(src, 900, 840, 0.86);
+        const loaded = await loadCorsSafeImage(src, 900, 860, 0.87);
         if (loaded) imgMap.set(src, loaded);
       })
     );
@@ -2175,37 +2724,37 @@
     // Portada de Diario
     doc.startPage(true);
     const cctx = doc.ctx;
-    drawRoundedRect(cctx, MARGIN_L - 10, 26, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.8);
-    drawRoundedRect(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.4);
-    drawCoverCornerOrnaments(cctx, MARGIN_L - 3, 33, CONTENT_W + 6, PAGE_H - 94, PALETTE.spineStitch);
+    drawRoundedRect(cctx, MARGIN_L - 10, 24, CONTENT_W + 20, PAGE_H - 80, 20, null, PALETTE.forest, 2.8);
+    drawRoundedRect(cctx, MARGIN_L - 3, 31, CONTENT_W + 6, PAGE_H - 94, 16, null, PALETTE.spineStitch, 1.5);
+    drawCoverCornerOrnaments(cctx, MARGIN_L - 3, 31, CONTENT_W + 6, PAGE_H - 94, PALETTE.spineStitch);
 
-    let cy = 50;
-    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 66, 12, PALETTE.forest, null);
+    let cy = 48;
+    drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, 70, 13, PALETTE.forest, null);
     cctx.fillStyle = '#fef3c7';
-    cctx.font = 'bold 20px sans-serif';
+    cctx.font = 'bold 23px sans-serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'middle';
-    cctx.fillText(`🧭 ${subtitle.toUpperCase().slice(0, 44)}`, MARGIN_L + 24, cy + 33);
-    cy += 84;
+    cctx.fillText(`🧭 ${subtitle.toUpperCase().slice(0, 40)}`, MARGIN_L + 24, cy + 35);
+    cy += 88;
 
     cctx.fillStyle = PALETTE.ink;
-    cctx.font = 'bold 46px Georgia, serif';
+    cctx.font = 'bold 52px Georgia, serif';
     cctx.textAlign = 'left';
     cctx.textBaseline = 'top';
     const tLines = wrapLines(cctx, title, CONTENT_W - 24).slice(0, 3);
     for (const tl of tLines) {
       cctx.fillText(tl, MARGIN_L + 12, cy);
-      cy += 54;
+      cy += 60;
     }
     if (summaryLine) {
       cy += 6;
       cctx.fillStyle = PALETTE.inkSoft;
-      cctx.font = 'bold 23px sans-serif';
+      cctx.font = 'bold 26px sans-serif';
       cctx.fillText(summaryLine, MARGIN_L + 12, cy, CONTENT_W - 24);
-      cy += 42;
+      cy += 46;
     }
 
-    const mapH = Math.max(450, Math.min(600, PAGE_H - cy - 290));
+    const mapH = Math.max(430, Math.min(580, PAGE_H - cy - 310));
     await renderAlignedMapCard(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, mapH, { track, name: title, dirPoints: journalData.dirPoints || [] }, analyzed, null, pois, {
       mapLayer: options.mapLayer || journalData.mapLayer || 'osm',
       dirPoints: journalData.dirPoints || []
@@ -2213,13 +2762,13 @@
     cy += mapH + 24;
 
     if (description) {
-      cctx.font = '24px Georgia, serif';
+      cctx.font = '28px Georgia, serif';
       const dLines = wrapLines(cctx, description, CONTENT_W - 44).slice(0, 5);
-      const boxH = Math.max(96, dLines.length * 34 + 34);
-      drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, boxH, 12, 'rgba(255, 253, 247, 0.94)', PALETTE.cardBorder, 1.6);
+      const boxH = Math.max(110, dLines.length * 40 + 36);
+      drawRoundedRect(cctx, MARGIN_L + 8, cy, CONTENT_W - 16, boxH, 13, 'rgba(255, 253, 247, 0.94)', PALETTE.cardBorder, 1.7);
       cctx.fillStyle = PALETTE.inkSoft;
-      cctx.font = '24px Georgia, serif';
-      dLines.forEach((ln, li) => cctx.fillText(ln, MARGIN_L + 24, cy + 18 + li * 34));
+      cctx.font = '28px Georgia, serif';
+      dLines.forEach((ln, li) => cctx.fillText(ln, MARGIN_L + 24, cy + 18 + li * 40));
     }
 
     // Interior pages
@@ -2234,16 +2783,16 @@
       trips.forEach((tr, idx) => {
         const icon = tr.mode === 'coche' ? '🚗' : tr.mode === 'bici' ? '🚴' : '🚶';
         const line = `${idx + 1}. ${icon} ${fmtHm(tr.startMs)} → ${fmtHm(tr.endMs)} · ${Number(tr.distKm || 0).toFixed(2)} km · ${tr.durMin || 0} min · ${Number(tr.avgKmh || 0).toFixed(1)} km/h`;
-        doc.ensureSpace(74);
-        drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 64, 11, 'rgba(255, 253, 247, 0.95)', PALETTE.cardBorder, 1.5);
+        doc.ensureSpace(84);
+        drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 74, 12, 'rgba(255, 253, 247, 0.95)', PALETTE.cardBorder, 1.6);
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 22px sans-serif';
+        doc.ctx.font = 'bold 26px sans-serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'middle';
-        doc.ctx.fillText(line, MARGIN_L + 16, doc.y + 32, CONTENT_W - 32);
-        doc.y += 74;
+        doc.ctx.fillText(line, MARGIN_L + 18, doc.y + 37, CONTENT_W - 36);
+        doc.y += 84;
       });
-      doc.y += 12;
+      doc.y += 14;
     }
 
     if (stays.length > 0) {
@@ -2251,19 +2800,19 @@
       stays.forEach((st, idx) => {
         const titleTxt = `${idx + 1}. ⏸ ${st.label || 'Estancia'}`;
         const subTxt = `${fmtHm(st.startMs)} – ${fmtHm(st.endMs)} (${st.durMin || 0} min)${Number.isFinite(st.lat) ? ` · ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)}` : ''}`;
-        doc.ensureSpace(92);
-        drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 82, 11, 'rgba(254, 243, 199, 0.92)', PALETTE.ochreBorder, 1.5);
+        doc.ensureSpace(108);
+        drawRoundedRect(doc.ctx, MARGIN_L, doc.y, CONTENT_W, 96, 12, 'rgba(254, 243, 199, 0.93)', PALETTE.ochreBorder, 1.6);
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 24px Georgia, serif';
+        doc.ctx.font = 'bold 29px Georgia, serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
-        doc.ctx.fillText(titleTxt, MARGIN_L + 16, doc.y + 13, CONTENT_W - 32);
+        doc.ctx.fillText(titleTxt, MARGIN_L + 18, doc.y + 14, CONTENT_W - 36);
         doc.ctx.fillStyle = PALETTE.ochre;
-        doc.ctx.font = 'bold 19px sans-serif';
-        doc.ctx.fillText(subTxt, MARGIN_L + 16, doc.y + 48, CONTENT_W - 32);
-        doc.y += 92;
+        doc.ctx.font = 'bold 23px sans-serif';
+        doc.ctx.fillText(subTxt, MARGIN_L + 18, doc.y + 56, CONTENT_W - 36);
+        doc.y += 108;
       });
-      doc.y += 12;
+      doc.y += 14;
     }
 
     if (pois.length > 0) {
@@ -2271,19 +2820,19 @@
       pois.forEach((poi, idx) => {
         const cat = cats[poi.category] || { label: 'Lugar', icon: '📍', color: PALETTE.forest };
         const loadedImgs = (poiPhotoLists[idx] || []).map((src) => imgMap.get(src)).filter(Boolean);
-        doc.ensureSpace(125);
+        doc.ensureSpace(145);
         const hy = doc.y;
-        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 84, 12, 'rgba(255, 253, 247, 0.95)', PALETTE.cardBorder, 1.6);
+        drawRoundedRect(doc.ctx, MARGIN_L, hy, CONTENT_W, 98, 13, 'rgba(255, 253, 247, 0.96)', PALETTE.cardBorder, 1.8);
         doc.ctx.fillStyle = PALETTE.ink;
-        doc.ctx.font = 'bold 27px Georgia, serif';
+        doc.ctx.font = 'bold 33px Georgia, serif';
         doc.ctx.textAlign = 'left';
         doc.ctx.textBaseline = 'top';
-        doc.ctx.fillText(`${idx + 1}. ${cat.icon || '📍'} ${poi.name || `Lugar ${idx + 1}`}`, MARGIN_L + 18, hy + 13, CONTENT_W - 36);
+        doc.ctx.fillText(`${idx + 1}. ${cat.icon || '📍'} ${poi.name || `Lugar ${idx + 1}`}`, MARGIN_L + 18, hy + 14, CONTENT_W - 36);
         const coordsTxt = Number.isFinite(Number(poi.lat)) && Number.isFinite(Number(poi.lon)) ? `${Number(poi.lat).toFixed(5)}, ${Number(poi.lon).toFixed(5)}` : '';
         doc.ctx.fillStyle = PALETTE.inkMuted;
-        doc.ctx.font = 'bold 19px sans-serif';
-        doc.ctx.fillText(`${cat.label || ''}${coordsTxt ? ` · ${coordsTxt}` : ''}`, MARGIN_L + 18, hy + 50, CONTENT_W - 36);
-        doc.y = hy + 98;
+        doc.ctx.font = 'bold 22px sans-serif';
+        doc.ctx.fillText(`${cat.label || ''}${coordsTxt ? ` · ${coordsTxt}` : ''}`, MARGIN_L + 18, hy + 58, CONTENT_W - 36);
+        doc.y = hy + 112;
 
         if (loadedImgs.length > 0) {
           drawPhotoGalleryGrid(doc, loadedImgs, MARGIN_L + 2, CONTENT_W - 4);
@@ -2291,9 +2840,9 @@
         const descClean = stripPlainUrls(poi.description || poi.desc || '');
         if (descClean) {
           const pParsed = parseMarkdownBlocks(descClean, () => '');
-          renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 6, CONTENT_W - 12, { baseSize: 26 });
+          renderMarkdownBlocks(doc, pParsed.blocks, imgMap, MARGIN_L + 4, CONTENT_W - 8, { baseSize: 34 });
         }
-        doc.y += 18;
+        doc.y += 20;
       });
     }
 
