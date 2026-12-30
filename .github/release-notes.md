@@ -1,3 +1,13 @@
+## Novedades en v2.4.4 (Corrección de fotos ajenas en el vídeo + Voz neuronal Álvaro Sec-MS-GEC v2 y selector claro Hombre/Mujer)
+- **Corrección de fotos ajenas a la ruta en el vídeo**:
+  - Eliminado el volcado sin filtrar de las primeras 32 fotos generales de la galería del teléfono (`galleryPhotos.slice(0, 32)`). Ahora solo se añaden fotos de galería ubicadas a **`≤ 150 m` del track** de la propia ruta (o del mismo día a `≤ 500 m`, o a `≤ 120 m` de un POI si no hay track), tanto en duración automática como en **30 s**.
+  - Agrupadas la `URI` y la miniatura de cada foto de galería en una sola entrada para evitar duplicados.
+  - En duraciones fijas cortas (ej. **`30 s`**), se ajusta automáticamente el número de escenas y el recorte anti-solape del audio para que las voces no se pisen entre diapositivas.
+- **Corrección de la voz neuronal (Álvaro / Elvira / Ximena / Jorge / Dalia / Tomás)**:
+  - Actualizado el cliente nativo `EdgeTtsClient` al protocolo **Microsoft Sec-MS-GEC v2** (necesario en Europa/España desde octubre de 2026 para evitar el error HTTP 403), con cabecera `Cookie: muid=...`, marcas de tiempo ISO-8601 UTC, calibración automática de reloj ante 403 y respaldo entre ambos endpoints (`speech.platform.bing.com` v2 → `api.msedgeservices.com` v2/v1).
+  - **Respaldo offline inteligente por género**: si no hay red o Edge falla, el motor local de Android prioriza `com.google.android.tts` y voces **offline** del mismo género (Hombre `eed`/`eef` cuando eliges Álvaro/Jorge/Tomás, o ajuste de tono grave si el móvil no tiene voz masculina offline instalada).
+  - Etiquetas claras **`Hombre` / `Mujer` (`offline`/`red`)** en el desplegable de voces locales y aviso visible (`🎙 ...`) en **▶ Probar** y al terminar el vídeo indicando qué voz se utilizó realmente.
+
 ## Novedades en v2.4.3 (Vídeo documental limpio: sin datos GPS, fotos dentro de cada parada y narración centrada en el lugar)
 - **Sin datos GPS ni números técnicos en el vídeo**: eliminados kilómetros, desnivel, altitud, minutos, coordenadas, banda numérica del mapa, indicadores numéricos de portada y referencias a *geoData*, *GPS*, *POI* o *Biblioteca*.
 - **Cada foto sale en su propia parada** (sin repetir el mapa en todos los puntos ni acumular todas las fotos al final):

@@ -66,7 +66,8 @@ object DiaryVideoEncoder {
         val mp4File: File? = null,
         val durationSec: Double = 0.0,
         val sizeBytes: Long = 0L,
-        val error: String? = null
+        val error: String? = null,
+        val voiceUsed: String = ""
     )
 
     private const val AUDIO_SAMPLE_RATE = 44100
@@ -253,17 +254,26 @@ object DiaryVideoEncoder {
         var mixer: StreamingAudioMixer? = null
 
         try {
-            // 1. Optional Spanish narration (Edge Neural TTS first, automatic offline Android TTS fallback)
+            // 1. Optional Spanish narration (Edge Neural TTS first, gender-matched offline Android TTS fallback)
             val effectiveVoiceId = resolveVoiceId(options)
             val speechRate = options.speechRate.coerceIn(0.65f, 1.45f)
+            val wantMale = wantMaleFromVoiceId(effectiveVoiceId)
+            var voiceUsedLabel = "Sin voz"
+            var edgeSuccessCount = 0
+            var androidFallbackCount = 0
+            var androidVoiceLabel = ""
+
             if (effectiveVoiceId != "none") {
                 val useEdge = effectiveVoiceId.startsWith("edge:")
                 val edgeVoiceName = if (useEdge) effectiveVoiceId.removePrefix("edge:").ifBlank { "es-ES-AlvaroNeural" } else ""
                 if (!useEdge) {
                     onProgress(10, "Inicializando voz española del dispositivo...")
-                    tts = initSpanishTts(context, effectiveVoiceId, speechRate)
+                    val initPair = initSpanishTts(context, effectiveVoiceId, speechRate, wantMale, preferOffline = true)
+                    tts = initPair?.first
+                    androidVoiceLabel = initPair?.second ?: "Español (móvil)"
+                    voiceUsedLabel = "Voz offline móvil: $androidVoiceLabel"
                 } else {
-                    onProgress(10, "Conectando voz neuronal documental...")
+                    onProgress(10, "Conectando voz neuronal ${friendlyEdgeVoiceLabel(edgeVoiceName)}...")
                 }
 
                 slides.forEachIndexed { i, sl ->
@@ -284,13 +294,17 @@ object DiaryVideoEncoder {
                                     slidePcmFiles[i] = pcmFile
                                     slidePcmLengths[i] = count
                                     gotAudio = true
+                                    edgeSuccessCount++
                                 }
                             }
                         }
                         if (!gotAudio) {
                             if (tts == null) {
-                                onProgress(pct, "Usando voz offline del móvil (${i + 1}/${slides.size})...")
-                                tts = initSpanishTts(context, if (useEdge) "android:auto" else effectiveVoiceId, speechRate)
+                                val reason = if (useEdge && EdgeTtsClient.lastError.isNotBlank()) " (${EdgeTtsClient.lastError})" else ""
+                                onProgress(pct, "Usando voz offline del móvil$reason (${i + 1}/${slides.size})...")
+                                val initPair = initSpanishTts(context, if (useEdge) "android:auto" else effectiveVoiceId, speechRate, wantMale, preferOffline = true)
+                                tts = initPair?.first
+                                androidVoiceLabel = initPair?.second ?: "Español (móvil)"
                             } else {
                                 onProgress(pct, "Sintetizando voz offline (${i + 1}/${slides.size})...")
                             }
@@ -305,6 +319,7 @@ object DiaryVideoEncoder {
                                         tempFiles.add(pcmFile)
                                         slidePcmFiles[i] = pcmFile
                                         slidePcmLengths[i] = count
+                                        androidFallbackCount++
                                     }
                                 }
                             }
@@ -314,6 +329,21 @@ object DiaryVideoEncoder {
                 // Release TTS engine before heavy encoding to free native RAM
                 try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
                 tts = null
+
+                voiceUsedLabel = when {
+                    useEdge && edgeSuccessCount > 0 && androidFallbackCount == 0 ->
+                        "Voz neuronal: ${friendlyEdgeVoiceLabel(edgeVoiceName)}"
+                    useEdge && edgeSuccessCount > 0 ->
+                        "Voz neuronal: ${friendlyEdgeVoiceLabel(edgeVoiceName)} (parcial offline: $androidVoiceLabel)"
+                    useEdge && androidFallbackCount > 0 -> {
+                        val reason = EdgeTtsClient.lastError.ifBlank { "sin red" }
+                        "Voz offline móvil: $androidVoiceLabel (respaldo: $reason)"
+                    }
+                    androidFallbackCount > 0 ->
+                        "Voz offline móvil: $androidVoiceLabel"
+                    else ->
+                        "Sin audio de voz"
+                }
             }
 
             // 2. Compute slide durations (auto from TTS, AI-specified per slide, or fixed total; hard-capped at 5 min)
@@ -343,6 +373,13 @@ object DiaryVideoEncoder {
                     durationsMs[i] = max(2000L, (durationsMs[i] * scale).toLong())
                 }
                 totalDurationMs = durationsMs.sum()
+            }
+            // Anti-overlap clip: ensure no slide's narration spills into the next slide (especially in 30 s mode)
+            for (i in slides.indices) {
+                if (slidePcmLengths[i] > 0) {
+                    val maxVoiceSamples = (((durationsMs[i] - 320L).coerceAtLeast(1000L)) * AUDIO_SAMPLE_RATE / 1000L).toInt()
+                    slidePcmLengths[i] = min(slidePcmLengths[i], maxVoiceSamples)
+                }
             }
             val totalDurationSec = max(1.0, totalDurationMs / 1000.0)
             val totalSamples = max(1, (totalDurationSec * AUDIO_SAMPLE_RATE).toInt())
@@ -657,7 +694,8 @@ object DiaryVideoEncoder {
                 ok = true,
                 mp4File = outMp4,
                 durationSec = totalDurationSec,
-                sizeBytes = outMp4.length()
+                sizeBytes = outMp4.length(),
+                voiceUsed = voiceUsedLabel
             )
         } catch (t: Throwable) {
             val msg = if (t is OutOfMemoryError) {
@@ -676,79 +714,191 @@ object DiaryVideoEncoder {
         }
     }
 
-    private fun scoreSpanishVoice(v: android.speech.tts.Voice): Int {
+    private fun friendlyEdgeVoiceLabel(edgeName: String): String {
+        return when (edgeName.trim()) {
+            "es-ES-AlvaroNeural" -> "Álvaro (España · hombre)"
+            "es-ES-ElviraNeural" -> "Elvira (España · mujer)"
+            "es-ES-XimenaNeural" -> "Ximena (España · mujer)"
+            "es-MX-JorgeNeural" -> "Jorge (México · hombre)"
+            "es-MX-DaliaNeural" -> "Dalia (México · mujer)"
+            "es-AR-TomasNeural" -> "Tomás (Argentina · hombre)"
+            "es-AR-ElenaNeural" -> "Elena (Argentina · mujer)"
+            "es-CO-GonzaloNeural" -> "Gonzalo (Colombia · hombre)"
+            "es-CO-SalomeNeural" -> "Salomé (Colombia · mujer)"
+            else -> edgeName
+        }
+    }
+
+    private fun wantMaleFromVoiceId(voiceId: String): Boolean? {
+        val low = voiceId.lowercase(Locale.ROOT)
+        if (low.contains("alvaro") || low.contains("jorge") || low.contains("tomas") ||
+            low.contains("gonzalo") || low.contains("diego") || low.contains("eed") ||
+            low.contains("eef") || low.contains("esd") || low.contains("esf") ||
+            low.contains("male") || low.contains("hombre")
+        ) return true
+        if (low.contains("elvira") || low.contains("ximena") || low.contains("dalia") ||
+            low.contains("elena") || low.contains("salome") || low.contains("eea") ||
+            low.contains("eec") || low.contains("ana") || low.contains("esc") ||
+            low.contains("female") || low.contains("mujer")
+        ) return false
+        return null
+    }
+
+    private fun detectAndroidVoiceGender(name: String): String {
+        val low = name.lowercase(Locale.ROOT)
+        return when {
+            low.contains("eed") || low.contains("eef") || low.contains("esd") || low.contains("esf") ||
+                low.contains("male") || low.contains("hombre") || low.contains("jorge") ||
+                low.contains("alvaro") || low.contains("diego") -> "male"
+            low.contains("eea") || low.contains("eec") || low.contains("ana") || low.contains("esc") ||
+                low.contains("female") || low.contains("mujer") || low.contains("elvira") ||
+                low.contains("elena") -> "female"
+            else -> ""
+        }
+    }
+
+    private fun friendlyAndroidVoiceLabel(v: android.speech.tts.Voice): String {
+        val country = when (v.locale?.country?.uppercase(Locale.ROOT)) {
+            "ES" -> "España"
+            "MX" -> "México"
+            "AR" -> "Argentina"
+            "CO" -> "Colombia"
+            "US" -> "EE. UU."
+            else -> v.locale?.displayCountry?.ifBlank { v.locale?.country ?: "" } ?: ""
+        }.ifBlank { "Español" }
+        val nameLow = v.name.lowercase(Locale.ROOT)
+        val genderTag = when {
+            nameLow.contains("eed") -> "Hombre 1"
+            nameLow.contains("eef") -> "Hombre 2"
+            nameLow.contains("eea") -> "Mujer 1"
+            nameLow.contains("eec") -> "Mujer 2"
+            nameLow.contains("ana") -> "Mujer clásica"
+            detectAndroidVoiceGender(v.name) == "male" -> "Hombre"
+            detectAndroidVoiceGender(v.name) == "female" -> "Mujer"
+            else -> ""
+        }
+        val qual = if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) "Alta" else if (v.quality >= android.speech.tts.Voice.QUALITY_NORMAL) "Normal" else "Básica"
+        val net = if (v.isNetworkConnectionRequired) "red" else "offline"
+        return if (genderTag.isNotEmpty()) {
+            "$country · $genderTag ($qual · $net)"
+        } else {
+            "$country · $qual · $net (${v.name.takeLast(10)})"
+        }
+    }
+
+    private fun scoreSpanishVoice(
+        v: android.speech.tts.Voice,
+        wantMale: Boolean? = null,
+        preferOffline: Boolean = true
+    ): Int {
         val nameLow = v.name.lowercase(Locale.ROOT)
         var score = 0
         if (v.locale != null && v.locale.country.equals("ES", true)) score += 120
         score += v.quality
-        if (nameLow.contains("eed") || nameLow.contains("eef") || nameLow.contains("eec") || nameLow.contains("eea") || nameLow.contains("neural") || nameLow.contains("wavenet")) {
-            score += 90
+        if (nameLow.contains("eed") || nameLow.contains("eef") || nameLow.contains("eec") ||
+            nameLow.contains("eea") || nameLow.contains("neural") || nameLow.contains("wavenet")
+        ) {
+            score += 70
         }
-        if (v.isNetworkConnectionRequired) score += 25
+        if (preferOffline) {
+            if (!v.isNetworkConnectionRequired) score += 160
+        } else if (v.isNetworkConnectionRequired) {
+            score += 25
+        }
+        if (wantMale != null) {
+            val g = detectAndroidVoiceGender(v.name)
+            if ((wantMale && g == "male") || (!wantMale && g == "female")) {
+                score += 240
+            } else if ((wantMale && g == "female") || (!wantMale && g == "male")) {
+                score -= 120
+            }
+        }
         return score
     }
 
-    private fun initSpanishTts(context: Context, voiceId: String, speechRate: Float = 0.95f): TextToSpeech? {
+    private fun openTtsEngine(context: Context, enginePkg: String?): TextToSpeech? {
         val latch = CountDownLatch(1)
         var ok = false
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context.applicationContext) { status ->
+        val listener = TextToSpeech.OnInitListener { status ->
             ok = status == TextToSpeech.SUCCESS
             latch.countDown()
         }
+        val engine = try {
+            if (enginePkg != null) TextToSpeech(context.applicationContext, listener, enginePkg)
+            else TextToSpeech(context.applicationContext, listener)
+        } catch (_: Exception) {
+            return null
+        }
         try {
-            latch.await(5, TimeUnit.SECONDS)
+            latch.await(if (enginePkg != null) 3500L else 5000L, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {}
         if (!ok) {
             try { engine.shutdown() } catch (_: Exception) {}
             return null
         }
+        return engine
+    }
+
+    private fun initSpanishTts(
+        context: Context,
+        voiceId: String,
+        speechRate: Float = 0.95f,
+        wantMale: Boolean? = null,
+        preferOffline: Boolean = true
+    ): Pair<TextToSpeech, String>? {
+        val engine = openTtsEngine(context, "com.google.android.tts")
+            ?: openTtsEngine(context, null)
+            ?: return null
+        var chosenLabel = "Español (móvil)"
         try {
             val es = Locale("es", "ES")
             engine.language = es
             engine.setSpeechRate(speechRate.coerceIn(0.65f, 1.45f))
-            engine.setPitch(1.0f)
+            var chosenPitch = 1.0f
             val voices = engine.voices
             if (voices != null && voices.isNotEmpty()) {
                 val esVoices = voices.filter { v ->
                     v.locale != null && v.locale.language.equals("es", ignoreCase = true)
                 }
                 val wantedName = if (voiceId.startsWith("android:")) voiceId.removePrefix("android:") else ""
+                val effectiveWantMale = wantMale ?: wantMaleFromVoiceId(wantedName)
                 val chosen = if (wantedName.isNotEmpty() && wantedName != "auto") {
                     esVoices.firstOrNull { it.name == wantedName }
-                        ?: esVoices.maxByOrNull { scoreSpanishVoice(it) }
+                        ?: esVoices.maxByOrNull { scoreSpanishVoice(it, effectiveWantMale, preferOffline) }
                 } else {
-                    esVoices.maxByOrNull { scoreSpanishVoice(it) }
+                    esVoices.maxByOrNull { scoreSpanishVoice(it, effectiveWantMale, preferOffline) }
                 }
-                if (chosen != null) engine.voice = chosen
+                if (chosen != null) {
+                    engine.voice = chosen
+                    chosenLabel = friendlyAndroidVoiceLabel(chosen)
+                    val g = detectAndroidVoiceGender(chosen.name)
+                    if (effectiveWantMale == true && g != "male") {
+                        chosenPitch = 0.84f
+                    }
+                } else if (effectiveWantMale == true) {
+                    chosenPitch = 0.84f
+                }
+            } else if (wantMale == true) {
+                chosenPitch = 0.84f
             }
+            engine.setPitch(chosenPitch)
         } catch (_: Exception) {}
-        return engine
+        return Pair(engine, chosenLabel)
     }
 
     fun listInstalledSpanishVoices(context: Context): List<Map<String, String>> {
-        val engine = initSpanishTts(context, "android:auto", 0.95f) ?: return emptyList()
+        val initPair = initSpanishTts(context, "android:auto", 0.95f, wantMale = null, preferOffline = true) ?: return emptyList()
+        val engine = initPair.first
         return try {
             val voices = engine.voices ?: return emptyList()
             voices
                 .filter { it.locale != null && it.locale.language.equals("es", ignoreCase = true) }
-                .sortedByDescending { scoreSpanishVoice(it) }
-                .take(16)
+                .sortedByDescending { scoreSpanishVoice(it, wantMale = null, preferOffline = true) }
+                .take(18)
                 .map { v ->
-                    val country = when (v.locale.country.uppercase(Locale.ROOT)) {
-                        "ES" -> "España"
-                        "MX" -> "México"
-                        "AR" -> "Argentina"
-                        "CO" -> "Colombia"
-                        "US" -> "EE. UU."
-                        else -> v.locale.displayCountry.ifBlank { v.locale.country }
-                    }
-                    val qual = if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) "Alta" else if (v.quality >= android.speech.tts.Voice.QUALITY_NORMAL) "Normal" else "Básica"
-                    val net = if (v.isNetworkConnectionRequired) " · red" else " · offline"
-                    val shortId = v.name.takeLast(14)
                     mapOf(
                         "id" to "android:${v.name}",
-                        "label" to "$country · $qual$net ($shortId)"
+                        "label" to friendlyAndroidVoiceLabel(v)
                     )
                 }
         } catch (_: Exception) {
@@ -767,17 +917,19 @@ object DiaryVideoEncoder {
         previewTts = null
     }
 
-    fun previewVoice(context: Context, voiceId: String, speechRate: Float, sampleText: String): Boolean {
+    fun previewVoice(context: Context, voiceId: String, speechRate: Float, sampleText: String): Pair<Boolean, String> {
         stopVoicePreview()
         val rate = speechRate.coerceIn(0.65f, 1.45f)
         val cleanVoice = voiceId.trim().ifBlank { "edge:es-ES-AlvaroNeural" }
-        if (cleanVoice == "none") return false
+        if (cleanVoice == "none") return Pair(false, "Sin voz")
 
-        if (cleanVoice.startsWith("edge:")) {
+        val isEdge = cleanVoice.startsWith("edge:")
+        val wantMale = wantMaleFromVoiceId(cleanVoice)
+        if (isEdge) {
             val tmpMp3 = File(context.cacheDir, "voice_preview.mp3")
             val edgeName = cleanVoice.removePrefix("edge:").ifBlank { "es-ES-AlvaroNeural" }
             if (EdgeTtsClient.synthesizeToMp3(sampleText, edgeName, rate, tmpMp3)) {
-                return try {
+                val ok = try {
                     val mp = android.media.MediaPlayer()
                     mp.setDataSource(tmpMp3.absolutePath)
                     mp.setOnCompletionListener {
@@ -796,10 +948,20 @@ object DiaryVideoEncoder {
                 } catch (_: Exception) {
                     false
                 }
+                if (ok) return Pair(true, "Voz neuronal: ${friendlyEdgeVoiceLabel(edgeName)}")
             }
         }
 
-        val engine = initSpanishTts(context, if (cleanVoice.startsWith("android:")) cleanVoice else "android:auto", rate) ?: return false
+        val initPair = initSpanishTts(
+            context,
+            if (cleanVoice.startsWith("android:")) cleanVoice else "android:auto",
+            rate,
+            wantMale,
+            preferOffline = true
+        ) ?: return Pair(false, if (isEdge && EdgeTtsClient.lastError.isNotBlank()) "Error Edge: ${EdgeTtsClient.lastError}" else "TTS no disponible")
+
+        val engine = initPair.first
+        val localLabel = initPair.second
         previewTts = engine
         val uttId = "prev_${System.nanoTime()}"
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -824,7 +986,14 @@ object DiaryVideoEncoder {
                 }
             }
         })
-        return engine.speak(sampleText.take(220), TextToSpeech.QUEUE_FLUSH, Bundle(), uttId) == TextToSpeech.SUCCESS
+        val started = engine.speak(sampleText.take(220), TextToSpeech.QUEUE_FLUSH, Bundle(), uttId) == TextToSpeech.SUCCESS
+        val usedText = if (isEdge) {
+            val reason = EdgeTtsClient.lastError.ifBlank { "sin red" }
+            "Voz offline móvil: $localLabel (respaldo: $reason)"
+        } else {
+            "Voz offline móvil: $localLabel"
+        }
+        return Pair(started, usedText)
     }
 
     private fun synthesizeSlideToWav(tts: TextToSpeech, text: String, outFile: File): Boolean {

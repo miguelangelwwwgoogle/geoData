@@ -183,13 +183,114 @@
   }
 
   /**
+   * Filters the global device gallery index strictly to photos that belong to THIS route
+   * (<= 150 m of track, or same date <= 500 m, or <= 120 m of a route POI when no track exists).
+   * Never dumps unrelated photos from other cities/trips into the video.
+   */
+  function filterGalleryPhotosForRoute(routeSnap, analyzed, galleryPhotos) {
+    const list = Array.isArray(galleryPhotos) ? galleryPhotos : [];
+    if (!list.length) return [];
+
+    const rawTrack = (analyzed && Array.isArray(analyzed.points) && analyzed.points.length)
+      ? analyzed.points
+      : (Array.isArray(routeSnap && routeSnap.track) ? routeSnap.track : []);
+    const trackPts = [];
+    for (let i = 0; i < rawTrack.length; i++) {
+      const p = rawTrack[i];
+      if (!p) continue;
+      const lat = Number(p.lat);
+      const lon = Number(p.lon);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) trackPts.push({ lat, lon });
+    }
+
+    const routeDateStr = String((routeSnap && (routeSnap.diaryDate || routeSnap.recordedAt || '')) || '').slice(0, 10);
+    const poiCoords = [];
+    if (trackPts.length === 0) {
+      (Array.isArray(routeSnap && routeSnap.pois) ? routeSnap.pois : []).forEach((p) => {
+        if (!p) return;
+        const lat = Number(p.lat);
+        const lon = Number(p.lon);
+        if (Number.isFinite(lat) && Number.isFinite(lon)) poiCoords.push({ lat, lon });
+      });
+      if (!poiCoords.length) return [];
+    }
+
+    const step = trackPts.length > 0 ? Math.max(1, Math.floor(trackPts.length / 800)) : 1;
+    const minDistToTrack = (lat, lon) => {
+      let bestDist = Infinity;
+      let bestIdx = 0;
+      for (let i = 0; i < trackPts.length; i += step) {
+        const d = approxDistM(lat, lon, trackPts[i].lat, trackPts[i].lon);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      if (step > 1) {
+        const lo = Math.max(0, bestIdx - step);
+        const hi = Math.min(trackPts.length - 1, bestIdx + step);
+        for (let i = lo; i <= hi; i++) {
+          const d = approxDistM(lat, lon, trackPts[i].lat, trackPts[i].lon);
+          if (d < bestDist) bestDist = d;
+        }
+      }
+      return bestDist;
+    };
+
+    const matched = [];
+    for (let i = 0; i < list.length && matched.length < 24; i++) {
+      const gp = list[i];
+      if (!gp) continue;
+      const lat = Number(gp.lat);
+      const lon = Number(gp.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+      if (trackPts.length > 0) {
+        const d = minDistToTrack(lat, lon);
+        const gpDateStr = gp.dateMs
+          ? (() => { try { return new Date(gp.dateMs).toISOString().slice(0, 10); } catch (_) { return ''; } })()
+          : String(gp.date || '').slice(0, 10);
+        const sameDay = Boolean(routeDateStr && gpDateStr && routeDateStr === gpDateStr);
+        if (d <= 150 || (sameDay && d <= 500)) {
+          matched.push(gp);
+        }
+      } else {
+        const nearPoi = poiCoords.some((pc) => approxDistM(lat, lon, pc.lat, pc.lon) <= 120);
+        if (nearPoi) matched.push(gp);
+      }
+    }
+    return matched;
+  }
+
+  /**
    * Collects photo items with stable identity keys so (uri + thumbDataUrl) of the same
    * gallery photo never duplicate inside a slide or get dumped again at the end.
    */
-  function collectPhotoEntries(routeSnap, stops, libraryPois, galleryPhotos) {
+  function collectPhotoEntries(routeSnap, stops, libraryPois, galleryPhotos, analyzed = null) {
     const collectPhotos = (global.RoutePdfEngine && global.RoutePdfEngine.collectUniquePhotos)
       ? global.RoutePdfEngine.collectUniquePhotos
       : ((o) => (o && o.photo ? [o.photo] : (o && Array.isArray(o.photos) ? o.photos : [])));
+
+    const isNative = Boolean(global.GeoDataAndroid && typeof global.GeoDataAndroid.fetchImageAsDataUrl === 'function');
+    const routeGallery = filterGalleryPhotosForRoute(routeSnap, analyzed, galleryPhotos);
+    const galCandidatesBySrc = new Map();
+    const buildGalCands = (gp) => {
+      const cands = [];
+      if (isNative && gp.uri) cands.push(String(gp.uri));
+      if (gp.thumbDataUrl) cands.push(String(gp.thumbDataUrl));
+      if (gp.jpegDataUrl) cands.push(String(gp.jpegDataUrl));
+      if (gp.dataUrl) cands.push(String(gp.dataUrl));
+      if (gp.photo) cands.push(String(gp.photo));
+      if (gp.imageUrl) cands.push(String(gp.imageUrl));
+      if (gp.src) cands.push(String(gp.src));
+      return cands.map((x) => x.trim()).filter(Boolean);
+    };
+    routeGallery.forEach((gp) => {
+      const cands = buildGalCands(gp);
+      cands.forEach((c) => {
+        if (!galCandidatesBySrc.has(c)) galCandidatesBySrc.set(c, cands);
+      });
+    });
 
     const seenSrc = new Set();
     const entries = [];
@@ -213,7 +314,8 @@
       if (!st) return;
       const srcs = Array.isArray(st.photoSrcs) ? st.photoSrcs.filter(Boolean) : [];
       srcs.forEach((s, pi) => {
-        addEntry([s], st.name || '', `stop_${idx}_${pi}`, st.lat, st.lon, idx);
+        const grouped = galCandidatesBySrc.get(String(s).trim());
+        addEntry(grouped || [s], st.name || '', `stop_${idx}_${pi}`, st.lat, st.lon, idx);
       });
     });
 
@@ -223,27 +325,20 @@
       const att = collectPhotos(c);
       const inl = resolveInlinePhotosFromText(c.text, stops, libraryPois);
       [...att, ...inl].forEach((s, pi) => {
-        addEntry([s], c.title || '', `cmt_${ci}_${pi}`, null, null, -1);
+        const grouped = galCandidatesBySrc.get(String(s).trim());
+        addEntry(grouped || [s], c.title || '', `cmt_${ci}_${pi}`, null, null, -1);
       });
     });
 
     // 3. Route decorativePhotos / own photos
     collectPhotos(routeSnap).forEach((s, pi) => {
-      addEntry([s], routeSnap.name || '', `route_${pi}`, null, null, -1);
+      const grouped = galCandidatesBySrc.get(String(s).trim());
+      addEntry(grouped || [s], routeSnap.name || '', `route_${pi}`, null, null, -1);
     });
 
-    // 4. Indexed gallery photos (keep uri + thumbDataUrl paired under ONE entry key!)
-    const isNative = Boolean(global.GeoDataAndroid && typeof global.GeoDataAndroid.fetchImageAsDataUrl === 'function');
-    (Array.isArray(galleryPhotos) ? galleryPhotos : []).slice(0, 32).forEach((gp, gi) => {
-      if (!gp) return;
-      const cands = [];
-      if (isNative && gp.uri) cands.push(String(gp.uri));
-      if (gp.thumbDataUrl) cands.push(String(gp.thumbDataUrl));
-      if (gp.jpegDataUrl) cands.push(String(gp.jpegDataUrl));
-      if (gp.dataUrl) cands.push(String(gp.dataUrl));
-      if (gp.photo) cands.push(String(gp.photo));
-      if (gp.imageUrl) cands.push(String(gp.imageUrl));
-      if (gp.src) cands.push(String(gp.src));
+    // 4. Geographically filtered gallery photos belonging to THIS route (never unrelated photos!)
+    routeGallery.forEach((gp, gi) => {
+      const cands = buildGalCands(gp);
       if (!cands.length) return;
       addEntry(cands, gp.placeName || gp.name || '', `gal_${gp.id || gi}`, gp.lat, gp.lon, -1);
     });
@@ -274,7 +369,7 @@
     const stops = (global.RoutePdfEngine && typeof global.RoutePdfEngine.buildUnifiedGuideStops === 'function')
       ? global.RoutePdfEngine.buildUnifiedGuideStops(routeSnap || {}, analyzed, libraryPois, (routeSnap && routeSnap.comments) || [], galleryPhotos)
       : (Array.isArray(routeSnap && routeSnap.pois) ? routeSnap.pois : []);
-    const entries = collectPhotoEntries(routeSnap || {}, stops, libraryPois, galleryPhotos);
+    const entries = collectPhotoEntries(routeSnap || {}, stops, libraryPois, galleryPhotos, analyzed);
     return entries.map((p, idx) => ({
       id: `F${idx + 1}`,
       src: p.candidates[0] || '',
@@ -369,7 +464,7 @@
       ? global.RoutePdfEngine.buildUnifiedGuideStops(routeSnap, analyzed, libraryPois, incComments ? (routeSnap.comments || []) : [], incPhotos ? galleryPhotos : [])
       : (Array.isArray(routeSnap.pois) ? routeSnap.pois : []);
 
-    const photoEntries = incPhotos ? collectPhotoEntries(routeSnap, rawStops, libraryPois, galleryPhotos) : [];
+    const photoEntries = incPhotos ? collectPhotoEntries(routeSnap, rawStops, libraryPois, galleryPhotos, analyzed) : [];
 
     // Resolve each entry to ONE actually-loaded src (when imgMap provided) and deduplicate identical src strings
     const resolvedPool = [];
@@ -476,10 +571,27 @@
       });
     };
 
-    const maxStopSlides = detail === 'summary' ? 4 : (detail === 'normal' ? 8 : 14);
-    const maxCommentSlides = (!incComments || detail === 'summary') ? 0 : (detail === 'normal' ? 2 : 4);
+    let maxStopSlides = detail === 'summary' ? 4 : (detail === 'normal' ? 8 : 14);
+    let maxCommentSlides = (!incComments || detail === 'summary') ? 0 : (detail === 'normal' ? 2 : 4);
     const subtitleMax = detail === 'summary' ? 140 : (detail === 'normal' ? 230 : 340);
-    const narrationMax = detail === 'summary' ? 140 : (detail === 'normal' ? 280 : 500);
+    let narrationMax = detail === 'summary' ? 140 : (detail === 'normal' ? 280 : 500);
+    let maxCollageSlides = detail === 'summary' ? 1 : (detail === 'normal' ? 2 : 4);
+
+    let fixedSec = 0;
+    if (!opts.aiScript && opts.autoDuration === false) {
+      fixedSec = Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, Number(opts.durationSec) || 60));
+      if (fixedSec <= 40) {
+        maxStopSlides = Math.min(maxStopSlides, 3);
+        maxCommentSlides = 0;
+        narrationMax = Math.min(narrationMax, 95);
+        maxCollageSlides = 1;
+      } else if (fixedSec <= 70) {
+        maxStopSlides = Math.min(maxStopSlides, 5);
+        maxCommentSlides = Math.min(maxCommentSlides, 1);
+        narrationMax = Math.min(narrationMax, 145);
+        maxCollageSlides = 1;
+      }
+    }
 
     // Precompute each stop's own photos
     const stopRecords = rawStops.map((st, idx) => ({
@@ -520,7 +632,8 @@
     }
 
     // Slide 2: Clean places index (NO km column, NO elevation numbers, NO app jargon)
-    if (incTimeline && orderedRecords.length > 0) {
+    const skipShortIndex = fixedSec > 0 && fixedSec <= 40 && orderedRecords.length <= 3;
+    if (incTimeline && orderedRecords.length > 0 && !skipShortIndex) {
       const indexItems = orderedRecords.slice(0, 8).map((r, i) => ({
         num: i + 1,
         name: r.name,
@@ -607,7 +720,6 @@
     // Extra gallery slide(s) ONLY for genuinely UNSHOWN photos (never duplicate already-shown POI photos!)
     if (incPhotos) {
       const unshown = resolvedPool.filter((p) => !shownSrcs.has(p.src) && !shownKeys.has(p.key));
-      const maxCollageSlides = detail === 'summary' ? 1 : (detail === 'normal' ? 2 : 4);
       let cIdx = 0;
       for (let p = 0; p < unshown.length && cIdx < maxCollageSlides; p += 4) {
         const batch = unshown.slice(p, p + 4);
@@ -1105,7 +1217,7 @@
     const preStops = (global.RoutePdfEngine && typeof global.RoutePdfEngine.buildUnifiedGuideStops === 'function')
       ? global.RoutePdfEngine.buildUnifiedGuideStops(routeSnap, preAnalyzed, libPois, inc.comments !== false ? (routeSnap.comments || []) : [], inc.photos !== false ? galPhotos : [])
       : (Array.isArray(routeSnap.pois) ? routeSnap.pois : []);
-    const allEntries = inc.photos !== false ? collectPhotoEntries(routeSnap, preStops, libPois, galPhotos) : [];
+    const allEntries = inc.photos !== false ? collectPhotoEntries(routeSnap, preStops, libPois, galPhotos, preAnalyzed) : [];
     const allSrcs = collectAllUniqueSrcs(allEntries);
 
     const loadImg = (global.RoutePdfEngine && global.RoutePdfEngine.loadCorsSafeImage)

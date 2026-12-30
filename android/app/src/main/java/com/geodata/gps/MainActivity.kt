@@ -5673,6 +5673,7 @@ class MainActivity : AppCompatActivity() {
                         put("uri", savedUri?.toString() ?: "")
                         put("sizeBytes", mp4Size)
                         put("durationSec", res.durationSec)
+                        put("voiceUsed", res.voiceUsed)
                         if (!savedOk) put("error", "Vídeo generado pero no se pudo guardar en la carpeta del diario.")
                     }.toString())
                 } catch (t: Throwable) {
@@ -5720,18 +5721,19 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun previewDiaryVoice(voiceId: String, speechRate: Float, sampleText: String, callbackId: String) {
             Thread {
-                val ok = try {
+                val (ok, voiceUsed) = try {
                     DiaryVideoEncoder.previewVoice(
                         this@MainActivity,
                         voiceId,
                         speechRate,
                         sampleText.ifBlank { "Hola. Este es un adelanto de la narración documental para tu diario de ruta en geoData." }
                     )
-                } catch (_: Exception) {
-                    false
+                } catch (e: Exception) {
+                    Pair(false, e.message ?: "")
                 }
                 deliverNativeCallback(callbackId, JSONObject().apply {
                     put("ok", ok)
+                    put("voiceUsed", voiceUsed)
                 }.toString())
             }.start()
         }

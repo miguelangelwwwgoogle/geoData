@@ -1097,9 +1097,10 @@
       updateDoneButtonsLabels('video');
 
       const mb = ((res.sizeBytes || 0) / (1024 * 1024)).toFixed(2);
-      setProgress(100, `✅ Vídeo${aiScript ? ' IA' : ''} listo (${res.slideCount} diap. · ${mb} MB): ${displayPath}`);
+      const voiceInfo = res.voiceUsed ? ` · 🎙 ${res.voiceUsed}` : '';
+      setProgress(100, `✅ Vídeo${aiScript ? ' IA' : ''} listo (${res.slideCount} diap. · ${mb} MB${voiceInfo}): ${displayPath}`);
       if ($('diaryDoneActions')) $('diaryDoneActions').style.display = 'flex';
-      if (ctx.toast) ctx.toast(`🎬 Vídeo${aiScript ? ' IA' : ''} generado (${mb} MB)`, 3600);
+      if (ctx.toast) ctx.toast(`🎬 Vídeo${aiScript ? ' IA' : ''} generado (${mb} MB${voiceInfo})`, 4200);
       if (ctx.getState().activeTab === 'diary') renderDiaryPanel();
       if (ctx.getState().chartMode === 'diary') renderDiaryBottomBar();
     } catch (err) {
@@ -1903,7 +1904,10 @@
             try {
               const p = typeof res === 'string' ? JSON.parse(res) : res;
               if (!p || !p.ok) {
-                if (ctx && ctx.toast) ctx.toast('No se pudo reproducir la prueba de voz en este momento.');
+                const detail = p && p.voiceUsed ? ` (${p.voiceUsed})` : '';
+                if (ctx && ctx.toast) ctx.toast(`No se pudo reproducir la prueba de voz${detail}.`, 4000);
+              } else if (p.voiceUsed && ctx && ctx.toast) {
+                ctx.toast(`🎙 ${p.voiceUsed}`, 3400);
               }
             } catch (_) {}
           };
