@@ -204,6 +204,8 @@ class GpsRecordingService : Service() {
     private var currentMode: String = "adaptive"
     private var isPaused: Boolean = false
     private var pointCount: Int = 0
+    private var lastGpsProviderFixMs: Long = 0L
+    private var lastEmittedContinuousTimeMs: Long = 0L
     private var sleepWakeRunnable: Runnable? = null
     private var singleFixTimeoutRunnable: Runnable? = null
     private var sleepGpsEscalationRunnable: Runnable? = null
@@ -240,7 +242,19 @@ class GpsRecordingService : Service() {
 
     private val continuousListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            if (isTrackRecordingActive && !isPaused) emitLocation(location, isSleepFix = false)
+            if (!isTrackRecordingActive || isPaused) return
+            val nowMs = System.currentTimeMillis()
+            val isGps = location.provider == LocationManager.GPS_PROVIDER
+            if (isGps) {
+                if (location.hasAccuracy() && location.accuracy > 45f) return
+                lastGpsProviderFixMs = nowMs
+            } else {
+                if (lastGpsProviderFixMs > 0L && (nowMs - lastGpsProviderFixMs) < 25_000L) return
+                if (location.hasAccuracy() && location.accuracy > 25f) return
+                val fixAgeMs = nowMs - location.time
+                if (location.time > 0L && (fixAgeMs > 10_000L || fixAgeMs < -5_000L)) return
+            }
+            emitLocation(location, isSleepFix = false)
         }
 
         @Deprecated("Deprecated in Java")
@@ -759,11 +773,18 @@ class GpsRecordingService : Service() {
     }
 
     private fun emitLocation(location: Location, isSleepFix: Boolean) {
+        val fixTime = if (location.time > 0L) location.time else System.currentTimeMillis()
+        if (!isSleepFix && lastEmittedContinuousTimeMs > 0L && fixTime <= lastEmittedContinuousTimeMs) {
+            return
+        }
+        if (!isSleepFix) {
+            lastEmittedContinuousTimeMs = fixTime
+        }
         val fix = RecordedFix(
             lat = location.latitude,
             lon = location.longitude,
             ele = if (location.hasAltitude()) location.altitude else 5.0,
-            time = if (location.time > 0L) location.time else System.currentTimeMillis(),
+            time = fixTime,
             speed = if (location.hasSpeed()) location.speed.toDouble() else -1.0,
             accuracy = location.accuracy,
             sleepFix = isSleepFix

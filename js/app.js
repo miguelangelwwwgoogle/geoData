@@ -1371,18 +1371,29 @@
     return { key: 'senderismo', icon: '🥾', twinIcon: '🚶', label: 'Andar', full: '🥾 Andar', maxSpeedKmh: 120 };
   }
 
-  function getMaxLogicalSpeedKmh() {
-    return 120;
+  function getMaxLogicalSpeedKmh(activity) {
+    if (activity === 'senderismo') return 25;
+    if (activity === 'correr') return 35;
+    if (activity === 'bici') return 85;
+    if (activity === 'otros') return 160;
+    return 35;
   }
 
   function isSpuriousGpsJump(prevCoord, lat, lon, nowMs, activity) {
     if (!prevCoord || !Number.isFinite(prevCoord.lat) || !Number.isFinite(prevCoord.lon)) return false;
-    const dtS = (nowMs - (prevCoord.time || 0)) / 1000;
-    if (dtS <= 0 || dtS > 60) return false; // Allow recovery after long gap (> 60 s)
     const distM = window.GPXEngine.haversineMeters(prevCoord.lat, prevCoord.lon, lat, lon);
     if (distM < 18) return false; // Ignore tiny GPS jitter under 18 m
-    const impliedKmh = (distM / Math.max(0.5, dtS)) * 3.6;
+    const prevMs = Number.isFinite(prevCoord.time) ? prevCoord.time : Date.parse(prevCoord.time || '');
+    if (!Number.isFinite(prevMs) || prevMs <= 0) return false;
+    const dtS = (nowMs - prevMs) / 1000;
+    // Out-of-order / stale fix arriving with older timestamp than previous point and >= 18 m away
+    if (dtS <= 0) return true;
     const maxKmh = getMaxLogicalSpeedKmh(activity);
+    if (dtS > 60) {
+      // Even after a long gap (> 60 s), reject impossible multi-km teleports
+      return distM > 150 && (distM / dtS) * 3.6 > maxKmh;
+    }
+    const impliedKmh = (distM / Math.max(0.5, dtS)) * 3.6;
     return impliedKmh > maxKmh;
   }
 
@@ -21176,7 +21187,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.5.2';
+  const WEB_APP_VERSION = '2.5.3';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -25573,19 +25584,24 @@
       }
     }
 
-    // Protect against spurious GPS jumps / impossible velocities
+    // Protect against spurious GPS jumps / impossible velocities (check both last raw tick and last saved track point)
     if (!r.isDemo && r.lastRawCoord && isSpuriousGpsJump(r.lastRawCoord, lat, lon, nowMs, recActType)) {
+      return;
+    }
+    if (!r.isDemo && pts.length > 0 && isSpuriousGpsJump(pts[pts.length - 1], lat, lon, nowMs, recActType)) {
       return;
     }
 
     // Compute instantaneous speed & bearing from raw GPS ticks
     let speedKmh = Number.isFinite(gpsSpeedMs) && gpsSpeedMs >= 0 ? gpsSpeedMs * 3.6 : null;
     let rawDistM = 0;
+    let impliedDistKmh = 0;
     if (r.lastRawCoord) {
       rawDistM = window.GPXEngine.haversineMeters(r.lastRawCoord.lat, r.lastRawCoord.lon, lat, lon);
       const rawDtS = Math.max(0.5, (nowMs - r.lastRawCoord.time) / 1000);
+      impliedDistKmh = (rawDistM / rawDtS) * 3.6;
       if (speedKmh === null) {
-        speedKmh = (rawDistM / rawDtS) * 3.6;
+        speedKmh = impliedDistKmh;
       }
       if (rawDistM > 2.5) {
         r.lastBearing = window.GPXEngine.computeBearingDeg(r.lastRawCoord.lat, r.lastRawCoord.lon, lat, lon);
@@ -25593,7 +25609,7 @@
     }
     if (speedKmh === null) speedKmh = 0;
     const maxLogicalKmh = getMaxLogicalSpeedKmh(recActType);
-    if (!bypassSampling && !r.isDemo && speedKmh > maxLogicalKmh) {
+    if (!bypassSampling && !r.isDemo && (speedKmh > maxLogicalKmh || (rawDistM >= 18 && impliedDistKmh > maxLogicalKmh))) {
       return;
     }
     r.lastSpeedKmh = speedKmh;

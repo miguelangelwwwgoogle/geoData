@@ -1,3 +1,8 @@
+## Novedades en v2.5.3 (Eliminación definitiva de saltos GPS de red/caché en grabación)
+- **Servicio GPS nativo (`GpsRecordingService`)**: bloquea los puntos de `NETWORK_PROVIDER` (antenas/Wi‑Fi con saltos de 100–1000+ m) siempre que el GPS satelital haya emitido en los últimos 25 s, descarta fijaciones antiguas o fuera de orden temporal y exige precisión `<= 25 m` en red.
+- **Filtro de velocidad real en grabación (`pushRecordedPoint` / `isSpuriousGpsJump`)**: usa velocidad máxima lógica por actividad (`senderismo`: 25 km/h, `correr`: 35 km/h, `bici`: 85 km/h), verifica siempre la velocidad implícita por distancia aunque el sensor indique velocidad baja, y rechaza puntos desordenados en el tiempo o frente al último punto guardado.
+- **Poda en tiempo real (`pruneRecentRecordingSpikes`)**: elimina también rebotes laterales o ida/vuelta grandes (`> 120 m`, sin tope superior) y saltos con marca temporal no monótona.
+
 ## Novedades en v2.5.2 (Reorganización de pestaña Visualización + Selector Todos/ninguno POI + Modo Simple por defecto)
 - **Visualización (Experto y Simple)**: el bloque de **Rutas** sube justo debajo del buscador de Ruta/POI y del botón `↺ POI`, con el botón **`↺ Rutas`** más grande justo debajo de `↺ POI`.
 - **Controles encima de los selectores de POI**: nueva barra con **`Todos / ninguno`** (con estado parcial) y **`🎯 Solo POI ruta activa`** justo encima de las categorías de POI.

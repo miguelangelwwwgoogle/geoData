@@ -4,7 +4,7 @@
    route/code updates arrive immediately, with instant offline cache fallback.
    ========================================================================== */
 
-const CACHE_NAME = 'geodata-pwa-v174';
+const CACHE_NAME = 'geodata-pwa-v175';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -18,7 +18,7 @@ const APP_SHELL_ASSETS = [
   './vendor/jszip.min.js',
   './vendor/exifr.umd.js',
   './vendor/piexif.min.js',
-  './js/gpx.js?v=20261230-v2401',
+  './js/gpx.js?v=20261231-v253',
   './js/routes-sanlucar.js?v=20261222-v1720',
   './js/routes-cadiz.js?v=20261210-zoomble',
   './js/routes-huelva-portugal.js?v=20261210-zoomble',
@@ -40,7 +40,7 @@ const APP_SHELL_ASSETS = [
   './js/diary.js?v=20261230-v2710',
   './js/drive-sync.js?v=20261230-v2401',
   './js/live-share.js?v=20261230-v2401',
-  './js/app.js?v=20261231-v252',
+  './js/app.js?v=20261231-v253',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

@@ -1249,6 +1249,7 @@ ${trkpts}
       const bWasSmooth = angP0B !== null && angP0B < 28;
 
       const isSnapBack = (dtBC > 0 && dtBC <= 3.5) || (spdAB > 0 && spdBC >= spdAB * 1.6) || spdBC >= 20;
+      const nonMonotonic = Number.isFinite(tA) && Number.isFinite(tB) && Number.isFinite(tC) && (tB < tA || tC < tB);
       let isSpike = false;
       // 1) Stationary ping-pong bounce / immediate snap-back to origin (preserves genuine slow out-and-back turns)
       if (dAB >= 4.0 && dtAC <= 60 && ((dAC <= 2.5 && isSnapBack) || (dAC <= 5.5 && !bWasSmooth && isSnapBack))) {
@@ -1264,6 +1265,15 @@ ${trkpts}
       }
       // 4) Fast lateral snap-back even with moderate angle
       else if (!bWasSmooth && angB >= 85 && detour >= 1.75 && Math.max(spdAB, spdBC) >= 40 && dtAC <= 15) {
+        isSpike = true;
+      }
+      // 5) Large (> 30 m) out-and-back / cell-tower / stale-provider spike (no 120 m cap) or out-of-order timestamp jump
+      else if (
+        dAB >= 30 &&
+        dBC >= 30 &&
+        ((detour >= 1.85 && (angB >= 95 || dAC <= Math.max(25, Math.min(dAB, dBC) * 0.25)) && dtAC <= 120) ||
+          (nonMonotonic && detour >= 1.4))
+      ) {
         isSpike = true;
       }
 
