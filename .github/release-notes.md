@@ -1,3 +1,7 @@
+## Novedades en v2.5.6 (Corrección al quitar o eliminar puntos de la lista de POIs)
+- **Desmarcar / quitar POIs en la lista** (`chkPoiSelectAll`, `.poi-vis-chk`): desactiva `poiZoneLiveSync` al desmarcar para que los puntos quitados no vuelvan a aparecer al mover o hacer zoom en el mapa.
+- **Eliminar POIs de Biblioteca / agrupados** (`deleteLibraryPoiById`, `deleteSinglePoiSilent`): elimina también todas las referencias vinculadas en rutas (`userPoisByRoute`, `userRoutes.pois` y `deletedPoiIds`) y los sub-elementos agrupados (`relatedItems`) para que no reaparezcan en la lista.
+
 ## Novedades en v2.5.5 (Ajuste de tamaño de «Filtro dinámico» en Visualización)
 - **Visualización**: ajustado el tamaño del texto y checkbox de **«Filtro dinámico»** (`10.5 px`) para igualarlo al resto de controles de la misma fila (`Tipo` y `🎛 Filtros`).
 

@@ -21187,7 +21187,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.5.5';
+  const WEB_APP_VERSION = '2.5.6';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -29807,6 +29807,7 @@
         state.poiScreenFilterActive = false;
         state.poiUi.allSelected = checked;
         if (!checked) {
+          state.poiZoneLiveSync = false;
           state.poiUi.showAllOnMap = false;
           state.selectedMapPoiUids.clear();
         } else {
@@ -30022,7 +30023,18 @@
     return true;
   }
 
-  function deleteSinglePoiSilent(item) {
+  function deleteSinglePoiSilent(item, skipRelated = false) {
+    if (!item) return false;
+    const ok = deleteSinglePoiSilentCore(item);
+    if (!skipRelated && Array.isArray(item.relatedItems) && item.relatedItems.length > 0) {
+      item.relatedItems.forEach((ri) => {
+        if (ri) deleteSinglePoiSilentCore(ri);
+      });
+    }
+    return ok;
+  }
+
+  function deleteSinglePoiSilentCore(item) {
     if (!item) return false;
     if (item.source === 'library') {
       const id = item.id;
@@ -31704,6 +31716,7 @@
             selAllChk.checked = true;
           }
         } else {
+          state.poiZoneLiveSync = false;
           if (!state.poiScreenFilterActive && state.poiUi && (state.poiUi.allSelected || state.poiUi.showAllOnMap)) {
             items.forEach((x) => state.selectedMapPoiUids.add(x.uid));
             state.poiUi.allSelected = false;
@@ -31838,8 +31851,9 @@
     if (!id) return;
     const lpObj = (state.libraryPois || []).find((x) => x.id === id);
     const linkedIds = (lpObj && Array.isArray(lpObj.linkedRouteIds) ? lpObj.linkedRouteIds : []).filter((rid) => Boolean(getRouteById(rid)));
+    let delBoth = true;
     if (linkedIds.length > 0) {
-      const delBoth = confirm(
+      delBoth = confirm(
         `«${(lpObj && lpObj.name) || 'Este punto'}» está en Biblioteca y en ${linkedIds.length} ruta(s).\n\n` +
         `• Aceptar (Recomendado): eliminar el punto unificado de Biblioteca y de las rutas vinculadas.\n` +
         `• Cancelar: eliminar solo de Biblioteca (conservarlo en las rutas).`
@@ -31858,28 +31872,60 @@
               }
             });
           }
+          const rawUr = (state.userRoutes || []).find((r) => r.id === rid);
+          if (rawUr && Array.isArray(rawUr.pois)) {
+            rawUr.pois.forEach((p) => {
+              if (p && p.libraryPoiId === id) {
+                p.libraryPoiId = null;
+                p.isLibRef = false;
+                if (!p.description && lpObj && lpObj.description) p.description = lpObj.description;
+                if (!p.photo && lpObj && lpObj.photo) p.photo = lpObj.photo;
+              }
+            });
+          }
         });
       }
     }
+    let routeRefChanged = false;
+    if (delBoth) {
+      const itemNorm = normText((lpObj && lpObj.name) || '');
+      getAllRoutes().forEach((r) => {
+        (r.pois || []).forEach((p) => {
+          if (!p) return;
+          const edit = state.userPoiEdits[p.id];
+          const isRouteCustom = Boolean(p.isRouteCustom || (edit && edit.isRouteCustom));
+          const effLibId = (edit && edit.libraryPoiId !== undefined) ? edit.libraryPoiId : p.libraryPoiId;
+          const matchesLib = effLibId === id || (
+            lpObj &&
+            !isRouteCustom &&
+            itemNorm &&
+            normText(p.name || '') === itemNorm &&
+            Math.abs(lpObj.lat - p.lat) <= 0.0007 &&
+            Math.abs(lpObj.lon - p.lon) <= 0.0008 &&
+            window.GPXEngine.haversineMeters(lpObj.lat, lpObj.lon, p.lat, p.lon) <= 50
+          );
+          if (matchesLib && removeRoutePoiEntrySilent(r.id, p.id)) {
+            routeRefChanged = true;
+          }
+        });
+      });
+    }
     state.libraryPois = (state.libraryPois || []).filter((x) => x.id !== id);
     if (state.selectedMapPoiUids) state.selectedMapPoiUids.delete(`lib:${id}`);
-    let routeRefChanged = false;
-    Object.keys(state.userPoisByRoute || {}).forEach((rid) => {
-      const arr = state.userPoisByRoute[rid];
-      if (!Array.isArray(arr)) return;
-      const before = arr.length;
-      state.userPoisByRoute[rid] = arr.filter((p) => !(p && p.libraryPoiId === id && p.isLibRef));
-      if (state.userPoisByRoute[rid].length !== before) routeRefChanged = true;
-    });
+    if (state.routePlanPoiUids) state.routePlanPoiUids.delete(`lib:${id}`);
+    delete state.userPoiComments[id];
+    delete state.userPoiPhotos[id];
+    delete state.userPoiEdits[id];
     savePersistedState();
     if (map) map.closePopup();
     renderPoisTab();
     renderUnifiedPoisOnMap();
+    if (routeRefChanged) renderRoutesList();
     updateMapSelectionBar();
     if (routeRefChanged && getActiveRoute()) {
       refreshActiveRouteViews();
     }
-    toast('🗑 Punto eliminado de la biblioteca.');
+    toast('🗑 Punto eliminado.');
   }
 
   let lastUnifiedPoisByUid = new Map();
