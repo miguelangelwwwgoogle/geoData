@@ -21187,7 +21187,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.5.4';
+  const WEB_APP_VERSION = '2.5.5';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -22221,8 +22221,8 @@
             <option value="bici" ${actVal === 'bici' ? 'selected' : ''}>🚴 Bici</option>
             <option value="otros" ${actVal === 'otros' ? 'selected' : ''}>🚗 Otros</option>
           </select>
-          <label class="filters-drawer-cat-item expert-only" style="font-weight:600;flex-shrink:0">
-            <input type="checkbox" id="chkBtmRoutesOnlyVisibleMap" ${state.routesOnlyVisibleMap ? 'checked' : ''} />
+          <label class="filters-drawer-cat-item expert-only" style="font-weight:600;flex-shrink:0;font-size:10.5px;padding:3px 5px">
+            <input type="checkbox" id="chkBtmRoutesOnlyVisibleMap" style="width:13px;height:13px" ${state.routesOnlyVisibleMap ? 'checked' : ''} />
             <span>Filtro dinámico</span>
           </label>
           <button type="button" class="btn ${advOpen || advCnt ? 'btn-primary' : 'btn-secondary'} btn-sm expert-only" id="btnBtmToggleAdvFilters" style="padding:3px 6px;font-size:10px;flex-shrink:0">🎛 ${advCnt ? advCnt : 'Filtros'}</button>

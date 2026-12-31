@@ -1,3 +1,6 @@
+## Novedades en v2.5.5 (Ajuste de tamaño de «Filtro dinámico» en Visualización)
+- **Visualización**: ajustado el tamaño del texto y checkbox de **«Filtro dinámico»** (`10.5 px`) para igualarlo al resto de controles de la misma fila (`Tipo` y `🎛 Filtros`).
+
 ## Novedades en v2.5.4 (Barra POI en una sola línea en Visualización)
 - **Visualización (Experto y Simple)**: `☑ Todos` y `🎯 POI ruta activa` quedan compactados en la misma línea encima de los selectores de POI, sin saltos de línea ni desbordamientos en móvil.
 
