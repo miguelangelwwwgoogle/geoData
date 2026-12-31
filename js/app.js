@@ -21187,7 +21187,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.5.3';
+  const WEB_APP_VERSION = '2.5.4';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -22253,15 +22253,15 @@
         </div>
       </div>`;
       })()}
-      <div class="btm-poi-cats-toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:2px 0">
-        <label class="filters-drawer-cat-item" style="font-weight:700;color:var(--ink-primary);margin:0">
+      <div class="btm-poi-cats-toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:nowrap;margin:2px 0;min-width:0">
+        <label class="filters-drawer-cat-item" style="font-weight:700;color:var(--ink-primary);margin:0;font-size:11px;flex:0 1 auto;min-width:0" title="Seleccionar todos o ninguno">
           <input type="checkbox" id="chkBtmPoiCatsAll" ${allCatsChecked ? 'checked' : ''} />
-          <span>Todos / ninguno</span>
+          <span>☑ Todos</span>
         </label>
         ${hasActiveRoute ? `
-        <label class="filters-drawer-cat-item" style="font-weight:700;color:var(--ink-primary);margin:0;background:rgba(220,38,38,0.08);border-color:rgba(220,38,38,0.28)">
+        <label class="filters-drawer-cat-item" style="font-weight:700;color:var(--ink-primary);margin:0;font-size:11px;flex:0 1 auto;min-width:0;background:rgba(220,38,38,0.08);border-color:rgba(220,38,38,0.28)" title="Mostrar solo POIs de la ruta activa">
           <input type="checkbox" id="chkBtmPoiOnlyActiveRoute" ${state.poiOnlyActiveRoute ? 'checked' : ''} />
-          <span>🎯 Solo POI ruta activa</span>
+          <span>🎯 POI ruta activa</span>
         </label>` : ''}
       </div>
       <div class="filters-drawer-cats" id="btmPoiCatChks">

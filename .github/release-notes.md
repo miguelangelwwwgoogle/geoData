@@ -1,3 +1,6 @@
+## Novedades en v2.5.4 (Barra POI en una sola línea en Visualización)
+- **Visualización (Experto y Simple)**: `☑ Todos` y `🎯 POI ruta activa` quedan compactados en la misma línea encima de los selectores de POI, sin saltos de línea ni desbordamientos en móvil.
+
 ## Novedades en v2.5.3 (Eliminación definitiva de saltos GPS de red/caché en grabación)
 - **Servicio GPS nativo (`GpsRecordingService`)**: bloquea los puntos de `NETWORK_PROVIDER` (antenas/Wi‑Fi con saltos de 100–1000+ m) siempre que el GPS satelital haya emitido en los últimos 25 s, descarta fijaciones antiguas o fuera de orden temporal y exige precisión `<= 25 m` en red.
 - **Filtro de velocidad real en grabación (`pushRecordedPoint` / `isSpuriousGpsJump`)**: usa velocidad máxima lógica por actividad (`senderismo`: 25 km/h, `correr`: 35 km/h, `bici`: 85 km/h), verifica siempre la velocidad implícita por distancia aunque el sensor indique velocidad baja, y rechaza puntos desordenados en el tiempo o frente al último punto guardado.
