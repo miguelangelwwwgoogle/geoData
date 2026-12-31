@@ -1,3 +1,8 @@
+## Novedades en v2.5.2 (Reorganización de pestaña Visualización + Selector Todos/ninguno POI + Modo Simple por defecto)
+- **Visualización (Experto y Simple)**: el bloque de **Rutas** sube justo debajo del buscador de Ruta/POI y del botón `↺ POI`, con el botón **`↺ Rutas`** más grande justo debajo de `↺ POI`.
+- **Controles encima de los selectores de POI**: nueva barra con **`Todos / ninguno`** (con estado parcial) y **`🎯 Solo POI ruta activa`** justo encima de las categorías de POI.
+- **Modo Simple**: al entrar por primera vez en modo Simple se marcan por defecto únicamente los POIs de **ℹ️ Información** y **🏰 Historia**.
+
 ## Novedades en v2.5.1 (Carpetas listas para subir a la IA sin `.zip` + Selector simplificado PPT/Cartel/Vídeo + Carpeta PDF para IA)
 - **Sin archivos `.zip`**: tanto desde **✨ Multimedia IA** como desde **📄 Diario PDF**, todos los materiales físicos se guardan ahora **sueltos y planos en una única carpeta** (`<diario>/<fecha_ruta>/ia-ppt/`, `ia-cartel/`, `ia-video/` o `ia-pdf/`), sin subcarpetas ni descompresión: `00_INSTRUCCIONES_IA.txt`, `01_CONTENIDOS_Y_COMENTARIOS.md`, `02_DOSSIER_VISUAL.html`, `mapa_ruta.jpg`, `perfil_altitud.png` y `foto_01..NN.jpg`.
 - **Pestaña «✨ Multimedia IA» simplificada**: solo eliges el tipo (**📊 PPT**, **🖼 Cartel** o **🎬 Vídeo**) y pulsas **«📁 Guardar Carpeta para IA»** o **«🤖 Guardar Carpeta y Abrir IA»**.

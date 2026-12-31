@@ -430,6 +430,7 @@
       maxVisiblePois: 100,
       showRecAddPoiBtn: true,
       uiMode: 'expert',
+      simpleDefaultPoiCatsApplied: false,
       expertModuleVisibility: null,
       routesOnlyVisibleMap: null,
       lockedActivityMode: 'all',
@@ -886,6 +887,7 @@
           showRecAddPoiBtn: parsed.mapSettings.showRecAddPoiBtn !== undefined ? Boolean(parsed.mapSettings.showRecAddPoiBtn) : parsed.mapSettings.uiMode !== 'simple',
           maxVisiblePois: Number.isFinite(Number(parsed.mapSettings.maxVisiblePois)) ? Math.min(1000, Math.max(20, Math.round(Number(parsed.mapSettings.maxVisiblePois)))) : 100,
           uiMode: parsed.mapSettings.uiMode === 'simple' ? 'simple' : 'expert',
+          simpleDefaultPoiCatsApplied: Boolean(parsed.mapSettings.simpleDefaultPoiCatsApplied),
           expertModuleVisibility:
             parsed.mapSettings.expertModuleVisibility && typeof parsed.mapSettings.expertModuleVisibility === 'object'
               ? { ...parsed.mapSettings.expertModuleVisibility }
@@ -21174,7 +21176,7 @@
     return false;
   };
 
-  const WEB_APP_VERSION = '2.5.1';
+  const WEB_APP_VERSION = '2.5.2';
   const RELEASE_NOTES_STORAGE_KEY = 'geodata_last_release_notes_v1';
 
   function saveLastReleaseNotesMeta(meta) {
@@ -22143,6 +22145,11 @@
     const effSrc = isSimple ? 'all' : (!showChronoOpt && ui.source === 'chronology' ? 'all' : ui.source);
     const searchTarget = state.btmSearchTarget === 'poi' ? 'poi' : 'route';
 
+    const hasActiveRoute = Boolean(state.activeRouteId && getActiveRoute());
+    const enabledCats = catDefs.filter((c) => !c.disabled);
+    const allCatsChecked = enabledCats.length > 0 && enabledCats.every((c) => c.checked);
+    const someCatsChecked = enabledCats.some((c) => c.checked);
+
     panel.innerHTML = `
       <div class="filters-drawer-grid">
         <select class="select" id="btmUnifiedSearchTarget" style="font-size:11px;padding:4px 5px;width:80px;flex-shrink:0" aria-label="Buscar en">
@@ -22161,27 +22168,8 @@
         </select>
         <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetPois" style="padding:4px 7px;font-size:10.5px;border:1px solid var(--border-subtle);flex-shrink:0" title="Reiniciar filtros de POI">↺ POI</button>
       </div>
-      ${state.activeRouteId && getActiveRoute() ? `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin:2px 0 3px;padding:3px 6px;border-radius:6px;background:rgba(220,38,38,0.08);border:1px solid rgba(220,38,38,0.28)">
-        <label class="filters-drawer-cat-item" style="font-weight:700;color:var(--ink-primary);margin:0">
-          <input type="checkbox" id="chkBtmPoiOnlyActiveRoute" ${state.poiOnlyActiveRoute ? 'checked' : ''} />
-          <span>🎯 Ruta activa (solo POIs de esta ruta)</span>
-        </label>
-      </div>` : ''}
-      <div class="filters-drawer-cats" id="btmPoiCatChks">
-        ${catDefs
-          .map(
-            (c) => `<label class="filters-drawer-cat-item" style="opacity:${c.disabled ? '0.45' : '1'}">
-              <input type="checkbox" class="btm-poi-cat-chk" value="${escapeAttr(c.value)}" ${c.checked ? 'checked' : ''} ${c.disabled ? 'disabled' : ''} />
-              <span>${escapeHtml(c.label)}</span>
-            </label>`
-          )
-          .join('')}
-      </div>
       ${(() => {
         const allR = getAllRoutes().filter((r) => !r.isChronology && isRouteAllowedByGlobalCategoryFilter(r));
-        const gCats = getGlobalCategoryFilterCats();
-        const gCatSet = new Set(gCats.map((c) => c.id));
         const userCount = allR.filter((r) => r.isUserRoute).length;
         const tracksCount = allR.filter((r) => Array.isArray(state.routeExecutionsByRoute[r.id]) && state.routeExecutionsByRoute[r.id].length > 0).length;
         const normalById = new Set(allR.map((r) => r.id));
@@ -22211,7 +22199,7 @@
           <div class="filters-drawer-route-text"><strong>🗺 Rutas:</strong> ${escapeHtml(routeSummaryText)}</div>
           <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
             <button type="button" class="btn btn-secondary btn-sm" id="btnBtmGoLibrary" style="padding:5px 11px;font-size:11.5px;font-weight:600">📚 Biblioteca</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:2px 6px;font-size:10px;border:1px solid var(--border-subtle)" title="Resetear filtros de Biblioteca">↺ Reset</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnBtmResetRoutes" style="padding:5px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--border-subtle)" title="Resetear filtros de Biblioteca">↺ Rutas</button>
           </div>
         </div>
         <div class="btm-route-search-row expert-only">
@@ -22254,6 +22242,27 @@
         </div>
       </div>`;
       })()}
+      <div class="btm-poi-cats-toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:2px 0">
+        <label class="filters-drawer-cat-item" style="font-weight:700;color:var(--ink-primary);margin:0">
+          <input type="checkbox" id="chkBtmPoiCatsAll" ${allCatsChecked ? 'checked' : ''} />
+          <span>Todos / ninguno</span>
+        </label>
+        ${hasActiveRoute ? `
+        <label class="filters-drawer-cat-item" style="font-weight:700;color:var(--ink-primary);margin:0;background:rgba(220,38,38,0.08);border-color:rgba(220,38,38,0.28)">
+          <input type="checkbox" id="chkBtmPoiOnlyActiveRoute" ${state.poiOnlyActiveRoute ? 'checked' : ''} />
+          <span>🎯 Solo POI ruta activa</span>
+        </label>` : ''}
+      </div>
+      <div class="filters-drawer-cats" id="btmPoiCatChks">
+        ${catDefs
+          .map(
+            (c) => `<label class="filters-drawer-cat-item" style="opacity:${c.disabled ? '0.45' : '1'}">
+              <input type="checkbox" class="btm-poi-cat-chk" value="${escapeAttr(c.value)}" ${c.checked ? 'checked' : ''} ${c.disabled ? 'disabled' : ''} />
+              <span>${escapeHtml(c.label)}</span>
+            </label>`
+          )
+          .join('')}
+      </div>
     `;
 
     const btmTargetSel = $('btmUnifiedSearchTarget');
@@ -22347,6 +22356,36 @@
         if (typeof window.__resetPoiFilters === 'function') window.__resetPoiFilters();
       });
     }
+    const chkBtmAll = $('chkBtmPoiCatsAll');
+    const syncBtmPoiCatsAllState = () => {
+      if (!chkBtmAll) return;
+      const enabled = Array.from(panel.querySelectorAll('.btm-poi-cat-chk')).filter((c) => !c.disabled);
+      const checkedCnt = enabled.filter((c) => c.checked).length;
+      chkBtmAll.checked = enabled.length > 0 && checkedCnt === enabled.length;
+      chkBtmAll.indeterminate = checkedCnt > 0 && checkedCnt < enabled.length;
+    };
+    if (chkBtmAll) {
+      chkBtmAll.indeterminate = !allCatsChecked && someCatsChecked;
+      chkBtmAll.addEventListener('change', (e) => {
+        state.poiPinnedFocusUid = null;
+        const checked = Boolean(e.target.checked);
+        document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
+          if (!chk.disabled) chk.checked = checked;
+        });
+        panel.querySelectorAll('.btm-poi-cat-chk').forEach((chk) => {
+          if (!chk.disabled) chk.checked = checked;
+        });
+        if (state.poiOnlyActiveRoute && state.activeRouteId) {
+          const actR = getActiveRoute();
+          if (actR) {
+            state.selectedMapPoiUids = new Set();
+            selectMatchingPoisOfRoutes([actR]);
+          }
+        }
+        renderPoisTab();
+        syncBtmPoiCatsAllState();
+      });
+    }
     panel.querySelectorAll('.btm-poi-cat-chk').forEach((bChk) => {
       bChk.addEventListener('change', () => {
         state.poiPinnedFocusUid = null;
@@ -22360,6 +22399,7 @@
           }
         }
         renderPoisTab();
+        syncBtmPoiCatsAllState();
       });
     });
     if ($('btnBtmGoLibrary')) {
@@ -33471,6 +33511,14 @@
       state.routesOnlyVisibleMap = true;
     }
     if ($('chkRoutesOnlyVisibleMap')) $('chkRoutesOnlyVisibleMap').checked = Boolean(state.routesOnlyVisibleMap);
+
+    if (simple && !ms.simpleDefaultPoiCatsApplied) {
+      document.querySelectorAll('#poiCategoryCheckboxes .poi-cat-chk').forEach((chk) => {
+        chk.checked = chk.value === 'info' || chk.value === 'historia';
+      });
+      if (state.poiUi) state.poiUi.categories = ['historia', 'info'];
+      ms.simpleDefaultPoiCatsApplied = true;
+    }
 
     if (changedByUser) {
       if (simple) {
